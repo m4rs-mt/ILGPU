@@ -117,8 +117,13 @@ partial class CodeGenerator
 
         if (IsUnsupported(method.DeclaringType))
             return method.DeclaringType;
-        if (method.Module.Assembly != typeof(object).Assembly)
+        // The element accessors of multidimensional arrays are provided by the
+        // runtime without metadata, and only load and store their elements
+        if (method.Module.Assembly != typeof(object).Assembly ||
+            method.DeclaringType is { IsArray: true })
+        {
             return null;
+        }
 
         // Library methods that only pass values of a type argument through,
         // such as Unsafe.As<T>, take the type argument in their definitions
