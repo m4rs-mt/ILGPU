@@ -100,15 +100,24 @@ partial class CPUMethodEmitter
                 _valueBlocks[value] = block;
         }
 
+        // The masks and scratch buffers of the entry point come from the buffer
+        // pool of the launch, which clears them for every call
+        bool pooled = poolBuffers && BufferPool != null &&
+            schedule.Method == context.Module.EntryPoint;
+        int maskIndex = 0;
+        int scratchIndex = 0;
+        string NewMask() => pooled
+            ? $"pool.GetMask({maskIndex++})"
+            : "new bool[SIMDWidth]";
+
         context.WriteLine("// Block entry masks");
         foreach (var block in schedule.LinearOrder)
         {
             if (schedule.HasElidedMask(block))
                 continue;
-            context.WriteLine(
-                $"var {GetBlockMaskName(block)} = new bool[SIMDWidth];");
+            context.WriteLine($"var {GetBlockMaskName(block)} = {NewMask()};");
         }
-        context.WriteLine($"var {EdgeMaskName} = new bool[SIMDWidth];");
+        context.WriteLine($"var {EdgeMaskName} = {NewMask()};");
 
         // Values defined in a loop and used outside of it must keep the value
         // of the iteration in which each lane left the loop.
@@ -130,14 +139,15 @@ partial class CPUMethodEmitter
                 var elemType = GetVectorElementType(value);
                 if (elemType is null ||
                     value.Type is ViewType && !analysis.IsPerLaneView(value) ||
-                    !IsUsedOutside(value, loop, analysis))
+                    !IsUsedOutside(value, loop))
                 {
                     continue;
                 }
                 _maskedWrites.Add(value);
-                context.WriteLine(
-                    $"var {GetMaskedWriteName(value)} = " +
-                    $"new {elemType}[SIMDWidth];");
+                var buffer = pooled
+                    ? $"pool.GetScratch<{elemType}>({scratchIndex++})"
+                    : $"new {elemType}[SIMDWidth]";
+                context.WriteLine($"var {GetMaskedWriteName(value)} = {buffer};");
             }
         }
         context.WriteLine();
@@ -148,11 +158,10 @@ partial class CPUMethodEmitter
     /// </summary>
     private bool IsUsedOutside(
         Value value,
-        Loops<ReversePostOrder<BasicBlock>, Forwards>.Node loop,
-        VectorizationAnalysis analysis)
+        Loops<ReversePostOrder<BasicBlock>, Forwards>.Node loop)
     {
         var useBlocks = new HashSet<BasicBlock>();
-        CollectUseBlocks(value, useBlocks, analysis, 0);
+        CollectUseBlocks(value, useBlocks);
         foreach (var block in useBlocks)
         {
             if (!loop.Contains(block))
@@ -164,37 +173,42 @@ partial class CPUMethodEmitter
     /// <summary>
     /// Collects the blocks in which a value is read. A phi argument is read on
     /// the edge from its source block, a termination value in its block, and
-    /// an operand of an inlined value wherever the inlined value is read.
+    /// an operand of an inlined value wherever the inlined value is read. The
+    /// inlined values are followed with a worklist, so chains of any depth are
+    /// handled.
     /// </summary>
-    private void CollectUseBlocks(
-        Value value,
-        HashSet<BasicBlock> blocks,
-        VectorizationAnalysis analysis,
-        int depth)
+    private void CollectUseBlocks(Value root, HashSet<BasicBlock> blocks)
     {
-        foreach (var use in value.Uses)
+        var worklist = new Stack<Value>();
+        var visited = new HashSet<Value>();
+        worklist.Push(root);
+        while (worklist.Count > 0)
         {
-            var target = use.Target;
-            switch (target)
+            var value = worklist.Pop();
+            foreach (var use in value.Uses)
             {
-                case PhiValue phi:
-                    for (int i = 0; i < phi.NumArguments; i++)
-                    {
-                        if (phi.Arguments[i] == value)
-                            blocks.Add(phi.Sources[i]);
-                    }
-                    break;
-                case BasicBlock block:
-                    blocks.Add(block);
-                    break;
-                default:
-                    if (_valueBlocks.TryGetValue(target, out var useBlock))
-                        blocks.Add(useBlock);
-                    bool inlined = target is LoadElementAddress ||
-                        target is PureValue && !context.NeedsVariable(target);
-                    if (inlined && depth < 16)
-                        CollectUseBlocks(target, blocks, analysis, depth + 1);
-                    break;
+                var target = use.Target;
+                switch (target)
+                {
+                    case PhiValue phi:
+                        for (int i = 0; i < phi.NumArguments; i++)
+                        {
+                            if (phi.Arguments[i] == value)
+                                blocks.Add(phi.Sources[i]);
+                        }
+                        break;
+                    case BasicBlock block:
+                        blocks.Add(block);
+                        break;
+                    default:
+                        if (_valueBlocks.TryGetValue(target, out var useBlock))
+                            blocks.Add(useBlock);
+                        bool inlined = target is LoadElementAddress ||
+                            target is PureValue && !context.NeedsVariable(target);
+                        if (inlined && visited.Add(target))
+                            worklist.Push(target);
+                        break;
+                }
             }
         }
     }

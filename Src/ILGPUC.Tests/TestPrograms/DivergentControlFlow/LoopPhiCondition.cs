@@ -14,8 +14,8 @@
 // A per-lane loop whose header branches on its own phi: the edge back to the
 // header overwrites the phi, which must not change the lanes taking the other
 // edge.
-// Each lane computes the function on x = index % 9; twelve lanes span two
-// SIMD groups. Expected output: one result per lane.
+// Each lane computes the function on x = index % 9; with the default SIMD width of 8,
+// twelve lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;

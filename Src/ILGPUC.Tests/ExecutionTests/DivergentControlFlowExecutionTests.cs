@@ -163,6 +163,28 @@ public abstract class DivergentControlFlowExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task LoopLongInlineChain_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/DivergentControlFlow/LoopLongInlineChain.cs",
+            ["Kernels.LoopLongInlineChainKernel"],
+            [
+                "1743392200",
+                "935209305",
+                "381079231",
+                "-173050843",
+                "-727180917",
+                "-1281310991",
+                "-1835441065",
+                "1905396157",
+                "1351266083",
+                "1743392200",
+                "935209305",
+                "381079231",
+            ]);
+    }
+
+    [SkippableFact]
     public async Task LoopConditionalAccumulate_ProducesCorrectOutput()
     {
         await VerifyProgramOutputAsync(

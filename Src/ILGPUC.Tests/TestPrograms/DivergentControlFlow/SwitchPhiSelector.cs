@@ -14,8 +14,8 @@
 // A per-lane switch whose cases jump back to the switch with a new selector:
 // the edge back overwrites the selector, which must not change the lanes
 // taking the later cases.
-// Each lane computes the function on x = index % 9; twelve lanes span two
-// SIMD groups. Expected output: one result per lane.
+// Each lane computes the function on x = index % 9; with the default SIMD width of 8,
+// twelve lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;
