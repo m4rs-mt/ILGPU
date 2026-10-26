@@ -285,7 +285,7 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
         // is not allowed"). It is only enabled for modules using half, the
         // sources the launcher gates by the Float16 capability, so other
         // kernels build without a warning on devices lacking the extension.
-        if (UsesFloat16(module))
+        if (GetRequiredTypeFeatures(module).HasFlag(KernelFeatures.Float16))
             yield return "#pragma OPENCL EXTENSION cl_khr_fp16 : enable";
 
         // OpenCL C allows fusion by default; the pragma disables it for
@@ -294,44 +294,61 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
             yield return "#pragma OPENCL FP_CONTRACT OFF";
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The kernel requires fp64 (<c>cl_khr_fp64</c>) and fp16
+    /// (<c>cl_khr_fp16</c>) if its generated code uses double or half: a value
+    /// of the type or a type with fields or elements of it.
+    /// </remarks>
+    public override KernelFeatures GetRequiredTypeFeatures(Module module)
+    {
+        var features = KernelFeatures.None;
+        if (UsesPrimitive(module, BasicValueType.Float16))
+            features |= KernelFeatures.Float16;
+        if (UsesPrimitive(module, BasicValueType.Float64))
+            features |= KernelFeatures.Float64;
+        return features;
+    }
+
     /// <summary>
-    /// Returns true if the generated code of the module uses half: a value of
-    /// the half type or a type with half fields or elements.
+    /// Returns true if the generated code of the module uses the primitive
+    /// type: a value of the type or a type with fields or elements of it.
     /// </summary>
     /// <remarks>
     /// Sealing a value registers a use of its type, whereas structure types do
     /// not use their field types, which are therefore visited explicitly.
     /// </remarks>
-    private static bool UsesFloat16(Module module)
+    private static bool UsesPrimitive(Module module, BasicValueType basicType)
     {
-        if (module.GetPrimitiveType(BasicValueType.Float16).HasUses)
+        if (module.GetPrimitiveType(basicType).HasUses)
             return true;
         foreach (var type in module.Types)
         {
-            if (ContainsFloat16(type))
+            if (ContainsPrimitive(type, basicType))
                 return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Returns true if the type is half or contains half fields or elements.
+    /// Returns true if the type is the primitive type or contains fields or
+    /// elements of it.
     /// </summary>
-    private static bool ContainsFloat16(TypeValue type)
+    private static bool ContainsPrimitive(TypeValue type, BasicValueType basicType)
     {
         switch (type)
         {
             case StructureType structure:
                 foreach (var field in structure.Fields)
                 {
-                    if (ContainsFloat16(field))
+                    if (ContainsPrimitive(field, basicType))
                         return true;
                 }
                 return false;
             case AddressSpaceType addressSpaceType:
-                return ContainsFloat16(addressSpaceType.ElementType);
+                return ContainsPrimitive(addressSpaceType.ElementType, basicType);
             default:
-                return type.BasicValueType == BasicValueType.Float16;
+                return type.BasicValueType == basicType;
         }
     }
 

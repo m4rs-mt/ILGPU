@@ -173,6 +173,19 @@ class CudaLanguageConfiguration : LanguageConfiguration
         // nvcc includes the CUDA runtime implicitly, but not __half and its
         // conversions and intrinsics
         yield return "#include <cuda_fp16.h>";
+
+        // The participation mask of the warp-level intrinsics (see
+        // CudaIntrinsicEmitter.WarpMask)
+        yield return "static __device__ __forceinline__ unsigned int "
+            + CudaIntrinsicEmitter.WarpMaskFunction + "()";
+        yield return "{";
+        yield return "    unsigned int linear = (threadIdx.z * blockDim.y + threadIdx.y)"
+            + " * blockDim.x + threadIdx.x;";
+        yield return "    unsigned int count = blockDim.x * blockDim.y * blockDim.z;";
+        yield return "    unsigned int lanes = count - (linear & 0xffffffe0u);";
+        yield return
+            "    return lanes >= 32u ? 0xffffffffu : 0xffffffffu >> (32u - lanes);";
+        yield return "}";
     }
 
     /// <inheritdoc/>

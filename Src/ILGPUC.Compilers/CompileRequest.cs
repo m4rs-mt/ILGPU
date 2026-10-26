@@ -17,8 +17,16 @@ namespace ILGPUC.Compilers;
 /// The optimization level passed to the underlying native compiler. Values map
 /// directly to the <c>-O0</c>..<c>-O3</c> flags used by the gcc/clang/nvcc/hipcc
 /// family. ILGPU backends translate the IR-level optimization level into a value
-/// of this enum before submitting a request.
+/// of this enum before submitting a request: the levels O0..O2 of ILGPU map to the
+/// native levels O1..O3 (see <c>Backend.GetNativeOptLevel</c>), so that even an
+/// unoptimized IR still gets basic optimization from the native toolchain.
 /// </summary>
+/// <remarks>
+/// Not every native compiler applies the level to device code: nvcc's <c>-O</c>
+/// optimizes host code only, so <see cref="NvccCompiler"/> also passes the level to
+/// <c>ptxas</c>, which has no effect on PTX-only output that the CUDA driver
+/// JIT-compiles when the module is loaded.
+/// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum NativeOptimizationLevel
 {

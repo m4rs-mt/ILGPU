@@ -30,6 +30,23 @@ namespace ILGPUC.Backends;
 /// </remarks>
 abstract class IntrinsicEmitter
 {
+    #region Required Features
+
+    /// <summary>
+    /// Returns the optional device features of the intrinsics that this emitter
+    /// has emitted so far. Emitters of backends that require optional features
+    /// for some of their intrinsics record them via <see cref="Require"/>.
+    /// </summary>
+    public KernelFeatures RequiredFeatures { get; private set; }
+
+    /// <summary>
+    /// Records that an emitted intrinsic requires the given features.
+    /// </summary>
+    /// <param name="features">The required features.</param>
+    protected void Require(KernelFeatures features) => RequiredFeatures |= features;
+
+    #endregion
+
     #region Mathematical Operations
 
     /// <summary>

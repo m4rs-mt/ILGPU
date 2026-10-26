@@ -139,6 +139,14 @@ abstract class LanguageConfiguration
     public virtual IEnumerable<string> GetPragmas(Module module) => [];
 
     /// <summary>
+    /// Returns the optional device features that the types of the module
+    /// require, such as 64-bit floating point values.
+    /// </summary>
+    /// <param name="module">The module to generate code for.</param>
+    public virtual KernelFeatures GetRequiredTypeFeatures(Module module) =>
+        KernelFeatures.None;
+
+    /// <summary>
     /// Formats a constant in the target language, or returns null to use the
     /// default C-style literal syntax.
     /// </summary>

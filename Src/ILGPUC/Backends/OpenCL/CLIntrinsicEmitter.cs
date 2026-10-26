@@ -214,8 +214,15 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         string compare,
         string value,
         ArithmeticBasicValueType type,
-        MemoryAddressSpace addressSpace) =>
-        type switch
+        MemoryAddressSpace addressSpace)
+    {
+        if (type is ArithmeticBasicValueType.Float64
+            or ArithmeticBasicValueType.Int64
+            or ArithmeticBasicValueType.UInt64)
+        {
+            Require(KernelFeatures.Int64Atomics);
+        }
+        return type switch
         {
             ArithmeticBasicValueType.Float32 =>
                 $"as_float(atomic_cmpxchg({AtomicCast("int", addressSpace)}({ptr}), " +
@@ -232,6 +239,7 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
             _ => throw new NotSupportedException(
                 $"Atomic compare-exchange is not supported for type {type} in OpenCL")
         };
+    }
 
     /// <inheritdoc/>
     public override string EmitAtomicMin(
@@ -278,7 +286,7 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
     /// <c>atom_op</c> for 64-bit operands. Unsigned operands use the unsigned
     /// overloads when the operation is sign-sensitive.
     /// </summary>
-    private static string EmitIntegerAtomic(
+    private string EmitIntegerAtomic(
         string operation,
         string ptr,
         string value,
@@ -295,6 +303,8 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
             _ => throw new NotSupportedException(
                 $"Atomic {operation} is not supported for type {type} in OpenCL")
         };
+        if (prefix == "atom")
+            Require(KernelFeatures.Int64Atomics);
         return $"{prefix}_{operation}({AtomicCast(typeName, addressSpace)}({ptr}), " +
             $"({typeName})({value}))";
     }
@@ -365,8 +375,11 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         "mem_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
 
     /// <inheritdoc/>
-    public override string EmitWarpBarrier() =>
-        "sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
+    public override string EmitWarpBarrier()
+    {
+        Require(KernelFeatures.SubGroups);
+        return "sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -411,6 +424,7 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         ShuffleKind kind,
         ArithmeticBasicValueType type)
     {
+        Require(KernelFeatures.SubGroups);
         if (vendor == CLVendor.Intel)
         {
             var intrinsic = kind switch
@@ -445,14 +459,18 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         string variable,
         string origin,
         BroadcastKind kind,
-        ArithmeticBasicValueType type) =>
+        ArithmeticBasicValueType type)
+    {
         // OpenCL supports both sub-group (warp) and work-group level broadcasts
-        kind switch
+        if (kind == BroadcastKind.WarpLevel)
+            Require(KernelFeatures.SubGroups);
+        return kind switch
         {
             BroadcastKind.WarpLevel => $"sub_group_broadcast({variable}, {origin})",
             BroadcastKind.GroupLevel => $"work_group_broadcast({variable}, {origin})",
             _ => throw new NotSupportedException("Unknown broadcast kind."),
         };
+    }
 
     /// <inheritdoc/>
     public override string EmitWarpReduce(
@@ -461,6 +479,7 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         WarpReduceKind kind,
         ArithmeticBasicValueType type)
     {
+        Require(KernelFeatures.SubGroups);
         var intrinsic = operation switch
         {
             BinaryArithmeticKind.Add => "sub_group_reduce_add",
@@ -498,6 +517,7 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         WarpScanKind kind,
         ArithmeticBasicValueType type)
     {
+        Require(KernelFeatures.SubGroups);
         var prefix = kind == WarpScanKind.Inclusive
             ? "sub_group_scan_inclusive"
             : "sub_group_scan_exclusive";
@@ -520,15 +540,24 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
 
     /// <inheritdoc/>
     public override string EmitLaneIdx(int dimension) =>
-        dimension == 0 ? "get_sub_group_local_id()" : "0";
+        dimension == 0 ? SubGroupQuery("get_sub_group_local_id()") : "0";
 
     /// <inheritdoc/>
     public override string EmitWarpIdx(int dimension) =>
-        dimension == 0 ? "get_sub_group_id()" : "0";
+        dimension == 0 ? SubGroupQuery("get_sub_group_id()") : "0";
 
     /// <inheritdoc/>
     public override string EmitWarpDim(int dimension) =>
-        dimension == 0 ? "get_sub_group_size()" : "1";
+        dimension == 0 ? SubGroupQuery("get_sub_group_size()") : "1";
+
+    /// <summary>
+    /// Returns a sub-group built-in query, which requires sub-group support.
+    /// </summary>
+    private string SubGroupQuery(string query)
+    {
+        Require(KernelFeatures.SubGroups);
+        return query;
+    }
 
     /// <inheritdoc/>
     public override string EmitThreadIdx(int dimension) =>

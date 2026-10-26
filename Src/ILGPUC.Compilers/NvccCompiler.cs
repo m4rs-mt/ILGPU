@@ -45,6 +45,23 @@ public sealed class NvccCompiler : CompilerBase
     }
 
     /// <summary>
+    /// Returns the nvcc flags for the optimization level.
+    /// </summary>
+    /// <param name="level">The requested optimization level.</param>
+    /// <returns>The host and device optimization flags.</returns>
+    /// <remarks>
+    /// nvcc's <c>-O&lt;N&gt;</c> optimizes the host code only, so the same level
+    /// is also passed to <c>ptxas</c> (<c>-Xptxas -O&lt;N&gt;</c>), which
+    /// optimizes the device code when nvcc generates machine code (SASS), for
+    /// example with <c>-gencode=arch=compute_X,code=sm_X</c>. It has no effect on
+    /// PTX-only output (<c>code=compute_X</c>, the default of the CUDA backend):
+    /// <c>ptxas</c> does not run, and the CUDA driver optimizes the PTX when it
+    /// JIT-compiles it at module-load time.
+    /// </remarks>
+    internal static string GetOptimizationFlags(NativeOptimizationLevel level) =>
+        $"-O{(int)level} -Xptxas -O{(int)level}";
+
+    /// <summary>
     /// Compiles the CUDA source code in <paramref name="request"/> to either PTX text
     /// or a base-64-encoded cubin binary, depending on the requested output type.
     /// </summary>
@@ -85,7 +102,7 @@ public sealed class NvccCompiler : CompilerBase
                     break;
             }
 
-            var optFlag = $"-O{(int)request.OptimizationLevel}";
+            var optFlag = GetOptimizationFlags(request.OptimizationLevel);
             var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
             var includes = BuildIncludeArgs(request);
             var directives = BuildDirectiveArgs(request);
