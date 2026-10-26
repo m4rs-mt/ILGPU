@@ -390,7 +390,11 @@ partial class CPUMethodEmitter
                         break;
                     }
 
-                    var mask = expressionEmitter.ResolveOperand(view.Condition);
+                    var mask = SnapshotWrittenCondition(
+                        block,
+                        view.Condition,
+                        GetVectorElementType(view.Condition) ?? "bool",
+                        expressionEmitter);
                     context.WriteLine(
                         $"CPUVectorIntrinsics.AndMask({EdgeMaskName}, {am}, " +
                         $"{mask});");
@@ -431,8 +435,9 @@ partial class CPUMethodEmitter
                         break;
                     }
 
-                    var values = expressionEmitter.ResolveOperand(view.Condition);
                     var condType = GetVectorElementType(view.Condition) ?? "int";
+                    var values = SnapshotWrittenCondition(
+                        block, view.Condition, condType, expressionEmitter);
                     for (int i = 0; i < view.NumCases; i++)
                     {
                         context.WriteLine(
@@ -450,6 +455,34 @@ partial class CPUMethodEmitter
                     break;
                 }
         }
+    }
+
+    /// <summary>
+    /// Resolves the per-lane condition or selector of a terminator. The edge
+    /// masks are computed one after the other with the phi assignments of the
+    /// earlier edges in between. If the condition is a phi of one of the
+    /// successors (a loop header branching on its own phi), these assignments
+    /// overwrite it for the lanes taking the earlier edge, and the later masks
+    /// would see the new value. Such a condition is copied first.
+    /// </summary>
+    private string SnapshotWrittenCondition(
+        BasicBlock block,
+        Value condition,
+        string elementType,
+        CPUExpressionEmitter expressionEmitter)
+    {
+        var name = expressionEmitter.ResolveOperand(condition);
+        if (condition is not PhiValue phi)
+            return name;
+        bool isWritten = false;
+        foreach (var successor in block.Successors)
+            isWritten |= successor == phi.BasicBlock;
+        if (!isWritten)
+            return name;
+
+        var snapshot = $"_cond_{_phiCopyCounter++}";
+        context.WriteLine($"var {snapshot} = ({elementType}[]){name}.Clone();");
+        return snapshot;
     }
 
     /// <summary>
