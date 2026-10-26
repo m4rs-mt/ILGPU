@@ -200,6 +200,10 @@ static class Optimizer
         builder.Add(args =>
             new LowerWarpCollectives(args, specification));
 
+        // Atomics on thread-local memory, whose address space is known by now,
+        // become plain loads and stores, as no target has atomics on it
+        builder.Add(static args => new LowerLocalAtomics(args));
+
         // Promote closure and array storage to SSA values, so no closure
         // survives to backend code generation. SSAConstruction's
         // SSAGlobalAllocations analysis promotes the backing Globals directly.

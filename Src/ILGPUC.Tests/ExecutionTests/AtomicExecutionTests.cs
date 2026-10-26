@@ -157,4 +157,22 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ["5", "5", "5"],
             new CompilationProperties { OptimizationLevel = level });
     }
+
+    /// <summary>
+    /// Atomics on the elements of a thread-local array, which only their thread can
+    /// access: Metal has no atomics in the thread address space, so they run as plain
+    /// accesses of the thread-private memory.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task AtomicLocal_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicLocal.cs",
+            ["Kernels.AtomicLocalKernel"],
+            ["5 2 8 9 7 6 1 6 9", "5 2 8 9 7 6 1 6 9"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }

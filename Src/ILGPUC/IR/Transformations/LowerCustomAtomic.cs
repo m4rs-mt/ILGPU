@@ -201,11 +201,29 @@ sealed class LowerAtomicSites(
             return callBuilder.Seal();
         }
 
-        var genericAtomic = site.AsNotNullCast<GenericAtomic>();
-        var flags = genericAtomic.IsUnsigned
+        return ComputeGenericAtomicValue(
+            loopBuilder,
+            location,
+            site.AsNotNullCast<GenericAtomic>(),
+            current,
+            value);
+    }
+
+    /// <summary>
+    /// Computes the value a generic atomic operation stores for the given current
+    /// value of its target and its operand.
+    /// </summary>
+    internal static Value ComputeGenericAtomicValue(
+        BasicBlockTransform builder,
+        Location location,
+        GenericAtomic atomic,
+        Value current,
+        Value value)
+    {
+        var flags = atomic.IsUnsigned
             ? ArithmeticFlags.Unsigned
             : ArithmeticFlags.None;
-        var kind = genericAtomic.Kind switch
+        var kind = atomic.Kind switch
         {
             GenericAtomicKind.Exchange => (BinaryArithmeticKind?)null,
             GenericAtomicKind.Add => BinaryArithmeticKind.Add,
@@ -216,7 +234,7 @@ sealed class LowerAtomicSites(
             _ => BinaryArithmeticKind.Min,
         };
         return kind.HasValue
-            ? loopBuilder.CreateArithmetic(
+            ? builder.CreateArithmetic(
                 location,
                 current,
                 value,

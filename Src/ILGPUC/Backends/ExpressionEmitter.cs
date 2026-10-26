@@ -729,6 +729,37 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     };
 
     /// <summary>
+    /// Returns true if the given float minimum or maximum must propagate NaN
+    /// explicitly. The min and max functions of C-family languages return the other
+    /// operand if one is NaN, while those of .NET, which the CPU backend uses
+    /// directly, return NaN.
+    /// </summary>
+    private static bool IsNaNPropagatingMinMax(
+        BinaryArithmeticKind kind,
+        ArithmeticBasicValueType basicType,
+        LanguageConfiguration languageConfig) =>
+        kind is BinaryArithmeticKind.Min or BinaryArithmeticKind.Max &&
+        basicType is ArithmeticBasicValueType.Float16 or
+            ArithmeticBasicValueType.Float32 or
+            ArithmeticBasicValueType.Float64 &&
+        languageConfig is not CPU.CPULanguageConfiguration;
+
+    /// <summary>
+    /// Returns true if the text emitted for the given value repeats the texts of its
+    /// operands: the explicit NaN propagation of a float minimum or maximum emits
+    /// each operand several times. The operands then need variables, as nested
+    /// operations would otherwise grow the source exponentially with their depth.
+    /// </summary>
+    public static bool RepeatsOperands(
+        Value value,
+        LanguageConfiguration languageConfig) =>
+        value is BinaryArithmeticValue binary &&
+        IsNaNPropagatingMinMax(
+            binary.Kind,
+            binary.ArithmeticBasicValueType,
+            languageConfig);
+
+    /// <summary>
     /// Emits a binary intrinsic as a function call (e.g., min, max, pow, atan2).
     /// </summary>
     private Emitted EmitBinaryIntrinsicCall(
@@ -749,10 +780,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         {
             // .NET's float min/max return NaN if either operand is NaN, while
             // C's fmin/fmax return the other operand. CPU uses .NET directly.
-            if (basicType is ArithmeticBasicValueType.Float16 or
-                ArithmeticBasicValueType.Float32 or
-                ArithmeticBasicValueType.Float64 &&
-                context.LanguageConfig is not CPU.CPULanguageConfiguration)
+            // The operands appear several times in the text; the variable
+            // allocator gives them variables (see RepeatsOperands).
+            if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig))
             {
                 text = $"(isnan({ClassifyOperand(left, basicType)}) || " +
                     $"isnan({ClassifyOperand(right, basicType)}) " +

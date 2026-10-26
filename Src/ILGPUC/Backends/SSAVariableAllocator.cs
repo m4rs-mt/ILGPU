@@ -87,7 +87,7 @@ sealed class SSAVariableAllocator(GenerationContext context, Method method)
     /// <summary>
     /// Checks if a value should have a variable allocated using use-count heuristics.
     /// </summary>
-    private static bool ShouldAllocateVariable(Value value)
+    private bool ShouldAllocateVariable(Value value)
     {
         // Phi values MUST have variables (SSA semantics requirement)
         if (value is PhiValue)
@@ -96,6 +96,14 @@ sealed class SSAVariableAllocator(GenerationContext context, Method method)
         // Values with zero uses are dead code
         if (value.Uses.Count == 0)
             return false;
+
+        // Operands of operations that repeat the texts of their operands in the
+        // source need variables unless they are constants
+        if (value is PureValue and not PrimitiveValue and not NullValue &&
+            HasRepeatingUse(value))
+        {
+            return true;
+        }
 
         // BasicBlockValues with non-void results (Load, MethodCall, atomics, etc.)
         // have side effects and must always be assigned to variables — they cannot
@@ -118,6 +126,19 @@ sealed class SSAVariableAllocator(GenerationContext context, Method method)
             return true;
 
         // Everything else with single use can be inlined
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if a user of the given value repeats the texts of its operands.
+    /// </summary>
+    private bool HasRepeatingUse(Value value)
+    {
+        foreach (var use in value.Uses)
+        {
+            if (ExpressionEmitter.RepeatsOperands(use.Target, context.LanguageConfig))
+                return true;
+        }
         return false;
     }
 
