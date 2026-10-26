@@ -11,12 +11,20 @@
 
 // Test program: MultiDimArrays
 // Kernels create local 2D and 3D arrays with new T[,] and new T[,,], fill them in
-// loops bounded by GetLength and read their lengths.
+// loops bounded by GetLength, read their lengths (also with a length index that is
+// not a constant), hold structures, are created inside a loop and report their
+// bounds.
 // Expected output: one line per lane and kernel.
 
 using System;
 using ILGPU;
 using ILGPU.Runtime;
+
+struct Pair
+{
+    public int First;
+    public int Second;
+}
 
 static class Kernels
 {
@@ -41,6 +49,47 @@ static class Kernels
         cube[1, 0, 1] = index + 5;
         output[index] = (int)(cube[1, 0, 1] + cube.GetLength(2) + cube[0, 0, 0]);
     }
+
+    public static void DynamicLengthKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        var grid = new int[2, 3];
+        output[index] = grid.GetLength(index % 2) * 10 + grid.GetLength(1 - index % 2);
+    }
+
+    public static void StructKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        var pairs = new Pair[2, 2];
+        pairs[index % 2, 1] = new Pair { First = index, Second = index * 2 };
+        var pair = pairs[index % 2, 1];
+        output[index] = pair.First + pair.Second + pairs[0, 0].First;
+    }
+
+    public static void LoopKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int sum = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            var scratch = new int[2, 2];
+            scratch[0, 1] = i + index;
+            scratch[1, 0] = scratch[0, 1] * 2;
+            sum += scratch[1, 0] + scratch[0, 0];
+        }
+        output[index] = sum;
+    }
+
+    public static void BoundsKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        var grid = new int[2, 3];
+        output[index] = grid.GetLowerBound(1) * 100 + grid.GetUpperBound(index % 2);
+    }
 }
 
 static class Program
@@ -61,6 +110,26 @@ static class Program
             Console.WriteLine(v);
 
         stream.Launch((Index1D)4, i => Kernels.CubeKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.DynamicLengthKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.StructKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.LoopKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.BoundsKernel(i, view));
         stream.Synchronize();
         foreach (var v in output.GetAsArray1D())
             Console.WriteLine(v);

@@ -73,10 +73,18 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     {
         await VerifyProgramOutputAsync(
             "TestPrograms/Array/MultiDimArrays.cs",
-            ["Kernels.GridKernel", "Kernels.CubeKernel"],
+            [
+                "Kernels.GridKernel", "Kernels.CubeKernel",
+                "Kernels.DynamicLengthKernel", "Kernels.StructKernel",
+                "Kernels.LoopKernel", "Kernels.BoundsKernel",
+            ],
             [
                 "1209", "1309", "1409", "1509",
                 "7", "8", "9", "10",
+                "23", "32", "23", "32",
+                "0", "3", "6", "9",
+                "6", "12", "18", "24",
+                "1", "2", "1", "2",
             ]);
     }
 
