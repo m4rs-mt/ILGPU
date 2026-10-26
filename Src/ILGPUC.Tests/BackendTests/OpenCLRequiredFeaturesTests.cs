@@ -153,7 +153,9 @@ public sealed class OpenCLRequiredFeaturesTests
 
     /// <summary>
     /// Names that contain the keywords of optional features do not make the kernel
-    /// require them.
+    /// require them. This is a guard only: the names the generator emits (variables,
+    /// <c>struct_{id}</c> and <c>method_{name}_{id}</c>) never matched the former
+    /// regular expressions over the source either, so the test also passes for them.
     /// </summary>
     [Theory]
     [InlineData(nameof(KeywordNamesKernel))]
