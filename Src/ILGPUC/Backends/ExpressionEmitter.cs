@@ -745,6 +745,16 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         languageConfig is not CPU.CPULanguageConfiguration;
 
     /// <summary>
+    /// Returns true if the language emits NaN-propagating float minimums and
+    /// maximums as calls of the helper functions of its prelude, which name each
+    /// operand once. Metal does: its compiler of macOS 26 (metalfe-32023.883)
+    /// miscompiles large half-precision kernels that hold the operands of the
+    /// repeated texts in variables.
+    /// </summary>
+    private static bool UsesMinMaxHelpers(LanguageConfiguration languageConfig) =>
+        languageConfig is Metal.MetalLanguageConfiguration;
+
+    /// <summary>
     /// Returns true if the text emitted for the given value repeats the texts of its
     /// operands: the explicit NaN propagation of a float minimum or maximum emits
     /// each operand several times. The operands then need variables, as nested
@@ -753,6 +763,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     public static bool RepeatsOperands(
         Value value,
         LanguageConfiguration languageConfig) =>
+        !UsesMinMaxHelpers(languageConfig) &&
         value is BinaryArithmeticValue binary &&
         IsNaNPropagatingMinMax(
             binary.Kind,
@@ -782,7 +793,16 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             // C's fmin/fmax return the other operand. CPU uses .NET directly.
             // The operands appear several times in the text; the variable
             // allocator gives them variables (see RepeatsOperands).
-            if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig))
+            if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig) &&
+                UsesMinMaxHelpers(context.LanguageConfig))
+            {
+                var helper = kind == BinaryArithmeticKind.Min
+                    ? "ilgpu_min_nan"
+                    : "ilgpu_max_nan";
+                text = $"{helper}({ClassifyOperand(left, basicType)}, " +
+                    $"{ClassifyOperand(right, basicType)})";
+            }
+            else if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig))
             {
                 text = $"(isnan({ClassifyOperand(left, basicType)}) || " +
                     $"isnan({ClassifyOperand(right, basicType)}) " +

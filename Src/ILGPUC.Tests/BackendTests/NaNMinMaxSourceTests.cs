@@ -70,8 +70,19 @@ public sealed class NaNMinMaxSourceTests
             backend,
             new CompilationProperties(OptimizationLevel: level)).SourceCode;
 
-        // Two isnan checks for each of the six operations, however deep they nest
-        Assert.Equal(12, Regex.Count(source, @"\bisnan\("));
+        if (backend == BackendType.Metal)
+        {
+            // One helper call for each of the six operations, however deep they
+            // nest; the helpers check for NaN once in their definitions
+            Assert.Equal(6, Regex.Count(source, @"\bilgpu_m(?:in|ax)_nan\((?!T x)"));
+            Assert.Equal(2, Regex.Count(source, @"\bisunordered\("));
+        }
+        else
+        {
+            // Two isnan checks for each of the six operations, however deep they
+            // nest
+            Assert.Equal(12, Regex.Count(source, @"\bisnan\("));
+        }
     }
 
     [Fact]
