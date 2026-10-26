@@ -52,6 +52,19 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// An ImmutableArray lookup table is inlined with the default compilation
+    /// properties, without InlineMutableStaticArrays.
+    /// </summary>
+    [SkippableFact]
+    public async Task ImmutableStaticArray_IsInlinedByDefault()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ImmutableStaticArray.cs",
+            ["Kernels.PrimesKernel"],
+            ["8", "12", "20", "28"]);
+    }
+
+    /// <summary>
     /// Local multidimensional arrays created with new T[,] and new T[,,], and
     /// their lengths.
     /// </summary>
