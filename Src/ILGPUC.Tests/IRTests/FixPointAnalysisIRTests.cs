@@ -20,7 +20,9 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Threading;
 using Xunit;
 using IRModule = ILGPUC.IR.ModuleValues.Module;
 
@@ -85,7 +87,9 @@ public sealed class FixPointAnalysisIRTests
                 value.Type);
         }
 
-        public void Run(Method entry) => AnalyzeModule(entry);
+        public FixPointAnalysisResult<int> Run(Method entry) => AnalyzeModule(entry);
+
+        public int GetMaxLevel() => MaxLevel;
     }
 
     /// <summary>
@@ -128,7 +132,8 @@ public sealed class FixPointAnalysisIRTests
             properties, helper.TypeManager, frontendModule);
 
         var analysis = new CountingAnalysis();
-        analysis.Run(module.EntryPoint);
+        var result = analysis.Run(module.EntryPoint);
+        AssertFixPoint(analysis, result);
 
         int numPhis = 0;
         int numInvariant = 0;
@@ -156,5 +161,125 @@ public sealed class FixPointAnalysisIRTests
         Assert.True(numPhis > 0, "the kernel must contain loop-carried values");
         Assert.True(numInvariant > 0, "the kernel must contain invariant pure values");
         Assert.True(numDependent > 0, "the kernel must contain dependent pure values");
+    }
+
+    /// <summary>
+    /// Checks that the result is a fix point: every analyzed value that is not a phi
+    /// value has the level its operands imply in the final result. A pure value that
+    /// is not analyzed again after one of its operands changed keeps a stale level.
+    /// </summary>
+    private static void AssertFixPoint(
+        CountingAnalysis analysis,
+        FixPointAnalysisResult<int> result)
+    {
+        foreach (var value in analysis.Counts.Keys)
+        {
+            if (value is PhiValue)
+                continue;
+
+            int level = 0;
+            foreach (var operand in value.Values)
+                level = System.Math.Max(level, result.GetResult(operand).Data);
+            int expected = System.Math.Min(level + 1, analysis.GetMaxLevel());
+            Assert.True(
+                result.GetResult(value).Data == expected,
+                $"{value}: level {result.GetResult(value).Data}, expected {expected}");
+        }
+    }
+
+    /// <summary>
+    /// Builds a kernel whose result depends on a chain of <paramref name="depth"/>
+    /// pure operations.
+    /// </summary>
+    private static MethodInfo CompileDeepChainKernel(int depth)
+    {
+        var source = new System.Text.StringBuilder();
+        source.AppendLine("using ILGPU;");
+        source.AppendLine("using ILGPU.Runtime;");
+        source.AppendLine("public static class DeepChainKernels");
+        source.AppendLine("{");
+        source.AppendLine("    public static void DeepChainKernel(");
+        source.AppendLine(
+            "        Index1D index, ArrayView1D<int, Stride1D.Dense> data)");
+        source.AppendLine("    {");
+        source.AppendLine("        int value = data[index];");
+        for (int i = 0; i < depth; ++i)
+        {
+            source.AppendLine("        value = value * 3;");
+            source.AppendLine("        value = value + " + (i + 5) + ";");
+        }
+        source.AppendLine("        data[index] = value;");
+        source.AppendLine("    }");
+        source.AppendLine("}");
+
+        var compilation = RoslynCompiler.CreateCompilation(
+            [source.ToString()],
+            "DeepChain",
+            Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary);
+        using var stream = new MemoryStream();
+        var emitted = compilation.Emit(stream);
+        Assert.True(emitted.Success);
+        return System.Runtime.Loader.AssemblyLoadContext.Default
+            .LoadFromStream(new MemoryStream(stream.ToArray()))
+            .GetType("DeepChainKernels")!
+            .GetMethod("DeepChainKernel")!;
+    }
+
+    /// <summary>
+    /// Runs the action on a new thread with the given stack size and rethrows its
+    /// failure.
+    /// </summary>
+    private static void RunOnThread(int stackSize, System.Action action)
+    {
+        System.Exception? failure = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (System.Exception exception)
+                {
+                    failure = exception;
+                }
+            },
+            stackSize);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    /// <summary>
+    /// A chain of thousands of dependent pure values is analyzed to the same fix
+    /// point as short chains, so the pure values behind the chain are analyzed again
+    /// whenever an operand changes. The frontend and the analysis run on threads with
+    /// large stacks, as other walks of the IR (<c>ForEachValue</c>) still recurse into
+    /// the operands.
+    /// </summary>
+    [Fact]
+    public void DeepPureValueChains_DoNotOverflowTheStack()
+    {
+        var kernel = CompileDeepChainKernel(5000);
+        IRModule? module = null;
+        RunOnThread(
+            256 * 1024 * 1024,
+            () =>
+            {
+                using var helper = new CompilationHelper();
+                module = helper.CompileToModule(kernel, new CompilationProperties());
+            });
+
+        int numValues = 0;
+        RunOnThread(
+            16 * 1024 * 1024,
+            () =>
+            {
+                var analysis = new CountingAnalysis();
+                var result = analysis.Run(module!.EntryPoint);
+                AssertFixPoint(analysis, result);
+                numValues = analysis.Counts.Count;
+            });
+        Assert.True(numValues >= 10000, $"only {numValues} values were analyzed");
     }
 }

@@ -235,16 +235,17 @@ public sealed class SelfReferentialPointerTests
         string kernel)
     {
         using var helper = new CompilationHelper(backend);
-        var exception = Assert.Throws<NotSupportedException>(
+        var exception = Assert.Throws<KernelCompilationException>(
             () => helper.GenerateBackendCode(GetKernel(kernel), backend));
-        Assert.Contains($"Kernel 'Kernels.{kernel}'", exception.Message);
+        var text = exception.ToString();
+        Assert.Contains($"Kernel 'Kernels.{kernel}'", text);
         Assert.Contains(
             "points to local memory but is stored to memory as a generic pointer",
-            exception.Message);
-        Assert.Contains("SelfReferentialPointerTests.cs', line ", exception.Message);
+            text);
+        Assert.Contains("SelfReferentialPointerTests.cs', line ", text);
         Assert.Contains(
             $"{backend} does not support generic pointers",
-            exception.Message);
+            text);
     }
 
     #endregion
