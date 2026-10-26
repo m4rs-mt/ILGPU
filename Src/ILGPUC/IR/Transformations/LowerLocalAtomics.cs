@@ -14,6 +14,7 @@ using ILGPU.Util;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Util;
 
 namespace ILGPUC.IR.Transformations;
 
@@ -101,10 +102,23 @@ sealed class LowerLocalAtomics(TransformationArgs args) : Transformation(args)
         var compare = transform.Rewrite(atomic.Compare).AsNotNull();
 
         var previous = (Value)transform.CreateLoad(location, target).AsNotNull();
+
+        // Compare floating-point values by their bits, like the hardware does
+        Value previousBits = previous;
+        Value compareBits = compare;
+        if (atomic.BasicValueType.IsFloat())
+        {
+            previousBits = transform.CreateFloatAsIntCast(
+                location,
+                previous).AsNotNull();
+            compareBits = transform.CreateFloatAsIntCast(
+                location,
+                compare).AsNotNull();
+        }
         var matches = transform.CreateCompare(
             location,
-            previous,
-            compare,
+            previousBits,
+            compareBits,
             CompareKind.Equal,
             CompareFlags.None).AsNotNull();
         var result = transform.CreatePredicate(
