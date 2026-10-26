@@ -21,21 +21,48 @@ namespace ILGPUC.Tests.BackendTests;
 /// array on CUDA, ROCm and OpenCL, as they do on Metal. The first thread-private
 /// object of a kernel is at address 0 there, where a pointer to it compares equal to
 /// null: nvcc infers the local address space of such a pointer, and private memory
-/// of OpenCL starts at 0. ROCm and OpenCL are checked on the source only: ROCm was
+/// of OpenCL may start at 0. ROCm and OpenCL are checked on the source only: ROCm was
 /// compiled but not run on a device, and OpenCL has no SPIR-V toolchain on the test
 /// machines.
 /// </summary>
 public sealed class LocalStorageSourceTests
 {
     private static MethodInfo GetKernel() =>
-        typeof(MetalSourceTests).GetMethod(
-            nameof(MetalSourceTests.LocalStorageKernel),
-            BindingFlags.NonPublic | BindingFlags.Static)!;
+        LocalStorageKernels.Get(nameof(LocalStorageKernels.LocalStorageKernel));
+
+    private static MethodInfo GetNarrowKernel() =>
+        LocalStorageKernels.Get(nameof(LocalStorageKernels.NarrowLocalStorageKernel));
+
+    /// <summary>
+    /// The offset is one element, whatever its size: arrays of one-byte and
+    /// two-byte elements are one element longer and start at index 1.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    public void NarrowLocalStorage_StartsOneElementAfterAddressZero(
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(GetNarrowKernel(), backend)
+            .SourceCode;
+        var space = backend == BackendType.OpenCL ? "private " : string.Empty;
+
+        Assert.Matches(
+            space + @"(?:signed )?char (\w+)_storage\[5\] = \{0\};",
+            source);
+        Assert.Matches(
+            space + @"(?:signed )?char\* (\w+) = \1_storage \+ 1;",
+            source);
+        Assert.Matches(space + @"short (\w+)_storage\[5\] = \{0\};", source);
+        Assert.Matches(space + @"short\* (\w+) = \1_storage \+ 1;", source);
+    }
 
     [Theory]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.ROCm)]
-    public void CudaLocalStorage_StartsAfterAddressZero(BackendType backend)
+    public void LocalStorage_StartsAfterAddressZero(BackendType backend)
     {
         using var helper = new CompilationHelper(backend);
         var source = helper.GenerateBackendCode(GetKernel(), backend).SourceCode;

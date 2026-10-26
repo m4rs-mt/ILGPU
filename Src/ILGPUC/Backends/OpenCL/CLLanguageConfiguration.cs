@@ -85,7 +85,7 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Private memory starts at address 0, where the first thread-local
+    /// Private memory may start at address 0, where the first thread-local
     /// object would compare equal to a null pointer.
     /// </remarks>
     public override bool OffsetsLocalArrays => true;

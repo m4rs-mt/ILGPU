@@ -71,8 +71,8 @@ Leaving such a `fixed` statement through `break`, `continue` or `goto` is not su
 The first thread-private object of a kernel can be placed at address 0, where an array created in the kernel or the
 address of a local would compare equal to `null`.
 This happens on Cuda, where nvcc infers the local address space of a pointer to the first thread-local object, on
-OpenCL, whose private memory starts at 0, and on some Metal devices, such as the Apple Paravirtual device of macOS
-virtual machines.
+some Metal devices, such as the Apple Paravirtual device of macOS virtual machines, and, as a precaution, on OpenCL,
+where private memory can start at 0.
 Cuda, ROCm, OpenCL and Metal kernels therefore start such arrays and locals one element into a longer array by default.
 To save this element, turn it off with `--metal-null-safe-locals false`.
 Despite its name, the option applies to all four backends, and turning it off can make a comparison of such an array or
