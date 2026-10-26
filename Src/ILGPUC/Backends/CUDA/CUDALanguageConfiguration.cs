@@ -139,6 +139,13 @@ class CudaLanguageConfiguration : LanguageConfiguration
     public override bool UsesCStyleStructLiterals => true;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// nvcc infers the local address space of a pointer to a thread-local
+    /// array, whose first object is then at local address 0, the null pointer.
+    /// </remarks>
+    public override bool OffsetsLocalArrays => true;
+
+    /// <inheritdoc/>
     /// <remarks>threadIdx, blockIdx and blockDim are unsigned int.</remarks>
     public override bool HasUnsignedThreadBuiltIns => true;
 

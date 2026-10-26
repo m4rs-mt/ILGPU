@@ -84,6 +84,13 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
     public override bool UsesCStyleStructLiterals => true;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Private memory starts at address 0, where the first thread-local
+    /// object would compare equal to a null pointer.
+    /// </remarks>
+    public override bool OffsetsLocalArrays => true;
+
+    /// <inheritdoc/>
     /// <remarks>get_local_id and friends return size_t.</remarks>
     public override bool HasUnsignedThreadBuiltIns => true;
 
