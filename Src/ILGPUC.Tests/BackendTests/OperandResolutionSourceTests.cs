@@ -69,6 +69,24 @@ static class OperandResolutionKernels
             (a, b) => a + b);
 
     /// <summary>
+    /// A group scan with a constant identity.
+    /// </summary>
+    public static void GroupScanConstantIdentityKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<int, Stride1D.Dense> other) =>
+        data[index] = Group.ExclusiveScan(data[index], 0, (a, b) => a + b);
+
+    /// <summary>
+    /// A group reduction with a constant identity.
+    /// </summary>
+    public static void GroupReduceConstantIdentityKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<int, Stride1D.Dense> other) =>
+        data[index] = Group.AllReduce(data[index], 0, (a, b) => a + b);
+
+    /// <summary>
     /// A warp exclusive scan with an identity that is loaded at runtime.
     /// </summary>
     public static void WarpScanIdentityKernel(
@@ -219,8 +237,15 @@ public sealed class OperandResolutionSourceTests
             nameof(OperandResolutionKernels.GroupReduceIdentityKernel),
         })
         {
+            // The identity other[0] * 2 is computed in the kernel, which a kernel
+            // with a constant identity does not contain
             var source = Generate(kernel, backend, level);
             Assert.Matches(@"\* 2\b|<< 1", source);
+            var constant = Generate(
+                kernel.Replace("Identity", "ConstantIdentity"),
+                backend,
+                level);
+            Assert.DoesNotMatch(@"\* 2\b|<< 1", constant);
         }
     }
 

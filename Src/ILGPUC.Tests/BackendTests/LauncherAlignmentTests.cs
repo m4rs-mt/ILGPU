@@ -686,8 +686,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         string wrapper,
         string structName)
     {
-        int start = Regex.Match(wrapper, $@"struct {structName}\b").Index;
-        Assert.True(start >= 0, $"Struct '{structName}' not found in the launcher.");
+        var match = Regex.Match(wrapper, $@"struct {structName}\b");
+        Assert.True(match.Success, $"Struct '{structName}' not found in the launcher.");
+        int start = match.Index;
         int open = wrapper.IndexOf('{', start);
         int close = wrapper.IndexOf('}', open);
         return
@@ -727,8 +728,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         if (!type.StartsWith("struct_", StringComparison.Ordinal))
             return [NativeScalarSize(type)];
 
-        int start = Regex.Match(source, $@"struct {type}\s*\{{").Index;
-        Assert.True(start >= 0, $"Struct '{type}' not found in the kernel source.");
+        var match = Regex.Match(source, $@"struct {type}\s*\{{");
+        Assert.True(match.Success, $"Struct '{type}' not found in the kernel source.");
+        int start = match.Index;
         int open = source.IndexOf('{', start);
         int close = source.IndexOf('}', open);
         return
@@ -821,8 +823,8 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
 
     /// <summary>
     /// Returns the declared type of a C-style parameter declaration, ignoring
-    /// trailing Metal attributes such as <c>[[buffer(0)]]</c>, the name and the
-    /// by-reference marker of Metal.
+    /// trailing Metal attributes such as <c>[[buffer(0)]]</c> and the name, and
+    /// keeping the by-reference marker of Metal.
     /// </summary>
     private static string ExtractParamType(string declaration)
     {
