@@ -31,7 +31,14 @@ namespace ILGPUC.Tests.BackendTests;
 /// the generated kernel signature must align slot for slot with the arguments the
 /// generated launcher supplies, for implicitly grouped launches (index computed from
 /// thread built-ins, launch extents as hidden trailing parameters) and explicitly
-/// grouped launches with and without a <c>KernelIndex</c>.
+/// grouped launches with and without a <c>KernelIndex</c>. Alignment means the
+/// names, the slots and the sizes of the types of the arguments: CUDA and ROCm
+/// compare the sizes of all leaf fields of every argument of the flat argument
+/// structure, OpenCL and Metal check the expression of every slot against the
+/// parameter in that slot (buffers to pointers, each buffer followed by its
+/// offset, lengths and extents to <c>long</c>, scalars to the parameter of the same
+/// name and, on Metal, sizes). Structures of the user program are checked by kind
+/// only, as the launcher does not declare their layout.
 /// </summary>
 /// <remarks>
 /// The CPU backend is not covered: its launcher calls the generated entry point
@@ -235,16 +242,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
                 nameof(GroupedLaunchKernels.GroupedStoreKernel)),
             EntryPointLaunch.Grouped(hasKernelIndex: false));
 
-        // On CUDA and ROCm the view keeps its name; on Metal and OpenCL it is
-        // flattened into fields named "p0_f{n}" after original parameter 0. View
-        // lowering may reorder parameters, so only membership is asserted.
-        Assert.Contains(
-            signature,
-            p => ExtractParamName(p).EndsWith("_data", StringComparison.Ordinal)
-                || p.Contains("_p0_f", StringComparison.Ordinal));
-        Assert.Contains(
-            signature,
-            p => ExtractParamName(p).EndsWith("_value", StringComparison.Ordinal));
+        AssertGroupedUserParameters(backend, signature, viewIndex: 0);
         AssertNoExtents(signature);
     }
 
@@ -265,6 +263,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             EntryPointLaunch.Grouped(hasKernelIndex: true));
 
         AssertNoIndexParameter(signature);
+        AssertGroupedUserParameters(backend, signature, viewIndex: 1);
         AssertNoExtents(signature);
     }
 
@@ -385,19 +384,24 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         {
             BackendType.Cuda or BackendType.ROCm => AssertFlatStructAlignment(
                 ExtractSignature(source, "__global__", entryPoint),
+                source,
                 wrapper),
             BackendType.OpenCL => AssertPerArgumentAlignment(
                 ExtractSignature(source, "__kernel", entryPoint),
                 wrapper,
                 @"CLAPI\.CurrentAPI\.SetKernelArgument\(" +
-                @"\s*clKernel\.KernelPtr,\s*(\d+),"),
+                @"\s*clKernel\.KernelPtr,\s*(?<slot>\d+),\s*(?<expr>[^;]+?)\)\);",
+                AssertOpenCLArgument),
             BackendType.Metal => AssertPerArgumentAlignment(
                 // Only [[buffer(n)]] parameters are launch arguments; the
                 // thread-position built-ins follow them.
                 [.. ExtractSignature(source, "kernel", entryPoint)
                     .Where(p => p.Contains("[[buffer(", StringComparison.Ordinal))],
                 wrapper,
-                @"MetalAPI\.Set(?:Bytes|Buffer)\([^;]*,\s*(\d+)\);"),
+                @"MetalAPI\.Set(?:Bytes|Buffer)\(encoder,\s*" +
+                @"(?<expr>[^;]*?),\s*(?<size>sizeof\([^)]*\)|_mtlOff_\d+),\s*" +
+                @"(?<slot>\d+)\);",
+                AssertMetalArgument),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
         };
         Assert.NotEmpty(signature);
@@ -407,10 +411,11 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// CUDA and ROCm marshal all arguments into one flat <c>KernelArgs</c> struct
     /// that the driver reads positionally, so the signature must declare exactly its
-    /// fields in the same order.
+    /// fields in the same order, by name and by the sizes of all their leaf fields.
     /// </summary>
     private static List<string> AssertFlatStructAlignment(
         List<string> signature,
+        string source,
         string wrapper)
     {
         var fields = ExtractKernelArgsFields(wrapper);
@@ -421,31 +426,214 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         // launch parameters have the same name on both sides.
         for (int i = 0; i < fields.Count; ++i)
         {
-            var field = fields[i];
+            var (fieldType, field) = fields[i];
             var name = ExtractParamName(signature[i]);
             if (field.StartsWith("param_", StringComparison.Ordinal))
                 Assert.EndsWith("_" + field["param_".Length..], name);
             else
                 Assert.Equal(field, name);
+
+            // The driver copies the argument bytes, so the leaf fields must have
+            // the same sizes on both sides.
+            var nativeType = ExtractParamType(signature[i]);
+            var expected = FlattenCSharpSizes(fieldType, wrapper);
+            if (expected is null)
+            {
+                // A structure of the user program: its layout is not part of the
+                // launcher, so only the kind of the parameter can be checked.
+                Assert.StartsWith("struct_", nativeType, StringComparison.Ordinal);
+                continue;
+            }
+            var actual = FlattenNativeSizes(nativeType, source);
+            Assert.True(
+                expected.SequenceEqual(actual),
+                $"Argument '{field}' marshals leaf field sizes " +
+                $"[{string.Join(", ", expected)}] but the kernel parameter " +
+                $"'{signature[i]}' declares [{string.Join(", ", actual)}].");
         }
         return signature;
     }
 
     /// <summary>
     /// OpenCL and Metal set arguments one at a time with explicit slot indices,
-    /// which must be exactly 0..N-1 for the N launch parameters of the signature.
+    /// which must be exactly 0..N-1 for the N launch parameters of the signature,
+    /// and each argument expression must fit the parameter in its slot.
     /// </summary>
     private static List<string> AssertPerArgumentAlignment(
         List<string> signature,
         string wrapper,
-        string setArgumentPattern)
+        string setArgumentPattern,
+        Action<List<string>, List<(int Slot, Match Match)>, int> assertArgument)
     {
-        var slots = Regex.Matches(wrapper, setArgumentPattern)
-            .Select(m => int.Parse(m.Groups[1].Value))
-            .Order()
+        var arguments = Regex.Matches(wrapper, setArgumentPattern)
+            .Select(m => (Slot: int.Parse(m.Groups["slot"].Value), Match: m))
+            .OrderBy(a => a.Slot)
             .ToList();
-        Assert.Equal(Enumerable.Range(0, signature.Count), slots);
+        Assert.Equal(
+            Enumerable.Range(0, signature.Count),
+            arguments.Select(a => a.Slot));
+        for (int i = 0; i < arguments.Count; ++i)
+            assertArgument(signature, arguments, i);
         return signature;
+    }
+
+    /// <summary>
+    /// Checks that an OpenCL argument expression fits its kernel parameter: the
+    /// buffer of a view goes to a pointer, followed by the offset of that very
+    /// buffer, lengths and extents go to <c>long</c>s and scalars go to the
+    /// parameter of the same name.
+    /// </summary>
+    private static void AssertOpenCLArgument(
+        List<string> signature,
+        List<(int Slot, Match Match)> arguments,
+        int slot)
+    {
+        var expression = arguments[slot].Match.Groups["expr"].Value.Trim();
+        var type = ExtractParamType(signature[slot]);
+        var name = ExtractParamName(signature[slot]);
+        var context = $"slot {slot}: '{expression}' -> '{signature[slot]}'";
+
+        string ExpressionAt(int index) =>
+            arguments[index].Match.Groups["expr"].Value.Trim();
+
+        var buffer = Regex.Match(expression, @"^_clMem_(\d+)$");
+        var offset = Regex.Match(expression, @"^_clOffset_(\d+)$");
+        if (buffer.Success)
+        {
+            Assert.True(type.Contains('*'), context);
+            Assert.Equal(slot, int.Parse(buffer.Groups[1].Value));
+            Assert.True(slot + 1 < arguments.Count, context);
+            Assert.Equal($"_clOffset_{slot}", ExpressionAt(slot + 1));
+        }
+        else if (offset.Success)
+        {
+            Assert.Equal("long", type);
+            // A pointer to a pointer-sized element is named "..._buffer"; the
+            // offset is named after the pointer without that suffix.
+            var pointerName = ExtractParamName(signature[slot - 1]);
+            if (pointerName.EndsWith("_buffer", StringComparison.Ordinal))
+                pointerName = pointerName[..^"_buffer".Length];
+            Assert.Equal(pointerName + "_offset", name);
+            Assert.Equal($"_clMem_{offset.Groups[1].Value}", ExpressionAt(slot - 1));
+        }
+        else if (Regex.IsMatch(expression, @"^(userExtent|\(long\)_dim[XYZ])$"))
+        {
+            Assert.Equal("long", type);
+            Assert.StartsWith("_ilgpuc_extent", name, StringComparison.Ordinal);
+            if (expression != "userExtent")
+            {
+                // Dimension k of the launch is passed as extent k
+                Assert.Equal(
+                    "XYZ"[int.Parse(name["_ilgpuc_extent".Length..])],
+                    expression[^1]);
+            }
+        }
+        else if (expression.EndsWith(".Length", StringComparison.Ordinal))
+        {
+            Assert.Equal("long", type);
+        }
+        else if (Regex.IsMatch(expression, @"^param_\w+$"))
+        {
+            Assert.False(type.Contains('*'), context);
+            Assert.EndsWith("_" + expression["param_".Length..], name);
+        }
+        else if (Regex.IsMatch(expression, @"^param_\w+\.Field\d+$"))
+        {
+            Assert.False(type.Contains('*'), context);
+        }
+        else
+        {
+            Assert.Fail($"Unexpected OpenCL argument expression, {context}");
+        }
+    }
+
+    /// <summary>
+    /// Checks that a Metal argument fits its kernel parameter: buffers go to
+    /// pointers, bytes go to by-reference parameters of the same size and scalars
+    /// go to the parameter of the same name.
+    /// </summary>
+    private static void AssertMetalArgument(
+        List<string> signature,
+        List<(int Slot, Match Match)> arguments,
+        int slot)
+    {
+        var match = arguments[slot].Match;
+        var expression = match.Groups["expr"].Value.Trim();
+        var size = match.Groups["size"].Value;
+        var type = ExtractParamType(signature[slot]);
+        var name = ExtractParamName(signature[slot]);
+        var context = $"slot {slot}: '{match.Value}' -> '{signature[slot]}'";
+
+        if (match.Value.StartsWith("MetalAPI.SetBuffer", StringComparison.Ordinal))
+        {
+            Assert.True(type.Contains('*'), context);
+            Assert.Matches(@"^_mtlBuf_\d+$", expression);
+            Assert.Equal(
+                expression["_mtlBuf_".Length..],
+                size["_mtlOff_".Length..]);
+            return;
+        }
+
+        Assert.True(type.StartsWith("constant", StringComparison.Ordinal), context);
+        Assert.True(type.EndsWith('&'), context);
+        var sizeType = size["sizeof(".Length..^1];
+        if (sizeType.StartsWith("Struct_", StringComparison.Ordinal))
+        {
+            Assert.Contains("struct_", type, StringComparison.Ordinal);
+        }
+        else
+        {
+            var native = NativeScalarSize(
+                type.Replace("constant", string.Empty).Replace("&", string.Empty));
+            Assert.Equal(CSharpScalarSize(sizeType), native);
+        }
+
+        if (Regex.IsMatch(expression, @"^param_\w+$"))
+            Assert.EndsWith("_" + expression["param_".Length..], name);
+        else
+            Assert.Matches(@"^(param_\w+\.Field\d+|viewImpl_\d+\.Length)$", expression);
+    }
+
+    /// <summary>
+    /// Checks the user parameters of an explicitly grouped kernel exactly: the
+    /// view at the given original parameter index keeps its place and the scalar
+    /// after it survives. CUDA and ROCm keep the view as one structure; OpenCL and
+    /// Metal flatten it into <c>p{index}_f{n}</c> fields (OpenCL with an additional
+    /// buffer offset) after the scalar.
+    /// </summary>
+    private static void AssertGroupedUserParameters(
+        BackendType backend,
+        List<string> signature,
+        int viewIndex)
+    {
+        var names = signature.Select(ExtractParamName).ToList();
+        List<string> expected = backend switch
+        {
+            BackendType.Cuda or BackendType.ROCm =>
+            [
+                $"param_{viewIndex}_data",
+                $"param_{viewIndex + 1}_value",
+            ],
+            BackendType.OpenCL =>
+            [
+                $"param_{viewIndex}_value",
+                $"param_{viewIndex + 1}_p{viewIndex}_f0",
+                $"param_{viewIndex + 1}_p{viewIndex}_f0_offset",
+                $"param_{viewIndex + 2}_p{viewIndex}_f1",
+                $"param_{viewIndex + 3}_p{viewIndex}_f2",
+                $"param_{viewIndex + 4}_p{viewIndex}_f3",
+            ],
+            BackendType.Metal =>
+            [
+                $"param_{viewIndex}_value",
+                $"param_{viewIndex + 1}_p{viewIndex}_f0",
+                $"param_{viewIndex + 2}_p{viewIndex}_f1",
+                $"param_{viewIndex + 3}_p{viewIndex}_f2",
+                $"param_{viewIndex + 4}_p{viewIndex}_f3",
+            ],
+            _ => throw new ArgumentOutOfRangeException(nameof(backend)),
+        };
+        Assert.Equal(expected, names);
     }
 
     /// <summary>
@@ -484,20 +672,107 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Returns the field names of the generated <c>KernelArgs</c> struct in
-    /// declaration order.
+    /// Returns the field types and names of the generated <c>KernelArgs</c> struct
+    /// in declaration order.
     /// </summary>
-    private static List<string> ExtractKernelArgsFields(string wrapper)
+    private static List<(string Type, string Name)> ExtractKernelArgsFields(
+        string wrapper) =>
+        ExtractCSharpStructFields(wrapper, "KernelArgs");
+
+    /// <summary>
+    /// Returns the public fields of a generated C# struct in declaration order.
+    /// </summary>
+    private static List<(string Type, string Name)> ExtractCSharpStructFields(
+        string wrapper,
+        string structName)
     {
-        int start = wrapper.IndexOf("struct KernelArgs", StringComparison.Ordinal);
-        Assert.True(start >= 0, "KernelArgs struct not found in the launcher.");
+        int start = Regex.Match(wrapper, $@"struct {structName}\b").Index;
+        Assert.True(start >= 0, $"Struct '{structName}' not found in the launcher.");
         int open = wrapper.IndexOf('{', start);
         int close = wrapper.IndexOf('}', open);
         return
         [
-            .. Regex.Matches(wrapper[(open + 1)..close], @"public\s+\S+\s+(\w+);")
-                .Select(m => m.Groups[1].Value)
+            .. Regex.Matches(wrapper[(open + 1)..close], @"public\s+(\S+)\s+(\w+);")
+                .Select(m => (m.Groups[1].Value, m.Groups[2].Value))
         ];
+    }
+
+    /// <summary>
+    /// Returns the sizes of all leaf fields of a marshaled C# argument type, or
+    /// null for a structure of the user program, whose layout the launcher does not
+    /// declare.
+    /// </summary>
+    private static List<int>? FlattenCSharpSizes(string type, string wrapper)
+    {
+        if (type.StartsWith("Struct_", StringComparison.Ordinal))
+            return null;
+        if (type.StartsWith("ViewImplementation<", StringComparison.Ordinal))
+            return [8, 8];
+        if (type.StartsWith("Marshaled_", StringComparison.Ordinal))
+        {
+            return
+            [
+                .. ExtractCSharpStructFields(wrapper, type)
+                    .SelectMany(f => FlattenCSharpSizes(f.Type, wrapper)!)
+            ];
+        }
+        return [CSharpScalarSize(type)];
+    }
+
+    /// <summary>
+    /// Returns the sizes of all leaf fields of a native kernel parameter type.
+    /// </summary>
+    private static List<int> FlattenNativeSizes(string type, string source)
+    {
+        if (!type.StartsWith("struct_", StringComparison.Ordinal))
+            return [NativeScalarSize(type)];
+
+        int start = Regex.Match(source, $@"struct {type}\s*\{{").Index;
+        Assert.True(start >= 0, $"Struct '{type}' not found in the kernel source.");
+        int open = source.IndexOf('{', start);
+        int close = source.IndexOf('}', open);
+        return
+        [
+            .. source[(open + 1)..close]
+                .Split(';', StringSplitOptions.RemoveEmptyEntries |
+                    StringSplitOptions.TrimEntries)
+                .Select(field => field[..field.LastIndexOf(' ')])
+                .SelectMany(fieldType => FlattenNativeSizes(fieldType, source))
+        ];
+    }
+
+    /// <summary>
+    /// Returns the size of a primitive C# type.
+    /// </summary>
+    private static int CSharpScalarSize(string type) => type switch
+    {
+        "byte" or "sbyte" or "bool" => 1,
+        "short" or "ushort" or "Half" => 2,
+        "int" or "uint" or "float" => 4,
+        "long" or "ulong" or "double" => 8,
+        _ => throw new NotSupportedException($"Unknown C# argument type '{type}'."),
+    };
+
+    /// <summary>
+    /// Returns the size of a primitive or pointer type of the generated native
+    /// source, ignoring address space qualifiers.
+    /// </summary>
+    private static int NativeScalarSize(string type)
+    {
+        type = type.Trim();
+        if (type.Contains('*'))
+            return 8;
+        foreach (var qualifier in new[] { "global ", "device ", "const ", "constant " })
+            type = type.Replace(qualifier, string.Empty);
+        return type.Trim() switch
+        {
+            "char" or "signed char" or "unsigned char" or "uchar" or "bool" => 1,
+            "short" or "unsigned short" or "ushort" or "half" or "__half" => 2,
+            "int" or "unsigned int" or "uint" or "float" => 4,
+            "long" or "long long" or "unsigned long long" or "ulong" or "double" => 8,
+            var other => throw new NotSupportedException(
+                $"Unknown native argument type '{other}'."),
+        };
     }
 
     /// <summary>
@@ -542,6 +817,23 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         entry = entry.Trim();
         if (entry.Length > 0)
             entries.Add(entry);
+    }
+
+    /// <summary>
+    /// Returns the declared type of a C-style parameter declaration, ignoring
+    /// trailing Metal attributes such as <c>[[buffer(0)]]</c>, the name and the
+    /// by-reference marker of Metal.
+    /// </summary>
+    private static string ExtractParamType(string declaration)
+    {
+        int attributeStart = declaration.IndexOf("[[", StringComparison.Ordinal);
+        if (attributeStart >= 0)
+            declaration = declaration[..attributeStart];
+        declaration = declaration.TrimEnd();
+        var name = ExtractParamName(declaration);
+        var type = declaration[..^name.Length].Trim();
+        // Metal passes scalars by constant reference: keep the marker on the type
+        return type;
     }
 
     /// <summary>

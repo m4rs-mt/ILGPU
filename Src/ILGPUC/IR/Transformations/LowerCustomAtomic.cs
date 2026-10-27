@@ -191,10 +191,11 @@ sealed class LowerAtomicSites(
     {
         if (site is CustomAtomic customAtomic)
         {
-            // Call the user's binary operation via the MethodCall.Builder API.
+            // Call the user's binary operation via the MethodCall.Builder API. The
+            // operation must resolve to its method of the new generation: failing
+            // here is better than silently calling the method of the old one.
             var operationMethod =
-                loopBuilder.Rewrite(customAtomic.Operation) as Method
-                ?? customAtomic.Operation.AsNotNullCast<Method>();
+                loopBuilder.RewriteAs<Method>(customAtomic.Operation);
             var callBuilder = loopBuilder.CreateCall(location, operationMethod);
             callBuilder.Add(current);
             callBuilder.Add(value);
