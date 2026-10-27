@@ -148,8 +148,37 @@ internal static class XMatrix3x2
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Matrix3x2 CreateRotation(float radians)
     {
-        float c = XMath.Cos(radians);
-        float s = XMath.Sin(radians);
+        // Like the BCL, reduce the angle to [-pi, pi] and use the exact values
+        // within 0.001 degrees of a multiple of a quarter turn
+        const float Pi = System.MathF.PI;
+        radians = XMath.IEEERemainder(radians, Pi * 2f);
+        const float Epsilon = 0.001f * Pi / 180f;
+        float c, s;
+        if (radians > -Epsilon && radians < Epsilon)
+        {
+            c = 1f;
+            s = 0f;
+        }
+        else if (radians > Pi / 2f - Epsilon && radians < Pi / 2f + Epsilon)
+        {
+            c = 0f;
+            s = 1f;
+        }
+        else if (radians < -Pi + Epsilon || radians > Pi - Epsilon)
+        {
+            c = -1f;
+            s = 0f;
+        }
+        else if (radians > -Pi / 2f - Epsilon && radians < -Pi / 2f + Epsilon)
+        {
+            c = 0f;
+            s = -1f;
+        }
+        else
+        {
+            c = XMath.Cos(radians);
+            s = XMath.Sin(radians);
+        }
         Matrix3x2 m = default;
         m.M11 = c;  m.M12 = s;
         m.M21 = -s; m.M22 = c;
@@ -164,12 +193,12 @@ internal static class XMatrix3x2
     internal static Matrix3x2 Lerp(Matrix3x2 a, Matrix3x2 b, float t)
     {
         Matrix3x2 m = default;
-        m.M11 = a.M11 + (b.M11 - a.M11) * t;
-        m.M12 = a.M12 + (b.M12 - a.M12) * t;
-        m.M21 = a.M21 + (b.M21 - a.M21) * t;
-        m.M22 = a.M22 + (b.M22 - a.M22) * t;
-        m.M31 = a.M31 + (b.M31 - a.M31) * t;
-        m.M32 = a.M32 + (b.M32 - a.M32) * t;
+        m.M11 = XScalar.Lerp(a.M11, b.M11, t);
+        m.M12 = XScalar.Lerp(a.M12, b.M12, t);
+        m.M21 = XScalar.Lerp(a.M21, b.M21, t);
+        m.M22 = XScalar.Lerp(a.M22, b.M22, t);
+        m.M31 = XScalar.Lerp(a.M31, b.M31, t);
+        m.M32 = XScalar.Lerp(a.M32, b.M32, t);
         return m;
     }
 

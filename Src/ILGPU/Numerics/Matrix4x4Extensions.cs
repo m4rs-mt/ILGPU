@@ -66,8 +66,8 @@ public static class Matrix4x4Extensions
     /// Hard upper bound on iteration count. Defaults to <c>16</c>.
     /// </param>
     /// <returns>
-    /// <c>false</c> when the upper-left 3×3 is degenerate (zero or NaN
-    /// determinant at any iteration step); otherwise <c>true</c>.
+    /// <c>false</c> when the upper-left 3×3 is degenerate (|det| &lt; 1e-30 or a
+    /// NaN determinant at any iteration step); otherwise <c>true</c>.
     /// </returns>
     public static bool TryDecomposeIterative(
         this Matrix4x4 matrix,
@@ -153,9 +153,10 @@ public static class Matrix4x4Extensions
         float sZ = matrix.M31 * a.M31 + matrix.M32 * a.M32 + matrix.M33 * a.M33;
 
         // Sign-disambiguate via det(R): if R encodes a reflection rather
-        // than a proper rotation, fold one axis flip into scale.X (matching
-        // the BCL Decompose convention) and flip row 1 of R. Row-flip (not
-        // column-flip) preserves the row-vector A = D * R relationship.
+        // than a proper rotation, fold one axis flip into scale.X and flip row
+        // 1 of R. Unlike Matrix4x4.Decompose, which flips the axis of the
+        // largest scale, this always flips X. Row-flip (not column-flip)
+        // preserves the row-vector A = D * R relationship.
         float detR =
             a.M11 * (a.M22 * a.M33 - a.M23 * a.M32) -
             a.M12 * (a.M21 * a.M33 - a.M23 * a.M31) +

@@ -399,14 +399,22 @@ internal static class XMatrix4x4
     internal static Matrix4x4 Lerp(Matrix4x4 a, Matrix4x4 b, float t)
     {
         Matrix4x4 m = default;
-        m.M11 = a.M11 + (b.M11 - a.M11) * t; m.M12 = a.M12 + (b.M12 - a.M12) * t;
-        m.M13 = a.M13 + (b.M13 - a.M13) * t; m.M14 = a.M14 + (b.M14 - a.M14) * t;
-        m.M21 = a.M21 + (b.M21 - a.M21) * t; m.M22 = a.M22 + (b.M22 - a.M22) * t;
-        m.M23 = a.M23 + (b.M23 - a.M23) * t; m.M24 = a.M24 + (b.M24 - a.M24) * t;
-        m.M31 = a.M31 + (b.M31 - a.M31) * t; m.M32 = a.M32 + (b.M32 - a.M32) * t;
-        m.M33 = a.M33 + (b.M33 - a.M33) * t; m.M34 = a.M34 + (b.M34 - a.M34) * t;
-        m.M41 = a.M41 + (b.M41 - a.M41) * t; m.M42 = a.M42 + (b.M42 - a.M42) * t;
-        m.M43 = a.M43 + (b.M43 - a.M43) * t; m.M44 = a.M44 + (b.M44 - a.M44) * t;
+        m.M11 = XScalar.Lerp(a.M11, b.M11, t);
+        m.M12 = XScalar.Lerp(a.M12, b.M12, t);
+        m.M13 = XScalar.Lerp(a.M13, b.M13, t);
+        m.M14 = XScalar.Lerp(a.M14, b.M14, t);
+        m.M21 = XScalar.Lerp(a.M21, b.M21, t);
+        m.M22 = XScalar.Lerp(a.M22, b.M22, t);
+        m.M23 = XScalar.Lerp(a.M23, b.M23, t);
+        m.M24 = XScalar.Lerp(a.M24, b.M24, t);
+        m.M31 = XScalar.Lerp(a.M31, b.M31, t);
+        m.M32 = XScalar.Lerp(a.M32, b.M32, t);
+        m.M33 = XScalar.Lerp(a.M33, b.M33, t);
+        m.M34 = XScalar.Lerp(a.M34, b.M34, t);
+        m.M41 = XScalar.Lerp(a.M41, b.M41, t);
+        m.M42 = XScalar.Lerp(a.M42, b.M42, t);
+        m.M43 = XScalar.Lerp(a.M43, b.M43, t);
+        m.M44 = XScalar.Lerp(a.M44, b.M44, t);
         return m;
     }
 

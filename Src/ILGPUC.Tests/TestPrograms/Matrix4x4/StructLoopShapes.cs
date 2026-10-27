@@ -12,7 +12,8 @@
 
 // disable: max_line_length
 // Test program: StructLoopShapes
-// Kernels in the shapes that the matrix and quaternion helpers of the library avoid:
+// Kernels in the shapes that the matrix and quaternion helpers of the library avoided
+// before their workarounds were removed; the test pins that the compiler handles them:
 // structures that are carried through loops and assigned field by field, structures
 // that are assigned partially on different flow paths, a loop with several exits and
 // the Higham polar iteration of Matrix4x4Extensions.TryDecomposeIterative written with

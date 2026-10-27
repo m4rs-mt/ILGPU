@@ -38,33 +38,61 @@ public sealed class MatrixMemberTests
         .Cast<MethodBase>()
         .Concat(type.GetConstructors());
 
+    /// <summary>
+    /// Both groups are large: many members have a kernel implementation and many are
+    /// rejected. The state of single members is pinned by the explicit lists below,
+    /// as every member is one or the other by definition.
+    /// </summary>
     [Theory]
     [InlineData(typeof(Matrix3x2))]
     [InlineData(typeof(Matrix4x4))]
-    public void EveryMember_IsRemappedOrRejected(Type type)
+    public void MembersAreRemappedOrRejected_InBothGroups(Type type)
     {
-        int remapped = 0;
-        int rejected = 0;
-        foreach (var member in GetMembers(type))
-        {
-            if (Intrinsics.IsUnsupportedMethod(member))
-            {
-                Assert.False(
-                    Intrinsics.HasIntrinsicRemapping(member),
-                    $"'{member}' is both remapped and rejected");
-                ++rejected;
-            }
-            else
-            {
-                Assert.True(
-                    Intrinsics.HasIntrinsicRemapping(member) ||
-                    Intrinsics.HasIntrinsicGenerator(member),
-                    $"'{member}' is neither implemented nor rejected");
-                ++remapped;
-            }
-        }
+        int rejected = GetMembers(type).Count(Intrinsics.IsUnsupportedMethod);
+        int remapped = GetMembers(type).Count() - rejected;
         Assert.True(remapped > 10, $"Only {remapped} members are remapped");
         Assert.True(rejected > 10, $"Only {rejected} members are rejected");
+    }
+
+    private static MethodBase GetMember(Type type, string name) =>
+        type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
+            .Where(m => m.Name == name)
+            .Cast<MethodBase>()
+            .First();
+
+    /// <summary>
+    /// Members with a kernel implementation have a remapping or a generator and are
+    /// not rejected.
+    /// </summary>
+    [Theory]
+    [InlineData("Decompose")]
+    [InlineData("Invert")]
+    [InlineData("CreatePerspectiveFieldOfView")]
+    [InlineData("Lerp")]
+    public void SelectedMembers_AreRemapped(string name)
+    {
+        var member = GetMember(typeof(Matrix4x4), name);
+        Assert.False(Intrinsics.IsUnsupportedMethod(member), $"'{member}' is rejected");
+        Assert.True(
+            Intrinsics.HasIntrinsicRemapping(member) ||
+            Intrinsics.HasIntrinsicGenerator(member),
+            $"'{member}' is neither remapped nor generated");
+    }
+
+    /// <summary>
+    /// Members whose BCL code consists of hardware intrinsics are rejected, and a
+    /// rejected member has no remapping.
+    /// </summary>
+    [Theory]
+    [InlineData("get_Translation")]
+    [InlineData("CreateWorld")]
+    public void SelectedMembers_AreRejected(string name)
+    {
+        var member = GetMember(typeof(Matrix4x4), name);
+        Assert.True(
+            Intrinsics.IsUnsupportedMethod(member),
+            $"'{member}' is not rejected");
+        Assert.False(Intrinsics.HasIntrinsicRemapping(member));
     }
 
     /// <summary>

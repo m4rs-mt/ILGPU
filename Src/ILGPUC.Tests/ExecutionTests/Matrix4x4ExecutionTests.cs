@@ -88,10 +88,9 @@ public abstract class Matrix4x4ExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Structures that are carried through loops or assigned partially on different
-    /// flow paths and loops with several exits compute the results of the host. The
-    /// library helpers avoid these shapes (see the remarks of
-    /// <c>Matrix4x4Extensions.TryDecomposeIterative</c>); the test pins them so that
-    /// a regression of the compiler is found and the workarounds can be removed.
+    /// flow paths and loops with several exits compute the results of the host. These
+    /// are the shapes that the library avoided before its workarounds were removed;
+    /// the test pins that the compiler handles them, so that a regression is found.
     /// </summary>
     [SkippableFact]
     public async Task StructLoopShapes_MatchHost()
@@ -126,5 +125,19 @@ public abstract class Matrix4x4ExecutionTests : ExecutionTestBase
                 "Kernels.PlaneKernel",
             ],
             ["OK Matrix4x4", "OK Quaternion", "OK Matrix3x2", "OK Plane"]);
+    }
+
+    /// <summary>
+    /// Matrix4x4.Lerp and Matrix3x2.Lerp are exact at t = 0 and t = 1 for operands of
+    /// very different magnitudes, and Matrix3x2.CreateRotation snaps to the exact
+    /// values at multiples of a quarter turn, bit by bit like the BCL on the host.
+    /// </summary>
+    [SkippableFact]
+    public async Task MatrixExactHostParity_MatchesBclBitwise()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Matrix4x4/MatrixExactHostParity.cs",
+            ["Kernels.LerpKernel", "Kernels.RotationKernel"],
+            ["OK Lerp", "OK Rotation"]);
     }
 }
