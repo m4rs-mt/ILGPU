@@ -285,4 +285,59 @@ public sealed class StructuredControlFlowSourceTests
         Assert.Equal(1, Count(source, StorageDeclaration));
         Assert.True(declaration.Index < stateMachine.Index);
     }
+
+    /// <summary>
+    /// The exact shape of a counted loop: the counter and the sum are initialized
+    /// before the loop, the header recomputes the bound from the index in every
+    /// test, the body loads, increments and accumulates, and the result is stored
+    /// after the loop.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void CountedLoop_HasTheExactWhileShape(BackendType backend)
+    {
+        var source = Generate(nameof(CountedLoopKernel), backend);
+        Assert.Matches(
+            @"(?<i>tmp_\d+) = 0;\s*(?<sum>tmp_\d+) = 0;\s*" +
+            @"while \(\k<i> < param_0_index % 7\)\s*\{\s*" +
+            @"(?<element>tmp_\d+) = \*\(\S+ \+ \k<i>\);\s*" +
+            @"\k<i> = \k<i> \+ 1;\s*" +
+            @"\k<sum> = \k<sum> \+ \k<element>;\s*\}\s*" +
+            @"\*\(\S+ \+ param_0_index\) = \k<sum>;",
+            source);
+    }
+
+    /// <summary>
+    /// The exact shape of a do-while loop: the body computes the next values into
+    /// temporaries, and the loop condition tests the quotient, then assigns the
+    /// loop-carried values and continues (the comma form), so that no jump
+    /// variable and no endless loop is needed. The result is stored after the
+    /// loop.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void DoWhileLoop_HasTheExactDoWhileShape(BackendType backend)
+    {
+        var source = Generate(nameof(DoWhileKernel), backend);
+
+        // The IL of a Debug build of the tests compares the quotient with zero
+        // as an unsigned integer (cgt.un), the IL of a Release build branches
+        // on the quotient itself
+        Assert.Matches(
+            @"\bdo\s*\{\s*" +
+            @"(?<next>tmp_\d+) = (?<sum>tmp_\d+) \+ (?<value>tmp_\d+) % 10;\s*" +
+            @"(?<quotient>tmp_\d+) = \k<value> / 10;\s*\}\s*" +
+            @"while \(\((?:\k<quotient> != 0|" +
+            @"\((?:unsigned int|uint)\)\k<quotient> > \((?:unsigned int|uint)\)0)\) && " +
+            @"\(\k<sum> = \k<next>, \k<value> = \k<quotient>, true\)\);\s*" +
+            @"\*\(\S+ \+ param_0_index\) = \k<next>;",
+            source);
+        Assert.Equal(1, Count(source, @"\bdo\s*\{"));
+    }
 }
