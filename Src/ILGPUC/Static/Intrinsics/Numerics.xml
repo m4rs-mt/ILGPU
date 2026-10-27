@@ -62,6 +62,10 @@
 
     <Type Name="System.Numerics.Matrix4x4">
         <Remapping>
+            <Remap Name=".ctor" Target="ILGPU.Numerics.XMatrix4x4.Construct">
+                <Specialization SourceType="System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single"
+                                TargetType="System.Numerics.Matrix4x4*,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single" />
+            </Remap>
             <Remap Name="Identity" Kind="Property" Target="ILGPU.Numerics.XMatrix4x4.Identity" />
 
             <Remap Name="op_Equality"      Target="ILGPU.Numerics.XMatrix4x4.op_Equality"      ReflectParamType="2" />

@@ -51,4 +51,80 @@ public abstract class Matrix4x4ExecutionTests : ExecutionTestBase
                 "10.00", "20.00", "30.00",
             ]);
     }
+
+    /// <summary>
+    /// Decompose, Invert, CreatePerspectiveFieldOfView and Plane.Transform of the
+    /// device return the results of the BCL, including the returned flag, the
+    /// identity rotation of non-rotation bases, the NaN result of singular matrices
+    /// and the projection of an infinite far plane.
+    /// </summary>
+    [SkippableFact]
+    public async Task Matrix4x4HostParity_MatchesBcl()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Matrix4x4/Matrix4x4HostParity.cs",
+            [
+                "Kernels.DecomposeKernel",
+                "Kernels.InvertKernel",
+                "Kernels.PerspectiveKernel",
+                "Kernels.PlaneTransformKernel",
+            ],
+            ["OK Decompose", "OK Invert", "OK Perspective", "OK PlaneTransform"]);
+    }
+
+    /// <summary>
+    /// TryDecomposeIterative decomposes rotations in every Shepperd branch,
+    /// reflections, sheared and drifted matrices, singular and NaN matrices and matrices
+    /// whose iteration budget is exhausted like on the host.
+    /// </summary>
+    [SkippableFact]
+    public async Task Matrix4x4DecomposeIterative_Cases_MatchHost()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Matrix4x4/Matrix4x4DecomposeIterativeCases.cs",
+            ["Kernels.DecomposeIterativeKernel"],
+            ["OK Parity", "OK Reconstruction", "OK Rotation", "OK Singular", "OK NaN"]);
+    }
+
+    /// <summary>
+    /// Structures that are carried through loops or assigned partially on different
+    /// flow paths and loops with several exits compute the results of the host. The
+    /// library helpers avoid these shapes (see the remarks of
+    /// <c>Matrix4x4Extensions.TryDecomposeIterative</c>); the test pins them so that
+    /// a regression of the compiler is found and the workarounds can be removed.
+    /// </summary>
+    [SkippableFact]
+    public async Task StructLoopShapes_MatchHost()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Matrix4x4/StructLoopShapes.cs",
+            ["Kernels.StructLoopShapesKernel"],
+            [
+                "OK LoopCarriedStruct",
+                "OK LoopCarriedMatrix",
+                "OK PartialStructOnFlowPaths",
+                "OK MultiExitLoop",
+                "OK PartialStructInLoop",
+                "OK PolarIteration",
+            ]);
+    }
+
+    /// <summary>
+    /// The remaining Matrix4x4, Quaternion, Matrix3x2 and Plane entry points that
+    /// kernels use return the values of the BCL on the host, including the inversion
+    /// of regular, singular and tiny Matrix3x2 values.
+    /// </summary>
+    [SkippableFact]
+    public async Task RemapHostParity_MatchesBcl()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Matrix4x4/RemapHostParity.cs",
+            [
+                "Kernels.Matrix4x4Kernel",
+                "Kernels.QuaternionKernel",
+                "Kernels.Matrix3x2Kernel",
+                "Kernels.PlaneKernel",
+            ],
+            ["OK Matrix4x4", "OK Quaternion", "OK Matrix3x2", "OK Plane"]);
+    }
 }

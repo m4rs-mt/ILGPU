@@ -117,9 +117,9 @@ internal static class XPlane
 
     /// <summary>
     /// Transforms a plane by a matrix using the inverse-transpose of
-    /// the matrix applied to the (Normal, D) 4-vector. Matrix must be
-    /// invertible; otherwise behaviour is undefined (returns the
-    /// formula's result with the singular inverse).
+    /// the matrix applied to the (Normal, D) 4-vector. As in the BCL, a
+    /// singular matrix yields a plane with NaN components, since its
+    /// inverse is filled with NaN.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Plane Transform(Plane plane, Matrix4x4 matrix)

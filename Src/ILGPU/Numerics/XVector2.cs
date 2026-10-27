@@ -157,8 +157,8 @@ internal static class XVector2
     internal static Vector2 Min(Vector2 a, Vector2 b)
     {
         Vector2 r = default;
-        r.X = a.X < b.X ? a.X : b.X;
-        r.Y = a.Y < b.Y ? a.Y : b.Y;
+        r.X = XScalar.Min(a.X, b.X);
+        r.Y = XScalar.Min(a.Y, b.Y);
         return r;
     }
 
@@ -166,8 +166,8 @@ internal static class XVector2
     internal static Vector2 Max(Vector2 a, Vector2 b)
     {
         Vector2 r = default;
-        r.X = a.X > b.X ? a.X : b.X;
-        r.Y = a.Y > b.Y ? a.Y : b.Y;
+        r.X = XScalar.Max(a.X, b.X);
+        r.Y = XScalar.Max(a.Y, b.Y);
         return r;
     }
 
@@ -179,8 +179,8 @@ internal static class XVector2
     internal static Vector2 Lerp(Vector2 a, Vector2 b, float t)
     {
         Vector2 r = default;
-        r.X = a.X + (b.X - a.X) * t;
-        r.Y = a.Y + (b.Y - a.Y) * t;
+        r.X = XScalar.Lerp(a.X, b.X, t);
+        r.Y = XScalar.Lerp(a.Y, b.Y, t);
         return r;
     }
 

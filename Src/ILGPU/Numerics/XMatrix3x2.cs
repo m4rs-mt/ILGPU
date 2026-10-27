@@ -177,9 +177,16 @@ internal static class XMatrix3x2
     internal static bool Invert(Matrix3x2 a, out Matrix3x2 result)
     {
         float det = a.M11 * a.M22 - a.M21 * a.M12;
-        if (XMath.Abs(det) < 1e-30f)
+        // The BCL tests |det| < float.Epsilon, the smallest positive subnormal,
+        // which holds for a zero determinant only. Comparing with zero keeps the
+        // test independent of devices that flush subnormal constants to zero.
+        if (det == 0f)
         {
+            // The BCL fills the result with NaN for a singular matrix
             result = default;
+            result.M11 = float.NaN; result.M12 = float.NaN;
+            result.M21 = float.NaN; result.M22 = float.NaN;
+            result.M31 = float.NaN; result.M32 = float.NaN;
             return false;
         }
         float invDet = 1f / det;

@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -327,14 +328,22 @@ static unsafe partial class Intrinsics
     /// Returns true if <paramref name="method"/> is a member of <see cref="Half"/>
     /// that has no kernel implementation: neither a remapping nor a code generator,
     /// or a conversion from or to <see cref="decimal"/>, <see cref="Int128"/> or
-    /// <see cref="UInt128"/>, which kernels do not support. The BCL implementations
-    /// of these members are not compiled, as they may produce wrong results in
-    /// kernels; a call that remains after optimization is a compile error.
+    /// <see cref="UInt128"/>, which kernels do not support; or a member of the
+    /// matrix types <see cref="Matrix3x2"/> and <see cref="Matrix4x4"/> without a
+    /// remapping, whose BCL implementations consist of hardware intrinsics. The BCL
+    /// implementations of these members are not compiled, as they may produce wrong
+    /// results in kernels or fail inside of the intrinsics; a call that remains after
+    /// optimization is a compile error.
     /// </summary>
     /// <param name="method">The method to test.</param>
     /// <returns>True, if calls to the method are not supported in kernels.</returns>
     internal static bool IsUnsupportedMethod(MethodBase method)
     {
+        if (method.DeclaringType == typeof(Matrix3x2) ||
+            method.DeclaringType == typeof(Matrix4x4))
+        {
+            return !HasIntrinsicRemapping(method) && !HasIntrinsicGenerator(method);
+        }
         if (method.DeclaringType != typeof(Half) || HasIntrinsicRemapping(method))
             return false;
         if (!HasIntrinsicGenerator(method))

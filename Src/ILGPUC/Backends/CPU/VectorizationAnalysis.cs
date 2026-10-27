@@ -31,12 +31,23 @@ namespace ILGPUC.Backends.CPU;
 /// </remarks>
 sealed class VectorizationAnalysis
 {
+    /// <summary>
+    /// The deepest nesting of phi visits that is tracked individually by the
+    /// results that depend on a phi that is being visited.
+    /// </summary>
+    private const int MaxGuardDepth = 63;
+
     private readonly Method _method;
     private readonly bool _vectorizeFirstParam;
     private readonly System.Func<Method, VectorizationAnalysis?>? _callerAnalyses;
     private readonly HashSet<Value> _scalarValues = [];
-    private readonly HashSet<Value> _phiVisiting = [];
+    private readonly Dictionary<PhiValue, int> _phiVisiting = [];
     private readonly HashSet<(PhiValue, Value)> _equivalentPhis = [];
+    private readonly Dictionary<Value, bool> _scalarResults = [];
+    private readonly Dictionary<Value, (bool IsScalar, ulong Guards)> _provisional = [];
+    private readonly List<Value>?[] _provisionalOwners =
+        new List<Value>?[MaxGuardDepth + 1];
+    private ulong _guards;
     private Dominators<Forwards>? _dominators;
     private Dominators<Backwards>? _postDominators;
     private Loops<ReversePostOrder<BasicBlock>, Forwards>? _loops;
@@ -75,6 +86,45 @@ sealed class VectorizationAnalysis
         if (_scalarValues.Contains(value) || IsIntrinsicallyScalar(value))
             return true;
 
+        // Values of the expression DAG are shared by several users, so that
+        // walking all paths to a value takes time exponential in the depth of
+        // the DAG: remember the results. The result of a value is final if it
+        // does not depend on a phi that is being visited, i.e. if no walk of its
+        // operands ended at the cycle guard of a phi. Otherwise the result is
+        // only valid as long as all these phis are being visited (see
+        // AreAllPhiArgsScalar), as it assumes their results.
+        if (_scalarResults.TryGetValue(value, out var result))
+            return result;
+        if (_provisional.TryGetValue(value, out var provisional))
+        {
+            _guards |= provisional.Guards;
+            return provisional.IsScalar;
+        }
+
+        ulong outerGuards = _guards;
+        _guards = 0;
+        result = ComputeIsScalar(value);
+        ulong guards = _guards;
+        _guards |= outerGuards;
+        if (guards == 0)
+        {
+            _scalarResults[value] = result;
+        }
+        else if ((guards >> MaxGuardDepth) == 0)
+        {
+            // The innermost phi that the result depends on ends its visit first
+            int owner = 63 - System.Numerics.BitOperations.LeadingZeroCount(guards);
+            _provisional[value] = (result, guards);
+            (_provisionalOwners[owner] ??= []).Add(value);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Computes whether the value is scalar, see <see cref="IsScalar(Value)"/>.
+    /// </summary>
+    private bool ComputeIsScalar(Value value)
+    {
         // Propagate scalarity through operations whose outputs are scalar
         // when all their inputs are scalar
         return value switch
@@ -157,9 +207,14 @@ sealed class VectorizationAnalysis
         // optimistically assume scalar — a struct phi that only
         // self-references through field extract/reconstruct IS scalar
         // if its initial value is scalar.
-        if (!_phiVisiting.Add(phi))
+        if (_phiVisiting.TryGetValue(phi, out int guardDepth))
+        {
+            _guards |= 1UL << System.Math.Min(guardDepth, MaxGuardDepth);
             return phi.Type is StructureType;
+        }
 
+        int depth = _phiVisiting.Count;
+        _phiVisiting.Add(phi, depth);
         try
         {
             for (int i = 0; i < phi.NumArguments; i++)
@@ -175,6 +230,29 @@ sealed class VectorizationAnalysis
         finally
         {
             _phiVisiting.Remove(phi);
+            ReleaseGuards(depth);
+        }
+    }
+
+    /// <summary>
+    /// Ends the dependencies on the phi that is visited at the given depth: the
+    /// results that assumed its result are dropped and the walk that visited the
+    /// phi no longer depends on it. Visits deeper than <see cref="MaxGuardDepth"/>
+    /// share the last guard, which is released when the visit at this depth ends.
+    /// </summary>
+    private void ReleaseGuards(int depth)
+    {
+        if (depth > MaxGuardDepth)
+            return;
+        _guards &= ~(1UL << depth);
+        for (int i = depth; i <= MaxGuardDepth; i++)
+        {
+            var owned = _provisionalOwners[i];
+            if (owned is null)
+                continue;
+            foreach (var value in owned)
+                _provisional.Remove(value);
+            owned.Clear();
         }
     }
 
@@ -434,6 +512,9 @@ sealed class VectorizationAnalysis
             ? null
             : FindVectorizedParamsFromCallSites();
 
+        // The results of the walks above assume that no parameter is scalar yet
+        ClearResults();
+
         foreach (var param in _method.Parameters)
         {
             if (_vectorizeFirstParam && param.Index == 0)
@@ -454,6 +535,20 @@ sealed class VectorizationAnalysis
             foreach (var value in block.Values)
                 AnalyzeValue(value);
         }
+        ClearResults();
+    }
+
+    /// <summary>
+    /// Forgets all remembered results of <see cref="IsScalar(Value)"/>, which
+    /// depend on the values that are known to be scalar.
+    /// </summary>
+    private void ClearResults()
+    {
+        _scalarResults.Clear();
+        _provisional.Clear();
+        foreach (var owned in _provisionalOwners)
+            owned?.Clear();
+        _guards = 0;
     }
 
     /// <summary>

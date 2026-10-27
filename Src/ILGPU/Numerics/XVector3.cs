@@ -240,9 +240,9 @@ internal static class XVector3
     internal static Vector3 Min(Vector3 a, Vector3 b)
     {
         Vector3 r = default;
-        r.X = a.X < b.X ? a.X : b.X;
-        r.Y = a.Y < b.Y ? a.Y : b.Y;
-        r.Z = a.Z < b.Z ? a.Z : b.Z;
+        r.X = XScalar.Min(a.X, b.X);
+        r.Y = XScalar.Min(a.Y, b.Y);
+        r.Z = XScalar.Min(a.Z, b.Z);
         return r;
     }
 
@@ -250,9 +250,9 @@ internal static class XVector3
     internal static Vector3 Max(Vector3 a, Vector3 b)
     {
         Vector3 r = default;
-        r.X = a.X > b.X ? a.X : b.X;
-        r.Y = a.Y > b.Y ? a.Y : b.Y;
-        r.Z = a.Z > b.Z ? a.Z : b.Z;
+        r.X = XScalar.Max(a.X, b.X);
+        r.Y = XScalar.Max(a.Y, b.Y);
+        r.Z = XScalar.Max(a.Z, b.Z);
         return r;
     }
 
@@ -264,9 +264,9 @@ internal static class XVector3
     internal static Vector3 Lerp(Vector3 a, Vector3 b, float t)
     {
         Vector3 r = default;
-        r.X = a.X + (b.X - a.X) * t;
-        r.Y = a.Y + (b.Y - a.Y) * t;
-        r.Z = a.Z + (b.Z - a.Z) * t;
+        r.X = XScalar.Lerp(a.X, b.X, t);
+        r.Y = XScalar.Lerp(a.Y, b.Y, t);
+        r.Z = XScalar.Lerp(a.Z, b.Z, t);
         return r;
     }
 
