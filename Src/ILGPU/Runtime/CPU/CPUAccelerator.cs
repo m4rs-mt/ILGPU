@@ -81,8 +81,9 @@ public sealed class CPUAccelerator : Accelerator
     /// <exception cref="CapabilityNotSupportedException">
     /// Thrown if the SIMD width the kernel was compiled for (the
     /// <c>--simd-width</c> option of the ILGPU compiler) differs from the vector
-    /// width of this accelerator's device. This is the exception of the capability
-    /// checks of the devices: the kernel is not compatible with the device.
+    /// width of this accelerator's device. This is the exception type that the
+    /// capability checks of the devices throw: the kernel is not compatible with
+    /// the device.
     /// </exception>
     protected override Kernel LoadKernel(CompiledKernel compiledKernel)
     {

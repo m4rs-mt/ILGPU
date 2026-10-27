@@ -132,4 +132,30 @@ public sealed class HelperBuiltInSourceTests(ITestOutputHelper output)
         Assert.DoesNotContain("thread_index_in_simdgroup", source);
         Assert.DoesNotContain("simdgroup_index_in_threadgroup", source);
     }
+
+    private static readonly string[] BuiltIns =
+        ["thread_position_in_grid", "threads_per_simdgroup"];
+
+    /// <summary>
+    /// A built-in expression is matched to the declared built-in it starts with,
+    /// whatever member it reads.
+    /// </summary>
+    [Theory]
+    [InlineData("thread_position_in_grid.x", "thread_position_in_grid")]
+    [InlineData("threads_per_simdgroup", "threads_per_simdgroup")]
+    public void BuiltInExpression_IsMatchedToItsName(string expression, string name) =>
+        Assert.Equal(name, GenerationContext.GetBuiltInName(expression, BuiltIns));
+
+    /// <summary>
+    /// An emitter that wraps a built-in in a cast, or that returns another name,
+    /// is an internal error instead of a helper that silently lacks the built-in
+    /// parameter.
+    /// </summary>
+    [Theory]
+    [InlineData("(int)thread_position_in_grid.x")]
+    [InlineData("thread_position_in_threadgroup.x")]
+    [InlineData("")]
+    public void WrappedBuiltInExpression_IsAnInternalError(string expression) =>
+        Assert.Throws<InvalidOperationException>(
+            () => GenerationContext.GetBuiltInName(expression, BuiltIns));
 }

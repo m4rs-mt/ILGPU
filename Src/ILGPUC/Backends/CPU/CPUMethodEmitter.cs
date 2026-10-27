@@ -172,7 +172,11 @@ sealed partial class CPUMethodEmitter(
                 // indices widened to long
                 EmitLongLaneIndices(param0);
             }
-            // else: an index type that is not decomposed or aliased
+            // else: a first parameter that is not an index type is left alone.
+            // This is not an error: code that is generated without the launch of
+            // its kernel assumes the default launch, which passes an index, for
+            // kernels whose first parameter is a view, and the launcher of a real
+            // launch always matches the parameter to the index of the kernel.
         }
 
         // Emit method body with vectorized control flow

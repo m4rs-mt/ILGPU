@@ -95,11 +95,7 @@ partial class GenerationContext
                 if (builtInNames.Length > 0 &&
                     IntrinsicEmitter.TryEmitThreadBuiltIn(value) is { } builtIn)
                 {
-                    foreach (var name in builtInNames)
-                    {
-                        if (IsBuiltInUse(builtIn, name))
-                            usedBuiltIns.Add(name);
-                    }
+                    usedBuiltIns.Add(GetBuiltInName(builtIn, builtInNames));
                 }
                 foreach (var operand in value.Values)
                 {
@@ -141,6 +137,39 @@ partial class GenerationContext
         foreach (var (method, used) in globals)
             result[method] = [.. used.OrderBy(g => g.Id)];
         return result;
+    }
+
+    /// <summary>
+    /// Returns the declared built-in that the expression of a thread or group
+    /// device constant reads. The expressions the intrinsic emitter returns must
+    /// start with exactly one declared built-in name, as in <c>name.x</c>, since
+    /// helpers receive the built-ins by that name.
+    /// </summary>
+    /// <param name="expression">The built-in expression.</param>
+    /// <param name="builtInNames">The names of the declared built-ins.</param>
+    /// <exception cref="System.InvalidOperationException">
+    /// The expression starts with no declared built-in or with several.
+    /// </exception>
+    internal static string GetBuiltInName(
+        string expression,
+        IReadOnlyList<string> builtInNames)
+    {
+        string? found = null;
+        foreach (var name in builtInNames)
+        {
+            if (!IsBuiltInUse(expression, name))
+                continue;
+            if (found is not null)
+            {
+                throw new System.InvalidOperationException(
+                    $"The built-in expression '{expression}' reads several " +
+                    "declared built-ins");
+            }
+            found = name;
+        }
+        return found ?? throw new System.InvalidOperationException(
+            $"The built-in expression '{expression}' does not start with a " +
+            "declared built-in");
     }
 
     /// <summary>

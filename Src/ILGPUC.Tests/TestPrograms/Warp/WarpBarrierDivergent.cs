@@ -48,8 +48,11 @@ static class Kernels
             }
             else
             {
-                while (Atomic.Add(ref released[0], 0) == 0) { }
-                output[index] = input[index.X ^ 7];
+                // Bounded, so that missing forward progress writes a failure
+                // marker instead of hanging the test
+                int spins = 0;
+                while (Atomic.Add(ref released[0], 0) == 0 && ++spins < (1 << 20)) { }
+                output[index] = spins >= (1 << 20) ? -1 : input[index.X ^ 7];
             }
         }
     }
