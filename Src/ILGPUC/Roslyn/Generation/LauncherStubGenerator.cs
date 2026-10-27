@@ -28,7 +28,7 @@ static class LauncherStubGenerator
     /// <summary>
     /// Generates a stub C# source string for a <c>*_CompiledKernel</c> class.
     /// The generated class exposes a <c>Launch</c> static method with the correct
-    /// parameter types; the method body throws <see cref="NotSupportedException"/>
+    /// parameter types; the method body throws a <c>KernelNotCompiledException</c>
     /// and is replaced by the real ILGPUC-compiled implementation at build time.
     /// </summary>
     /// <param name="kernel">The kernel descriptor to generate a stub for.</param>
@@ -129,7 +129,9 @@ static class LauncherStubGenerator
             sb.Append(whereClause);
         sb.AppendLine("    {");
         sb.AppendLine("        // Stub — replaced by ILGPUC backend codegen");
-        sb.AppendLine("        throw new NotSupportedException(\"No Kernel\");");
+        sb.AppendLine(
+            "        throw new global::ILGPU.Runtime.KernelNotCompiledException(" +
+            "\"No Kernel: ILGPUC did not compile this launch\");");
         sb.AppendLine("    }");
         sb.AppendLine("}");
 

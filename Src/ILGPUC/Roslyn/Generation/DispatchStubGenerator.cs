@@ -229,8 +229,7 @@ static class DispatchStubGenerator
     /// }
     /// </code>
     /// Delegates that are not registered, such as delegates passed by callers
-    /// outside of the compiled project, throw a
-    /// <see cref="System.NotSupportedException"/>.
+    /// outside of the compiled project, throw a <c>KernelNotCompiledException</c>.
     /// </summary>
     /// <param name="stub">The delegate dispatch stub to generate.</param>
     /// <returns>C# source text for the dispatch stub class.</returns>
@@ -301,7 +300,8 @@ static class DispatchStubGenerator
             $"the kernel. Delegates passed from other assemblies or through " +
             $"reflection, and multicast delegates, are not supported.";
         var literal = SymbolDisplay.FormatLiteral(message, quote: true);
-        sb.AppendLine("        throw new NotSupportedException(");
+        sb.AppendLine(
+            "        throw new global::ILGPU.Runtime.KernelNotCompiledException(");
         sb.AppendLine($"            {literal});");
         sb.AppendLine("    }");
         sb.AppendLine("}");

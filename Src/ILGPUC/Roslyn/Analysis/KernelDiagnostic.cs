@@ -74,6 +74,30 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     /// </summary>
     public const string UnboundDelegateParameterId = "ILGPU1109";
 
+    /// <summary>
+    /// A launching method whose delegate parameter is captured by an inline
+    /// kernel is virtual or implements an interface member.
+    /// </summary>
+    public const string VirtualLaunchingMethodId = "ILGPU1110";
+
+    /// <summary>
+    /// A launching method whose delegate parameter is captured by an inline
+    /// kernel is visible outside of its assembly.
+    /// </summary>
+    public const string VisibleLaunchingMethodId = "ILGPU1111";
+
+    /// <summary>
+    /// A kernel launch is not a direct call on a stream expression and cannot
+    /// be rewritten.
+    /// </summary>
+    public const string LaunchNotRewritableId = "ILGPU1112";
+
+    /// <summary>
+    /// The kernel passed to a launch is neither a lambda expression nor a
+    /// method group.
+    /// </summary>
+    public const string UnsupportedKernelArgumentId = "ILGPU1113";
+
     // Errors reported by the IL frontend while compiling kernel code (ILGPU12xx),
     // which it throws as KernelCompilationException
 
@@ -184,33 +208,9 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string GenericPointerId = "ILGPU1222";
 
     /// <summary>
-    /// A launching method whose delegate parameter is captured by an inline
-    /// kernel is virtual or implements an interface member.
-    /// </summary>
-    public const string VirtualLaunchingMethodId = "ILGPU1110";
-
-    /// <summary>
-    /// A launching method whose delegate parameter is captured by an inline
-    /// kernel is visible outside of its assembly.
-    /// </summary>
-    public const string VisibleLaunchingMethodId = "ILGPU1111";
-
-    /// <summary>
-    /// A kernel launch is not a direct call on a stream expression and cannot
-    /// be rewritten.
-    /// </summary>
-    public const string LaunchNotRewritableId = "ILGPU1112";
-
-    /// <summary>
-    /// The kernel passed to a launch is neither a lambda expression nor a
-    /// method group.
-    /// </summary>
-    public const string UnsupportedKernelArgumentId = "ILGPU1113";
-
-    /// <summary>
     /// Formats this diagnostic in the canonical
-    /// <c>file(line,column): error ID: message</c> form (or <c>warning</c>)
-    /// that MSBuild and IDEs pick up from tool output.
+    /// <c>file(line,column): error ID: message</c> form that MSBuild and IDEs
+    /// pick up from tool output.
     /// </summary>
     public override string ToString()
     {

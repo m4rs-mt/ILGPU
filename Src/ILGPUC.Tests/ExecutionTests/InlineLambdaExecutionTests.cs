@@ -101,7 +101,7 @@ public abstract class InlineLambdaExecutionTests : ExecutionTestBase
                 "TestPrograms/Lambda/DelegateParameterCallers.cs",
             ],
             [],
-            ["-1 -2 -3 -4", "0 1 2 3", "0 2 4 6", "NotSupportedException"]);
+            ["-1 -2 -3 -4", "0 1 2 3", "0 2 4 6", "KernelNotCompiledException"]);
     }
 
     /// <summary>

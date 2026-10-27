@@ -14,8 +14,8 @@
 // Test program: DelegateParameterNamedLikeLauncher
 // A host method launching a kernel that captures a delegate parameter also
 // captures variables named like the leading parameters of the generated
-// launchers (config, userExtent) and like its own helper parameters. The
-// generated dispatch stub must not clash with them.
+// launchers (config, userExtent), which the lambda reads; userExtent is also
+// the launch extent. The generated dispatch stub must not clash with them.
 // Expected output: -1 -2 -3 -4 / 20 40 60 80 (one line each)
 
 using System;
@@ -27,7 +27,9 @@ static class Host
     public static void Apply(
         AcceleratorStream stream, ArrayView<int> config, int userExtent, Func<int, int> op)
     {
-        stream.Launch(userExtent, index => config[index] = op(config[index]));
+        stream.Launch(
+            userExtent,
+            index => config[index] = op(config[index]) + userExtent - userExtent);
     }
 }
 

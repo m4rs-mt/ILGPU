@@ -76,6 +76,9 @@ public sealed class SwitchTerminationTests
         Assert.Equal(BlockTerminationKind.Conditional, entry.TerminationKind);
         var condition = Assert.IsType<CompareValue>(entry.TerminationCondition);
         Assert.Equal(CompareKind.Equal, condition.Kind);
+        Assert.Same(value, condition.Left);
+        var zero = Assert.IsType<PrimitiveValue>(condition.Right);
+        Assert.Equal(0, zero.Int32Value);
         Assert.Equal(
             [caseBuilder.BasicBlock, defaultBuilder.BasicBlock],
             entry.Successors.ToArray());

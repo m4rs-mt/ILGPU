@@ -17,7 +17,7 @@
 // group, also from other classes in DelegateParameterCallers.cs, and one
 // kernel is compiled for each of them. A delegate passed by a caller ILGPUC
 // cannot see (here through reflection) is rejected at the launch.
-// Expected output: -1 -2 -3 -4 / 0 1 2 3 / 0 2 4 6 / NotSupportedException
+// Expected output: -1 -2 -3 -4 / 0 1 2 3 / 0 2 4 6 / KernelNotCompiledException
 
 using System;
 using System.Reflection;
