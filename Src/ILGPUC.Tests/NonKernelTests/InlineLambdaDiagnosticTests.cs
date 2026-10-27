@@ -986,6 +986,46 @@ public sealed class InlineLambdaDiagnosticTests
     }
 
     /// <summary>
+    /// The elements of a params array cannot be bound to a kernel parameter, which
+    /// is reported at the call instead of terminating the tool.
+    /// </summary>
+    [Fact]
+    public void ParamsArrayKernelArguments_Report1114()
+    {
+        var analysis = AnalyzeProgram("""
+            static class Program
+            {
+                static void ParamsKernel(
+                    Index1D index,
+                    ArrayView1D<int, Stride1D.Dense> view,
+                    params int[] extra)
+                {
+                    view[index] = extra.Length;
+                }
+
+                static void Main()
+                {
+                    using var context = Context.Create(b => b.Default());
+                    using var accelerator = context.GetPreferredDevice(preferCPU: true)
+                        .CreateAccelerator(context);
+                    var stream = accelerator.DefaultStream;
+                    using var buffer = stream.Allocate1D<int>(4);
+                    var view = buffer.View;
+
+                    stream.Launch((Index1D)4, i => ParamsKernel(i, view, 1, 2));
+                }
+            }
+            """);
+
+        var diagnostic = Assert.Single(analysis.Diagnostics);
+        Assert.Equal(KernelDiagnostic.UnsupportedKernelCallId, diagnostic.Code);
+        Assert.True(diagnostic.IsError);
+        Assert.Contains("'extra'", diagnostic.Message);
+        Assert.Contains("ParamsKernel", diagnostic.Message);
+        Assert.Empty(analysis.AllKernels);
+    }
+
+    /// <summary>
     /// A delegate variable passed as the kernel is rejected at the argument.
     /// </summary>
     [Fact]

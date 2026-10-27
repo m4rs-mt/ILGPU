@@ -176,6 +176,28 @@ public sealed class LaunchAnalysisDiagnosticsTests
     }
 
     [Fact]
+    public void DispatchStub_NamesTheKernelAndTypeArgumentsInTheRuntimeError()
+    {
+        var analysis = CompilationRewriter.Analyze(Compile("""
+            public static class Program
+            {
+                public static void Entry(ILGPU.Runtime.AcceleratorStream stream) =>
+                    Launcher.Run<int>(stream);
+            }
+            """));
+
+        var stub = Assert.Single(analysis.DispatchStubs);
+        var source = DispatchStubGenerator.GenerateDispatchStub(stub);
+
+        // Only the name of the kernel method, without its type parameters and
+        // parameter list, followed by the type arguments
+        Assert.Contains("$\"Kernel2<{typeof(T)}>\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Index1D, ", source[source.IndexOf(
+            "CreateKernelNotSpecializedException",
+            StringComparison.Ordinal)..], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LaunchesInGeneratedCode_AreWarnings()
     {
         var compilation = Compile("""

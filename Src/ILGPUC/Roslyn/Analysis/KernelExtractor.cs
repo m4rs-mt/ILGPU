@@ -121,7 +121,7 @@ sealed class KernelExtractor(
     /// call of a method without delegate parameters, otherwise falls back to
     /// <see cref="CreateFromInlineBody"/>.
     /// </summary>
-    private static KernelDescriptor ExtractFromSimpleLambda(
+    private static KernelDescriptor? ExtractFromSimpleLambda(
         SemanticModel model,
         SimpleLambdaExpressionSyntax lambda,
         KernelLaunchInfo launchInfo,
@@ -154,7 +154,7 @@ sealed class KernelExtractor(
     /// call of a method without delegate parameters, otherwise falls back to
     /// <see cref="CreateFromInlineBody"/>.
     /// </summary>
-    private static KernelDescriptor ExtractFromLambda(
+    private static KernelDescriptor? ExtractFromLambda(
         SemanticModel model,
         ParenthesizedLambdaExpressionSyntax lambda,
         KernelLaunchInfo launchInfo,
@@ -399,9 +399,11 @@ sealed class KernelExtractor(
     /// Arguments are bound to parameters through the invocation operation, so
     /// named arguments in any order and omitted optional arguments map to the
     /// right parameters. The first parameter is supplied by the runtime when the
-    /// lambda forwards its own index parameter to it.
+    /// lambda forwards its own index parameter to it. Calls that cannot be bound
+    /// to the kernel's parameters (e.g. through a <c>params</c> array) are
+    /// reported and yield <see langword="null"/>.
     /// </remarks>
-    private static KernelDescriptor CreateFromMethodCall(
+    private static KernelDescriptor? CreateFromMethodCall(
         SemanticModel model,
         IMethodSymbol method,
         InvocationExpressionSyntax invocation,
@@ -412,15 +414,27 @@ sealed class KernelExtractor(
         var parameters = ImmutableArray.CreateBuilder<CapturedParameterInfo>();
         if (model.GetOperation(invocation) is not IInvocationOperation operation)
         {
-            throw new InvalidOperationException(
-                $"Could not bind the kernel call: {invocation}");
+            ReportUnsupportedKernelCall(
+                diagnostics,
+                invocation.GetLocation(),
+                $"The call '{invocation}' cannot be bound to the parameters of " +
+                $"kernel '{method.Name}'.");
+            return null;
         }
 
         foreach (var argument in operation.Arguments
             .OrderBy(a => a.Parameter?.Ordinal ?? int.MaxValue))
         {
-            var parameter = argument.Parameter ?? throw new InvalidOperationException(
-                $"Could not bind an argument of the kernel call: {invocation}");
+            var location = argument.Syntax.GetLocation();
+            if (argument.Parameter is not { } parameter)
+            {
+                ReportUnsupportedKernelCall(
+                    diagnostics,
+                    location,
+                    $"An argument of the call '{invocation}' cannot be bound to " +
+                    $"a parameter of kernel '{method.Name}'.");
+                return null;
+            }
 
             // The lambda's own index parameter is supplied by the runtime
             if (parameter.Ordinal == 0 &&
@@ -439,18 +453,31 @@ sealed class KernelExtractor(
                         ? syntax.Expression
                         : (ExpressionSyntax)argument.Syntax;
                     var typeInfo = model.GetTypeInfo(sourceExpression);
-                    type = typeInfo.Type ?? typeInfo.ConvertedType ??
-                        throw new InvalidOperationException(
-                            $"Could not resolve type of argument: {sourceExpression}");
+                    if ((typeInfo.Type ?? typeInfo.ConvertedType) is not { } resolved)
+                    {
+                        ReportUnsupportedKernelCall(
+                            diagnostics,
+                            location,
+                            $"The type of the argument '{sourceExpression}' of " +
+                            $"kernel '{method.Name}' cannot be resolved.");
+                        return null;
+                    }
+                    type = resolved;
                     break;
                 case ArgumentKind.DefaultValue:
                     sourceExpression = CreateDefaultValueExpression(parameter);
                     type = parameter.Type;
                     break;
                 default:
-                    throw new InvalidOperationException(
-                        $"Unsupported argument '{parameter.Name}' of the kernel " +
-                        $"call: {invocation}");
+                    ReportUnsupportedKernelCall(
+                        diagnostics,
+                        location,
+                        $"The argument for parameter '{parameter.Name}' of kernel " +
+                        $"'{method.Name}' is passed as {argument.ArgumentKind}, " +
+                        $"which is not supported. Pass an explicit argument, " +
+                        $"e.g. an array instead of the elements of a params " +
+                        $"parameter.");
+                    return null;
             }
 
             if (FindDelegateField(type) is { } delegateField)
@@ -479,6 +506,19 @@ sealed class KernelExtractor(
             Variant: launchInfo.Variant,
             LaunchInfo: launchInfo);
     }
+
+    /// <summary>
+    /// Reports a kernel call whose arguments cannot be turned into kernel
+    /// parameters.
+    /// </summary>
+    private static void ReportUnsupportedKernelCall(
+        List<KernelDiagnostic> diagnostics,
+        Location location,
+        string message) =>
+        diagnostics.Add(new KernelDiagnostic(
+            KernelDiagnostic.UnsupportedKernelCallId,
+            message,
+            location));
 
     /// <summary>
     /// Returns true if <paramref name="value"/> refers to a parameter of the

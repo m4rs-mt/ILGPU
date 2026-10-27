@@ -376,6 +376,11 @@ sealed partial class Program
             var compileItems = parseResult.GetValue(_compileItemsOption) ?? [];
             var references = parseResult.GetValue(_referencesOption) ?? [];
             var outputDir = parseResult.GetRequiredValue(_outputDirOption);
+
+            // Nothing of earlier builds may survive: launches that were removed
+            // or renamed would otherwise leave rewritten and generated sources
+            // behind that the build compiles next to the original code
+            ManifestWriter.Clean(outputDir);
             var projectDir = parseResult.GetValue(_projectDirOption);
 
             if (compileItems.Length == 0)

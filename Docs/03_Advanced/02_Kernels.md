@@ -152,6 +152,8 @@ The kernel passed to a launch must be a lambda expression or a method group.
 Anonymous methods (`delegate (Index1D i) { ... }`), delegate variables and conditional expressions selecting a kernel
 are reported at build time (`ILGPU1113`); write the kernel as a lambda expression, or launch each kernel in a branch
 of its own.
+A launch lambda that calls a kernel with arguments that cannot be bound to the kernel's parameters, such as the
+individual elements of a `params` array, is reported at the argument (`ILGPU1114`); pass an array instead.
 Launches must be direct calls on a stream expression, such as `stream.Launch(...)`.
 Conditional access (`stream?.Launch(...)`) and launch methods used as delegates cannot be compiled and are reported
 at build time (`ILGPU1112`).

@@ -939,7 +939,9 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             analysis.UniqueKernels.Count == 0 &&
             analysis.Summaries is not { Count: > 0 })
         {
-            // No launch sites — write empty manifest
+            // No launch sites — remove the output of earlier builds and write an
+            // empty manifest
+            ManifestWriter.Clean(outputDir);
             Directory.CreateDirectory(outputDir);
             File.WriteAllText(Path.Combine(outputDir, "manifest.txt"), "");
             return 0;

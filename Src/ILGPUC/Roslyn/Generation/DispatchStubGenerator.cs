@@ -136,15 +136,9 @@ static class DispatchStubGenerator
         var typeArgNames = string.Join(
             ", ",
             typeParameters.Select(t => $"{{typeof({names[t]})}}"));
-        var kernelName = definition is IMethodSymbol
-            {
-                MethodKind: not MethodKind.AnonymousFunction,
-            }
-            ? definition.ToDisplayString(
-                SymbolDisplayFormat.CSharpShortErrorMessageFormat)
-            : stub.KernelName;
         sb.AppendLine("        throw stream.CreateKernelNotSpecializedException(");
-        sb.AppendLine($"            $\"{Escape(kernelName)}<{typeArgNames}>\");");
+        sb.AppendLine(
+            $"            $\"{Escape(stub.KernelName)}<{typeArgNames}>\");");
 
         sb.AppendLine("    }");
         sb.AppendLine("}");
