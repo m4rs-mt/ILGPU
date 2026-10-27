@@ -29,6 +29,14 @@ public sealed class HipccCompiler : CompilerBase
     private const string DefaultPath = "/opt/rocm/bin/hipcc";
 
     /// <summary>
+    /// The default time limit of building a precompiled header.
+    /// </summary>
+    private static readonly TimeSpan DefaultPrecompiledHeaderTimeout =
+        TimeSpan.FromMinutes(2);
+
+    private readonly TimeSpan _precompiledHeaderTimeout;
+
+    /// <summary>
     /// The precompiled headers of this process by compiler, flags and headers. A task
     /// result of <see langword="null"/> marks headers that could not be precompiled.
     /// </summary>
@@ -46,9 +54,18 @@ public sealed class HipccCompiler : CompilerBase
     /// Initializes a new <see cref="HipccCompiler"/> with a custom executable path.
     /// </summary>
     /// <param name="hipccPath">The absolute path to the <c>hipcc</c> executable.</param>
-    public HipccCompiler(string hipccPath = DefaultPath)
+    /// <param name="precompiledHeaderTimeout">
+    /// The time limit of building a precompiled header, after which compilations
+    /// continue without it, or <see langword="null"/> for the default of two minutes.
+    /// </param>
+    public HipccCompiler(
+        string hipccPath = DefaultPath,
+        TimeSpan? precompiledHeaderTimeout = null)
         : base(hipccPath)
-    { }
+    {
+        _precompiledHeaderTimeout =
+            precompiledHeaderTimeout ?? DefaultPrecompiledHeaderTimeout;
+    }
 
     /// <inheritdoc/>
     public override CompilationTarget Target => CompilationTarget.Hip;
@@ -87,7 +104,8 @@ public sealed class HipccCompiler : CompilerBase
 
             var precompiledHeader = await GetPrecompiledHeaderAsync(
                 request.SourceCode,
-                flags).ConfigureAwait(false);
+                flags,
+                ct).ConfigureAwait(false);
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,
                 precompiledHeader is null
@@ -147,9 +165,13 @@ public sealed class HipccCompiler : CompilerBase
     /// </summary>
     /// <param name="sourceCode">The HIP source to compile.</param>
     /// <param name="flags">The optimization, target and preprocessor flags.</param>
+    /// <param name="ct">
+    /// A token to stop waiting for the build, which continues for other compilations.
+    /// </param>
     private async Task<string?> GetPrecompiledHeaderAsync(
         string sourceCode,
-        string flags)
+        string flags,
+        CancellationToken ct)
     {
         var headers = GetLeadingIncludes(sourceCode);
         if (headers.Length < 1)
@@ -162,12 +184,14 @@ public sealed class HipccCompiler : CompilerBase
                 k,
                 headers,
                 flags)));
-        return await entry.Value.ConfigureAwait(false);
+        return await entry.Value.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Precompiles <paramref name="headers"/> with the given flags. The build is not
-    /// cancellable, since every later compilation with the same flags shares it.
+    /// bound to a request, since every later compilation with the same flags shares
+    /// it, but it is limited in time so that a hanging compiler cannot block them: the
+    /// result is then <see langword="null"/> and they compile without the header.
     /// </summary>
     /// <param name="key">The key identifying the compiler, flags and headers.</param>
     /// <param name="headers">The <c>#include</c> lines to precompile.</param>
@@ -188,16 +212,17 @@ public sealed class HipccCompiler : CompilerBase
 
             // -S stops hipcc after the device compiler, which then writes the
             // precompiled header instead of handing an object to the linker.
+            using var timeout = new CancellationTokenSource(_precompiledHeaderTimeout);
             var (exitCode, _, _) = await RunProcessAsync(
                 ExecutablePath,
                 $"--genco -x hip -S -Xclang -emit-pch -o \"{outputFile}\" " +
                 $"\"{headerFile}\" {flags}",
                 directory,
-                CancellationToken.None).ConfigureAwait(false);
+                timeout.Token).ConfigureAwait(false);
             return exitCode == 0 && File.Exists(outputFile) ? outputFile : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
-            System.ComponentModel.Win32Exception)
+            System.ComponentModel.Win32Exception or OperationCanceledException)
         {
             return null;
         }
