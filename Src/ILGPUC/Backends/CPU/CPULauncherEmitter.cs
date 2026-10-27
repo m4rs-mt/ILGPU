@@ -94,14 +94,23 @@ sealed class CPULauncherEmitter : LauncherEmitter
             ctx.WriteLine(
                 "int maxGroupSize = stream.Accelerator?.MaxNumThreadsPerGroup " +
                 "?? groupSize;");
-            ctx.WriteLine(
-                $"if ({className}.{CPUCodeGenerator.SynchronizesGroupsName})");
-            ctx.WriteLine("    maxGroupSize = Math.Min(maxGroupSize, simdWidth);");
             ctx.WriteLine("if (groupSize < 1 || groupSize > maxGroupSize)");
             ctx.WriteLine(
                 "    throw new System.InvalidOperationException(" +
                 "$\"Invalid group dimensions {groupSize} " +
                 "(exceeds maximum {maxGroupSize})\");");
+            // Kernels synchronizing their group run all threads of a group in
+            // one SIMD call: name the actual limit instead of the device's
+            ctx.WriteLine(
+                $"if ({className}.{CPUCodeGenerator.SynchronizesGroupsName} " +
+                "&& groupSize > simdWidth)");
+            ctx.WriteLine(
+                "    throw new System.InvalidOperationException(" +
+                "$\"Invalid group dimensions {groupSize} " +
+                "(a kernel that uses group barriers, group broadcasts or " +
+                "shared memory runs a whole group in one SIMD call and " +
+                "supports at most {simdWidth} threads per group on the CPU " +
+                "backend, see the --simd-width compiler option)\");");
             ctx.WriteLine($"{gridDimension} = (int)gridSize;");
             ctx.WriteLine($"{groupDimension} = groupSize;");
             ctx.WriteLine(

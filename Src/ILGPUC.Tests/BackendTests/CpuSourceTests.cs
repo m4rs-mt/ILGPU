@@ -192,4 +192,67 @@ public sealed class CpuSourceTests
                 source[loop.Index..]);
         }
     }
+
+    /// <summary>
+    /// Explicitly grouped kernels, declared outside the
+    /// <c>ILGPUC.Tests.Kernels</c> namespace so that the kernel registry does
+    /// not discover them as implicitly grouped kernels.
+    /// </summary>
+    private static class GroupedKernels
+    {
+        public static void BarrierKernel(
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            long idx = Grid.GlobalThreadIndex;
+            ILGPU.Group.Barrier();
+            data[idx] = (int)idx;
+        }
+
+        public static void PlainKernel(
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            long idx = Grid.GlobalThreadIndex;
+            data[idx] = (int)idx;
+        }
+    }
+
+    /// <summary>
+    /// Explicit groups of kernels that synchronize their group must fit into
+    /// the SIMD lanes. The launcher rejects larger groups with an error that
+    /// names the synchronization and the SIMD width instead of reporting the
+    /// width as a device maximum; kernels without group synchronization are
+    /// not limited this way.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(GroupedKernels.BarrierKernel), true)]
+    [InlineData(nameof(GroupedKernels.PlainKernel), false)]
+    public void GroupedLaunch_RejectsWideGroupsOfSynchronizingKernels(
+        string kernelName,
+        bool synchronizes)
+    {
+        var kernel = typeof(GroupedKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper();
+        var (compiled, launcher) = helper.GenerateLauncher(
+            kernel,
+            BackendType.CPU,
+            EntryPointLaunch.Grouped(hasKernelIndex: false));
+
+        Assert.Contains(
+            $"SynchronizesGroups = {(synchronizes ? "true" : "false")};",
+            compiled.SourceCode);
+        Assert.Contains(
+            "if (groupSize < 1 || groupSize > maxGroupSize)",
+            launcher);
+        Assert.Contains(
+            ".SynchronizesGroups && groupSize > simdWidth)",
+            launcher);
+        Assert.Contains(
+            "uses group barriers, group broadcasts or shared memory",
+            launcher);
+        Assert.Contains("--simd-width", launcher);
+        // The SIMD width is never reported as the device maximum
+        Assert.DoesNotContain("Math.Min(maxGroupSize", launcher);
+    }
 }
