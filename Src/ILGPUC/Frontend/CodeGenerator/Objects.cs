@@ -165,8 +165,9 @@ partial class CodeGenerator
         CreateStore(alloca, value);
 
         // Invoke constructor for type
+        var delegateArguments = PeekDelegateArguments(constructor);
         var values = Block.PopMethodArgs(Location, method, alloca);
-        CreateCall(constructor, ref values);
+        CreateCall(constructor, ref values, delegateArguments);
 
         // Push created instance on the stack
         Block.Push(CreateLoad(
@@ -204,8 +205,9 @@ partial class CodeGenerator
             ?? throw Location.GetInvalidOperationException();
 
         // Invoke the constructor (pops ctor args from stack, passes gcInit as 'this')
+        var delegateArguments = PeekDelegateArguments(ctor);
         var values = Block.PopMethodArgs(Location, ctor, gcInit);
-        CreateCall(ctor, ref values);
+        CreateCall(ctor, ref values, delegateArguments);
 
         // Push the pointer (reference semantics: push the GCInit itself)
         Block.Push(gcInit);

@@ -118,6 +118,19 @@ public abstract class InlineLambdaExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// An inline kernel captures a delegate parameter and variables named like
+    /// the parameters of the generated launchers (config, userExtent).
+    /// </summary>
+    [SkippableFact]
+    public async Task DelegateParameterNamedLikeLauncher_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/DelegateParameterNamedLikeLauncher.cs",
+            [],
+            ["-1 -2 -3 -4", "20 40 60 80"]);
+    }
+
+    /// <summary>
     /// A captured delegate parameter is forwarded through a recursive chain of
     /// host methods, each of which is called with its own lambda.
     /// </summary>

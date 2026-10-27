@@ -240,6 +240,19 @@ public abstract class LambdaExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Constructors of a structure and of a sealed class take a Func parameter
+    /// and are specialized for the lambdas passed to them.
+    /// </summary>
+    [SkippableFact]
+    public async Task ConstructorDelegateArgument_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/ConstructorDelegateArgument.cs",
+            ["Kernels.ConstructorDelegateArgumentKernel"],
+            ["0 3 6 9", "10 11 12 13", "0 5 10 15"]);
+    }
+
+    /// <summary>
     /// A helper forwards its Func parameter to another helper.
     /// </summary>
     [SkippableFact]
