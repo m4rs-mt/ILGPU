@@ -1023,6 +1023,13 @@ public sealed class InlineLambdaDiagnosticTests
         Assert.Contains("'extra'", diagnostic.Message);
         Assert.Contains("ParamsKernel", diagnostic.Message);
         Assert.Empty(analysis.AllKernels);
+
+        // The elements of a params array have no syntax of their own: the error
+        // is reported at the call of the kernel
+        var location = diagnostic.Location!;
+        Assert.Equal(
+            "ParamsKernel(i, view, 1, 2)",
+            location.SourceTree!.GetText().ToString(location.SourceSpan));
     }
 
     /// <summary>

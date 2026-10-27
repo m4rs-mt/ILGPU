@@ -311,6 +311,29 @@ public sealed class LaunchAnalysisDiagnosticsTests
         });
     }
 
+    /// <summary>
+    /// A file-local type cannot be named by the generated sources either.
+    /// </summary>
+    [Fact]
+    public void FileLocalTypes_AreErrors()
+    {
+        var analysis = CompilationRewriter.Analyze(Compile("""
+            file struct Hidden { public int Value; }
+
+            public class Program
+            {
+                public static void Run(ILGPU.Runtime.AcceleratorStream stream) =>
+                    Launcher.Run<Hidden>(stream);
+            }
+            """));
+
+        Assert.True(analysis.HasErrors);
+        var diagnostic = Assert.Single(analysis.Diagnostics);
+        Assert.Equal(BuildDiagnosticCodes.InaccessibleKernelType, diagnostic.Code);
+        Assert.Contains("Hidden", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("file-local", diagnostic.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void InternalAndProtectedInternalTypes_AreAccessible()
     {

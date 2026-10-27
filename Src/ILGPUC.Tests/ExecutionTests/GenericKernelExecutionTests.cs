@@ -98,6 +98,19 @@ public abstract class GenericKernelExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Static local function kernels of the same name and signature in different
+    /// methods of one class are compiled to separate kernels.
+    /// </summary>
+    [SkippableFact]
+    public async Task LocalKernelsSameName_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GenericKernel/LocalKernelsSameName.cs",
+            [],
+            ["1 1 1 1", "2 2 2 2"]);
+    }
+
+    /// <summary>
     /// Inline lambda kernels in a generic method and in a method of a generic
     /// class, and a local function kernel of a generic method, are compiled for
     /// every instantiation of the code that contains them.

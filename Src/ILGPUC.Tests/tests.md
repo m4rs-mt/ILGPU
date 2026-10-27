@@ -300,38 +300,38 @@ limited. `ILGPU_TEST_DEVICE_PROGRAMS=<n>` sets another limit, `0` removes it.
 
 | Test Class | Tests | Kernel Area |
 |---|---|---|
-| BasicIfExecutionTests | 3 | If/else branching |
-| BasicLoopExecutionTests | 2 | While/for loops |
-| BasicCallExecutionTests | 1 | Method calls |
-| BasicSwitchExecutionTests | 1 | Switch statements |
-| BasicJumpExecutionTests | 2 | Goto/jump |
-| BasicPhiExecutionTests | 2 | Phi nodes (value merging from branches) |
-| BasicMovementExecutionTests | 1 | Data copy between views |
-| ArrayViewExecutionTests | 2 | Load/store, length |
-| ArrayExecutionTests | 1 | Local array access |
-| ConvertExecutionTests | 4 | Truncate, promote, float-to-int, int-to-float |
-| StructureExecutionTests | 1 | Struct field access |
-| EnumExecutionTests | 1 | Integer enums |
-| BinaryIntOpExecutionTests | 2 | Add, multiply |
-| UnaryIntOpExecutionTests | 2 | Negate, bitwise NOT |
-| CompareExecutionTests | 2 | Integer and float comparisons |
-| AtomicExecutionTests | 1 | Atomic add |
+| BasicIfExecutionTests | 6 | If/else branching |
+| BasicLoopExecutionTests | 14 | While/for loops |
+| BasicCallExecutionTests | 13 | Method calls |
+| BasicSwitchExecutionTests | 2 | Switch statements |
+| BasicJumpExecutionTests | 3 | Goto/jump |
+| BasicPhiExecutionTests | 10 | Phi nodes (value merging from branches) |
+| BasicMovementExecutionTests | 2 | Data copy between views |
+| ArrayViewExecutionTests | 17 | Load/store, length |
+| ArrayExecutionTests | 8 | Local array access |
+| ConvertExecutionTests | 23 | Truncate, promote, float-to-int, int-to-float |
+| StructureExecutionTests | 17 | Struct field access |
+| EnumExecutionTests | 4 | Integer enums |
+| BinaryIntOpExecutionTests | 21 | Add, multiply |
+| UnaryIntOpExecutionTests | 7 | Negate, bitwise NOT |
+| CompareExecutionTests | 24 | Integer and float comparisons |
+| AtomicExecutionTests | 12 | Atomic add |
 | MemoryBufferExecutionTests | 2 | Buffer copy, scale |
-| ReinterpretCastExecutionTests | 1 | Float-to-UInt32 reinterpret |
-| ValueTupleExecutionTests | 1 | Tuple create |
+| ReinterpretCastExecutionTests | 4 | Float-to-UInt32 reinterpret |
+| ValueTupleExecutionTests | 2 | Tuple create |
 | FixedBufferExecutionTests | 1 | Fixed buffer write |
-| DebugExecutionTests | 1 | Debug.Assert |
-| KernelEntryPointExecutionTests | 1 | Index1D entry point |
-| GridExecutionTests | 1 | Grid.Dimension intrinsic |
-| GroupExecutionTests | 1 | Group.Barrier intrinsic |
-| WarpExecutionTests | 1 | Warp.Barrier intrinsic |
-| SharedMemoryExecutionTests | 6 | Shared memory allocation; shared memory and barriers in helpers that are not inlined, including a buffer the kernel shares with such a helper; one buffer per call site in a helper inlined twice and in two kernels |
-| GenericKernelExecutionTests | 2 | Generic closures; kernels launched through generic wrappers, generic classes and constructed type arguments |
+| DebugExecutionTests | 3 | Debug.Assert |
+| KernelEntryPointExecutionTests | 3 | Index1D entry point |
+| GridExecutionTests | 2 | Grid.Dimension intrinsic |
+| GroupExecutionTests | 10 | Group.Barrier intrinsic |
+| WarpExecutionTests | 9 | Warp.Barrier intrinsic |
+| SharedMemoryExecutionTests | 9 | Shared memory allocation; shared memory and barriers in helpers that are not inlined, including a buffer the kernel shares with such a helper; one buffer per call site in a helper inlined twice and in two kernels |
+| GenericKernelExecutionTests | 8 | Generic closures; kernels launched through generic wrappers, generic classes and constructed type arguments |
 | TypeSpecializationExecutionTests | 5 | `typeof(T)` helpers (issue #1427) in Debug and Release IL, and instantiations skipped because they throw |
-| RecursionExecutionTests | 14 | Helpers calling themselves directly, through each other, twice, at two instantiations of a generic helper, with loops and in tail position passing the address of a variable (as an `nint` or through memory), skipped on Metal and OpenCL; helpers calling themselves in tail position (in Debug and Release IL) and recursive helpers with constant arguments on all backends |
+| RecursionExecutionTests | 18 | Helpers calling themselves directly, through each other, twice, at two instantiations of a generic helper, with loops and in tail position passing the address of a variable (as an `nint` or through memory), skipped on Metal and OpenCL; helpers calling themselves in tail position (in Debug and Release IL) and recursive helpers with constant arguments on all backends |
 | NativeCompilationExecutionTests | 1 | A kernel the native compiler rejects fails the build with the compiler's message instead of running from its embedded source |
 
-**Total: 26 test classes, 39 test methods, 38 test programs.**
+**Total: 30 test classes, 260 test methods, 251 test programs.**
 
 ---
 

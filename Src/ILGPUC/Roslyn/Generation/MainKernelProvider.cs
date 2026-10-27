@@ -75,7 +75,9 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     /// <param name="parallel">
     /// When <see langword="true"/>, all unique kernels are compiled concurrently.
     /// </param>
-    /// <param name="dump">IR dump settings; pass <see langword="default"/> to skip.</param>
+    /// <param name="dump">
+    /// IR dump settings; pass <see langword="default"/> to skip.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A provider with real compiled kernel sources.</returns>
     internal static async Task<MainKernelProvider> CreateAsync(
@@ -454,6 +456,8 @@ sealed class StubCompilationException : InvalidOperationException
     /// </summary>
     public IEnumerable<BuildDiagnostic> ToBuildDiagnostics()
     {
+        var supportedVersion =
+            LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString();
         foreach (var error in Errors.Take(MaxReportedErrors))
         {
             yield return BuildDiagnostic.Error(
@@ -468,7 +472,7 @@ sealed class StubCompilationException : InvalidOperationException
             $"({Errors.Count} error(s)). If the C# compiler builds the project " +
             $"without these errors, ILGPU sees it differently: check that its " +
             $"C# version supports the language features used (ILGPU supports up " +
-            $"to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}), " +
+            $"to C# {supportedVersion}), " +
             $"and look for warnings about source generators (ILGPU1009).");
     }
 }

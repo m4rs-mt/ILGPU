@@ -153,7 +153,7 @@ Anonymous methods (`delegate (Index1D i) { ... }`), delegate variables and condi
 are reported at build time (`ILGPU1113`); write the kernel as a lambda expression, or launch each kernel in a branch
 of its own.
 A launch lambda that calls a kernel with arguments that cannot be bound to the kernel's parameters, such as the
-individual elements of a `params` array, is reported at the argument (`ILGPU1114`); pass an array instead.
+individual elements of a `params` array, is reported at the call of the kernel (`ILGPU1114`); pass an array instead.
 Launches must be direct calls on a stream expression, such as `stream.Launch(...)`.
 Conditional access (`stream?.Launch(...)`) and launch methods used as delegates cannot be compiled and are reported
 at build time (`ILGPU1112`).
@@ -486,6 +486,22 @@ class ...
     }
 }
 ```
+
+## Generic Kernels
+
+ILGPUC finds the type arguments of generic kernels at build time, also when kernels are launched through generic
+methods, generic classes and libraries that are built with ILGPU. The search is limited by MSBuild properties, and a
+launch it cannot resolve is reported with a build diagnostic:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `ILGPUMaxGenericTypeDepth` | `8` | Maximum nesting depth of a type argument (`Box<Box<int>>` has depth 3); exceeding it is warning `ILGPU1002` |
+| `ILGPUMaxGenericInstantiationsPerDefinition` | `256` | Maximum number of instantiations of one generic method or type; exceeding it is warning `ILGPU1003` |
+| `ILGPUMaxGenericInstantiations` | `16384` | Maximum number of generic instantiations in total; exceeding it is warning `ILGPU1004` |
+| `ILGPUWarnOnOpenPublicEntryPoints` | `false` | Warns (`ILGPU1010`) for every public or protected method whose type arguments reach a kernel launch, since other assemblies may call it with type arguments that have no compiled kernel; meant for libraries |
+
+A kernel method that cannot be resolved in the compiled assembly is warning `ILGPU1005`, and a project that does not
+compile for `ilgpuc` is error `ILGPU1007`. See `Src/ILGPUC/build/README.md` for the details of the build integration.
 
 ## Retrieving Information about Loaded Kernels
 
