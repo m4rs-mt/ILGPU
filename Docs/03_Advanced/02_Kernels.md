@@ -364,9 +364,10 @@ class ...
 }
 ```
 
-On the CPU accelerator, the threads of a group are the lanes of one SIMD vector, so a group holds at most as many
-threads as the SIMD width the kernels were compiled for (8 by default, see the `--simd-width` compiler option;
-`Accelerator.MaxNumThreadsPerGroup` reports the limit). `Grid.Dimension`, `Grid.Index` and `Group.Index` return the
+On the CPU accelerator, the threads of a group are the lanes of one SIMD vector. A group holds at most
+`Accelerator.MaxNumThreadsPerGroup` threads, the vector width of the device, and kernels that synchronize their group
+(barriers, broadcasts, shared memory) at most the SIMD width they were compiled for (8 by default, see the
+`--simd-width` compiler option). `Grid.Dimension`, `Grid.Index` and `Group.Index` return the
 launch geometry of the explicit `KernelConfig`. Implicitly grouped launches use groups of SIMD-width threads.
 Kernels that use group barriers, group broadcasts or shared memory must be launched with groups of at most that width:
 the CPU launcher rejects larger groups of such kernels with an `InvalidOperationException` that names the limit, because
