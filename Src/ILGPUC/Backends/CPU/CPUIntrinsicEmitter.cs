@@ -467,7 +467,7 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
 
     /// <summary>
     /// The thread-static field holding the index of the first lane of a call
-    /// within its group.
+    /// within its group. A group runs in one call, so this is always 0.
     /// </summary>
     internal const string GroupOffsetName = "_groupOffset";
 
@@ -490,10 +490,10 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Groups larger than the vector width run one warp per call.
+    /// A group is one call of the lanes of one warp, so every thread of a group is
+    /// in warp 0.
     /// </remarks>
-    public override string EmitWarpIdx(int dimension) =>
-        dimension == 0 ? $"({GroupOffsetName} / SIMDWidth)" : "0";
+    public override string EmitWarpIdx(int dimension) => "0";
 
     /// <inheritdoc/>
     /// <remarks>

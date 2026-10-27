@@ -89,8 +89,9 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// The CPU backend runs groups wider than its SIMD lanes in several calls
-    /// and rejects them for kernels that synchronize their group.
+    /// An emulated CPU device with 32 threads per group (wider than the default
+    /// vector width of 8) runs kernels compiled for 32 SIMD lanes with full groups and
+    /// rejects groups wider than its limit.
     /// </summary>
     [SkippableFact]
     public async Task GroupedWideGroups_ProducesCorrectOutput()
@@ -98,10 +99,18 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
         Skip.If(
             Backend != BackendType.CPU,
             "Emulates a CPU device with wide groups");
+        // The program emulates a 32 lane CPU device, so its kernels must be
+        // compiled for 32 lanes as well.
+        CpuSimdWidth = 32;
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/GroupedWideGroups.cs",
             ["Kernels.WideGroupKernel", "Kernels.WideBarrierKernel"],
-            ["group 32 mismatches 0", "group 20 mismatches 0", "barrier rejected True"]);
+            [
+                "group 32 mismatches 0",
+                "group 20 mismatches 0",
+                "barrier count 32",
+                "oversized group rejected True",
+            ]);
     }
 
     [SkippableFact]

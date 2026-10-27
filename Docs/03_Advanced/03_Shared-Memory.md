@@ -44,6 +44,6 @@ class ...
 
 *Note that this feature is available on CPU, Cuda and OpenCL accelerators.*
 
-*On the CPU accelerator, a group runs in one SIMD call: kernels that use shared memory (or group barriers and
-broadcasts) must be launched with groups of at most the SIMD width, see
+*On the CPU accelerator, a group runs in one SIMD call, so its groups hold at most as many threads as the vector width
+of the device, and the kernels have to be compiled for that width (`--simd-width`), see
 [Explicitly Grouped Kernels](02_Kernels.md#explicitly-grouped-kernels).*

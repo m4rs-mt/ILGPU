@@ -435,7 +435,8 @@ sealed partial class CPUMethodEmitter(
 
     /// <summary>
     /// Numbers the lanes of an entry point call within their warp and within
-    /// their group, which starts at the group offset set by the launcher.
+    /// their group. A group runs in one call, so the group offset that the
+    /// launcher sets is always 0.
     /// </summary>
     private void EmitLaneNumbering()
     {

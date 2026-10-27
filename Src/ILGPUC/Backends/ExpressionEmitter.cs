@@ -184,20 +184,10 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             UndefinedValue undef => EmitUndefined(undef),
 
             // Device constants
-            SubGroupIndexValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitWarpIdx(0)),
-            SubGroupLaneIndexValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitLaneIdx(0)),
-            GroupIndexValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitThreadIdx(0)),
-            GridIndexValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitBlockIdx(0)),
-            SubGroupDimensionValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitWarpDim(0)),
-            GroupDimensionValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitBlockDim(0)),
+            SubGroupIndexValue or SubGroupLaneIndexValue or GroupIndexValue or
+            GridIndexValue or SubGroupDimensionValue or GroupDimensionValue or
             GridDimensionValue => EmitBuiltIn(
-                value, IntrinsicEmitter.EmitGridDim(0)),
+                value, IntrinsicEmitter.TryEmitThreadBuiltIn(value)!),
 
             // Parameters and globals
             Parameter param => new Emitted(

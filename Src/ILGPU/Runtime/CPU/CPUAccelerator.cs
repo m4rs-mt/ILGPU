@@ -9,8 +9,10 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Util;
 using System;
+using System.Globalization;
 
 namespace ILGPU.Runtime.CPU;
 
@@ -76,8 +78,26 @@ public sealed class CPUAccelerator : Accelerator
     #region Kernels
 
     /// <inheritdoc/>
-    protected override Kernel LoadKernel(CompiledKernel compiledKernel) =>
-        new CPUKernel(this, (CPUCompiledKernel)compiledKernel);
+    /// <exception cref="CapabilityNotSupportedException">
+    /// Thrown if the SIMD width the kernel was compiled for (the
+    /// <c>--simd-width</c> option of the ILGPU compiler) differs from the vector
+    /// width of this accelerator's device. This is the exception of the capability
+    /// checks of the devices: the kernel is not compatible with the device.
+    /// </exception>
+    protected override Kernel LoadKernel(CompiledKernel compiledKernel)
+    {
+        var cpuKernel = (CPUCompiledKernel)compiledKernel;
+        if (cpuKernel.SimdWidth != Device.VectorWidth)
+        {
+            throw new CapabilityNotSupportedException(string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.CPUSimdWidthMismatch,
+                cpuKernel.KernelName,
+                cpuKernel.SimdWidth,
+                Device.VectorWidth));
+        }
+        return new CPUKernel(this, cpuKernel);
+    }
 
     #endregion
 

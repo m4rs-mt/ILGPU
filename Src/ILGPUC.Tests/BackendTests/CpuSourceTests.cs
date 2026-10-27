@@ -217,16 +217,14 @@ public sealed class CpuSourceTests
     }
 
     /// <summary>
-    /// Explicit groups of kernels that synchronize their group must fit into
-    /// the SIMD lanes. The launcher rejects larger groups with an error that
-    /// names the synchronization and the SIMD width instead of reporting the
-    /// width as a device maximum; kernels without group synchronization are
-    /// not limited this way.
+    /// A group runs in one call of the SIMD lanes. The launcher limits the groups
+    /// of explicit launches to the SIMD width of the kernel, for every kernel and
+    /// also if the stream has no accelerator, and runs every group in one call.
     /// </summary>
     [Theory]
     [InlineData(nameof(GroupedKernels.BarrierKernel), true)]
     [InlineData(nameof(GroupedKernels.PlainKernel), false)]
-    public void GroupedLaunch_RejectsWideGroupsOfSynchronizingKernels(
+    public void GroupedLaunch_LimitsGroupsToTheSimdWidth(
         string kernelName,
         bool synchronizes)
     {
@@ -246,13 +244,13 @@ public sealed class CpuSourceTests
             "if (groupSize < 1 || groupSize > maxGroupSize)",
             launcher);
         Assert.Contains(
-            ".SynchronizesGroups && groupSize > simdWidth)",
+            "int maxGroupSize = Math.Min(simdWidth, " +
+            "stream.Accelerator?.MaxNumThreadsPerGroup ?? groupSize);",
             launcher);
-        Assert.Contains(
-            "uses group barriers, group broadcasts or shared memory",
-            launcher);
-        Assert.Contains("--simd-width", launcher);
-        // The SIMD width is never reported as the device maximum
-        Assert.DoesNotContain("Math.Min(maxGroupSize", launcher);
+        // One call per group: there are no chunks of a group
+        Assert.Contains("for (long _group = 0; _group < gridSize; ++_group)", launcher);
+        Assert.Contains("int activeLanes = groupSize;", launcher);
+        Assert.DoesNotContain("chunksPerGroup", launcher);
+        Assert.DoesNotContain("_offset", launcher);
     }
 }

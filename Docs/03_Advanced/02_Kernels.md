@@ -364,14 +364,16 @@ class ...
 }
 ```
 
-On the CPU accelerator, the threads of a group are the lanes of one SIMD vector. A group holds at most
-`Accelerator.MaxNumThreadsPerGroup` threads, the vector width of the device, and kernels that synchronize their group
-(barriers, broadcasts, shared memory) at most the SIMD width they were compiled for (8 by default, see the
-`--simd-width` compiler option). `Grid.Dimension`, `Grid.Index` and `Group.Index` return the
-launch geometry of the explicit `KernelConfig`. Implicitly grouped launches use groups of SIMD-width threads.
-Kernels that use group barriers, group broadcasts or shared memory must be launched with groups of at most that width:
-the CPU launcher rejects larger groups of such kernels with an `InvalidOperationException` that names the limit, because
-barriers and shared memory only span the threads of one SIMD call.
+On the CPU accelerator, the threads of a group are the lanes of one SIMD vector, so a group holds at most as many
+threads as the vector width of the CPU device (8 by default; `Accelerator.MaxNumThreadsPerGroup` reports the limit).
+`Grid.Dimension`, `Grid.Index` and `Group.Index` return the launch geometry of the explicit `KernelConfig`. Implicitly
+grouped launches use groups of SIMD-width threads. A launch with larger groups is rejected with an
+`InvalidOperationException` that names the limit, because a group runs in one SIMD call.
+CPU kernels are compiled for a fixed SIMD width (the `--simd-width` compiler option, 8 by default), which has to equal
+the vector width of the CPU device that loads them. The CPU accelerator rejects every kernel that was compiled for
+another width when it loads it, with an error that names the kernel, both widths and the `--simd-width` option, and the
+kernel is not compatible with that device. Compile the kernels with the width of the device (for example
+`--simd-width 16` for `b.CPU(16)` or `CPUDevice.Emulated(16)`), or create the CPU device with the width of the kernels.
 
 ## Loading and Launching Kernels
 

@@ -81,9 +81,9 @@ sealed class CPULauncherEmitter : LauncherEmitter
         // user's extent in groups of simdWidth lanes with bounds masking for
         // the last group (userExtent may be less than gridSize * groupSize).
         // Explicitly grouped launches run each group of the KernelConfig in
-        // calls of up to simdWidth threads. Barriers and shared memory only
-        // span the threads of one call, so kernels that synchronize their
-        // group need groups that fit into the SIMD lanes.
+        // one call, so their groups hold at most simdWidth threads: the
+        // accelerator loads only kernels of its own SIMD width, and the
+        // limit of its groups is that width.
         var gridIndex = $"{className}.{CPUIntrinsicEmitter.GridIndexName}";
         var gridDimension = $"{className}.{CPUIntrinsicEmitter.GridDimensionName}";
         var groupDimension =
@@ -92,39 +92,20 @@ sealed class CPULauncherEmitter : LauncherEmitter
         if (ctx.Launch.IsGrouped)
         {
             ctx.WriteLine(
-                "int maxGroupSize = stream.Accelerator?.MaxNumThreadsPerGroup " +
-                "?? groupSize;");
+                "int maxGroupSize = Math.Min(simdWidth, " +
+                "stream.Accelerator?.MaxNumThreadsPerGroup ?? groupSize);");
             ctx.WriteLine("if (groupSize < 1 || groupSize > maxGroupSize)");
             ctx.WriteLine(
                 "    throw new System.InvalidOperationException(" +
                 "$\"Invalid group dimensions {groupSize} " +
                 "(exceeds maximum {maxGroupSize})\");");
-            // Kernels synchronizing their group run all threads of a group in
-            // one SIMD call: name the actual limit instead of the device's
-            ctx.WriteLine(
-                $"if ({className}.{CPUCodeGenerator.SynchronizesGroupsName} " +
-                "&& groupSize > simdWidth)");
-            ctx.WriteLine(
-                "    throw new System.InvalidOperationException(" +
-                "$\"Invalid group dimensions {groupSize} " +
-                "(a kernel that uses group barriers, group broadcasts or " +
-                "shared memory runs a whole group in one SIMD call and " +
-                "supports at most {simdWidth} threads per group on the CPU " +
-                "backend, see the --simd-width compiler option)\");");
             ctx.WriteLine($"{gridDimension} = (int)gridSize;");
             ctx.WriteLine($"{groupDimension} = groupSize;");
-            ctx.WriteLine(
-                "long chunksPerGroup = (groupSize + simdWidth - 1) / simdWidth;");
-            ctx.WriteLine(
-                "for (long _i = 0; _i < gridSize * chunksPerGroup; ++_i)");
+            ctx.WriteLine("for (long _group = 0; _group < gridSize; ++_group)");
             ctx.OpenScope();
-            ctx.WriteLine("long _group = _i / chunksPerGroup;");
-            ctx.WriteLine("int _offset = (int)(_i % chunksPerGroup) * simdWidth;");
-            ctx.WriteLine("int baseIndex = (int)(_group * groupSize) + _offset;");
-            ctx.WriteLine(
-                "int activeLanes = Math.Min(simdWidth, groupSize - _offset);");
+            ctx.WriteLine("int baseIndex = (int)(_group * groupSize);");
+            ctx.WriteLine("int activeLanes = groupSize;");
             ctx.WriteLine($"{gridIndex} = (int)_group;");
-            ctx.WriteLine($"{groupOffset} = _offset;");
         }
         else
         {

@@ -18,6 +18,7 @@
 <#
 var testClasses = new[]
 {
+    "CompiledKernelRegistrationExecutionTests",
     "ArrayExecutionTests",
     "LambdaExecutionTests",
     "InlineLambdaExecutionTests",
