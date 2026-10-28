@@ -331,8 +331,6 @@ limited. `ILGPU_TEST_DEVICE_PROGRAMS=<n>` sets another limit, `0` removes it.
 | RecursionExecutionTests | 19 | Helpers calling themselves directly, through each other, twice, at two instantiations of a generic helper, with loops and in tail position passing the address of a variable (as an `nint` or through memory), skipped on Metal and OpenCL; helpers calling themselves in tail position (in Debug and Release IL) and recursive helpers with constant arguments on all backends |
 | NativeCompilationExecutionTests | 1 | A kernel the native compiler rejects fails the build with the compiler's message instead of running from its embedded source |
 
-**Total: 30 test classes, 261 test methods, 252 test programs.**
-
 ---
 
 ## Integration Tests

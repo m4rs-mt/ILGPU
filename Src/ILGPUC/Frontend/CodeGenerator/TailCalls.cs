@@ -95,12 +95,10 @@ partial class CodeGenerator
     private bool CanJumpToStart()
     {
         if (IsEntryPoint ||
-            _delegateTargets is not null ||
             Method is not MethodInfo { IsStatic: true } method ||
             (method.CallingConvention & CallingConventions.VarArgs) != 0 ||
             !IsPlainValue(method.ReturnType) ||
-            DisassembledMethod.CatchClauses.Length > 0 ||
-            DisassembledMethod.FinallyClauses.Length > 0)
+            DisassembledMethod.HasExceptionClauses)
         {
             return false;
         }
