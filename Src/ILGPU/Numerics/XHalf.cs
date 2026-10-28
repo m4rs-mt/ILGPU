@@ -1236,6 +1236,10 @@ internal static class XHalf
     /// <param name="value">The value.</param>
     /// <param name="result">The converted value.</param>
     /// <returns>True, if the type is supported.</returns>
+    /// <remarks>
+    /// Like the Try methods of the framework, this returns false for a type that
+    /// <c>Create</c> rejects with a <see cref="NotSupportedException"/>.
+    /// </remarks>
     internal static bool TryConvertFromAny<TOther>(TOther value, out Half result)
         where TOther : INumberBase<TOther> =>
         TryConvertFrom(value, out result);
@@ -1248,6 +1252,10 @@ internal static class XHalf
     /// <param name="value">The value.</param>
     /// <param name="result">The converted value.</param>
     /// <returns>True, if the type is supported.</returns>
+    /// <remarks>
+    /// Like the Try methods of the framework, this returns false for a type that
+    /// <c>ConvertToInteger</c> rejects with a <see cref="NotSupportedException"/>.
+    /// </remarks>
     internal static bool TryConvertToAny<TOther>(Half value, out TOther result)
         where TOther : INumberBase<TOther> =>
         TryConvertTo(value, out result);

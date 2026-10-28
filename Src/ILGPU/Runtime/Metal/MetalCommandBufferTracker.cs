@@ -109,8 +109,9 @@ internal sealed class MetalCommandBufferTracker
     /// command buffers stay tracked until <see cref="WaitForAll"/> reports them. The
     /// scan stops at the first command buffer that neither completed nor failed:
     /// the queue completes command buffers in commit order, so no later one has
-    /// completed, and a stream with many command buffers in flight queries only
-    /// those that have a chance to be completed.
+    /// completed, and a stream with many command buffers in flight asks for the
+    /// status of only the command buffers up to the first pending one and of the
+    /// retained failed ones.
     /// </summary>
     /// <param name="commandBuffer">The command buffer to track.</param>
     public void Track(IntPtr commandBuffer)

@@ -53,6 +53,30 @@ public sealed class HalfNativeIntConversionTests
             ArrayView1D<Half, Stride1D.Dense> output) =>
             output[index] = (Half)(nuint)data[index];
 
+        public static void FloatToNInt(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data,
+            ArrayView1D<long, Stride1D.Dense> output) =>
+            output[index] = (long)(nint)data[index];
+
+        public static void FloatToNUInt(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data,
+            ArrayView1D<long, Stride1D.Dense> output) =>
+            output[index] = (long)(nuint)data[index];
+
+        public static void DoubleToNInt(
+            Index1D index,
+            ArrayView1D<double, Stride1D.Dense> data,
+            ArrayView1D<long, Stride1D.Dense> output) =>
+            output[index] = (long)(nint)data[index];
+
+        public static void DoubleToNUInt(
+            Index1D index,
+            ArrayView1D<double, Stride1D.Dense> data,
+            ArrayView1D<long, Stride1D.Dense> output) =>
+            output[index] = (long)(nuint)data[index];
+
         public static void GenericNative(
             Index1D index,
             ArrayView1D<Half, Stride1D.Dense> data,
@@ -89,10 +113,21 @@ public sealed class HalfNativeIntConversionTests
     [InlineData(nameof(ConversionKernels.NIntToHalf))]
     [InlineData(nameof(ConversionKernels.NUIntToHalf))]
     [InlineData(nameof(ConversionKernels.GenericNative))]
+    [InlineData(nameof(ConversionKernels.FloatToNInt))]
+    [InlineData(nameof(ConversionKernels.FloatToNUInt))]
+    [InlineData(nameof(ConversionKernels.DoubleToNInt))]
+    [InlineData(nameof(ConversionKernels.DoubleToNUInt))]
     public void NativeIntConversions_CompileOnAllBackends(string kernelName)
     {
         foreach (var backend in Enum.GetValues<BackendType>())
         {
+            // Metal has no double precision
+            if (backend == BackendType.Metal && kernelName.StartsWith(
+                "Double",
+                StringComparison.Ordinal))
+            {
+                continue;
+            }
             using var helper = new CompilationHelper(backend);
             var result = helper.GenerateBackendCode(GetKernel(kernelName), backend);
             Assert.False(string.IsNullOrEmpty(result.SourceCode), backend.ToString());

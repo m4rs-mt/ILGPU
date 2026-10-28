@@ -397,4 +397,17 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
             ["Kernels.FusedMultiplyAddConstantsKernel"],
             ["-1308622848", "-1308622848"]);
     }
+
+    /// <summary>
+    /// Conversions of single precision values to nint and nuint truncate like the
+    /// host.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatNativeIntConversions_MatchTheHost()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/FloatNativeIntConversions.cs",
+            ["Kernels.FloatNativeIntKernel"],
+            ["1 1", "-1 1", "100 100", "65535 65535"]);
+    }
 }

@@ -1300,8 +1300,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         // The Metal compiler converts 64-bit integers directly to half precision
         // with a wrong rounding (65519 becomes infinity instead of 65504). Convert
         // them through single precision on all backends: every integer that is
-        // not infinite in half precision (below 65520) is exact in single
-        // precision, and the larger ones round to infinity in both steps.
+        // not infinite in half precision (of magnitude below 65520) is exact in
+        // single precision, and the larger magnitudes round to infinity in both
+        // steps.
         if (convert.BasicValueType == BasicValueType.Float16 &&
             convert.Value.BasicValueType == BasicValueType.Int64)
         {

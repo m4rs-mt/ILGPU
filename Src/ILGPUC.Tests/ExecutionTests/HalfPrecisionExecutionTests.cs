@@ -384,8 +384,9 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Conversions between Half and nint and nuint, the checked conversions and the
-    /// generic conversions match the host, and the generic conversions to integers
-    /// saturate.
+    /// generic conversions match the host. nuint.CreateSaturating and
+    /// Half.ConvertToInteger saturate NaN and the infinities; nint.CreateSaturating
+    /// is checked on finite values only (see HalfNativeIntNonFinite).
     /// </summary>
     [SkippableFact]
     public async Task HalfNativeIntConversions_ProducesCorrectOutput()

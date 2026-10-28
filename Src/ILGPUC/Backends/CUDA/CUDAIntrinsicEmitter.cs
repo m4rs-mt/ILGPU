@@ -145,7 +145,10 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
     {
         ArithmeticBasicValueType.Float64 => $"fabs({arg})",
         ArithmeticBasicValueType.Float32 => $"fabsf({arg})",
-        ArithmeticBasicValueType.Float16 => $"__habs({arg})",
+        // Half values are widened to float before they reach the intrinsics, so a
+        // half operand here is a missing widening: do not fall back to abs()
+        ArithmeticBasicValueType.Float16 => throw new NotSupportedException(
+            "Half values have no abs intrinsic: they are widened to float first."),
         ArithmeticBasicValueType.Int64 => $"llabs({arg})",
         ArithmeticBasicValueType.UInt8 or ArithmeticBasicValueType.UInt16 or
         ArithmeticBasicValueType.UInt32 or ArithmeticBasicValueType.UInt64 => arg,
