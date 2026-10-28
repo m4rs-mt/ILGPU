@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.IR;
 using ILGPUC.Tests.Framework;
+using System.IO;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -52,6 +53,51 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
         var index = new Index2D(global % 3, 1);
         grid[index] = global;
         output[global] = grid[index];
+    }
+
+    /// <summary>
+    /// Writes 3D local memory per thread at an index that depends on the thread.
+    /// </summary>
+    internal static void Local3DKernel(ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var grid = Group.GetLocalMemoryPerThread3D<int, Stride3D.DenseXY>(
+            new Index3D(3, 2, 2));
+        var index = new Index3D(global % 3, 1, 1);
+        grid[index] = global;
+        output[global] = grid[index];
+    }
+
+    /// <summary>
+    /// Allocates 2D local memory per thread with an extent of zero in one
+    /// dimension, a constant length of zero.
+    /// </summary>
+    internal static void ZeroExtentKernel(ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var grid = Group.GetLocalMemoryPerThread2D<int, Stride2D.DenseX>(
+            new Index2D(0, 2));
+        output[global] = grid.IntLength;
+    }
+
+    /// <summary>
+    /// Allocates local memory per thread of the constant length zero.
+    /// </summary>
+    internal static void ZeroLengthKernel(ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var buffer = Group.GetLocalMemoryPerThread<int>(0);
+        output[global] = buffer.IntLength;
+    }
+
+    /// <summary>
+    /// Allocates local memory per thread of the constant length -1.
+    /// </summary>
+    internal static void NegativeLengthKernel(ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var buffer = Group.GetLocalMemoryPerThread<int>(-1);
+        output[global] = buffer.IntLength;
     }
 
     /// <summary>
@@ -130,6 +176,60 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
     }
 
     /// <summary>
+    /// The 3D local memory is a per-thread global as well, also at O0.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Local3DKernel), BackendType.CPU, OptimizationLevel.O0)]
+    [InlineData(nameof(Local3DKernel), BackendType.CPU, OptimizationLevel.O1)]
+    [InlineData(nameof(Local3DKernel), BackendType.Cuda, OptimizationLevel.O0)]
+    [InlineData(nameof(Local3DKernel), BackendType.Cuda, OptimizationLevel.O1)]
+    [InlineData(nameof(Local3DKernel), BackendType.Metal, OptimizationLevel.O0)]
+    public void LocalMemory3D_IsGlobal(
+        string name,
+        BackendType backend,
+        OptimizationLevel level)
+    {
+        var kernel = GetKernel(typeof(LocalMemoryPerThreadIRTests), name);
+        using var helper = new CompilationHelper(backend);
+        var ir = helper.GetNormalizedIR(
+            kernel,
+            IRDumpPoint.AfterBackendTransforms,
+            new CompilationProperties(OptimizationLevel: level),
+            backend);
+        Assert.Contains("internal global i32 zeroinitializer ; local", ir);
+        Assert.DoesNotContain("alloca i32, i32 %", ir);
+    }
+
+    /// <summary>
+    /// A constant length of zero or below is not a runtime length: it is reported
+    /// with the length, at the allocation.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(ZeroExtentKernel), BackendType.CPU, 0)]
+    [InlineData(nameof(ZeroExtentKernel), BackendType.Cuda, 0)]
+    [InlineData(nameof(ZeroExtentKernel), BackendType.Metal, 0)]
+    [InlineData(nameof(ZeroLengthKernel), BackendType.CPU, 0)]
+    [InlineData(nameof(ZeroLengthKernel), BackendType.Cuda, 0)]
+    [InlineData(nameof(NegativeLengthKernel), BackendType.CPU, -1)]
+    [InlineData(nameof(NegativeLengthKernel), BackendType.Metal, -1)]
+    public void NonPositiveLength_ReportsTheLength(
+        string name,
+        BackendType backend,
+        int length)
+    {
+        var kernel = GetKernel(typeof(LocalMemoryPerThreadIRTests), name);
+        using var helper = new CompilationHelper(backend);
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GetNormalizedIR(
+                kernel,
+                IRDumpPoint.AfterBackendTransforms,
+                backend: backend));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains($"must be positive, but it is {length}", exception.Message);
+        Assert.DoesNotContain("compile-time constant", exception.Message);
+    }
+
+    /// <summary>
     /// A length or an extent that is not a compile-time constant is reported
     /// as an unsupported construct at the allocation instead of an internal
     /// compiler error.
@@ -158,5 +258,15 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
                 backend: backend));
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Contains("compile-time constant", exception.Message);
+        Assert.Contains("local memory per thread", exception.Message);
+
+        // The allocation is located: at the call of the kernel for a length, and at
+        // the library helper that creates the allocation for an extent, whose
+        // allocation is created inside of it
+        var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
+        string expectedFile = name == nameof(RuntimeLengthKernel)
+            ? "LocalMemoryPerThreadIRTests.cs"
+            : "Group.cs";
+        Assert.Equal(expectedFile, Path.GetFileName(location.FileName));
     }
 }

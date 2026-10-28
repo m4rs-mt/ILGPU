@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Roslyn.Analysis;
+using System.Globalization;
 
 namespace ILGPUC.IR.Transformations;
 
@@ -49,6 +50,12 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
         var current = module;
         if (HasUnresolvedLengths(current))
         {
+            // One length that is not constant yet runs the inliner over the whole
+            // module, not only over the path to its allocation, so that every
+            // inlinable helper of the kernel is inlined at O0 as well, which
+            // affects debugging and the identity of the buffers of helpers (see
+            // Group.GetLocalMemoryPerThread).
+            //
             // This is safe at O0 although its pipeline inlines the least: the
             // passes below are the ones the O1 and O2 pipelines already ran
             // before the backend pipeline (see AddBasicOptimizations), are
@@ -79,9 +86,8 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
         {
             method.ForEachValue<Alloca>(alloca =>
                 result |= !alloca.IsStaticAllocation(out _) &&
-                    !TryGetConstantLength(
-                        alloca.ArrayLengthValue.AsNotNull(),
-                        out _));
+                    GetLengthKind(alloca.ArrayLengthValue.AsNotNull(), out _) ==
+                        LengthKind.NotConstant);
         }
         return result;
     }
@@ -98,14 +104,24 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
                 return alloca;
             arrayLength = staticLength.Int32Value;
         }
-        else if (!TryGetConstantLength(
-            alloca.ArrayLengthValue.AsNotNull(),
-            out arrayLength))
+        else
         {
-            throw new KernelCompilationException(
-                KernelDiagnostic.UnsupportedConstructId,
-                ErrorMessages.KernelDiagnosticLocalMemoryPerThreadLength,
-                alloca.Location);
+            var kind = GetLengthKind(
+                alloca.ArrayLengthValue.AsNotNull(),
+                out arrayLength);
+            if (kind != LengthKind.Positive)
+            {
+                throw new KernelCompilationException(
+                    KernelDiagnostic.UnsupportedConstructId,
+                    kind == LengthKind.NotPositive
+                        ? string.Format(
+                            CultureInfo.InvariantCulture,
+                            ErrorMessages
+                                .KernelDiagnosticLocalMemoryPerThreadLengthNotPositive,
+                            arrayLength)
+                        : ErrorMessages.KernelDiagnosticLocalMemoryPerThreadLength,
+                    alloca.Location);
+            }
         }
 
         return transform.ModuleBuilder.CreateGlobal(
@@ -116,33 +132,53 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
     }
 
     /// <summary>
-    /// Determines a positive constant length, also through phi values whose
-    /// arguments are all the same constant.
+    /// What is known about the length of an allocation.
     /// </summary>
-    private static bool TryGetConstantLength(Value value, out int length)
+    private enum LengthKind
+    {
+        /// <summary>The length is not a constant (yet).</summary>
+        NotConstant,
+
+        /// <summary>The length is a constant above zero.</summary>
+        Positive,
+
+        /// <summary>The length is a constant of zero or below.</summary>
+        NotPositive,
+    }
+
+    /// <summary>
+    /// Determines a constant length, also through phi values whose arguments are
+    /// all the same constant.
+    /// </summary>
+    private static LengthKind GetLengthKind(Value value, out int length)
     {
         length = 0;
         switch (value)
         {
             case PrimitiveValue primitive:
                 length = primitive.Int32Value;
-                return length > 0;
+                return GetKind(length);
             case PhiValue phi:
+                bool found = false;
                 for (int i = 0; i < phi.NumArguments; ++i)
                 {
                     var argument = phi.Arguments[i];
                     if (argument == phi)
                         continue;
                     if (argument is not PrimitiveValue primitiveArgument ||
-                        length != 0 && primitiveArgument.Int32Value != length)
+                        found && primitiveArgument.Int32Value != length)
                     {
-                        return false;
+                        return LengthKind.NotConstant;
                     }
                     length = primitiveArgument.Int32Value;
+                    found = true;
                 }
-                return length > 0;
+                return found ? GetKind(length) : LengthKind.NotConstant;
             default:
-                return false;
+                return LengthKind.NotConstant;
         }
+
+        static LengthKind GetKind(int length) =>
+            length > 0 ? LengthKind.Positive : LengthKind.NotPositive;
     }
 }

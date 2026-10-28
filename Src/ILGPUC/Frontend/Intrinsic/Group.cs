@@ -10,13 +10,16 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using System;
+using System.Globalization;
 using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
@@ -144,6 +147,18 @@ partial class Intrinsics
         var allocaType = builder.CreateType(
             context.GetMethodGenericArguments().First());
         var length = context.Pull();
+
+        // A constant length of zero or below is reported with its value
+        if (length is PrimitiveValue { Int32Value: <= 0 } constantLength)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticLocalMemoryPerThreadLengthNotPositive,
+                    constantLength.Int32Value),
+                location);
+        }
 
         // A length that is not a constant yet, like the length computed from
         // the extent of a 2D or 3D allocation, becomes one after inlining:
