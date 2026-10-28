@@ -43,6 +43,11 @@ public sealed class KernelDiagnosticTests
     // Kernels defined here (not in Kernels/) to avoid auto-discovery by
     // KernelRegistry. Every rejected line is marked with a comment naming the
     // test, which the test looks up to check the reported location.
+    internal unsafe struct Chunk2K
+    {
+        public fixed int Data[512];
+    }
+
     private static class Kernels
     {
         private static int Apply(Func<int, int> f, int x) => f(x);
@@ -777,6 +782,46 @@ public sealed class KernelDiagnosticTests
             shared[Group.Index * 4] = index;
             Group.Barrier();
             data[index] = shared[Group.Index * 4];
+        }
+
+        // Two allocations of 32 KB each for the largest group: each one fits Cuda,
+        // but not the 48 KB of the kernel in total
+        public static void SharedTwoPerThreadKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var first = Group.GetSharedMemoryPerThread<long>(4);
+            var second = Group.GetSharedMemoryPerThread<long>(4); // TotalTwoPerThread
+            first[Group.Index * 4] = index;
+            second[Group.Index * 4] = index + 1;
+            Group.Barrier();
+            data[index] = first[Group.Index * 4] + second[Group.Index * 4];
+        }
+
+        // 24 KB per thread for the largest group and a fixed array of 32 KB: each
+        // fits Cuda, but not the 48 KB in total
+        public static void SharedPerThreadAndFixedKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var perThread = Group.GetSharedMemoryPerThread<long>(3);
+            var fixedSize = Group.GetSharedMemory<long>(4096); // TotalFixed
+            perThread[Group.Index * 3] = index;
+            fixedSize[Group.Index] = index;
+            Group.Barrier();
+            data[index] = perThread[Group.Index * 3] + fixedSize[Group.Index];
+        }
+
+        // 2 KB per warp, which is 64 KB for the 32 warps of the largest group on
+        // Metal and too much for its 32 KB
+        public static unsafe void SharedPerWarpKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerWarp<Chunk2K>(); // PerWarp64KB
+            shared[Warp.Index].Data[0] = index;
+            Group.Barrier();
+            data[index] = shared[Warp.Index].Data[0];
         }
 
         // More than int.MaxValue elements for the largest group
@@ -3545,6 +3590,43 @@ public sealed class KernelDiagnosticTests
             GetKernel(nameof(Kernels.SharedPerThread32KBKernel)),
             backend).SourceCode;
         Assert.Matches(@"\blong global_\d+\[4096\]", source);
+    }
+
+    // The limit is the static shared memory of the whole kernel, not of one allocation
+    [Theory]
+    [InlineData("SharedTwoPerThreadKernel", "TotalTwoPerThread", 65536)]
+    [InlineData("SharedPerThreadAndFixedKernel", "TotalFixed", 57344)]
+    public void SharedMemory_TotalOverStaticLimit_Reports1217(
+        string kernel,
+        string marker,
+        int numBytes) =>
+        AssertDiagnostic(
+            Generate(kernel, BackendType.Cuda),
+            "ILGPU1217",
+            $"allocates {numBytes} bytes in total",
+            marker);
+
+    // Shared memory per warp is sized for the warps of the largest group
+    [Fact]
+    public void SharedMemoryPerWarp_OverStaticLimit_Reports1217() =>
+        AssertDiagnostic(
+            Generate(nameof(Kernels.SharedPerWarpKernel), BackendType.Metal),
+            "ILGPU1217",
+            "supports at most 32768 bytes of static shared memory",
+            "PerWarp64KB");
+
+    // OpenCL has no static limit, and 40 KB per thread fits Cuda and ROCm
+    [Theory]
+    [InlineData(BackendType.OpenCL, nameof(Kernels.SharedPerThread128KBKernel))]
+    [InlineData(BackendType.Cuda, nameof(Kernels.SharedPerThread40KBKernel))]
+    [InlineData(BackendType.ROCm, nameof(Kernels.SharedPerThread40KBKernel))]
+    public void SharedMemory_WithoutLimitOrWithinIt_Compiles(
+        BackendType backend,
+        string kernel)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(GetKernel(kernel), backend).SourceCode;
+        Assert.NotEmpty(source);
     }
 
     // The number of elements of an allocation is an int

@@ -66,6 +66,11 @@ sealed class AcceleratorSpecializer(
     private readonly TypeValue _intPointerType = args.Module.IntPointerType;
 
     /// <summary>
+    /// The bytes of static shared memory of the globals mapped so far.
+    /// </summary>
+    private long _sharedBytes;
+
+    /// <summary>
     /// Maps accelerator-specific values.
     /// </summary>
     protected override void OnMap(ModuleTransform transform)
@@ -111,7 +116,16 @@ sealed class AcceleratorSpecializer(
     private Value? Map(ModuleTransform transform, Global global)
     {
         if (global.ArrayScale == GlobalArrayScale.None)
+        {
+            // A fixed allocation counts for the total of the kernel as well
+            if (global.ArrayLengthMethod is null)
+            {
+                AddSharedBytes(
+                    global,
+                    (global.ArrayLength?.Int64Value ?? 1) * global.AllocType.Size);
+            }
             return global;
+        }
 
         int maxThreads = specification.MaxNumThreadsPerGroup;
         long scale = global.ArrayScale switch
@@ -160,9 +174,42 @@ sealed class AcceleratorSpecializer(
                 global.Location);
         }
 
+        AddSharedBytes(global, numBytes);
         return global.Rewrite(
             transform,
             new PrimitiveValueBox(BasicValueType.Int32, numElements));
+    }
+
+    /// <summary>
+    /// Adds the bytes of a shared memory allocation to the total of the kernel and
+    /// reports the total if it exceeds the static shared memory of the accelerator,
+    /// whichever allocations it is made of: user allocations of a fixed size or per
+    /// thread or warp, and the buffers that the lowering of collectives creates.
+    /// </summary>
+    /// <param name="global">The allocation.</param>
+    /// <param name="numBytes">Its size in bytes.</param>
+    private void AddSharedBytes(Global global, long numBytes)
+    {
+        if (global.AddressSpace != MemoryAddressSpace.Shared ||
+            specification.MaxStaticSharedMemoryBytes is not long maxBytes)
+        {
+            return;
+        }
+
+        _sharedBytes += numBytes;
+        if (_sharedBytes > maxBytes)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.SharedMemoryLimitId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticSharedMemoryTotal,
+                    _sharedBytes,
+                    specification.MaxNumThreadsPerGroup,
+                    specification.AcceleratorType,
+                    maxBytes),
+                global.Location);
+        }
     }
 
     /// <summary>

@@ -1375,11 +1375,20 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Shared memory per thread or per warp of the group allocates {0} elements of {1} bytes, which is {2} bytes for the largest group of {3} threads, but {4} supports at most {5} bytes of static shared memory. Shared memory per thread is sized for the largest group, whatever group size is launched. Allocate fewer or smaller elements per thread, or allocate shared memory with a fixed size and share it between the threads..
+        ///   Looks up a localized string similar to Shared memory per thread or per warp of the group allocates {0} elements of {1} bytes, which is {2} bytes for the largest group of {3} threads, but {4} supports at most {5} bytes of static shared memory. Shared memory per thread is sized for the largest group, whatever group size is launched, and so are the buffers that Group.RadixSort and the sorts of warps allocate per thread for their elements. Allocate fewer or smaller elements per thread (sort smaller elements), or allocate shared memory with a fixed size and share it between the threads..
         /// </summary>
         internal static string KernelDiagnosticSharedMemoryLimit {
             get {
                 return ResourceManager.GetString("KernelDiagnosticSharedMemoryLimit", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The static shared memory of the kernel allocates {0} bytes in total, with shared memory per thread or per warp sized for the largest group of {1} threads, but {2} supports at most {3} bytes of static shared memory. The buffers of group collectives and sorts count as well. Allocate fewer or smaller elements, or allocate less shared memory with a fixed size..
+        /// </summary>
+        internal static string KernelDiagnosticSharedMemoryTotal {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticSharedMemoryTotal", resourceCulture);
             }
         }
 

@@ -209,7 +209,7 @@ partial class Intrinsics
             throw context.Location.GetNotSupportedException(
                 "Group.GetSharedMemory<T>(int) requires a compile-time "
                 + "constant extent. Expressions involving kernel parameters "
-                + "or other runtime values are not supported — declare the "
+                + "or other runtime values are not supported: declare the "
                 + "extent as a `const int` or a literal.");
         }
 
@@ -267,7 +267,7 @@ partial class Intrinsics
                 "Group.GetSharedMemory2D<T, TStride>(Index2D) requires a "
                 + "compile-time constant extent. Expressions involving "
                 + "kernel parameters or other runtime values are not "
-                + "supported — pass a `new Index2D(N, M)` literal with "
+                + "supported: pass a `new Index2D(N, M)` literal with "
                 + "const N and M.");
         }
 
@@ -496,7 +496,7 @@ partial class Intrinsics
                 "Group.GetSharedMemoryPerThread<T>(int) requires a positive "
                 + "compile-time constant multiplier. Expressions involving "
                 + "kernel parameters or other runtime values are not "
-                + "supported — declare the multiplier as a `const int` or a "
+                + "supported: declare the multiplier as a `const int` or a "
                 + "literal.");
         }
 
