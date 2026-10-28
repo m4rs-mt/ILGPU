@@ -307,7 +307,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             dispatchStubs,
             diagnostics,
             closure.InstantiationCount,
-            EncodeSummaries(closure.Summaries, stubsBySite),
+            EncodeSummaries(closure.Summaries, stubsBySite, diagnostics),
             registrations)
         {
             DelegateDispatchStubs = delegateStubs,
@@ -530,9 +530,11 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
     /// </summary>
     private static List<DispatchEntry> EncodeSummaries(
         IReadOnlyList<EntrySummary> summaries,
-        Dictionary<KernelDescriptor, DispatchStub> stubsBySite)
+        Dictionary<KernelDescriptor, DispatchStub> stubsBySite,
+        List<BuildDiagnostic> diagnostics)
     {
         var entries = new List<DispatchEntry>();
+        var reportedStubs = new HashSet<string>();
         foreach (var summary in summaries)
         {
             var parameters = GenericContext.GetTypeParameters(summary.Entry);
@@ -552,6 +554,28 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                     DocumentationCommentId.CreateDeclarationId(stub.KernelDefinition)
                         is { } kernel)
                 {
+                    if (KernelDispatchSummary.ExceedsLauncherArity(
+                        stub.Variant,
+                        stub.LaunchParameters.Length))
+                    {
+                        // Launchers of other assemblies are Action delegates
+                        if (reportedStubs.Add(stub.Name))
+                        {
+                            diagnostics.Add(BuildDiagnostic.Error(
+                                BuildDiagnosticCodes.LauncherArityExceeded,
+                                site.LaunchInfo.Invocation.GetLocation(),
+                                $"The kernel launched in " +
+                                $"'{summary.Entry.ToDisplayString()}' has " +
+                                $"{stub.LaunchParameters.Length} parameters, more " +
+                                $"than the launchers that other assemblies compile " +
+                                $"for their own type arguments can have (at most " +
+                                $"{KernelDispatchSummary.MaxLauncherTypeArguments - 3}" +
+                                $" in a one-dimensional launch). Reduce the number " +
+                                $"of parameters, for example by passing a struct, or " +
+                                $"make the method internal."));
+                        }
+                        continue;
+                    }
                     launches.Add(new DispatchLaunch(
                         key,
                         kernel,

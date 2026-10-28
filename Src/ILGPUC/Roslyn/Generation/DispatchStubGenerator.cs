@@ -77,7 +77,7 @@ static class DispatchStubGenerator
         sb.AppendLine("        global::ILGPU.Runtime.AcceleratorStream stream,");
         sb.AppendLine("        global::ILGPU.KernelConfig config,");
 
-        int indexDims = GetIndexDimensions(stub.Variant);
+        int indexDims = KernelDispatchSummary.GetIndexDimensions(stub.Variant);
         sb.Append("        long userExtent");
         for (int d = 0; d < indexDims && indexDims > 1; d++)
             sb.Append($",\n        int {GetDimensionName(d)}");
@@ -111,19 +111,21 @@ static class DispatchStubGenerator
             var launcherTypes = GetLauncherTypeArguments(
                 stub.Variant,
                 parameters.Select(p => Format(p.Type)));
-            if (launcherTypes.Count <= MaxLauncherTypeArguments)
+            if (launcherTypes.Count <= KernelDispatchSummary.MaxLauncherTypeArguments)
             {
                 sb.AppendLine(
                     "        if (global::ILGPU.Runtime.KernelDispatchRegistry" +
                     ".TryGetLauncher<global::System.Action<" +
                     $"{string.Join(", ", launcherTypes)}>>(");
                 sb.AppendLine(
-                    $"            {SymbolDisplay.FormatLiteral(dispatchKey, true)}, " +
-                    "out var launcher))");
+                    $"            {SymbolDisplay.FormatLiteral(dispatchKey, true)},");
+                sb.AppendLine(
+                    "            " + FormatTypeArguments(
+                        typeParameters.Select(t => names[t])) + ",");
+                sb.AppendLine("            out var launcher))");
                 sb.AppendLine("        {");
                 var arguments = new List<string> { "stream", "config", "userExtent" };
-                int dimensions = GetIndexDimensions(stub.Variant);
-                for (int d = 0; d < dimensions && dimensions > 1; d++)
+                for (int d = 0; d < indexDims && indexDims > 1; d++)
                     arguments.Add(GetDimensionName(d));
                 arguments.AddRange(parameters.Select(p => GetParameterName(p.Name)));
                 sb.AppendLine($"            launcher({string.Join(", ", arguments)});");
@@ -176,7 +178,7 @@ static class DispatchStubGenerator
         sb.AppendLine();
         sb.Append("                stream, config, userExtent");
 
-        int indexDims = GetIndexDimensions(stub.Variant);
+        int indexDims = KernelDispatchSummary.GetIndexDimensions(stub.Variant);
         for (int d = 0; d < indexDims && indexDims > 1; d++)
             sb.Append($", {GetDimensionName(d)}");
 
@@ -243,7 +245,7 @@ static class DispatchStubGenerator
         sb.AppendLine("        global::ILGPU.Runtime.AcceleratorStream stream,");
         sb.AppendLine("        global::ILGPU.KernelConfig config,");
         sb.Append("        long userExtent");
-        int indexDims = GetIndexDimensions(original.Variant);
+        int indexDims = KernelDispatchSummary.GetIndexDimensions(original.Variant);
         for (int d = 0; d < indexDims && indexDims > 1; d++)
             sb.Append($",\n        int {GetDimensionName(d)}");
         foreach (var param in original.Parameters)
@@ -303,14 +305,6 @@ static class DispatchStubGenerator
     }
 
     /// <summary>
-    /// Returns the number of index dimensions passed separately for a variant.
-    /// </summary>
-    /// <summary>
-    /// The maximum number of type arguments of <see cref="System.Action"/>.
-    /// </summary>
-    internal const int MaxLauncherTypeArguments = 16;
-
-    /// <summary>
     /// Returns the type arguments of the <see cref="System.Action"/> that launches a
     /// kernel compiled by another assembly's build: the stream, the configuration,
     /// the extent, the dimensions of multidimensional launches, and the parameters.
@@ -325,24 +319,20 @@ static class DispatchStubGenerator
             "global::ILGPU.KernelConfig",
             "long",
         };
-        int dimensions = GetIndexDimensions(variant);
+        int dimensions = KernelDispatchSummary.GetIndexDimensions(variant);
         for (int d = 0; d < dimensions && dimensions > 1; d++)
             types.Add("int");
         types.AddRange(parameterTypes);
         return types;
     }
 
-    internal static int GetIndexDimensions(LaunchVariant variant) =>
-        variant switch
-        {
-            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
-                or LaunchVariant.Auto2DStride
-                or LaunchVariant.AutoLong2DStride => 2,
-            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
-                or LaunchVariant.Auto3DStride
-                or LaunchVariant.AutoLong3DStride => 3,
-            _ => 1
-        };
+    /// <summary>
+    /// Returns the array of <see cref="System.Type"/> instances that identifies the
+    /// type arguments of a kernel instantiation in the dispatch registry.
+    /// </summary>
+    internal static string FormatTypeArguments(IEnumerable<string> typeNames) =>
+        "new global::System.Type[] { " +
+        string.Join(", ", typeNames.Select(t => $"typeof({t})")) + " }";
 
     /// <summary>
     /// Returns the name of the parameter carrying the size of a dimension.

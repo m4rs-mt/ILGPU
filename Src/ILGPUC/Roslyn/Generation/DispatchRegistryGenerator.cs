@@ -85,12 +85,17 @@ static class DispatchRegistryGenerator
                 kernel.Variant,
                 kernel.Parameters.Select(p =>
                     LauncherStubGenerator.FormatTypeNamePublic(p.Type)));
-            if (types.Count > DispatchStubGenerator.MaxLauncherTypeArguments)
+            if (types.Count > KernelDispatchSummary.MaxLauncherTypeArguments)
                 continue;
             sb.AppendLine(
                 "        global::ILGPU.Runtime.KernelDispatchRegistry.Register(");
             sb.AppendLine(
                 $"            {SymbolDisplay.FormatLiteral(registration.Key, true)},");
+            sb.AppendLine(
+                "            " + DispatchStubGenerator.FormatTypeArguments(
+                    (kernel.ConcreteTypeArgs ?? [])
+                    .Select(t => LauncherStubGenerator.FormatTypeNamePublic(t))) +
+                ",");
             sb.AppendLine(
                 $"            (global::System.Action<{string.Join(", ", types)}>)");
             sb.AppendLine($"            {kernel.KernelName}_CompiledKernel.Launch);");

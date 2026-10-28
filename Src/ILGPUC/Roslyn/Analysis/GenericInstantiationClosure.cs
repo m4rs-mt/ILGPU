@@ -258,6 +258,7 @@ sealed class GenericInstantiationClosure
     private readonly HashSet<string> _summarizedNames = [];
     private readonly List<ExternalInstantiation> _externalInstantiations = [];
     private readonly HashSet<string> _externalKeys = [];
+    private readonly HashSet<string> _reportedExternal = [];
 
     // Summaries of this compilation: type parameters treated as closed while the
     // launches of an externally visible method are collected
@@ -267,6 +268,8 @@ sealed class GenericInstantiationClosure
     private readonly HashSet<string> _currentSummaryKeys = [];
     private readonly HashSet<KernelDescriptor> _summarizedSites = [];
     private int _currentEntry = -1;
+    private int _summaryVisited;
+    private readonly Dictionary<int, int> _summaryPerDefinition = [];
 
     // Local kernels that externally visible methods launch with their type
     // arguments, with those methods
@@ -306,7 +309,7 @@ sealed class GenericInstantiationClosure
         _warnOnOpenPublicEntryPoints = warnOnOpenPublicEntryPoints;
         _computeSummaries = computeSummaries;
         _isLibrary = isLibrary;
-        _summaries = KernelDispatchSummary.Read(compilation);
+        _summaries = KernelDispatchSummary.Read(compilation, _diagnostics);
         foreach (var method in _summaries.Keys
             .Select(id => DocumentationCommentId.GetFirstSymbolForDeclarationId(
                 id,
@@ -432,7 +435,7 @@ sealed class GenericInstantiationClosure
         return new(
             instantiations,
             _diagnostics,
-            _visited.Count,
+            _visited.Count + _summaryVisited,
             _externalInstantiations,
             summaries);
     }
@@ -488,6 +491,18 @@ sealed class GenericInstantiationClosure
     private List<EntrySummary> ComputeSummaries()
     {
         var summaries = new List<EntrySummary>();
+
+        // Instantiations are keyed by the display names of their type arguments, and
+        // the type parameters of different methods are often named alike (T). Every
+        // entry therefore starts from the state of the closed instantiations, so
+        // that the instantiations of one entry's pass cannot hide those of another
+        var visited = new HashSet<string>(_visited);
+        var perDefinition = new Dictionary<int, int>(_perDefinition);
+        var calledSlots = new Dictionary<string, IMethodSymbol>(_calledSlots);
+        var instantiatedTypes =
+            new Dictionary<string, INamedTypeSymbol>(_instantiatedTypes);
+        var defaultConstructedTypes = new HashSet<string>(_defaultConstructedTypes);
+
         for (int definition = 0; definition < _definitions.Count; ++definition)
         {
             if (_definitions[definition] is not IMethodSymbol method ||
@@ -508,6 +523,25 @@ sealed class GenericInstantiationClosure
             TryEnqueue(new Item(definition, Canonicalize(definition, []), null), null);
             Drain();
 
+            // The visited keys are restored per entry, but the limits stay
+            // cumulative over all passes: the instantiations the pass added are
+            // charged to the budgets
+            _summaryVisited += _visited.Count - visited.Count;
+            foreach (var (definitionKey, count) in _perDefinition)
+            {
+                int added = count - perDefinition.GetValueOrDefault(definitionKey);
+                if (added > 0)
+                {
+                    _summaryPerDefinition[definitionKey] =
+                        _summaryPerDefinition.GetValueOrDefault(definitionKey) + added;
+                }
+            }
+            Restore(_visited, visited);
+            Restore(_perDefinition, perDefinition);
+            Restore(_calledSlots, calledSlots);
+            Restore(_instantiatedTypes, instantiatedTypes);
+            Restore(_defaultConstructedTypes, defaultConstructedTypes);
+
             if (_currentSummary.Count > 0)
                 summaries.Add(new EntrySummary(method, _currentSummary));
             _currentSummary = null;
@@ -515,6 +549,30 @@ sealed class GenericInstantiationClosure
             _symbolic.Clear();
         }
         return summaries;
+    }
+
+    /// <summary>
+    /// Replaces the contents of <paramref name="state"/> with those of
+    /// <paramref name="snapshot"/>.
+    /// </summary>
+    private static void Restore(HashSet<string> state, HashSet<string> snapshot)
+    {
+        state.Clear();
+        state.UnionWith(snapshot);
+    }
+
+    /// <summary>
+    /// Replaces the contents of <paramref name="state"/> with those of
+    /// <paramref name="snapshot"/>.
+    /// </summary>
+    private static void Restore<TKey, TValue>(
+        Dictionary<TKey, TValue> state,
+        Dictionary<TKey, TValue> snapshot)
+        where TKey : notnull
+    {
+        state.Clear();
+        foreach (var (key, value) in snapshot)
+            state.Add(key, value);
     }
 
     /// <summary>
@@ -568,7 +626,14 @@ sealed class GenericInstantiationClosure
                 kernelArguments.Add(argument);
             }
             if (kernelArguments.Count != launch.TypeArguments.Length)
+            {
+                ReportExternalLaunchNotInstantiated(
+                    entry,
+                    launch,
+                    location,
+                    "a type of its type arguments cannot be found");
                 continue;
+            }
             var typeArguments = kernelArguments.ToImmutable();
 
             if (_currentSummary is not null &&
@@ -580,11 +645,31 @@ sealed class GenericInstantiationClosure
             }
 
             if (!_externalKeys.Add(
-                    $"{launch.DispatchKey}|{GenericContext.GetKey(typeArguments)}") ||
-                DocumentationCommentId.GetFirstSymbolForDeclarationId(
+                $"{launch.DispatchKey}|{GenericContext.GetKey(typeArguments)}"))
+            {
+                continue;
+            }
+            if (DocumentationCommentId.GetFirstSymbolForDeclarationId(
                     launch.Kernel,
                     _compilation) is not IMethodSymbol kernel)
             {
+                ReportExternalLaunchNotInstantiated(
+                    entry,
+                    launch,
+                    location,
+                    $"the kernel '{launch.Kernel}' cannot be found");
+                continue;
+            }
+            if (KernelDispatchSummary.ExceedsLauncherArity(
+                launch.Variant,
+                kernel.Parameters.Length - launch.SkippedParameters))
+            {
+                ReportExternalLaunchNotInstantiated(
+                    entry,
+                    launch,
+                    location,
+                    $"the kernel '{kernel.Name}' has more parameters than " +
+                    $"launchers of other assemblies can have");
                 continue;
             }
             _externalInstantiations.Add(new ExternalInstantiation(
@@ -593,6 +678,29 @@ sealed class GenericInstantiationClosure
                 typeArguments,
                 location.SourceTree?.GetRoot().FindNode(location.SourceSpan)));
         }
+    }
+
+    /// <summary>
+    /// Warns that a launch of a referenced assembly's summary is not compiled.
+    /// </summary>
+    private void ReportExternalLaunchNotInstantiated(
+        DispatchEntry entry,
+        DispatchLaunch launch,
+        Location location,
+        string reason)
+    {
+        if (!_reportedExternal.Add($"{entry.Method}|{launch.Kernel}|{reason}"))
+            return;
+        var method = DocumentationCommentId.GetFirstSymbolForDeclarationId(
+            entry.Method,
+            _compilation)?.ToDisplayString() ?? entry.Method;
+        _diagnostics.Add(BuildDiagnostic.Warning(
+            BuildDiagnosticCodes.ExternalLaunchNotInstantiated,
+            location,
+            $"'{method}' launches a kernel that is not compiled for the type " +
+            $"arguments of this call, because {reason}. Launching it throws a " +
+            $"NotSupportedException. Rebuild the referenced assembly with the " +
+            $"ILGPU version of this build."));
     }
 
     /// <summary>
@@ -882,7 +990,9 @@ sealed class GenericInstantiationClosure
         }
 
         int count = _perDefinition.GetValueOrDefault(item.Definition);
-        if (count >= _limits.MaxInstantiationsPerDefinition)
+        int totalCount = count +
+            _summaryPerDefinition.GetValueOrDefault(item.Definition);
+        if (totalCount >= _limits.MaxInstantiationsPerDefinition)
         {
             if (_reportedCount.Add(item.Definition))
             {
@@ -899,7 +1009,7 @@ sealed class GenericInstantiationClosure
             return false;
         }
 
-        if (_visited.Count >= _limits.MaxInstantiations)
+        if (_visited.Count + _summaryVisited >= _limits.MaxInstantiations)
         {
             if (!_reportedTotal)
             {
