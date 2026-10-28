@@ -30,10 +30,36 @@ namespace ILGPUC.Tests.NonKernelTests;
 public sealed class TypeTestRegressionTests
 {
     /// <summary>
+    /// Enumerations with different underlying types, and a structure that
+    /// implements no interface.
+    /// </summary>
+    private enum IntEnum { A = 1 }
+
+    private enum OtherIntEnum { B = 2 }
+
+    private enum ByteEnum : byte { C = 3 }
+
+    private struct Plain
+    {
+        public int Value { get; set; }
+    }
+
+    /// <summary>
     /// Helpers evaluated against their run-time results.
     /// </summary>
     private static class Helpers
     {
+        public static bool IsComparableBoxed<T>() => default(T) is IComparable;
+
+        public static bool IsNullableInt<T>() => default(T) is int?;
+
+        public static int UnboxAsInt<T>()
+            where T : struct
+        {
+            object value = default(T);
+            return (int)value;
+        }
+
         public static bool IsFloatBoxed<T>() => default(T) is float;
 
         public static bool SameBox<T>(int x)
@@ -63,6 +89,33 @@ public sealed class TypeTestRegressionTests
     /// </summary>
     private static class Kernels
     {
+        public static void IsComparable<T>(
+            Index1D index,
+            ArrayView1D<T, Stride1D.Dense> x,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            data[index] = x[index] is IComparable ? 11 : 22;
+        }
+
+        public static void NullableHelper<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            data[index] = Helpers.IsNullableInt<T>() ? 11 : 22;
+        }
+
+        public static void IsOnNullableBox(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> x,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            // The boxed Nullable<int> may be null: its type cannot be folded
+            int? nullable = x[index] > 0 ? x[index] : null;
+            data[index] = (object?)nullable is int ? 11 : 22;
+        }
+
         public static void BoxedHelperGuard<T>(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -99,6 +152,15 @@ public sealed class TypeTestRegressionTests
             where T : unmanaged
         {
             data[index] = (int)(object)x[index];
+        }
+
+        public static void UnboxAsOtherEnum<T>(
+            Index1D index,
+            ArrayView1D<T, Stride1D.Dense> x,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            data[index] = (int)(OtherIntEnum)(object)x[index];
         }
     }
 
@@ -153,6 +215,10 @@ public sealed class TypeTestRegressionTests
     [InlineData(nameof(Helpers.DistinctBox), typeof(int), new object[] { 3 })]
     [InlineData(nameof(Helpers.DefaultLocal), typeof(int), new object[0])]
     [InlineData(nameof(Helpers.DefaultLocal), typeof(float), new object[0])]
+    [InlineData(nameof(Helpers.IsComparableBoxed), typeof(int), new object[0])]
+    [InlineData(nameof(Helpers.IsComparableBoxed), typeof(Plain), new object[0])]
+    [InlineData(nameof(Helpers.UnboxAsInt), typeof(int), new object[0])]
+    [InlineData(nameof(Helpers.UnboxAsInt), typeof(IntEnum), new object[0])]
     public void Evaluation_MatchesRuntime(string name, Type type, object[] arguments)
     {
         var method = Get(typeof(Helpers), name, type);
@@ -163,7 +229,7 @@ public sealed class TypeTestRegressionTests
         // Not evaluable is fine for the box identity helpers; a constant must
         // be the run-time answer
         if (result.IsConstant || name is nameof(Helpers.IsFloatBoxed) or
-            nameof(Helpers.DefaultLocal))
+            nameof(Helpers.DefaultLocal) or nameof(Helpers.IsComparableBoxed))
         {
             Assert.True(result.IsConstant, result.Reason);
             Assert.Equal(method.Invoke(null, arguments), result.Value);
@@ -223,5 +289,99 @@ public sealed class TypeTestRegressionTests
         var code = helper.GenerateBackendCode(kernel, BackendType.CPU);
 
         Assert.False(string.IsNullOrEmpty(code.SourceCode));
+    }
+
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(float))]
+    public void Evaluation_NullableTarget_IsNotConstant(Type type)
+    {
+        // .NET answers true for a boxed int tested against int?, which
+        // IsAssignableFrom does not: the evaluator must not fold the test
+        var method = Get(typeof(Helpers), nameof(Helpers.IsNullableInt), type);
+        var evaluator = new ConstantEvaluator(_memo, Disassemble, 100_000, true);
+
+        var result = evaluator.Evaluate(method, []);
+
+        Assert.False(result.IsConstant, "Folded to " + result.Value);
+    }
+
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(float))]
+    public void NullableTargetInHelper_IsRejected(Type type) =>
+        Assert.Contains(
+            "Int32",
+            CompileError(Get(typeof(Kernels), nameof(Kernels.NullableHelper), type)),
+            StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(typeof(int), "store i32 11", "store i32 22")]
+    [InlineData(typeof(Plain), "store i32 22", "store i32 11")]
+    public void InterfaceTypeTest_Folds(Type type, string expected, string absent)
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var kernel = Get(typeof(Kernels), nameof(Kernels.IsComparable), type);
+
+        var ir = helper.GetNormalizedIR(kernel, IRDumpPoint.AfterFrontend);
+
+        Assert.Contains(expected, ir, StringComparison.Ordinal);
+        Assert.DoesNotContain(absent, ir, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(typeof(IntEnum))]
+    [InlineData(typeof(OtherIntEnum))]
+    public void EnumUnboxedAsUnderlyingType_Compiles(Type type)
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var kernel = Get(typeof(Kernels), nameof(Kernels.UnboxMismatch), type);
+
+        var code = helper.GenerateBackendCode(kernel, BackendType.CPU);
+
+        Assert.False(string.IsNullOrEmpty(code.SourceCode));
+    }
+
+    [Theory]
+    [InlineData(typeof(IntEnum))]
+    [InlineData(typeof(OtherIntEnum))]
+    public void EnumUnboxedAsEnumWithSameUnderlyingType_Compiles(Type type)
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var kernel = Get(typeof(Kernels), nameof(Kernels.UnboxAsOtherEnum), type);
+
+        var code = helper.GenerateBackendCode(kernel, BackendType.CPU);
+
+        Assert.False(string.IsNullOrEmpty(code.SourceCode));
+    }
+
+    [Fact]
+    public void EnumUnboxedAsEnumWithOtherUnderlyingType_IsAnInvalidCast()
+    {
+        var text = CompileError(
+            Get(typeof(Kernels), nameof(Kernels.UnboxAsOtherEnum), typeof(ByteEnum)));
+
+        Assert.Contains("'InvalidCastException'", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EnumUnboxedAsOtherUnderlyingType_IsAnInvalidCast()
+    {
+        var text = CompileError(
+            Get(typeof(Kernels), nameof(Kernels.UnboxMismatch), typeof(ByteEnum)));
+
+        Assert.Contains("'InvalidCastException'", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TypeTestOnUnfoldableReference_IsRejected()
+    {
+        var text = CompileError(
+            typeof(Kernels).GetMethod(
+                nameof(Kernels.IsOnNullableBox),
+                BindingFlags.Public | BindingFlags.Static)!);
+
+        Assert.Contains("Type tests", text, StringComparison.Ordinal);
+        Assert.Contains("Int32", text, StringComparison.Ordinal);
     }
 }

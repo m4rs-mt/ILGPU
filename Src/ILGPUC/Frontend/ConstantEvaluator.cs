@@ -713,6 +713,16 @@ sealed class ConstantEvaluator
                 case ILInstructionType.Isinst:
                     {
                         var type = instruction.GetArgumentAs<Type>();
+                        // A boxed U is an instance of Nullable<U> as well, which
+                        // IsAssignableFrom does not report; the code generator
+                        // rejects such tests, so leave them to it
+                        if (Nullable.GetUnderlyingType(type) is not null)
+                        {
+                            throw NotConstant(
+                                method,
+                                instruction,
+                                "tests for a nullable type");
+                        }
                         stack.Push(stack.Pop() switch
                         {
                             null => null,
