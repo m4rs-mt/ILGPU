@@ -1312,6 +1312,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The length of the local memory per thread must be a compile-time constant. Expressions that involve kernel parameters or other runtime values are not supported: declare the length or the extent with constants..
+        /// </summary>
+        internal static string KernelDiagnosticLocalMemoryPerThreadLength {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticLocalMemoryPerThreadLength", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to {0} does not support values of type &apos;{1}&apos;. Only primitive types and structures of primitive types can be broadcast, shuffled, reduced or scanned..
         /// </summary>
         internal static string KernelDiagnosticUnsupportedCollectiveType {

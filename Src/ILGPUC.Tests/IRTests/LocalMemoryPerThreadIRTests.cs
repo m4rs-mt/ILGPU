@@ -55,6 +55,35 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
     }
 
     /// <summary>
+    /// Allocates local memory per thread of a length that the kernel receives
+    /// as a parameter.
+    /// </summary>
+    internal static void RuntimeLengthKernel(
+        ArrayView1D<int, Stride1D.Dense> output,
+        int length)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var local = Group.GetLocalMemoryPerThread<int>(length);
+        local[0] = global;
+        output[global] = local[0];
+    }
+
+    /// <summary>
+    /// Allocates 2D local memory per thread of an extent that the kernel
+    /// receives as a parameter.
+    /// </summary>
+    internal static void RuntimeExtentKernel(
+        ArrayView1D<int, Stride1D.Dense> output,
+        int extent)
+    {
+        int global = (int)Grid.GlobalThreadIndex;
+        var grid = Group.GetLocalMemoryPerThread2D<int, Stride2D.DenseX>(
+            new Index2D(extent, 2));
+        grid[new Index2D(0, 0)] = global;
+        output[global] = grid[new Index2D(0, 0)];
+    }
+
+    /// <summary>
     /// The view returned for local memory keeps pointing to its global, which
     /// the view's escape keeps from being promoted to registers.
     /// </summary>
@@ -70,15 +99,22 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
 
     /// <summary>
     /// The 2D local memory, whose length inlining makes a constant, is a
-    /// per-thread global of that length on every backend.
+    /// per-thread global on every backend and at every optimization level, also
+    /// at O0 which inlines the least. The length of the global is checked in
+    /// <see cref="BackendTests.LocalMemoryPerThreadSourceTests"/>.
     /// </summary>
     [Theory]
-    [InlineData(BackendType.CPU)]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    [InlineData(BackendType.OpenCL)]
-    public void LocalMemory2D_IsGlobal(BackendType backend)
+    [InlineData(BackendType.CPU, OptimizationLevel.O0)]
+    [InlineData(BackendType.CPU, OptimizationLevel.O1)]
+    [InlineData(BackendType.Metal, OptimizationLevel.O0)]
+    [InlineData(BackendType.Metal, OptimizationLevel.O1)]
+    [InlineData(BackendType.Cuda, OptimizationLevel.O0)]
+    [InlineData(BackendType.Cuda, OptimizationLevel.O1)]
+    [InlineData(BackendType.ROCm, OptimizationLevel.O0)]
+    [InlineData(BackendType.ROCm, OptimizationLevel.O1)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O0)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O1)]
+    public void LocalMemory2D_IsGlobal(BackendType backend, OptimizationLevel level)
     {
         var kernel = GetKernel(
             typeof(LocalMemoryPerThreadIRTests),
@@ -87,8 +123,40 @@ public sealed class LocalMemoryPerThreadIRTests(ITestOutputHelper output) :
         var ir = helper.GetNormalizedIR(
             kernel,
             IRDumpPoint.AfterBackendTransforms,
-            backend: backend);
+            new CompilationProperties(OptimizationLevel: level),
+            backend);
         Assert.Contains("internal global i32 zeroinitializer ; local", ir);
         Assert.DoesNotContain("alloca i32, i32 %", ir);
+    }
+
+    /// <summary>
+    /// A length or an extent that is not a compile-time constant is reported
+    /// as an unsupported construct at the allocation instead of an internal
+    /// compiler error.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RuntimeLengthKernel), BackendType.CPU)]
+    [InlineData(nameof(RuntimeLengthKernel), BackendType.Metal)]
+    [InlineData(nameof(RuntimeLengthKernel), BackendType.Cuda)]
+    [InlineData(nameof(RuntimeLengthKernel), BackendType.ROCm)]
+    [InlineData(nameof(RuntimeLengthKernel), BackendType.OpenCL)]
+    [InlineData(nameof(RuntimeExtentKernel), BackendType.CPU)]
+    [InlineData(nameof(RuntimeExtentKernel), BackendType.Metal)]
+    [InlineData(nameof(RuntimeExtentKernel), BackendType.Cuda)]
+    [InlineData(nameof(RuntimeExtentKernel), BackendType.ROCm)]
+    [InlineData(nameof(RuntimeExtentKernel), BackendType.OpenCL)]
+    public void RuntimeLength_ReportsUnsupportedConstruct(
+        string name,
+        BackendType backend)
+    {
+        var kernel = GetKernel(typeof(LocalMemoryPerThreadIRTests), name);
+        using var helper = new CompilationHelper(backend);
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GetNormalizedIR(
+                kernel,
+                IRDumpPoint.AfterBackendTransforms,
+                backend: backend));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains("compile-time constant", exception.Message);
     }
 }

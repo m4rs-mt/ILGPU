@@ -9,10 +9,12 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Util;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 
 namespace ILGPUC.IR.Transformations;
 
@@ -38,6 +40,53 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
     }
 
     /// <summary>
+    /// Resolves the lengths that inlining and constant folding make constants,
+    /// which the O0 pipeline does not inline far enough for, like the other
+    /// optimization levels, before the allocations are lowered.
+    /// </summary>
+    protected override Module TransformInternal(Module module)
+    {
+        var current = module;
+        if (HasUnresolvedLengths(current))
+        {
+            // This is safe at O0 although its pipeline inlines the least: the
+            // passes below are the ones the O1 and O2 pipelines already ran
+            // before the backend pipeline (see AddBasicOptimizations), are
+            // idempotent, and keep the module in the same SSA form that the
+            // later SSAConstruction and SSACleanup of the backend pipeline
+            // expect. They only run for the rare module with a length that is
+            // not constant yet, so the O0 pipeline is unchanged otherwise.
+            // Scheduling the iterative inliner for every module before this
+            // pass would inline far more at O0 than the O0 pipeline intends.
+            current = Transformer.Create(
+                a => new IterativeInliner(a),
+                a => new SSAConstruction(a),
+                a => new SSACleanup(a),
+                a => new SimplifyControlFlow(a))
+                .Apply(Properties, TypeInformationManager, current);
+        }
+        return base.TransformInternal(current);
+    }
+
+    /// <summary>
+    /// Returns true if the given module has a stack allocation whose length is
+    /// not a constant yet.
+    /// </summary>
+    private static bool HasUnresolvedLengths(Module module)
+    {
+        bool result = false;
+        foreach (var method in module.Methods)
+        {
+            method.ForEachValue<Alloca>(alloca =>
+                result |= !alloca.IsStaticAllocation(out _) &&
+                    !TryGetConstantLength(
+                        alloca.ArrayLengthValue.AsNotNull(),
+                        out _));
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Lowers an allocation of several elements to a global.
     /// </summary>
     private static Value? Lower(BasicBlockTransform transform, Alloca alloca)
@@ -53,11 +102,10 @@ sealed class LowerArrayAllocas(TransformationArgs args) : Transformation(args)
             alloca.ArrayLengthValue.AsNotNull(),
             out arrayLength))
         {
-            throw alloca.Location.GetNotSupportedException(
-                "Group.GetLocalMemoryPerThread requires a length that is a " +
-                "compile-time constant. Expressions involving kernel " +
-                "parameters or other runtime values are not supported — " +
-                "declare the length or the extent as constants.");
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                ErrorMessages.KernelDiagnosticLocalMemoryPerThreadLength,
+                alloca.Location);
         }
 
         return transform.ModuleBuilder.CreateGlobal(
