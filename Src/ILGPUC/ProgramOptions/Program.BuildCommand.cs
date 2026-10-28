@@ -25,6 +25,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC;
 
@@ -194,8 +195,9 @@ sealed partial class Program
         };
 
         /// <summary>
-        /// Compiles the sources with optimizations, so that kernels are compiled
-        /// from the same IL as the project's optimized builds.
+        /// Compiles the sources at the Release optimization level, like the
+        /// project's optimized builds. Other options of the project's compiler are
+        /// not passed on.
         /// </summary>
         readonly Option<bool> _optimizeOption = new("--optimize")
         {
@@ -365,8 +367,8 @@ sealed partial class Program
         /// <summary>
         /// Creates the Roslyn compilation options of the project's sources. With
         /// <c>--optimize</c>, the sources are compiled at the Release optimization
-        /// level, so that kernels are compiled from the same IL as the project's
-        /// optimized builds.
+        /// level, like the project's optimized builds, and at the Debug level
+        /// otherwise. Other options of the project's compiler are not passed on.
         /// </summary>
         /// <param name="parseResult">The command-line parse result.</param>
         /// <returns>The compilation options to use.</returns>
@@ -375,8 +377,8 @@ sealed partial class Program
             new(
                 OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: parseResult.GetValue(_optimizeOption)
-                    ? Microsoft.CodeAnalysis.OptimizationLevel.Release
-                    : Microsoft.CodeAnalysis.OptimizationLevel.Debug,
+                    ? RoslynOptimizationLevel.Release
+                    : RoslynOptimizationLevel.Debug,
                 allowUnsafe: true);
 
         /// <summary>
