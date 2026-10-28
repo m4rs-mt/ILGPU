@@ -280,7 +280,7 @@ static T GenericSin<T>(T x) where T : unmanaged
     if (typeof(T) == typeof(float))
         return Unsafe.BitCast<float, T>(MathF.Sin(Unsafe.BitCast<T, float>(x)));
     else if (typeof(T) == typeof(double))
-        return Unsafe.BitCast<double, T>(Math.Cos(Unsafe.BitCast<T, double>(x)));
+        return Unsafe.BitCast<double, T>(Math.Sin(Unsafe.BitCast<T, double>(x)));
     else
         throw new NotSupportedException();
 }
@@ -313,6 +313,13 @@ instantiation is only reached through generic code (see [Generic Kernels](../../
 for its type arguments, the build skips it with warning `ILGPU1006` instead, and launching it with these type arguments
 throws a `NotSupportedException`, as the same code would on the CPU. An instantiation is only skipped if reachable
 `throw`s are its only problem; any other error in it still fails the build.
+The message of a `throw` is never evaluated, so reflection or string building in the message of an exception, such as
+`throw new NotSupportedException($"Unsupported type {typeof(T)}")`, is part of the throw and does not turn it into a
+different error. This includes interpolated strings with any kind of hole, locals that hold part of the message and
+nested exceptions. It requires that the message is built in the same block as the `throw` and that nothing built for
+the message is used for anything else: a reflection member that is stored to a view before an unrelated `throw` is
+still an error. Locals of unsupported classes, such as a `StringBuilder` or a variable that holds the exception, are
+not part of this and still fail the build.
 
 Other reflection, such as `typeof(T).Name`, `MakeGenericType` or `Type` values that are computed at run time, is not
 supported in kernels and is reported with an error that names the member.

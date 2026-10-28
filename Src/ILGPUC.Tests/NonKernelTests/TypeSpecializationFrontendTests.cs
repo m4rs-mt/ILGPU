@@ -97,6 +97,119 @@ public sealed class TypeSpecializationFrontendTests
 
         private static int NameLength<T>() => typeof(T).Name.Length;
 
+        public static void ThrowWithTypeNameMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+                throw new NotSupportedException(typeof(T).Name);
+            data[index] = 1;
+        }
+
+        public static void ThrowWithInterpolatedMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+                throw new NotSupportedException($"Unsupported type {typeof(T).Name}");
+            data[index] = 1;
+        }
+
+        public static void ThrowAfterUnrelatedError<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            // The reflection error does not belong to the throw
+            data[index] = typeof(T).Name.Length;
+            throw new NotSupportedException();
+        }
+
+        public static void ThrowWithTypeInterpolatedMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+                throw new NotSupportedException($"Unsupported type {typeof(T)}");
+            data[index] = 1;
+        }
+
+        public static void ThrowWithValueInterpolatedMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+                throw new NotSupportedException(
+                    $"Bad value {data[index]} of {typeof(T).Name}");
+            data[index] = 1;
+        }
+
+        public static void ThrowWithLocalMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+            {
+                string name = typeof(T).Name;
+                throw new NotSupportedException(string.Concat(name, name));
+            }
+            data[index] = 1;
+        }
+
+        public static void ThrowWithNestedExceptionMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (data[index] < 0)
+            {
+                throw new NotSupportedException(
+                    "Outer",
+                    new InvalidOperationException(typeof(T).Name));
+            }
+            data[index] = 1;
+        }
+
+        public static void ThrowAfterUnrelatedLocalError<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            // The local feeds a store, not the exception
+            string name = typeof(T).Name;
+            data[index] = name.Length;
+            throw new NotSupportedException($"Value {index}");
+        }
+
+        public static void UnsupportedLocalOutsideThrow(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            // The handler is an unsupported type that feeds a store, not a throw
+            var handler = new System.Runtime.CompilerServices
+                .DefaultInterpolatedStringHandler(0, 1);
+            handler.AppendFormatted(index.X);
+            data[index] = handler.ToStringAndClear().Length;
+        }
+
+        public static void HelperThrowingWithTypeNameMessage<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged =>
+            data[index] = Helper<T>(data[index]);
+
+        private static int Helper<T>(int value)
+        {
+            if (typeof(T) == typeof(int))
+                return value;
+            throw new NotSupportedException($"Unsupported type {typeof(T).Name}");
+        }
+
         public static void BitCastSizeMismatch(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> input,
@@ -341,6 +454,61 @@ public sealed class TypeSpecializationFrontendTests
         var exception = AssertCompileError(
             GetKernel(typeof(ErrorKernels), kernelName, typeof(int)),
             "get_Name");
+        Assert.False(ReachableThrowException.IsCausedBy(exception));
+    }
+
+    [Theory]
+    [InlineData(nameof(ErrorKernels.ThrowWithTypeNameMessage))]
+    [InlineData(nameof(ErrorKernels.ThrowWithInterpolatedMessage))]
+    [InlineData(nameof(ErrorKernels.ThrowWithTypeInterpolatedMessage))]
+    [InlineData(nameof(ErrorKernels.ThrowWithValueInterpolatedMessage))]
+    [InlineData(nameof(ErrorKernels.ThrowWithLocalMessage))]
+    [InlineData(nameof(ErrorKernels.ThrowWithNestedExceptionMessage))]
+    [InlineData(nameof(ErrorKernels.HelperThrowingWithTypeNameMessage))]
+    public void ReflectionInThrowMessage_IsAReachableThrow(string kernelName)
+    {
+        // The message of a throw is never evaluated: a reflection member in it
+        // makes the throw reachable like any other, so that the instantiation
+        // can be skipped, instead of failing with a reflection error
+        var exception = AssertCompileError(
+            GetKernel(typeof(ErrorKernels), kernelName, typeof(float)),
+            "Exceptions are not supported in kernels",
+            "'NotSupportedException'");
+        Assert.True(ReachableThrowException.IsCausedBy(exception));
+    }
+
+    [Fact]
+    public void UnsupportedLocal_OutsideAThrow_IsReportedAtItsUse()
+    {
+        var exception = AssertCompileError(
+            GetKernel(
+                typeof(ErrorKernels),
+                nameof(ErrorKernels.UnsupportedLocalOutsideThrow)),
+            "IFormatProvider");
+        Assert.False(ReachableThrowException.IsCausedBy(exception));
+    }
+
+    [Fact]
+    public void ReflectionInThrowMessage_StillFoldsForSupportedTypes()
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var kernel = GetKernel(
+            typeof(ErrorKernels),
+            nameof(ErrorKernels.HelperThrowingWithTypeNameMessage),
+            typeof(int));
+        helper.GenerateBackendCode(kernel, BackendType.CPU);
+    }
+
+    [Theory]
+    [InlineData(nameof(ErrorKernels.ThrowAfterUnrelatedError), "get_Name")]
+    [InlineData(nameof(ErrorKernels.ThrowAfterUnrelatedLocalError), "get_Name")]
+    public void ReflectionError_BeforeAnUnrelatedThrow_IsNotAReachableThrow(
+        string kernelName,
+        string expectedMessage)
+    {
+        var exception = AssertCompileError(
+            GetKernel(typeof(ErrorKernels), kernelName, typeof(int)),
+            expectedMessage);
         Assert.False(ReachableThrowException.IsCausedBy(exception));
     }
 

@@ -35,6 +35,7 @@ partial class CodeGenerator
         Debug.Assert(
             var.RefType == VariableRefType.Argument ||
             var.RefType == VariableRefType.Local);
+        VerifyLocalSupported(var);
         VerifyNoAddressTakenDelegate(var);
         var (type, flags) = _variableTypes[var];
         if (_constantLocals.TryGetValue(var, out var constant))
@@ -64,10 +65,24 @@ partial class CodeGenerator
             var.RefType == VariableRefType.Argument ||
             var.RefType == VariableRefType.Local);
         // Check whether we can load the address of a non-SSA value
+        VerifyLocalSupported(var);
         Location.Assert(_variables.Contains(var));
         VerifyNoAddressTakenDelegate(var);
         var address = Block.GetValue(var);
         Block.Push(address);
+    }
+
+    /// <summary>
+    /// Rejects uses of locals whose type is not supported in kernels.
+    /// </summary>
+    /// <param name="var">The variable reference.</param>
+    private void VerifyLocalSupported(VariableRef var)
+    {
+        if (var.RefType == VariableRefType.Local &&
+            _unsupportedLocals.TryGetValue(var.Index, out var exception))
+        {
+            throw Location.GetException(exception);
+        }
     }
 
     /// <summary>
@@ -121,6 +136,7 @@ partial class CodeGenerator
         Location.Assert(
             var.RefType == VariableRefType.Argument ||
             var.RefType == VariableRefType.Local);
+        VerifyLocalSupported(var);
         VerifyNoAddressTakenDelegate(var);
         var (type, flags) = _variableTypes[var];
 
