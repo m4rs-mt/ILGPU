@@ -651,7 +651,6 @@ sealed partial class CodeGenerator
             GenerateCodeForBlock();
         }
 
-
         // Close any remaining back edges (no-op if the RPO walk already
         // sealed every block); Release builds would otherwise silently keep
         // incomplete phis, as AssertAllSealed is DEBUG-only.

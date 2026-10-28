@@ -234,7 +234,7 @@ sealed class ProgramBuilder : DisposeBase
                         kernel.GetEntryPointLaunch());
                 }
                 catch (Exception e) when (
-                    kernel.GenericOriginName is not null &&
+                    kernel.IsInstantiation &&
                     ReachableThrowException.IsCausedBy(e))
                 {
                     // Like the build command: an instantiation found through a

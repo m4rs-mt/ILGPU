@@ -315,8 +315,9 @@ throws a `NotSupportedException`, as the same code would on the CPU. An instanti
 `throw`s are its only problem; any other error in it still fails the build.
 The message of a `throw` is never evaluated, so reflection or string building in the message of an exception, such as
 `throw new NotSupportedException($"Unsupported type {typeof(T)}")`, is part of the throw and does not turn it into a
-different error. This includes interpolated strings with any kind of hole, locals that hold part of the message and
-nested exceptions. It requires that the message is built in the same block as the `throw` and that nothing built for
+different error. This includes interpolated strings with holes of any type, locals that hold part of the message and
+nested exceptions. It requires that the message is built in the same block as the `throw`, so a hole with a branch,
+such as `{flag ? a : b}` or `{x ?? y}`, splits the block and still fails the build, and that nothing built for
 the message is used for anything else: a reflection member that is stored to a view before an unrelated `throw` is
 still an error. Locals of unsupported classes, such as a `StringBuilder` or a variable that holds the exception, are
 not part of this and still fail the build.

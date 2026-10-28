@@ -15,6 +15,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -476,6 +477,8 @@ sealed class ConstantEvaluator
             offsets[instructions[i].Offset] = i;
 
         var locals = CreateLocals(method);
+        Type[]? parameterTypes = null;
+        Type[]? localTypes = null;
         var args = (object?[])arguments.Clone();
         var stack = new Stack<object?>(body.MaxStackSize + 1);
 
@@ -502,11 +505,11 @@ sealed class ConstantEvaluator
                         int index = instruction.GetArgumentAs<int>();
                         int offset = method.IsStatic ? 0 : 1;
                         var value = stack.Pop();
+                        parameterTypes ??= [.. method.GetParameters()
+                            .Select(p => p.ParameterType)];
                         args[index] = index < offset
                             ? value
-                            : Narrow(
-                                value,
-                                method.GetParameters()[index - offset].ParameterType);
+                            : Narrow(value, parameterTypes[index - offset]);
                     }
                     break;
                 case ILInstructionType.Ldarga:
@@ -518,9 +521,8 @@ sealed class ConstantEvaluator
                 case ILInstructionType.Stloc:
                     {
                         int index = instruction.GetArgumentAs<int>();
-                        locals[index] = Narrow(
-                            stack.Pop(),
-                            GetLocalType(method, index));
+                        localTypes ??= GetLocalTypes(method);
+                        locals[index] = Narrow(stack.Pop(), localTypes[index]);
                     }
                     break;
                 case ILInstructionType.Ldloca:
@@ -948,10 +950,10 @@ sealed class ConstantEvaluator
     }
 
     /// <summary>
-    /// Returns the type of a local.
+    /// Returns the types of the locals.
     /// </summary>
-    private static Type GetLocalType(MethodBase method, int index) =>
-        method.GetMethodBody().AsNotNull().LocalVariables[index].LocalType;
+    private static Type[] GetLocalTypes(MethodBase method) =>
+        [.. method.GetMethodBody().AsNotNull().LocalVariables.Select(v => v.LocalType)];
 
     /// <summary>
     /// Returns the default stack value of a type.

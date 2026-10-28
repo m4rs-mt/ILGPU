@@ -478,7 +478,7 @@ public sealed class TypeSpecializationFrontendTests
     }
 
     [Fact]
-    public void UnsupportedLocal_OutsideAThrow_IsReportedAtItsUse()
+    public void UnsupportedLocal_OutsideAThrow_StillFailsTheBuild()
     {
         var exception = AssertCompileError(
             GetKernel(

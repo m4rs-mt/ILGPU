@@ -283,7 +283,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
             return (source, null, warnings);
         }
         catch (Exception e) when (
-            job.Kernel.ConcreteTypeArgs is not null &&
+            job.Kernel.IsInstantiation &&
             Frontend.ReachableThrowException.IsCausedBy(e))
         {
             return (null, e, []);
