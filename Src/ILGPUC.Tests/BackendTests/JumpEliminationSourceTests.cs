@@ -443,6 +443,31 @@ public sealed class JumpEliminationSourceTests
     }
 
     /// <summary>
+    /// Reaches a merge block of six statements, above the duplication budget,
+    /// through two gotos.
+    /// </summary>
+    internal static void OverBudgetTailKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index.X];
+        if (x % 3 == 1)
+            goto tail;
+        for (int i = 0; i < 3 + x % 3; i++)
+            data[index.X * 64 + 1] = x + 1;
+        if (x % 5 == 2)
+            goto tail;
+        data[index.X * 64 + 2] = x + 2;
+    tail:
+        data[index.X * 64 + 10] = x + 110;
+        data[index.X * 64 + 11] = x + 111;
+        data[index.X * 64 + 12] = x + 112;
+        data[index.X * 64 + 13] = x + 113;
+        data[index.X * 64 + 14] = x + 114;
+        data[index.X * 64 + 15] = x + 115;
+    }
+
+    /// <summary>
     /// Leaves a loop, a nested switch and several conditions through gotos to
     /// two shared tails, so that removing the jumps takes several rounds of
     /// duplicating small blocks, where each round starts from the tree the
@@ -759,11 +784,36 @@ public sealed class JumpEliminationSourceTests
     {
         var source = Generate(nameof(NestedSwitchGotoKernel), backend);
 
-        // The second search keeps the jumps of the kernel at three jump
-        // statements if it continues from the tree it committed, while it
-        // keeps five if it continues from the tree of its last trial
-        Assert.True(
-            Count(source, @"\b_jump\d+\s*=\s*[1-9]") <= 3,
-            "expected at most three jump statements");
+        // The second search keeps three jump statements of the kernel if it
+        // continues from the tree it committed, while it keeps five if it
+        // continues from the tree of its last trial. That is the IL of a Debug
+        // build of the tests; the optimized IL of a Release build leaves no jump
+        // either way. The count is exact, so that any change is noticed
+#if DEBUG
+        const int expectedJumps = 3;
+#else
+        const int expectedJumps = 0;
+#endif
+        Assert.Equal(expectedJumps, Count(source, @"\b_jump\d+\s*=\s*[1-9]"));
+    }
+
+    /// <summary>
+    /// A merge block above the duplication budget (more statements than
+    /// <c>MaxDuplicatedBlockSize</c>) is not duplicated into its predecessors:
+    /// every statement of the tail is emitted once.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void TailAboveTheBudget_IsEmittedOnce(BackendType backend)
+    {
+        var source = Generate(nameof(OverBudgetTailKernel), backend);
+
+        // The tail has six statements and two edges leading to it, which are
+        // expressed by nesting: no copy of the tail and no jump variable
+        Assert.Equal(6, Count(source, @"\+ 11[0-5];"));
+        Assert.DoesNotMatch(@"\b_jump\d+\b", source);
     }
 }

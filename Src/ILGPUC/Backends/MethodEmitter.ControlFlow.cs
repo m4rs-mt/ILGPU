@@ -130,23 +130,28 @@ partial class MethodEmitter
     }
 
     /// <summary>
-    /// The maximum number of statements of a block that is duplicated.
+    /// The maximum number of statements of a block that is duplicated. A larger
+    /// block is never duplicated, so the jumps that reach it stay as they are.
     /// </summary>
     private const int MaxDuplicatedBlockSize = 4;
 
     /// <summary>
-    /// The maximum number of statements added by duplicating one block.
+    /// The maximum number of statements that the copies of the target of an
+    /// inlined edge add to the tree. A trial that exceeds it is discarded, so
+    /// that its jumps stay (expressed by regions and the jump variable).
     /// </summary>
     private const int MaxDuplicatedStatements = 16;
 
     /// <summary>
-    /// The maximum number of duplication trials of one search.
+    /// The maximum number of duplication trials of one search. The search then
+    /// stops with the best tree it has found.
     /// </summary>
     private const int MaxDuplicationTrials = 32;
 
     /// <summary>
     /// The maximum number of times the jumps added by duplicated code are
-    /// replaced by duplicated blocks in turn.
+    /// replaced by duplicated blocks in turn. The jumps that remain after the
+    /// last round stay as they are.
     /// </summary>
     private const int MaxDuplicationDepth = 4;
 
