@@ -94,6 +94,33 @@ partial class PureValueBuilder
         if (node is null || node.Type.Equals(targetType))
             return node;
 
+        // Native integers are pointers: floating-point values convert to and from
+        // them through the integer of the native size, with the signedness of the
+        // flags, such as in the conversions between Half and nint or nuint
+        if (targetType is PointerType { ElementType: VoidType } &&
+            node.Type is PrimitiveType &&
+            node.BasicValueType.IsFloat())
+        {
+            return CreateIntAsPointerCast(
+                location,
+                CreateConvert(
+                    location,
+                    node,
+                    ModuleBuilder.IntPointerType,
+                    flags));
+        }
+        if (node.Type is PointerType && targetType is PrimitiveType)
+        {
+            return CreateConvert(
+                location,
+                CreatePointerAsIntCast(
+                    location,
+                    node,
+                    ModuleBuilder.IntPointerType.BasicValueType),
+                targetType,
+                flags);
+        }
+
         // Check for int to pointer casts
         if (targetType is PointerType pointerType && pointerType.ElementType is VoidType)
         {

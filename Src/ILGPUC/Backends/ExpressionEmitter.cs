@@ -1296,6 +1296,34 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     {
         var operand = Emit(convert.Value);
         var targetType = typeEmitter.GetTypeName(convert.TargetType);
+
+        // The Metal compiler converts 64-bit integers directly to half precision
+        // with a wrong rounding (65519 becomes infinity instead of 65504). Convert
+        // them through single precision on all backends: every integer that is
+        // not infinite in half precision (below 65520) is exact in single
+        // precision, and the larger ones round to infinity in both steps.
+        if (convert.BasicValueType == BasicValueType.Float16 &&
+            convert.Value.BasicValueType == BasicValueType.Int64)
+        {
+            var single = EmitConvertOperand(
+                convert,
+                operand,
+                context.LanguageConfig.GetPrimitiveTypeName(BasicValueType.Float32));
+            return new Emitted(
+                $"({targetType}){Parenthesize(single, Prec.Unary)}",
+                Prec.Unary);
+        }
+        return EmitConvertOperand(convert, operand, targetType);
+    }
+
+    /// <summary>
+    /// Emits the conversion of the operand of a convert value to the given type.
+    /// </summary>
+    private Emitted EmitConvertOperand(
+        ConvertValue convert,
+        Emitted operand,
+        string targetType)
+    {
         var inner = Parenthesize(operand, Prec.Unary);
 
         // For sign-extending casts where the C# source type is unsigned

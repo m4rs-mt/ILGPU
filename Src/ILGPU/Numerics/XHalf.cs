@@ -1039,7 +1039,8 @@ internal static class XHalf
     /// <summary>
     /// Returns true if values of type <typeparamref name="T"/> convert to and from
     /// half precision in kernels: the floating-point types, <see cref="char"/> and
-    /// the integer types up to 64 bits. Evaluated at compile time.
+    /// the integer types up to 64 bits, including <see cref="nint"/> and
+    /// <see cref="nuint"/>. Evaluated at compile time.
     /// </summary>
     /// <typeparam name="T">The type.</typeparam>
     /// <returns>True, if the type is supported.</returns>
@@ -1049,7 +1050,8 @@ internal static class XHalf
         typeof(T) == typeof(byte) || typeof(T) == typeof(short) ||
         typeof(T) == typeof(ushort) || typeof(T) == typeof(char) ||
         typeof(T) == typeof(int) || typeof(T) == typeof(uint) ||
-        typeof(T) == typeof(long) || typeof(T) == typeof(ulong);
+        typeof(T) == typeof(long) || typeof(T) == typeof(ulong) ||
+        typeof(T) == typeof(nint) || typeof(T) == typeof(nuint);
 
     /// <summary>
     /// Converts a value of a primitive number type to half precision, like the
@@ -1090,6 +1092,10 @@ internal static class XHalf
             result = (Half)Unsafe.As<TOther, long>(ref value);
         else if (typeof(TOther) == typeof(ulong))
             result = (Half)Unsafe.As<TOther, ulong>(ref value);
+        else if (typeof(TOther) == typeof(nint))
+            result = (Half)Unsafe.As<TOther, nint>(ref value);
+        else if (typeof(TOther) == typeof(nuint))
+            result = (Half)Unsafe.As<TOther, nuint>(ref value);
         else
         {
             result = default;
@@ -1143,6 +1149,11 @@ internal static class XHalf
                 ToInt64(f, long.MinValue, long.MaxValue);
         else if (typeof(TOther) == typeof(ulong))
             Unsafe.As<TOther, ulong>(ref result) = ToUInt64(f, ulong.MaxValue);
+        else if (typeof(TOther) == typeof(nint))
+            Unsafe.As<TOther, nint>(ref result) =
+                (nint)ToInt64(f, nint.MinValue, nint.MaxValue);
+        else if (typeof(TOther) == typeof(nuint))
+            Unsafe.As<TOther, nuint>(ref result) = (nuint)ToUInt64(f, nuint.MaxValue);
         else
             return false;
         return true;

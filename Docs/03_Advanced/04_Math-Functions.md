@@ -7,6 +7,34 @@ The algorithms library offers the `XMath` class that has support for all common 
 operations.
 Using the 32-bit overloads ensure that the operations are performed on 32-bit floats on the GPU hardware.
 
+### Half Precision
+
+Kernels use the 16-bit floating-point type `System.Half` of .Net.
+The former `ILGPU.Half` type and its `HalfExtensions` have been removed: replace `ILGPU.Half` by `System.Half`
+(`using System;`) and the `HalfExtensions` methods by the corresponding `System.Half` members or `XMath` overloads.
+The operators, conversions, constants, comparisons, classification predicates and math functions of `System.Half`
+compile in kernels and match the host, including the handling of NaN and signed zeros (except for the explicit
+conversions to integer types, see below).
+This includes generic math over the numeric interfaces (for instance `Half.CreateSaturating`) and the vector types
+`Float16x2`, `Float16x4` and `Float16x8`.
+
+The `XMath` class offers `Half` overloads of its math functions (`XMath.Sin`, `XMath.Sqrt`, `XMath.Pow`, ...).
+They evaluate in 32-bit floating point on every backend and round the result to `Half` like `System.Half` does on the
+host.
+The same applies to the arithmetic operators and the math functions of `System.Half`.
+
+Kernels that use `Half` require a device with 16-bit floating-point support (`Capabilities.Float16`).
+The explicit conversions from `Half` to integer types (`(int)half`) are the conversions of the device: NaN and values
+outside the range of the integer type are only saturated if the device does so.
+Use the generic conversions (`int.CreateSaturating(half)`, `Half.ConvertToInteger<T>`) for portable saturation: they
+saturate on all backends, NaN converts to 0.
+`nint.CreateSaturating(half)` is a known exception: it compiles the framework conversion to `nint`, which saturates NaN
+and infinities only on devices whose conversion does (Metal converts them to 0).
+Use `Half.ConvertToInteger<nint>(half)` instead.
+
+A member of `System.Half` without a kernel implementation, such as the conversions to and from `decimal`, `Int128` and
+`UInt128`, is reported as a compile error that names the member.
+
 ### Fast Math
 
 Fast-math can be enabled using the `Math(MathMode.Fast)` method of `Context.Builder` and enables the use of fast (and
