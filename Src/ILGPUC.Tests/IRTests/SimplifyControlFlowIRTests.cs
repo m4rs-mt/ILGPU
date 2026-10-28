@@ -91,6 +91,43 @@ public sealed class SimplifyControlFlowIRTests : DisposeBase
             }
             data[index] = 2;
         }
+
+        /// <summary>
+        /// Spins forever in a cycle of two empty blocks, which is entered
+        /// through a third empty block with two predecessors and through
+        /// a second edge into the second block of the cycle, so that none of
+        /// the three blocks can be merged into another block.
+        /// </summary>
+        public static void EmptyEndlessCycle(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int bound)
+        {
+            if (bound > 5)
+            {
+                data[index] = 1;
+                goto Enter;
+            }
+            if (bound > 4)
+            {
+                data[index] = 2;
+                goto Enter;
+            }
+            if (bound > 3)
+            {
+                data[index] = 3;
+                goto Second;
+            }
+            data[index] = 4;
+            return;
+
+        Enter:
+            goto First;
+
+        First:
+            goto Second;
+
+        Second:
+            goto First;
+        }
     }
 
     #endregion
@@ -195,6 +232,37 @@ public sealed class SimplifyControlFlowIRTests : DisposeBase
         return false;
     }
 
+    /// <summary>
+    /// Returns the number of empty blocks that lie on a cycle of empty blocks.
+    /// </summary>
+    private static int CountEmptyCycleBlocks(IRModule module)
+    {
+        int count = 0;
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+            foreach (var block in method.Blocks)
+            {
+                var current = block;
+                var visited = new HashSet<BasicBlock>();
+                while (current.TerminationKind == BlockTerminationKind.Unconditional
+                    && current.FirstValue is null
+                    && current.FirstPhiValue is null
+                    && visited.Add(current))
+                {
+                    current = current.Successors[0];
+                    if (current == block)
+                    {
+                        ++count;
+                        break;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
     private static MethodInfo GetSnippet(string name) =>
         typeof(Snippets).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
 
@@ -249,6 +317,20 @@ public sealed class SimplifyControlFlowIRTests : DisposeBase
             GetSnippet(nameof(Snippets.EmptyEndlessLoop)),
             OptimizationLevel.O0);
         Assert.True(HasCycle(module), "expected the endless loop to remain");
+    }
+
+    [Fact]
+    public void EmptyEndlessCycle_O0_KeepsTheCycleAndItsEntry()
+    {
+        var module = Optimize(
+            GetSnippet(nameof(Snippets.EmptyEndlessCycle)),
+            OptimizationLevel.O0);
+        Assert.True(HasCycle(module), "expected the endless cycle to remain");
+        Assert.Equal(2, CountEmptyCycleBlocks(module));
+
+        // The block leading into the cycle is kept as well, as it forwards to
+        // a block that is kept
+        Assert.Equal(3, FindRemovableEmptyBlocks(module).Count);
     }
 
     protected override void Dispose(bool disposing)

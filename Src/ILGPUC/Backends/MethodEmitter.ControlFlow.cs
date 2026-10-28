@@ -350,6 +350,11 @@ partial class MethodEmitter
                 inlined.UnionWith(best);
                 cost = bestCost;
                 weight = bestWeight;
+
+                // The walk state of the last trial belongs to a different
+                // tree, so resolve the committed tree again before the next
+                // round reads its jumps and intervening blocks
+                ResolveTree(controlFlow.BuildTree(), out _);
             }
             return ([.. inlined], cost, weight);
         }

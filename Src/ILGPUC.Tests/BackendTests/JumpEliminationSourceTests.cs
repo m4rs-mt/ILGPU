@@ -442,6 +442,95 @@ public sealed class JumpEliminationSourceTests
         data[index] = a;
     }
 
+    /// <summary>
+    /// Leaves a loop, a nested switch and several conditions through gotos to
+    /// two shared tails, so that removing the jumps takes several rounds of
+    /// duplicating small blocks, where each round starts from the tree the
+    /// previous rounds committed.
+    /// </summary>
+    internal static void NestedSwitchGotoKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index.X];
+        if (x % 3 == 1)
+            goto first;
+        for (int i = 0; i < 3 + x % 3; i++)
+            data[index.X * 64 + 1] = x + 1;
+    first:
+        data[index.X * 64 + 2] = x + 2;
+        if ((x ^ 2) < 4)
+            goto last;
+        for (int i = 0; i < 3 + x % 3; i++)
+        {
+            x += 9;
+            if (x > 6)
+                break;
+            data[index.X * 64 + 3] = x + 3;
+        }
+        data[index.X * 64 + 4] = x + 4;
+        data[index.X * 64 + 5] = x + 5;
+        switch (x % 4)
+        {
+            case 0:
+                data[index.X * 64 + 6] = x + 6;
+                break;
+            case 1:
+                data[index.X * 64 + 7] = x + 7;
+                goto case 2;
+            case 2:
+                data[index.X * 64 + 8] = x + 8;
+                break;
+            default:
+                switch (x % 4)
+                {
+                    case 0:
+                        data[index.X * 64 + 9] = x + 9;
+                        break;
+                    case 1:
+                        data[index.X * 64 + 10] = x + 10;
+                        goto case 2;
+                    case 2:
+                        data[index.X * 64 + 11] = x + 11;
+                        break;
+                    default:
+                        if ((x ^ 8) < 4)
+                        {
+                            data[index.X * 64 + 12] = x + 12;
+                            x += 8;
+                        }
+                        else
+                        {
+                            x += 5;
+                            if ((x ^ 3) < 4)
+                                goto last;
+                        }
+                        if (x > 8)
+                            goto last;
+                        if (x > 7)
+                        {
+                            data[index.X * 64 + 13] = x + 13;
+                            if (x + 8 > 8)
+                                goto last;
+                        }
+                        else
+                        {
+                            if (x > 0)
+                                goto last;
+                            if ((x ^ 3) < 4)
+                                goto last;
+                        }
+                        break;
+                }
+                break;
+        }
+        if (x % 3 == 0)
+            goto last;
+        x += 4;
+    last:
+        data[index.X * 64 + 14] = x + 14;
+    }
+
     #endregion
 
     private static string Generate(string kernelName, BackendType backend)
@@ -659,5 +748,22 @@ public sealed class JumpEliminationSourceTests
         AssertNoJumps(source);
         Assert.Equal(1, Count(GetEntryPoint(source), Return));
         Assert.Equal(20, Count(GetEntryPoint(source), @"^\s*if\s*\(.*\)\s*$"));
+    }
+
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void NestedSwitchGoto_SearchesFromTheCommittedTree(BackendType backend)
+    {
+        var source = Generate(nameof(NestedSwitchGotoKernel), backend);
+
+        // The second search keeps the jumps of the kernel at three jump
+        // statements if it continues from the tree it committed, while it
+        // keeps five if it continues from the tree of its last trial
+        Assert.True(
+            Count(source, @"\b_jump\d+\s*=\s*[1-9]") <= 3,
+            "expected at most three jump statements");
     }
 }
