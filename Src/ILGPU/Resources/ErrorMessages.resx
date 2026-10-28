@@ -630,7 +630,7 @@
     <comment/>
   </data>
   <data name="KernelDiagnosticGenericNesting" xml:space="preserve">
-    <value>Method '{0}' calls '{1}' with type arguments nested more than {2} levels deep, as a generic method does that calls itself with a type argument wrapping its own. Such calls create new instantiations without end, which is not supported in kernels.</value>
+    <value>Method '{0}' calls '{1}' with type arguments nested more than {2} levels deep or with more than {3} fields, as a generic method does that calls itself with a type argument wrapping its own. Such calls create new instantiations without end, which is not supported in kernels.</value>
     <comment/>
   </data>
   <data name="KernelDiagnosticExpressionNesting" xml:space="preserve">

@@ -27,6 +27,83 @@ static class MethodExtensions
     public const int MaxTypeArgumentNesting = 32;
 
     /// <summary>
+    /// The maximum number of fields that the generic structures among the type
+    /// arguments of a method kernels call have in total (see
+    /// <see cref="HasTooManyTypeArgumentFields"/>).
+    /// </summary>
+    public const int MaxTypeArgumentFields = 4096;
+
+    /// <summary>
+    /// Returns true if the generic structures among the type arguments of the
+    /// given method and its declaring type have more than
+    /// <see cref="MaxTypeArgumentFields"/> fields in total, counting the fields
+    /// of nested generic structures instead of the structures themselves. A
+    /// generic method calling itself with a structure that holds its own type
+    /// argument in two fields, such as <c>F&lt;Pair&lt;T&gt;&gt;</c> in
+    /// <c>F&lt;T&gt;</c>, doubles the number of fields with each level, which
+    /// the nesting depth alone would not bound in time.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns>True, if the type arguments have too many fields.</returns>
+    public static bool HasTooManyTypeArgumentFields(this MethodBase method)
+    {
+        int remaining = MaxTypeArgumentFields;
+        if (method.DeclaringType is { IsGenericType: true } declaringType)
+        {
+            foreach (var argument in declaringType.GetGenericArguments())
+            {
+                if (!CountFields(argument, ref remaining))
+                    return true;
+            }
+        }
+        if (method.IsGenericMethod)
+        {
+            foreach (var argument in method.GetGenericArguments())
+            {
+                if (!CountFields(argument, ref remaining))
+                    return true;
+            }
+        }
+        return false;
+
+        // Counts the fields of generic structures (everything else counts as
+        // one field), and stops as soon as there are too many of them
+        static bool CountFields(Type type, ref int remaining)
+        {
+            if (type.IsValueType &&
+                type.IsGenericType &&
+                !type.IsPrimitive &&
+                !type.IsEnum)
+            {
+                var fields = type.GetFields(
+                    BindingFlags.Instance |
+                    BindingFlags.Public |
+                    BindingFlags.NonPublic);
+                foreach (var field in fields)
+                {
+                    if (!CountFields(field.FieldType, ref remaining))
+                        return false;
+                }
+                if (fields.Length > 0)
+                    return true;
+            }
+            return --remaining >= 0;
+        }
+    }
+
+    /// <summary>
+    /// Returns true if the type arguments of the given method are nested more
+    /// than <see cref="MaxTypeArgumentNesting"/> levels deep or have more than
+    /// <see cref="MaxTypeArgumentFields"/> fields, which creates new
+    /// instantiations without end if a method keeps calling itself that way.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns>True, if the type arguments are too large.</returns>
+    public static bool HasExcessiveTypeArguments(this MethodBase method) =>
+        method.GetTypeArgumentNesting() > MaxTypeArgumentNesting ||
+        method.HasTooManyTypeArgumentFields();
+
+    /// <summary>
     /// Returns how deeply the type arguments of the given method and its
     /// declaring type are nested: zero without type arguments that are generic
     /// types, arrays or pointers, and one more for each level of them. A generic

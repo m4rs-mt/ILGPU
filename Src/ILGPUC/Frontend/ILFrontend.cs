@@ -642,12 +642,11 @@ sealed class ILFrontend
             // gets disassembled before code generation needs it.
             foreach (var instruction in disassembled.Instructions)
             {
-                // Methods whose type arguments are nested too deeply are left to
-                // code generation, which rejects calls of them, as walking them
-                // could create new instantiations without end
+                // Methods whose type arguments are nested too deeply or have too
+                // many fields are left to code generation, which rejects calls of
+                // them, as walking them could create new instantiations without end
                 if (instruction.Argument is MethodBase calledMethod &&
-                    calledMethod.GetTypeArgumentNesting() <=
-                        MethodExtensions.MaxTypeArgumentNesting)
+                    !calledMethod.HasExcessiveTypeArguments())
                 {
                     queue.Enqueue(calledMethod);
 

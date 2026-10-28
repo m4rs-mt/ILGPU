@@ -148,6 +148,43 @@ public sealed class RecursionTests
             data[index] = Nest(data[index], 0);
         }
 
+        public struct Pair<T>
+        {
+            public T First;
+            public T Second;
+        }
+
+        private static int NestPair<T>(int n, T value)
+            where T : struct =>
+            n <= 0 // NestPair
+                ? 0
+                : 1 + NestPair(
+                    n - 1,
+                    new Pair<T> { First = value, Second = value });
+
+        public static void PairPolymorphicRecursionKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = NestPair(data[index], 0);
+        }
+
+        private static int NestWithDelegate<T>(Func<int, int> function, int n, T value)
+            where T : struct =>
+            n <= 0 // NestWithDelegate
+                ? function(n)
+                : 1 + NestWithDelegate(
+                    function,
+                    n - 1,
+                    new Wrap<T> { Value = value });
+
+        public static void DelegatePolymorphicRecursionKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = NestWithDelegate(value => value + 1, data[index], 0);
+        }
+
         private static int Unwrap<T>(T value)
             where T : struct =>
             value is Wrap<Wrap<Wrap<int>>> wrapped ? wrapped.Value.Value.Value : 0;
@@ -789,11 +826,34 @@ public sealed class RecursionTests
         Assert.Equal("ILGPU1213", exception.Id);
         Assert.Equal(
             "Method 'Nest' calls 'Nest' with type arguments nested more than 32 " +
-            "levels deep, as a generic method does that calls itself with a type " +
-            "argument wrapping its own. Such calls create new instantiations " +
-            "without end, which is not supported in kernels.",
+            "levels deep or with more than 4096 fields, as a generic method does " +
+            "that calls itself with a type argument wrapping its own. Such calls " +
+            "create new instantiations without end, which is not supported in " +
+            "kernels.",
             exception.Message);
         AssertLocation(exception.Location, "Nest");
+    }
+
+    [Theory]
+    [InlineData(nameof(Kernels.PairPolymorphicRecursionKernel), "NestPair")]
+    [InlineData(nameof(Kernels.DelegatePolymorphicRecursionKernel), "NestWithDelegate")]
+    public void PolymorphicRecursion_WithManyFieldsOrDelegates_IsRejected(
+        string kernelName,
+        string methodName)
+    {
+        // Pair<Pair<...>> doubles its fields with each level, so it has to be
+        // rejected by its field count long before it is 32 levels deep, and
+        // calls specialized for delegate arguments are verified as well
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GenerateBackendCode(GetKernel(kernelName), BackendType.CPU));
+
+        Assert.Equal("ILGPU1213", exception.Id);
+        Assert.StartsWith(
+            $"Method '{methodName}' calls '{methodName}' with type arguments",
+            exception.Message,
+            StringComparison.Ordinal);
+        AssertLocation(exception.Location, methodName);
     }
 
     [Fact]
