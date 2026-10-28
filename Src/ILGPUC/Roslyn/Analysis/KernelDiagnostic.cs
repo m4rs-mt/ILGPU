@@ -201,6 +201,13 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string PointerComparisonId = "ILGPU1216";
 
     /// <summary>
+    /// Shared memory per thread or per warp of a group allocates more elements
+    /// than an allocation can hold, or more bytes than the static shared memory
+    /// of the target for the largest group.
+    /// </summary>
+    public const string SharedMemoryLimitId = "ILGPU1217";
+
+    /// <summary>
     /// On a backend without generic pointers, a pointer or reference can point
     /// into several address spaces, or into shared or local memory while it is
     /// passed to a helper method or stored to memory.

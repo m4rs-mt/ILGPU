@@ -733,6 +733,63 @@ public sealed class KernelDiagnosticTests
                 data[index] = 0;
         }
 
+        // 40 KB for the largest group of 1024 threads, which is too much for
+        // Metal, but not for Cuda and ROCm
+        public static void SharedPerThread40KBKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<long>(5); // PerThread40KB
+            shared[Group.Index * 5] = index;
+            Group.Barrier();
+            data[index] = shared[Group.Index * 5];
+        }
+
+        // 64 KB for the largest group of 1024 threads, which is too much for
+        // Metal and Cuda, but not for ROCm
+        public static void SharedPerThread64KBKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<long>(8); // PerThread64KB
+            shared[Group.Index * 8] = index;
+            Group.Barrier();
+            data[index] = shared[Group.Index * 8];
+        }
+
+        // 128 KB for the largest group, which is too much for every GPU
+        public static void SharedPerThread128KBKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<long>(16); // PerThread128KB
+            shared[Group.Index * 16] = index;
+            Group.Barrier();
+            data[index] = shared[Group.Index * 16];
+        }
+
+        // 32 KB for the largest group, which fits every GPU
+        public static void SharedPerThread32KBKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<long>(4);
+            shared[Group.Index * 4] = index;
+            Group.Barrier();
+            data[index] = shared[Group.Index * 4];
+        }
+
+        // More than int.MaxValue elements for the largest group
+        public static void SharedPerThreadOverflowKernel(
+            Index1D index,
+            ArrayView1D<byte, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<byte>(3_000_000); // Overflow
+            shared[Group.Index] = (byte)(int)index;
+            Group.Barrier();
+            data[index] = shared[Group.Index];
+        }
+
         public static void DelegateMemberKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -3452,6 +3509,56 @@ public sealed class KernelDiagnosticTests
         Assert.NotNull(result);
         Assert.True(result!.Success, result.StdErr);
     }
+
+    #endregion
+
+    #region Shared Memory Per Thread Over the Static Limit (ILGPU1217)
+
+    // The group size launched is not known when compiling, so that shared
+    // memory per thread is sized for the largest group
+    [Theory]
+    [InlineData(BackendType.Metal, "PerThread40KB", 40960, 32768)]
+    [InlineData(BackendType.Cuda, "PerThread64KB", 65536, 49152)]
+    [InlineData(BackendType.Metal, "PerThread64KB", 65536, 32768)]
+    [InlineData(BackendType.ROCm, "PerThread128KB", 131072, 65536)]
+    public void SharedMemoryPerThread_OverStaticLimit_Reports1217(
+        BackendType backend,
+        string marker,
+        int numBytes,
+        int maxBytes) =>
+        AssertDiagnostic(
+            Generate($"Shared{marker}Kernel", backend),
+            "ILGPU1217",
+            $"which is {numBytes} bytes for the largest group of 1024 threads, but " +
+            $"{backend} supports at most {maxBytes} bytes of static shared memory",
+            marker);
+
+    [Theory]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void SharedMemoryPerThread_WithinStaticLimit_Compiles(
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(
+            GetKernel(nameof(Kernels.SharedPerThread32KBKernel)),
+            backend).SourceCode;
+        Assert.Matches(@"\blong global_\d+\[4096\]", source);
+    }
+
+    // The number of elements of an allocation is an int
+    [Theory]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Cuda)]
+    public void SharedMemoryPerThread_ElementCountOverflow_Reports1217(
+        BackendType backend) =>
+        AssertDiagnostic(
+            Generate(nameof(Kernels.SharedPerThreadOverflowKernel), backend),
+            "ILGPU1217",
+            "allocates 3000000 elements for each of the 1024 threads or warps of " +
+            "the largest group, which is more than the 2147483647 elements",
+            "Overflow");
 
     #endregion
 

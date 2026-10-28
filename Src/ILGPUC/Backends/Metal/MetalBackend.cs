@@ -56,7 +56,9 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             CurrentWarpSize,
             new(0, 0),
             SupportsViews: false,
-            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup);
+            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
+            // Apple GPUs provide 32 KB of threadgroup memory
+            MaxStaticSharedMemoryBytes: 32 * 1024);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(
