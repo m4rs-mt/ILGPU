@@ -135,6 +135,13 @@ public abstract class RecursionExecutionTests : ExecutionTestBase
             "0 0 2 2 5 5 9 9 14 14 20 20 27 27 35 35");
 
     [SkippableFact]
+    public Task TailRecursionOfUnsupportedMethods_ProducesCorrectOutput() =>
+        VerifyAsync(
+            "TailRecursionExclusions",
+            "1 1 2 2 3 3 3 5 6 6 4 9 10 10 5 14 15 15 6 20 21 21 7 27 28 28 8 35 " +
+            "36 36 9 44");
+
+    [SkippableFact]
     public Task TailRecursionPassingPointerFields_ProducesCorrectOutput() =>
         VerifyAsync(
             "TailRecursionPointerFields",

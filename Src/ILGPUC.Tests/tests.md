@@ -328,10 +328,10 @@ limited. `ILGPU_TEST_DEVICE_PROGRAMS=<n>` sets another limit, `0` removes it.
 | SharedMemoryExecutionTests | 9 | Shared memory allocation; shared memory and barriers in helpers that are not inlined, including a buffer the kernel shares with such a helper; one buffer per call site in a helper inlined twice and in two kernels |
 | GenericKernelExecutionTests | 8 | Generic closures; kernels launched through generic wrappers, generic classes and constructed type arguments |
 | TypeSpecializationExecutionTests | 5 | `typeof(T)` helpers (issue #1427) in Debug and Release IL, and instantiations skipped because they throw |
-| RecursionExecutionTests | 18 | Helpers calling themselves directly, through each other, twice, at two instantiations of a generic helper, with loops and in tail position passing the address of a variable (as an `nint` or through memory), skipped on Metal and OpenCL; helpers calling themselves in tail position (in Debug and Release IL) and recursive helpers with constant arguments on all backends |
+| RecursionExecutionTests | 19 | Helpers calling themselves directly, through each other, twice, at two instantiations of a generic helper, with loops and in tail position passing the address of a variable (as an `nint` or through memory), skipped on Metal and OpenCL; helpers calling themselves in tail position (in Debug and Release IL) and recursive helpers with constant arguments on all backends |
 | NativeCompilationExecutionTests | 1 | A kernel the native compiler rejects fails the build with the compiler's message instead of running from its embedded source |
 
-**Total: 30 test classes, 260 test methods, 251 test programs.**
+**Total: 30 test classes, 261 test methods, 252 test programs.**
 
 ---
 

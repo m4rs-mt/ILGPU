@@ -548,6 +548,140 @@ public sealed class RecursionTests
             slots[0] = (nint)(&start);
             data[index] = NestedCallees(slots, data[index], 0);
         }
+
+        // Helpers that call themselves in tail position but cannot become loops
+        // because of what they declare or allocate
+
+        private static int Arrays(int n, int sum)
+        {
+            var array = new int[2];
+            array[0] = n;
+            if (n <= 0)
+                return sum;
+            return Arrays(n - 1, sum + array[0]); // Arrays
+        }
+
+        public static void ArraysKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Arrays(data[index], 0);
+        }
+
+        private static int Delegates(int n, int sum)
+        {
+            Func<int, int> next = static value => value - 1;
+            if (n <= 0)
+                return sum;
+            return Delegates(next(n), sum + n); // Delegates
+        }
+
+        public static void DelegatesKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Delegates(data[index], 0);
+        }
+
+        private static unsafe int PointerParameters(int n, int* pointer, int sum)
+        {
+            if (n <= 0)
+                return sum + *pointer;
+            return PointerParameters(n - 1, pointer, sum + 1); // PointerParameters
+        }
+
+        public static unsafe void PointerParametersKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 1;
+            data[index] = PointerParameters(data[index], &start, 0);
+        }
+
+        private static unsafe int* PointerResults(int n, int* pointer)
+        {
+            if (n <= 0)
+                return pointer;
+            return PointerResults(n - 1, pointer); // PointerResults
+        }
+
+        public static unsafe void PointerResultsKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 1;
+            data[index] = *PointerResults(data[index], &start);
+        }
+
+        private ref struct Counter
+        {
+            public int Value;
+        }
+
+        private static int RefStructParameters(int n, Counter counter)
+        {
+            if (n <= 0)
+                return counter.Value;
+            return RefStructParameters(n - 1, counter); // RefStructParameters
+        }
+
+        public static void RefStructParametersKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = RefStructParameters(data[index], default);
+        }
+
+        private static Counter RefStructResults(int n, int value)
+        {
+            if (n <= 0)
+                return new Counter { Value = value };
+            return RefStructResults(n - 1, value + 1); // RefStructResults
+        }
+
+        public static void RefStructResultsKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = RefStructResults(data[index], 0).Value;
+        }
+
+        private static unsafe int Read(long address) => *(int*)address;
+
+        private static unsafe long Addresses(int n, long p, long sum)
+        {
+            int x = n;
+            if (n == 0)
+                return sum;
+            return Addresses(n - 1, (long)&x, sum + Read(p)); // Addresses
+        }
+
+        public static unsafe void AddressesKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 0;
+            data[index] = (int)Addresses(data[index], (long)&start, 0);
+        }
+
+        // A helper that takes the address of a variable and converts integers
+        // other than pointers still becomes a loop
+
+        private static long Widen(int n, long sum)
+        {
+            int x = n;
+            if (n <= 0)
+                return sum;
+            Add(ref x, 1);
+            return Widen(n - 1, sum + x);
+        }
+
+        public static void WidenKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = (int)Widen(data[index], 0);
+        }
     }
 
     private static MethodInfo GetKernel(string name) =>
@@ -872,6 +1006,7 @@ public sealed class RecursionTests
     [InlineData(nameof(Kernels.SumPairsKernel), "SumPairs")]
     [InlineData(nameof(Kernels.CountKernel), "Count")]
     [InlineData(nameof(Kernels.AccumulateKernel), "Accumulate")]
+    [InlineData(nameof(Kernels.WidenKernel), "Widen")]
     public async Task TailRecursion_BecomesLoopThatIsInlined(
         string kernelName,
         string helperName)
@@ -916,12 +1051,33 @@ public sealed class RecursionTests
     [InlineData(nameof(Kernels.SlotsKernel), "Slots")]
     [InlineData(nameof(Kernels.CalleesKernel), "Callees")]
     [InlineData(nameof(Kernels.NestedCalleesKernel), "NestedCallees")]
+    [InlineData(nameof(Kernels.AddressesKernel), "Addresses")]
     public async Task TailRecursionPassingAddresses_StaysRecursive(
         string kernelName,
         string helperName)
     {
         // The next call reads the variable of the calling one, which a loop would
         // have assigned again
+        var warning = Assert.Single(await GetWarningsAsync(kernelName));
+
+        Assert.Equal("ILGPU1210", warning.Id);
+        AssertLocation(warning.Location, helperName);
+    }
+
+    [Theory]
+    [InlineData(nameof(Kernels.ArraysKernel), "Arrays")]
+    [InlineData(nameof(Kernels.DelegatesKernel), "Delegates")]
+    [InlineData(nameof(Kernels.PointerParametersKernel), "PointerParameters")]
+    [InlineData(nameof(Kernels.PointerResultsKernel), "PointerResults")]
+    [InlineData(nameof(Kernels.RefStructParametersKernel), "RefStructParameters")]
+    [InlineData(nameof(Kernels.RefStructResultsKernel), "RefStructResults")]
+    public async Task TailRecursionOfUnsupportedMethods_StaysRecursive(
+        string kernelName,
+        string helperName)
+    {
+        // A loop would share the arrays and delegates of all calls and cannot
+        // hold pointers and ref structs (the frontend rejects stackalloc memory
+        // and exception handling before, so they cannot be tested here)
         var warning = Assert.Single(await GetWarningsAsync(kernelName));
 
         Assert.Equal("ILGPU1210", warning.Id);
