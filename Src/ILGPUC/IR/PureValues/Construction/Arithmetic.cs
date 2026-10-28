@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.IR.Values;
+using ILGPUC.Util;
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
@@ -555,6 +556,46 @@ partial class PureValueBuilder
                 second,
                 TernaryArithmeticValue.GetLeftBinaryKind(kind),
                 flags);
+        }
+
+        // A fused multiply-add of floating-point values rounds once: fold it only
+        // if all operands are constants and with a fused operation. Folding the
+        // product alone and then adding to it would round twice.
+        if (first is PrimitiveValue firstFloat &&
+            second is PrimitiveValue secondFloat &&
+            firstFloat.BasicValueType.IsFloat())
+        {
+            if (third is not PrimitiveValue thirdFloat)
+            {
+                return Append(new TernaryArithmeticValue(
+                    GetInitializer(location),
+                    first,
+                    second,
+                    third,
+                    kind,
+                    flags));
+            }
+            return firstFloat.BasicValueType switch
+            {
+                BasicValueType.Float16 => CreatePrimitiveValue(
+                    location,
+                    Half.FusedMultiplyAdd(
+                        firstFloat.Float16Value,
+                        secondFloat.Float16Value,
+                        thirdFloat.Float16Value)),
+                BasicValueType.Float32 => CreatePrimitiveValue(
+                    location,
+                    MathF.FusedMultiplyAdd(
+                        firstFloat.Float32Value,
+                        secondFloat.Float32Value,
+                        thirdFloat.Float32Value)),
+                _ => CreatePrimitiveValue(
+                    location,
+                    Math.FusedMultiplyAdd(
+                        firstFloat.Float64Value,
+                        secondFloat.Float64Value,
+                        thirdFloat.Float64Value)),
+            };
         }
 
         // Check for constants

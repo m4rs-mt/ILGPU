@@ -63,6 +63,23 @@ public sealed class FusedMultiplyAddSourceTests
             data[index], data[index + 1], data[index + 2]);
     }
 
+    /// <summary>
+    /// Multiplies and adds explicitly with a single rounding, on per-lane
+    /// half-precision values.
+    /// </summary>
+    internal static void ExplicitFusedHalfKernel(
+        Index1D index,
+        ArrayView1D<Half, Stride1D.Dense> data)
+    {
+        data[index] = Half.FusedMultiplyAdd(
+            data[index], data[index + 1], data[index + 2]);
+    }
+
+    private static readonly MethodInfo ExplicitFusedHalf =
+        typeof(FusedMultiplyAddSourceTests).GetMethod(
+            nameof(ExplicitFusedHalfKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
     private static readonly MethodInfo ExplicitFused = typeof(FusedMultiplyAddSourceTests)
         .GetMethod(
             nameof(ExplicitFusedKernel),
@@ -251,6 +268,28 @@ public sealed class FusedMultiplyAddSourceTests
                 properties).SourceCode;
             Assert.Contains(wide, source);
         }
+    }
+
+    /// <summary>
+    /// A half-precision multiply-add is computed in single precision with one
+    /// rounding on every backend: the CPU source converts the operands and calls
+    /// the fused function, the others their fused function of single precision.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU, "(System.Half)MathF.FusedMultiplyAdd(")]
+    [InlineData(BackendType.Cuda, "fma")]
+    [InlineData(BackendType.OpenCL, "fma(")]
+    [InlineData(BackendType.Metal, "metal::fma(")]
+    public void Source_EmitsFusedMultiplyAddOfHalf(
+        BackendType backendType,
+        string expected)
+    {
+        using var helper = new CompilationHelper(backendType);
+        var source = helper.GenerateBackendCode(
+            ExplicitFusedHalf,
+            backendType,
+            GetProperties(FusedMultiplyAddMode.Fast)).SourceCode;
+        Assert.Contains(expected, source);
     }
 
     /// <summary>

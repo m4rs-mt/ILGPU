@@ -384,4 +384,17 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
                 "25", "50"
             ]);
     }
+
+    /// <summary>
+    /// MathF.FusedMultiplyAdd with constant factors, also with three constants,
+    /// rounds once: the IR does not fold the product alone.
+    /// </summary>
+    [SkippableFact]
+    public async Task FusedMultiplyAddConstants_RoundsOnce()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FusedMultiplyAddConstants.cs",
+            ["Kernels.FusedMultiplyAddConstantsKernel"],
+            ["-1308622848", "-1308622848"]);
+    }
 }
