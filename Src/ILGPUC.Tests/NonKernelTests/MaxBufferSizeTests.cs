@@ -68,13 +68,18 @@ public sealed class MaxBufferSizeTests
             if (backend is BackendType.Cuda or BackendType.ROCm)
                 Assert.Equal(device.MemorySize, device.MaxBufferSize);
 
-            // OpenCL guarantees max(global memory / 4, 128 MB) at least
+            // OpenCL 2.0+ (full profile) guarantees
+            // max(min(global memory / 4, 1 GB), 32 MB) at least. OpenCL 1.x
+            // guaranteed the weaker-capped but larger max(global / 4, 128 MB),
+            // so the 2.0 formula is the one every conformant device meets.
             if (backend == BackendType.OpenCL)
             {
                 Assert.True(
                     device.MaxBufferSize >=
                         Math.Min(
-                            Math.Max(device.MemorySize / 4, 128L << 20),
+                            Math.Max(
+                                Math.Min(device.MemorySize / 4, 1L << 30),
+                                32L << 20),
                             device.MemorySize),
                     device.ToString());
                 Assert.True(
