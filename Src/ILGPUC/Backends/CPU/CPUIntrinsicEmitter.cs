@@ -156,7 +156,7 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
         string b,
         string c,
         ArithmeticBasicValueType type) =>
-        $"({a} * {b} + {c})";
+        $"{M(type)}.FusedMultiplyAdd({a}, {b}, {c})";
 
     #endregion
 

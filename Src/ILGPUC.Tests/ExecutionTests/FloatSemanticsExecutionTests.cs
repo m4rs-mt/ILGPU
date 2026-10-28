@@ -246,6 +246,58 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.FusedMultiplyAdd rounds once on per-lane, uniform and mixed
+    /// operands, XMath.IsOddInteger and XMath.Exp2 work on lane values, and
+    /// MathF.Atan2 and XMath.Log work on per-lane and uniform operands.
+    /// </summary>
+    [SkippableFact]
+    public async Task FusedMultiplyAdd_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FusedMultiplyAdd.cs",
+            ["Kernels.FusedMultiplyAddKernel"],
+            [
+                "1", "9", "-16383", "1", "125", "-359",
+                "-983", "245", "3000", "3000", "6000",
+                "9", "9", "9", "0", "4000", "124", "785", "124", "2000", "4000", "3000",
+                "25", "9", "16409", "1", "32000", "62",
+                "1190", "25", "4000", "6340", "3786",
+                "49", "9", "32817", "0", "5657", "25", "896", "20", "2000", "6644", "1806"
+            ]);
+    }
+
+    /// <summary>
+    /// The double variants of <see cref="RoundingAndRoots_ProducesCorrectOutput"/>
+    /// with per-lane, uniform and mixed fused multiply-adds.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundingAndRootsDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundingAndRootsDouble.cs",
+            ["Kernels.RoundingAndRootsDoubleKernel"],
+            [
+                "2000", "-2000", "1500", "9500", "250", "250",
+                "750", "0", "0", "1", "9", "-536870911",
+                "-2000", "2000", "-1500", "6500", "-250", "-250",
+                "3750", "0", "0", "9", "9", "9",
+                "0", "0", "500", "8500", "500", "500",
+                "-250", "0", "0", "25", "9", "536870937",
+                "2000", "-2000", "2500", "10500", "0", "0",
+                "3750", "0", "0", "49", "9", "1073741873",
+                "-2000", "2000", "-2000", "6000", "-750", "500",
+                "6000", "1000", "0", "81", "9", "1610612817",
+                "3000", "-3000", "3000", "11000", "500", "500",
+                "6000", "1000", "1000", "121", "9", "2147483769",
+                "1000", "-1000", "1250", "9250", "0", "0",
+                "313", "0", "0", "169", "9", "2684354729",
+                "-1000", "1000", "-750", "7250", "-750", "500",
+                "1313", "0", "0", "225", "9", "3221225697"
+            ]);
+    }
+
+    /// <summary>
     /// Float operations with constant zeros keep their IEEE 754 results (signed
     /// zeros, NaNs for infinities), nested constants are not reassociated, and
     /// constant IEEE remainders round the quotient to even.

@@ -912,8 +912,9 @@ sealed class CPUExpressionEmitter(
 
     /// <summary>
     /// Emits a vectorized multiply-add lane by lane, as its operands may mix
-    /// uniform and per-lane values. Like the scalar emission, it computes
-    /// a * b + c, and half operands are evaluated in single precision.
+    /// uniform and per-lane values. Like the scalar emission, it rounds once
+    /// (<c>FusedMultiplyAdd</c>) like the fma functions of the GPU backends,
+    /// and half operands are evaluated in single precision.
     /// </summary>
     public void EmitTernaryOp(TernaryArithmeticValue ternary)
     {
@@ -932,10 +933,13 @@ sealed class CPUExpressionEmitter(
                 : lane;
         }
 
-        var expr = $"{Lane(ternary.First)} * {Lane(ternary.Second)} + " +
-            Lane(ternary.Third);
+        var math = ternary.BasicValueType == BasicValueType.Float64
+            ? "Math"
+            : "MathF";
+        var expr = $"{math}.FusedMultiplyAdd({Lane(ternary.First)}, " +
+            $"{Lane(ternary.Second)}, {Lane(ternary.Third)})";
         if (ternary.BasicValueType == BasicValueType.Float16)
-            expr = $"(System.Half)({expr})";
+            expr = $"(System.Half){expr}";
         context.WriteLine(
             $"for (int _bi = 0; _bi < SIMDWidth; _bi++) " +
             $"{context.GetValueName(ternary)}[_bi] = {expr};");
