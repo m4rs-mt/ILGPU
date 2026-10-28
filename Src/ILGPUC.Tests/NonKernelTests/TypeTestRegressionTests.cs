@@ -145,6 +145,15 @@ public sealed class TypeTestRegressionTests
             data[index] = (x[index] as int?).GetValueOrDefault(-1);
         }
 
+        public static void UnboxToNullable<T>(
+            Index1D index,
+            ArrayView1D<T, Stride1D.Dense> x,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            data[index] = ((int?)(object)x[index]).GetValueOrDefault(-1);
+        }
+
         public static void UnboxMismatch<T>(
             Index1D index,
             ArrayView1D<T, Stride1D.Dense> x,
@@ -228,8 +237,11 @@ public sealed class TypeTestRegressionTests
 
         // Not evaluable is fine for the box identity helpers; a constant must
         // be the run-time answer
-        if (result.IsConstant || name is nameof(Helpers.IsFloatBoxed) or
-            nameof(Helpers.DefaultLocal) or nameof(Helpers.IsComparableBoxed))
+        bool mustBeConstant = name is nameof(Helpers.IsFloatBoxed) or
+            nameof(Helpers.DefaultLocal) or nameof(Helpers.IsComparableBoxed) or
+            nameof(Helpers.SameBox) or nameof(Helpers.DistinctBox) ||
+            name == nameof(Helpers.UnboxAsInt) && type == typeof(int);
+        if (result.IsConstant || mustBeConstant)
         {
             Assert.True(result.IsConstant, result.Reason);
             Assert.Equal(method.Invoke(null, arguments), result.Value);
@@ -271,6 +283,23 @@ public sealed class TypeTestRegressionTests
             CompileError(Get(typeof(Kernels), nameof(Kernels.AsNullable), type)),
             StringComparison.Ordinal);
 
+    /// <summary>
+    /// Unboxing to a Nullable has an error message of its own: it is not a type
+    /// test.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(float))]
+    public void UnboxToNullable_IsRejectedWithItsOwnMessage(Type type)
+    {
+        var text = CompileError(
+            Get(typeof(Kernels), nameof(Kernels.UnboxToNullable), type));
+
+        Assert.Contains("Unboxing to", text, StringComparison.Ordinal);
+        Assert.Contains("Nullable<Int32>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Type tests", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void MismatchedUnbox_IsAnInvalidCast()
     {
@@ -309,11 +338,14 @@ public sealed class TypeTestRegressionTests
     [Theory]
     [InlineData(typeof(int))]
     [InlineData(typeof(float))]
-    public void NullableTargetInHelper_IsRejected(Type type) =>
-        Assert.Contains(
-            "Int32",
-            CompileError(Get(typeof(Kernels), nameof(Kernels.NullableHelper), type)),
-            StringComparison.Ordinal);
+    public void NullableTargetInHelper_IsRejected(Type type)
+    {
+        var text = CompileError(
+            Get(typeof(Kernels), nameof(Kernels.NullableHelper), type));
+
+        Assert.Contains("Type tests", text, StringComparison.Ordinal);
+        Assert.Contains("Nullable<Int32>", text, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(typeof(int), "store i32 11", "store i32 22")]

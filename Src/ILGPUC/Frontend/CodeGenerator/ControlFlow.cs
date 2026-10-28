@@ -124,16 +124,7 @@ partial class CodeGenerator
         // a fixed statement (see above)
         if (isFixedArrayNullTest || _boxedTypes.ContainsKey(comparisonValue))
         {
-            bool taken = kind == CompareKind.NotEqual;
-            if (!TryFoldBranch(
-                taken ? successors[0] : successors[1],
-                taken ? successors[1] : successors[0]))
-            {
-                Builder.CreateUnfoldedConditionalTermination(
-                    Builder.CreatePrimitiveValue(Location, taken),
-                    successors[0],
-                    successors[1]);
-            }
+            FoldConstantBranch(successors, kind == CompareKind.NotEqual);
             return;
         }
 
@@ -149,21 +140,7 @@ partial class CodeGenerator
         {
             // brtrue (NotEqual): null != 0 -> false -> take false branch
             // brfalse (Equal): null == 0 -> true -> take true branch
-            bool isTrue = kind != CompareKind.NotEqual;
-            var liveTarget = isTrue ? successors[0] : successors[1];
-            var deadTarget = isTrue ? successors[1] : successors[0];
-
-            // The CFGBuilder's SetupPredecessors wired edges based on the
-            // pending termination which included both targets. Now that the
-            // branch is folded, remove the dead edge and every block that
-            // becomes unreachable.
-            if (!TryFoldBranch(liveTarget, deadTarget))
-            {
-                Builder.CreateUnfoldedConditionalTermination(
-                    Builder.CreatePrimitiveValue(Location, isTrue),
-                    successors[0],
-                    successors[1]);
-            }
+            FoldConstantBranch(successors, kind != CompareKind.NotEqual);
             return;
         }
 
@@ -183,6 +160,30 @@ partial class CodeGenerator
             kind,
             CompareFlags.None);
         CreateConditionalBranch(condition, successors[0], successors[1]);
+    }
+
+    /// <summary>
+    /// Folds a branch whose outcome is known to the first (<paramref name="taken"/>)
+    /// or the second target. The CFGBuilder's SetupPredecessors wired the edges
+    /// based on the pending termination, which included both targets, so the dead
+    /// edge and every block that becomes unreachable are removed; if the branch
+    /// cannot be folded, a conditional termination on the constant is created
+    /// that later passes fold.
+    /// </summary>
+    /// <param name="successors">The pending successors of the branch.</param>
+    /// <param name="taken">True if the first successor is taken.</param>
+    private void FoldConstantBranch(ReadOnlySpan<BasicBlock> successors, bool taken)
+    {
+        if (TryFoldBranch(
+            taken ? successors[0] : successors[1],
+            taken ? successors[1] : successors[0]))
+        {
+            return;
+        }
+        Builder.CreateUnfoldedConditionalTermination(
+            Builder.CreatePrimitiveValue(Location, taken),
+            successors[0],
+            successors[1]);
     }
 
     /// <summary>

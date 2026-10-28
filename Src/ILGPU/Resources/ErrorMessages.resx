@@ -181,6 +181,10 @@
     <value>Not supported int operand of type '{0}'</value>
     <comment/>
   </data>
+  <data name="NotSupportedUnboxNullable" xml:space="preserve">
+    <value>Unboxing to '{0}' is not supported in kernels; unbox to the underlying type or compare types with typeof(T) == typeof({0}) instead</value>
+    <comment/>
+  </data>
   <data name="NotSupportedIsInstance" xml:space="preserve">
     <value>Type tests ('is', 'as' or 'isinst') against '{0}' are not supported in kernels; compare types with typeof(T) == typeof({0}) instead</value>
     <comment/>

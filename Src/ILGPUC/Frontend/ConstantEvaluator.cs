@@ -187,7 +187,19 @@ sealed class ConstantEvaluator
         /// opposed to nesting calls too deeply.
         /// </summary>
         public bool IsOutOfInstructions { get; init; }
+
+        /// <summary>
+        /// The message with a placeholder for the instruction budget, or
+        /// <see langword="null"/> if it does not name the budget. It is stored
+        /// with a memoized failure, which evaluators with another budget replay.
+        /// </summary>
+        public string? MessageTemplate { get; init; }
     }
+
+    /// <summary>
+    /// The placeholder of the instruction budget in a message template.
+    /// </summary>
+    private const string BudgetPlaceholder = "{budget}";
 
     #endregion
 
@@ -352,7 +364,16 @@ sealed class ConstantEvaluator
         {
             ++MemoHitCount;
             if (cached.IsBudgetExceeded)
-                throw OutOfInstructions(cached.Reason!);
+            {
+                // The memoized message names the budget of the evaluator that
+                // stored it: name the budget of this evaluator
+                throw OutOfInstructions(
+                    cached.Reason!.Replace(
+                        BudgetPlaceholder,
+                        Budget.ToString(CultureInfo.InvariantCulture),
+                        StringComparison.Ordinal),
+                    cached.Reason);
+            }
             if (!cached.IsConstant)
                 throw new NotConstantException(cached.Reason!);
             _remainingBudget -= cached.Cost;
@@ -393,7 +414,7 @@ sealed class ConstantEvaluator
             var failure = new ConstantEvaluationResult(
                 false,
                 null,
-                e.Message,
+                e.MessageTemplate ?? e.Message,
                 IsBudgetExceeded: true,
                 Cost: budgetBefore);
             _memo.AddOrUpdate(
@@ -421,17 +442,34 @@ sealed class ConstantEvaluator
     /// Creates the exception for an evaluation that ran out of its budget in
     /// <paramref name="method"/>.
     /// </summary>
-    private NotConstantException BudgetExceeded(MethodBase method) =>
-        OutOfInstructions(
-            $"the evaluation exceeded its budget of {Budget} instructions " +
-            $"in '{FrontendDisplay.Format(method)}'");
+    private NotConstantException BudgetExceeded(MethodBase method)
+    {
+        var template =
+            $"the evaluation exceeded its budget of {BudgetPlaceholder} " +
+            $"instructions in '{FrontendDisplay.Format(method)}'";
+        return OutOfInstructions(
+            template.Replace(
+                BudgetPlaceholder,
+                Budget.ToString(CultureInfo.InvariantCulture),
+                StringComparison.Ordinal),
+            template);
+    }
 
     /// <summary>
     /// Creates the exception for an evaluation that ran out of its budget.
     /// </summary>
     /// <param name="message">Why evaluation stopped.</param>
-    private static NotConstantException OutOfInstructions(string message) =>
-        new(message, isBudgetExceeded: true) { IsOutOfInstructions = true };
+    /// <param name="template">
+    /// The message with a placeholder for the budget, or null if it names none.
+    /// </param>
+    private static NotConstantException OutOfInstructions(
+        string message,
+        string? template = null) =>
+        new(message, isBudgetExceeded: true)
+        {
+            IsOutOfInstructions = true,
+            MessageTemplate = template,
+        };
 
     /// <summary>
     /// Returns a memo key for a list of argument constants.

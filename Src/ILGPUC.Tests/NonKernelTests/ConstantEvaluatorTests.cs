@@ -207,6 +207,23 @@ public sealed class ConstantEvaluatorTests
         Assert.Equal(interpretations, evaluator.InterpretationCount);
     }
 
+    /// <summary>
+    /// A memoized budget failure that another evaluator replays names the budget
+    /// of that evaluator, not the budget of the evaluator that stored it.
+    /// </summary>
+    [Fact]
+    public void BudgetFailures_NameTheBudgetOfTheEvaluatorThatReplaysThem()
+    {
+        var loop = Get(typeof(ConstantEvaluatorTests), nameof(LongLoop));
+
+        var first = CreateEvaluator(budget: 10_000).Evaluate(loop, []);
+        var second = CreateEvaluator(budget: 9_000).Evaluate(loop, []);
+
+        Assert.Contains("budget of 10000 instructions", first.Reason);
+        Assert.Contains("budget of 9000 instructions", second.Reason);
+        Assert.DoesNotContain("10000", second.Reason);
+    }
+
     [Fact]
     public void BudgetFailures_FailCallsWithSmallerBudgets()
     {
