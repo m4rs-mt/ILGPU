@@ -70,8 +70,9 @@ public sealed class MaxBufferSizeTests
 
             // OpenCL 2.0+ (full profile) guarantees
             // max(min(global memory / 4, 1 GB), 32 MB) at least. OpenCL 1.x
-            // guaranteed the weaker-capped but larger max(global / 4, 128 MB),
-            // so the 2.0 formula is the one every conformant device meets.
+            // guaranteed the larger, uncapped max(global / 4, 128 MB); the 2.0
+            // full-profile formula is the bound every conformant full-profile
+            // device meets.
             if (backend == BackendType.OpenCL)
             {
                 Assert.True(
