@@ -12,6 +12,7 @@
 using ILGPU;
 using ILGPU.Runtime;
 using System;
+using System.Threading;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -25,8 +26,17 @@ public sealed class KernelDispatchRegistryTests
     private struct Add;
     private struct Mul;
 
-    private static Action<AcceleratorStream, KernelConfig, long, int> CreateLauncher() =>
-        (_, _, _, _) => { };
+    private static int _launcherCount;
+
+    /// <summary>
+    /// Creates a launcher that is not shared with the launchers of other calls: a
+    /// lambda without captures is one cached delegate instance.
+    /// </summary>
+    private static Action<AcceleratorStream, KernelConfig, long, int> CreateLauncher()
+    {
+        int id = Interlocked.Increment(ref _launcherCount);
+        return (_, _, _, _) => GC.KeepAlive(id);
+    }
 
     /// <summary>
     /// Instantiations that differ in type arguments that do not occur in the
@@ -38,6 +48,7 @@ public sealed class KernelDispatchRegistryTests
         const string Key = "TestAssembly:Distinguishes";
         var add = CreateLauncher();
         var mul = CreateLauncher();
+        Assert.NotSame(add, mul);
         KernelDispatchRegistry.Register(Key, [typeof(Add)], add);
         KernelDispatchRegistry.Register(Key, [typeof(Mul)], mul);
 

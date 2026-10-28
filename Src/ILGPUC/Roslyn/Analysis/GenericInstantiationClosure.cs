@@ -576,11 +576,25 @@ sealed class GenericInstantiationClosure
     }
 
     /// <summary>
+    /// Returns the key of a launch site: the file and position of its launch call
+    /// and its kernel, which identify it where a 32-bit structural hash of the
+    /// descriptor could collide.
+    /// </summary>
+    private static string GetSiteKey(KernelDescriptor? site)
+    {
+        if (site is null)
+            return string.Empty;
+        var invocation = site.LaunchInfo.Invocation;
+        var kernel = site.KernelMethod?.ToDisplayString(GenericContext.KeyFormat);
+        return $"{invocation.SyntaxTree.FilePath}:{invocation.SpanStart}:{kernel}";
+    }
+
+    /// <summary>
     /// Adds a launch to the summary being computed, once.
     /// </summary>
     private void AddToSummary(SummaryLaunch launch)
     {
-        var key = $"{launch.Site?.GetHashCode()}|{launch.External?.DispatchKey}|" +
+        var key = $"{GetSiteKey(launch.Site)}|{launch.External?.DispatchKey}|" +
             GenericContext.GetKey(launch.TypeArguments);
         if (_currentSummaryKeys.Add(key))
             _currentSummary!.Add(launch);

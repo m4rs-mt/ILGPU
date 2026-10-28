@@ -125,7 +125,7 @@ static class RuntimeSymbolResolver
     /// Returns the metadata name of a type definition, for example
     /// <c>N.Outer`1+Inner</c>.
     /// </summary>
-    private static string GetMetadataName(INamedTypeSymbol definition)
+    internal static string GetMetadataName(INamedTypeSymbol definition)
     {
         var builder = new StringBuilder();
         if (definition.ContainingType is { } container)

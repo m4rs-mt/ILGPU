@@ -13,6 +13,9 @@ public static class GenericMath
         if (typeof(T) == typeof(float))
             return Unsafe.BitCast<float, T>(MathF.Sin(Unsafe.BitCast<T, float>(x)));
         else if (typeof(T) == typeof(double))
+            // Cos on purpose, so that a fold that picks this branch for another type
+            // would give a different result than sin. The branch is not launched by
+            // the integration test: Metal has no double support
             return Unsafe.BitCast<double, T>(Math.Cos(Unsafe.BitCast<T, double>(x)));
         else
             throw new NotSupportedException();

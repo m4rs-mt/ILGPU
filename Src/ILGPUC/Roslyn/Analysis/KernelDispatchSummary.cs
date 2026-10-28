@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPUC.Roslyn.Generation;
 using Microsoft.CodeAnalysis;
 using System;
 using System.Collections.Generic;
@@ -268,7 +269,7 @@ static class KernelDispatchSummary
                     builder
                         .Append(definition.ContainingAssembly?.Identity.Name)
                         .Append('|')
-                        .Append(GetMetadataName(definition));
+                        .Append(RuntimeSymbolResolver.GetMetadataName(definition));
                     var arguments = GenericContext.GetTypeArguments(named);
                     if (arguments.Length == 0)
                         return true;
@@ -286,20 +287,6 @@ static class KernelDispatchSummary
             default:
                 return false;
         }
-    }
-
-    /// <summary>
-    /// Returns the metadata name of a type definition, for example
-    /// <c>N.Outer`1+Inner</c>.
-    /// </summary>
-    private static string GetMetadataName(INamedTypeSymbol definition)
-    {
-        if (definition.ContainingType is { } container)
-            return $"{GetMetadataName(container)}+{definition.MetadataName}";
-        var ns = definition.ContainingNamespace;
-        return ns is null || ns.IsGlobalNamespace
-            ? definition.MetadataName
-            : $"{ns.ToDisplayString()}.{definition.MetadataName}";
     }
 
     /// <summary>
