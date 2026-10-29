@@ -56,6 +56,17 @@ All other parameters are always uniform constants that are passed from the CPU t
 parameter address space).
 All parameter types must be value types and must not be passed by reference (e.g. via `out` or `ref` keywords in C#).
 
+Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
+alignment and the size of every structure rounded up to its alignment.
+The `Pack` and `Size` fields of a `StructLayout` attribute are therefore only supported if they leave this layout
+unchanged: a `Pack` that is not smaller than the alignment of any field, such as
+`[StructLayout(LayoutKind.Sequential, Pack = 8)]` on a structure of an `int` and a `float`, and a `Size` that is either
+not larger than the natural size of the structure or a multiple of its alignment.
+A structure whose layout the runtime changes in another way, such as `[StructLayout(LayoutKind.Sequential, Pack = 1)]`
+on a structure of a `byte` and an `int`, or a `Size` that is larger than the natural size and not a multiple of the
+alignment, is rejected with error `ILGPU1200`, also if it is nested in another structure, as the offsets of its fields
+would differ between the host and the kernel.
+
 Memory allocation is performed via so called `memory buffers`, which are classes that are allocated and disposed on the
 CPU.
 Since they cannot be passed directly to kernels, you can pass `views` (`Span<T>` like data structures) to these buffers
@@ -170,7 +181,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 
 | Diagnostic | Rejected kernel code |
 |---|---|
-| `ILGPU1200` | Other constructs kernels do not support, such as `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`, expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, and arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)) |
+| `ILGPU1200` | Other constructs kernels do not support, such as `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`, expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), and structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields (see [General Information](#general-information)) |
 | `ILGPU1201` | Null tests and comparisons of delegates (`f?.Invoke(x)`, `f != null`, `f == null`, `f == g`, `Equals`), casts and type tests to delegate types, and delegate members other than `Invoke`, such as `+=`/`Delegate.Combine`, `Method` or `Target` |
 | `ILGPU1202` | Invoking a delegate, or passing it to a method, that cannot be traced to a lambda or a static method in kernel code, such as a delegate returned from a method |
 | `ILGPU1203` | Delegate variables passed as `ref`, `out` or `in` arguments, or used through a reference |
