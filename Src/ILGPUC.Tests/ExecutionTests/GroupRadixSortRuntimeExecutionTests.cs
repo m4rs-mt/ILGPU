@@ -65,4 +65,20 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "-100.25", "-1.0000001", "-1", "-0", "0", "1", "1.0000001", "3.5"
             ]);
     }
+
+    /// <summary>
+    /// Float keys sorted in descending order: the largest key comes first, so +0
+    /// comes before -0 and the keys that differ only in their lowest bit are
+    /// ordered by magnitude, the opposite of the ascending sort.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortDescendingFloat_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortDescendingFloatRuntime.cs",
+            ["Kernels.GroupRadixSortDescendingFloatRuntimeKernel"],
+            [
+                "3.5", "1.0000001", "1", "0", "-0", "-1", "-1.0000001", "-100.25"
+            ]);
+    }
 }
