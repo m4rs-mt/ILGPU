@@ -151,6 +151,18 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task UniformAddressView_ProducesCorrectOutput()
+    {
+        // input = [5, 6, 7, 8]; the address of input[0] is stored to and loaded
+        // from a view of nint with a uniform index, and the address of input[t]
+        // with the thread index
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/UniformAddressView.cs",
+            ["Kernels.UniformIndexKernel", "Kernels.ThreadIndexKernel"],
+            ["5 6 7 8", "6 7 8 9"]);
+    }
+
+    [SkippableFact]
     public async Task NullPointerLoop_ProducesCorrectOutput()
     {
         // x = t + 1, y = 10 * (t + 1); a pointer alternates between x and y

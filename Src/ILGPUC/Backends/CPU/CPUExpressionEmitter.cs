@@ -215,12 +215,18 @@ sealed class CPUExpressionEmitter(
 
             if (analysis.IsScalar(lea.Offset))
             {
+                // Pointers are stored as addresses and converted back
+                var element = FromLaneElement(
+                    $"{view}[{index}]",
+                    load.Type,
+                    GetViewElementTypeName(lea.Source));
+
                 // Use 'var' only for inline declarations; pre-declared
                 // variables (e.g., pool redirects) must not re-declare.
                 if (context.NeedsVariable(load))
-                    context.WriteLine($"{result} = {view}[{index}];");
+                    context.WriteLine($"{result} = {element};");
                 else
-                    context.WriteLine($"{Declare(result)} = {view}[{index}];");
+                    context.WriteLine($"{Declare(result)} = {element};");
             }
             else
             {
@@ -1410,6 +1416,20 @@ sealed class CPUExpressionEmitter(
     /// </summary>
     internal static string ToLaneElement(string operand, string elementType) =>
         elementType == "nint" ? $"(nint)({operand})" : operand;
+
+    /// <summary>
+    /// Converts an element of a per-lane buffer or view of the given element
+    /// type to a uniform value of the given type: addresses become pointers.
+    /// </summary>
+    private string FromLaneElement(
+        string element,
+        TypeValue type,
+        string elementType) =>
+        elementType == "nint" && type is PointerType
+            ? "(" + VectorizationAnalysis.GetScalarTypeName(
+                type,
+                (CPULanguageConfiguration)context.LanguageConfig) + ")" + element
+            : element;
 
     /// <summary>
     /// Emits a non-fusable vectorized LoadElementAddress on a view.
