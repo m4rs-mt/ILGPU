@@ -25,6 +25,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -130,6 +131,14 @@ public sealed class ExpressionNestingTests
     private const int StackSize = 1 << 20;
 
     /// <summary>
+    /// The stack size of the thread that runs a single walk over the deep chain. The
+    /// frames of a walk are small in the optimized (Release) build of the compiler,
+    /// where a stack of <see cref="StackSize"/> bytes holds the whole chain, so the
+    /// walks run on a stack that even the optimized walks run out of.
+    /// </summary>
+    private const int WalkStackSize = 1 << 18;
+
+    /// <summary>
     /// The stack size of the thread preparing the deep chain for the walks.
     /// </summary>
     private const int LargeStackSize = 256 << 20;
@@ -213,7 +222,7 @@ public sealed class ExpressionNestingTests
 
     /// <summary>
     /// Runs the given walk over the optimized deep chain on a thread with a stack
-    /// of <see cref="StackSize"/> bytes and returns the error it fails with.
+    /// of <see cref="WalkStackSize"/> bytes and returns the error it fails with.
     /// </summary>
     private static Exception? WalkOnSmallStack(Action<IRModule> walk)
     {
@@ -231,7 +240,7 @@ public sealed class ExpressionNestingTests
                     error = exception;
                 }
             },
-            StackSize);
+            WalkStackSize);
         thread.Start();
         thread.Join();
         return error;
@@ -305,8 +314,10 @@ public sealed class ExpressionNestingTests
     /// own, as each of them could be the first to run out of stack. The walks that
     /// only run in the middle of a transformation (the safety check of inlined
     /// arguments, the verification of promoted allocations, the address space
-    /// inference and the closure capture check) are guarded the same way, but are
-    /// reached only through the deep chain compiled on every backend above.
+    /// inference and the closure capture check) are guarded the same way, but they
+    /// cannot be run on their own and no test shows that they run at depth: the deep
+    /// chain compiled on every backend above stops at the first guarded walk that
+    /// runs out of stack.
     /// </summary>
     [Theory]
     [InlineData("ForEachValue")]
@@ -384,6 +395,19 @@ public sealed class ExpressionNestingTests
     [Fact]
     public async Task DeepExpression_IsCompiledByTheTool()
     {
+        // The tool compiles on thread-pool threads, whose stack the runtime
+        // configuration of the tool enlarges
+        var runtimeConfig = JsonDocument.Parse(File.ReadAllText(
+            Path.ChangeExtension(
+                IntegrationProjectFixture.IlgpucDllPath,
+                ".runtimeconfig.json")));
+        var stackSize = runtimeConfig.RootElement
+            .GetProperty("runtimeOptions")
+            .GetProperty("configProperties")
+            .GetProperty("System.Threading.DefaultStackSize")
+            .GetInt64();
+        Assert.True(stackSize >= 64L * 1024 * 1024, $"Stack size {stackSize}");
+
         var outputDir = Directory.CreateTempSubdirectory("ILGPUC").FullName;
         try
         {
