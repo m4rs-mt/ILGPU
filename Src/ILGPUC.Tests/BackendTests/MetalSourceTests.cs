@@ -18,6 +18,7 @@ using ILGPUC.Tests.Kernels;
 using System;
 using System.CommandLine;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -72,6 +73,31 @@ public sealed class MetalSourceTests
         var exception = Assert.ThrowsAny<Exception>(
             () => helper.GenerateBackendCode(kernel, BackendType.Metal));
         Assert.Contains("not supported by Metal", Flatten(exception));
+    }
+
+    /// <summary>
+    /// Metal cannot pass buffers of pointers: views of pointers are passed as
+    /// byte pointers and converted in the kernel prologue.
+    /// </summary>
+    [Fact]
+    public void PointerViewArguments_PassBytePointers()
+    {
+        var kernel = typeof(AddressSpaceKernels)
+            .GetMethod(nameof(AddressSpaceKernels.PointerViewKernel))!;
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(kernel, BackendType.Metal).SourceCode;
+
+        Assert.Matches(
+            @"device char\* (\w+)_buffer \[\[buffer\(\d+\)\]\]",
+            source);
+        Assert.Matches(
+            @"device int\* device\* (\w+) = \(device int\* device\*\)" +
+            @"\1_buffer;",
+            source);
+        Assert.Matches(
+            @"device void\* device\* (\w+) = \(device void\* device\*\)" +
+            @"\1_buffer;",
+            source);
     }
 
     /// <summary>
