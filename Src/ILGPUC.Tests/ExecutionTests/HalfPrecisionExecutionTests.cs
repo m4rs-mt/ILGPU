@@ -830,7 +830,7 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     /// <summary>
     /// Float16 vectors pass through views of vectors, uniform kernel parameters
     /// and single vector views, and their Float16x8 arithmetic, classification
-    /// and random members match System.Half on the host.
+    /// and random members produce the recorded bit patterns.
     /// </summary>
     [SkippableFact]
     public async Task HalfVectorViews_ProducesCorrectOutput()

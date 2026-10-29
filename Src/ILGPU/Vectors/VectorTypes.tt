@@ -376,6 +376,11 @@ public readonly record struct <#= typeName #>(
     /// </summary>
     /// <param name="denominator">The denominator to use.</param>
     /// <returns>The computed average.</returns>
+    /// <remarks>
+    /// The denominator is converted to <see cref="Half"/> first: a denominator
+    /// above 65504 becomes positive infinity, so that the average becomes zero,
+    /// and large denominators are rounded to 11 significant bits.
+    /// </remarks>
     public <#= typeName #> ComputeAverage(long denominator) =>
         this / FromScalar((<#= type.Type #>)denominator);
 
