@@ -268,8 +268,7 @@ sealed class CPULauncherEmitter : LauncherEmitter
 
         // Int128, UInt128 and decimal values have the layout of their kernel
         // structures, whose fields are not accessible to the launcher
-        if (param.LaunchTypeName is "System.Int128" or "System.UInt128" or
-            "decimal" or "System.Decimal")
+        if (param.IsWideValue)
         {
             return $"Unsafe.BitCast<{param.LaunchTypeName}, {entryTypeName}>" +
                 $"({param.Name})";

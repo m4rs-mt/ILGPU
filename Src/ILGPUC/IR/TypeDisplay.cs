@@ -107,7 +107,10 @@ static class TypeDisplay
         };
 
     /// <summary>
-    /// Formats the given basic value type as its signed C# type.
+    /// Formats the given basic value type as its signed C# type. This is the
+    /// spelling of the fallback for IR types, where the managed type is not
+    /// known: integers are spelled signed (<c>sbyte</c> to <c>long</c>), as the
+    /// IR does not distinguish signed from unsigned integers.
     /// </summary>
     /// <param name="basicValueType">The basic value type.</param>
     /// <returns>The formatted type.</returns>
@@ -126,7 +129,9 @@ static class TypeDisplay
         };
 
     /// <summary>
-    /// Formats a structure type as a tuple of its fields without padding.
+    /// Formats a structure type as a tuple of its fields without padding. This
+    /// is the spelling of the fallback for IR types, where the managed type is
+    /// not known, so structures are spelled as tuples and not by name.
     /// </summary>
     private static string FormatStructure(StructureType structure)
     {

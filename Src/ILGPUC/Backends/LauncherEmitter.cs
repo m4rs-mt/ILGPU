@@ -99,6 +99,16 @@ sealed class ParameterInfo
     public string? LaunchTypeName { get; set; }
 
     /// <summary>
+    /// True if the parameter is launched as an <see cref="System.Int128"/>,
+    /// <see cref="System.UInt128"/> or <see cref="decimal"/> value. The IR
+    /// represents these values by structures that other structures cannot be
+    /// told from, so they are recognized by their launch type.
+    /// </summary>
+    public bool IsWideValue =>
+        LaunchTypeName is "System.Int128" or "System.UInt128" or
+            "decimal" or "System.Decimal";
+
+    /// <summary>
     /// User-facing property/field names for struct parameters, in IR field
     /// order. Used by the CPU launcher to generate field-by-field marshaling
     /// from user types to IR struct types. Null for non-struct params.
