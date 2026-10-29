@@ -40,8 +40,14 @@ public sealed class FloatSimplificationIRTests(ITestOutputHelper output)
     [Theory]
     [InlineData(nameof(FloatArithmeticKernels.FloatAddNegativeZeroKernel), MathMode.Default)]
     [InlineData(nameof(FloatArithmeticKernels.FloatAddNegativeZeroKernel), MathMode.Fast)]
+    [InlineData(
+        nameof(FloatArithmeticKernels.FloatAddNegativeZeroKernel),
+        MathMode.Fast32BitOnly)]
     [InlineData(nameof(FloatArithmeticKernels.FloatSubPositiveZeroKernel), MathMode.Default)]
     [InlineData(nameof(FloatArithmeticKernels.FloatSubPositiveZeroKernel), MathMode.Fast)]
+    [InlineData(
+        nameof(FloatArithmeticKernels.FloatSubPositiveZeroKernel),
+        MathMode.Fast32BitOnly)]
     public void IEEEIdentities_AreRemoved(string kernel, MathMode mathMode)
     {
         var ir = Dump(kernel, mathMode, OptimizationLevel.O1);
@@ -105,6 +111,9 @@ public sealed class FloatSimplificationIRTests(ITestOutputHelper output)
     {
         Assert.Equal(2, Count(Dump(kernel, MathMode.Default, OptimizationLevel.O1), op));
         Assert.Equal(1, Count(Dump(kernel, MathMode.Fast, OptimizationLevel.O1), op));
+        Assert.Equal(
+            1,
+            Count(Dump(kernel, MathMode.Fast32BitOnly, OptimizationLevel.O1), op));
     }
 
     /// <summary>
@@ -113,6 +122,7 @@ public sealed class FloatSimplificationIRTests(ITestOutputHelper output)
     [Theory]
     [InlineData(MathMode.Default)]
     [InlineData(MathMode.Fast)]
+    [InlineData(MathMode.Fast32BitOnly)]
     public void NestedIntConstants_AreAlwaysCombined(MathMode mathMode)
     {
         var ir = Dump(

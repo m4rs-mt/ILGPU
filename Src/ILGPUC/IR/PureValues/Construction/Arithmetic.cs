@@ -109,7 +109,13 @@ partial class PureValueBuilder
                 kind,
                 nested.Flags);
             if (result is not null)
+            {
                 inversions.TryAdd(nested, result);
+
+                // The inverse of the inversion is the value itself
+                if (result is BinaryArithmeticValue)
+                    inversions.TryAdd(result, nested);
+            }
             return result;
         }
 
@@ -148,7 +154,13 @@ partial class PureValueBuilder
             kind,
             flags);
         if (result is not null)
+        {
             inversions.TryAdd(compareValue, result);
+
+            // The inverse of the inversion is the value itself
+            if (result is CompareValue)
+                inversions.TryAdd(result, compareValue);
+        }
         return result;
     }
 

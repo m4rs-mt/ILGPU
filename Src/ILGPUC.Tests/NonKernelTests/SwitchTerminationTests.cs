@@ -108,4 +108,38 @@ public sealed class SwitchTerminationTests
             [defaultBuilder.BasicBlock, case0.BasicBlock, case1.BasicBlock],
             entry.Successors.ToArray());
     }
+
+    /// <summary>
+    /// The inversion of an inversion is the value itself, for a logical operation
+    /// and for a comparison, without creating further values.
+    /// </summary>
+    [Fact]
+    public void InversionOfAnInversion_IsTheValue()
+    {
+        var method = CreateMethod(out var value);
+        var block = method.EntryBuilder;
+        var zero = block.CreatePrimitiveValue(Location.Unknown, 0);
+        var one = block.CreatePrimitiveValue(Location.Unknown, 1);
+
+        var first = block.CreateCompare(
+            Location.Unknown, value, zero, CompareKind.LessThan);
+        var second = block.CreateCompare(
+            Location.Unknown, value, one, CompareKind.GreaterThan);
+        var both = block.CreateArithmetic(
+            Location.Unknown, first, second, BinaryArithmeticKind.And);
+
+        var inverted = block.CreateArithmetic(
+            Location.Unknown, both, UnaryArithmeticKind.Not);
+        var restored = block.CreateArithmetic(
+            Location.Unknown, inverted, UnaryArithmeticKind.Not);
+        Assert.Same(both, restored);
+
+        var invertedCompare = block.CreateArithmetic(
+            Location.Unknown, first, UnaryArithmeticKind.Not);
+        var restoredCompare = block.CreateArithmetic(
+            Location.Unknown, invertedCompare, UnaryArithmeticKind.Not);
+        Assert.Same(first, restoredCompare);
+        block.CreateReturnTermination(zero);
+        method.Seal();
+    }
 }
