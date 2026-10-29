@@ -211,6 +211,37 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Pointers into shared memory are moved by elements, by bytes and by
+    /// native integers (including the constant non-stride offset
+    /// (nint)first + 4), and compared with null and with each other: Metal and
+    /// OpenCL have to keep the moved pointers in the shared address space.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    public async Task SharedPointerArithmetic_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/SharedPointerArithmetic.cs",
+            [
+                "Kernels.OffsetsKernel",
+                "Kernels.MovedKernel",
+                "Kernels.CompareKernel",
+            ],
+            [
+                "20104010 20103020 20102030 20101040",
+                "7030 7030 7020 7020",
+                "10 -1 11 -1",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
     /// A pointer joins the address of an element with null, and the kernel reads
     /// the element through the pointer if it is not null.
     /// </summary>

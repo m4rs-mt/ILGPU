@@ -358,8 +358,20 @@ partial class CodeGenerator
                 result = CreatePointerOffset(left, right, kind);
             }
             // Check whether this operation on pointer values can be converted
-            // into a LEA instruction
-            // FIXME: remove this code once we add additional LEA nodes
+            // into a LEA instruction.
+            // The IL only has native integer arithmetic for address
+            // computations (p + (nint)i * 4), and the IR has no byte-offset
+            // pointer-add (LEA) node, so the frontend recognizes the strides of
+            // such computations by the shape of their operands (see
+            // IsAddressStride) and not by how the result is used. The known
+            // limit: an integer extended to a native integer and multiplied or
+            // shifted by a constant is treated as a stride even if the program
+            // only uses it as a number and never adds it to a pointer.
+            // DivergentMemoryExecutionTests.DivergentAddress_ProducesCorrectOutput
+            // pins the accepted shapes with addresses that differ per lane.
+            // Planned replacement (V2.1): a byte-offset pointer-add (LEA) IR
+            // node in the frontend, IR builder, SSA, optimizer and all backends,
+            // which makes this heuristic obsolete.
             else if (
                 isOffset &&
                 (right is IntAsPointerCast stride ? stride.Source : right)
