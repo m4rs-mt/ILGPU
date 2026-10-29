@@ -129,6 +129,23 @@ sealed partial class CodeGenerator
     private readonly Dictionary<Value, Type> _boxedTypes = [];
 
     /// <summary>
+    /// The allocas of the local variables and parameters of this method whose address
+    /// is taken.
+    /// </summary>
+    private readonly HashSet<Value> _variableAllocas = [];
+
+    /// <summary>
+    /// The allocas that hold the copies of static fields whose address is taken.
+    /// </summary>
+    private readonly HashSet<Value> _staticFieldAllocas = [];
+
+    /// <summary>
+    /// The blocks that return a value and the locations of their returns, which are
+    /// verified for returned local addresses once all blocks are sealed.
+    /// </summary>
+    private readonly List<(BasicBlockBuilder Block, Location Location)> _returns = [];
+
+    /// <summary>
     /// Records why calls could not be evaluated at compile time.
     /// </summary>
     private readonly Dictionary<MethodBase, string> _evaluationFailures = [];
@@ -317,6 +334,7 @@ sealed partial class CodeGenerator
                 // Address was taken... emit a temporary alloca and store
                 // the argument value to it
                 var alloca = CreateTempAlloca(paramType);
+                _variableAllocas.Add(alloca);
                 builder.CreateStore(
                     Location,
                     alloca,
@@ -382,6 +400,7 @@ sealed partial class CodeGenerator
                 // Address was taken... emit a temporary alloca and store
                 // an empty value to it
                 var alloca = CreateTempAlloca(variableType);
+                _variableAllocas.Add(alloca);
                 builder.CreateStore(
                     Location,
                     alloca,
@@ -656,6 +675,9 @@ sealed partial class CodeGenerator
         // incomplete phis, as AssertAllSealed is DEBUG-only.
         SSABuilder.SealRemainingBlocks();
         SSABuilder.AssertAllSealed();
+
+        // Phis of returned values are complete now
+        VerifyNoReturnedLocalAddresses();
 
         // All delegate handles can be traced now that all loops are closed
         ImplementPendingDispatchers();

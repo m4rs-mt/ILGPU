@@ -878,6 +878,31 @@ public sealed class KernelDiagnosticTests
             return &value; // ReturnedParameterAddress
         }
 
+        private static unsafe int* AddressOfSelectedLocal(int value, bool flag)
+        {
+            int first = value;
+            int second = value + 1;
+            return flag ? &first : &second; // ReturnedSelectedAddress
+        }
+
+        private static unsafe int* AddressOfLoopLocal(int value)
+        {
+            int first = value;
+            int second = value + 1;
+            int* result = &first;
+            for (int i = 0; i < value; ++i)
+            {
+                if (i == 3)
+                    result = &second;
+            }
+            return result;
+        } // ReturnedLoopAddress
+
+        private static readonly Pair s_pair = new Pair { First = 5, Second = 6 };
+
+        private static ref readonly Pair AddressOfStaticField() =>
+            ref s_pair; // ReturnedStaticFieldAddress
+
         public static unsafe void ReturnedLocalAddressKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -904,6 +929,27 @@ public sealed class KernelDiagnosticTests
             ArrayView1D<int, Stride1D.Dense> data)
         {
             data[index] = ReferenceToLocal(data[index]);
+        }
+
+        public static unsafe void ReturnedSelectedAddressKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = *AddressOfSelectedLocal(data[index], index == 0);
+        }
+
+        public static unsafe void ReturnedLoopAddressKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = *AddressOfLoopLocal(data[index]);
+        }
+
+        public static void ReturnedStaticFieldAddressKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = AddressOfStaticField().First;
         }
 
         public static unsafe void ReturnedParameterAddressKernel(
@@ -2336,6 +2382,14 @@ public sealed class KernelDiagnosticTests
         nameof(Kernels.ReturnedParameterAddressKernel),
         "AddressOfParameter",
         "ReturnedParameterAddress")]
+    [InlineData(
+        nameof(Kernels.ReturnedSelectedAddressKernel),
+        "AddressOfSelectedLocal",
+        "ReturnedSelectedAddress")]
+    [InlineData(
+        nameof(Kernels.ReturnedLoopAddressKernel),
+        "AddressOfLoopLocal",
+        "ReturnedLoopAddress")]
     public void ReturnedLocalAddress_Reports1200(
         string kernelName,
         string methodName,
@@ -2354,6 +2408,31 @@ public sealed class KernelDiagnosticTests
                     $"Method '{methodName}' returns the address of one of its " +
                     "local variables",
                     marker);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A helper that returns a reference to a static field is rejected with its own
+    /// message, since kernels hold the value of a static field as a copy local to
+    /// the method, not as a local variable of the helper.
+    /// </summary>
+    [Fact]
+    public void ReturnedStaticFieldAddress_Reports1200()
+    {
+        foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+        {
+            foreach (var level in Enum.GetValues<OptimizationLevel>())
+            {
+                AssertDiagnostic(
+                    Compile(
+                        nameof(Kernels.ReturnedStaticFieldAddressKernel),
+                        backend,
+                        new CompilationProperties { OptimizationLevel = level }),
+                    "ILGPU1200",
+                    "Method 'AddressOfStaticField' returns the address of a static " +
+                    "field",
+                    "ReturnedStaticFieldAddress");
             }
         }
     }

@@ -38,44 +38,87 @@ partial class CodeGenerator
         }
 
         var returnValue = Block.Pop(returnType, ConvertFlags.None);
-        VerifyNoLocalAddress(returnValue);
         Builder.CreateReturnTermination(returnValue);
+        _returns.Add((Builder, Location));
     }
 
     /// <summary>
-    /// Rejects a returned address of a local variable of this method, which no
-    /// longer exists once the method returns. This is checked before any method is
-    /// inlined, which would move the variable into the caller and hide the error.
+    /// Rejects returned addresses of local variables of this method, which no longer
+    /// exist once the method returns. This is checked before any method is inlined,
+    /// which would move the variable into the caller and hide the error. The returned
+    /// values are verified once all blocks are sealed, so that returned phis and
+    /// selects of addresses (such as <c>return ref (c ? ref a : ref b)</c>) are
+    /// followed to their operands.
     /// </summary>
-    /// <param name="returnValue">The returned value.</param>
-    private void VerifyNoLocalAddress(Value returnValue)
+    /// <remarks>
+    /// Addresses that are stored to memory and loaded again, or that are passed
+    /// through a call, are not tracked.
+    /// </remarks>
+    private void VerifyNoReturnedLocalAddresses()
     {
-        if (!IsLocalAddress(returnValue))
-            return;
-        throw new KernelCompilationException(
-            KernelDiagnostic.UnsupportedConstructId,
-            string.Format(
-                ErrorMessages.KernelDiagnosticReturnedLocalAddress,
-                Method.GetDisplayName()),
-            returnValue.Location.IsKnown ? returnValue.Location : Location);
+        var visited = new HashSet<Value>();
+        foreach (var (block, location) in _returns)
+        {
+            if (block.TerminationValue is not { } returnValue)
+                continue;
+
+            visited.Clear();
+            if (FindLocalAddress(returnValue, visited) is not { } alloca)
+                continue;
+
+            string message = _staticFieldAllocas.Contains(alloca)
+                ? ErrorMessages.KernelDiagnosticReturnedStaticFieldAddress
+                : ErrorMessages.KernelDiagnosticReturnedLocalAddress;
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(message, Method.GetDisplayName()),
+                returnValue is not (PhiValue or Predicate) &&
+                returnValue.Location.IsKnown
+                    ? returnValue.Location
+                    : location);
+        }
     }
 
     /// <summary>
-    /// Returns true if the given value is the address of a local variable, including
-    /// a parameter whose address is taken, or the address of a field or an element of
-    /// it, in any address space and as a pointer to any type.
+    /// Finds the alloca of a local variable, a parameter whose address is taken, or
+    /// a static field copy that the given value points into, including the address of
+    /// a field or an element of it, in any address space and as a pointer to any
+    /// type. Phis and selects are searched in all of their operands.
     /// </summary>
     /// <param name="value">The value to test.</param>
-    /// <returns>True if the value is the address of a local variable.</returns>
-    private static bool IsLocalAddress(Value value) =>
-        value switch
+    /// <param name="visited">The values visited so far.</param>
+    /// <returns>The alloca, or null if the value is not a local address.</returns>
+    private Value? FindLocalAddress(Value value, HashSet<Value> visited)
+    {
+        if (!visited.Add(value))
+            return null;
+        switch (value)
         {
-            Alloca => true,
-            LoadFieldAddress address => IsLocalAddress(address.Source),
-            LoadElementAddress address => IsLocalAddress(address.Source),
-            BaseAddressSpaceCast cast => IsLocalAddress(cast.Source),
-            _ => false,
-        };
+            case Alloca:
+                return _variableAllocas.Contains(value) ||
+                    _staticFieldAllocas.Contains(value)
+                    ? value
+                    : null;
+            case LoadFieldAddress address:
+                return FindLocalAddress(address.Source, visited);
+            case LoadElementAddress address:
+                return FindLocalAddress(address.Source, visited);
+            case BaseAddressSpaceCast cast:
+                return FindLocalAddress(cast.Source, visited);
+            case PhiValue phi:
+                foreach (var argument in phi.Arguments)
+                {
+                    if (FindLocalAddress(argument, visited) is { } found)
+                        return found;
+                }
+                return null;
+            case Predicate predicate:
+                return FindLocalAddress(predicate.TrueValue, visited) ??
+                    FindLocalAddress(predicate.FalseValue, visited);
+            default:
+                return null;
+        }
+    }
 
     /// <summary>
     /// Realizes an unconditional branch instruction.

@@ -454,7 +454,11 @@ sealed class MethodTransform :
                     // atomic lowered later). Create it in the block it was
                     // moved to, whose rebuild keeps it in place; outside of
                     // inlining, a demanding block queues it there as a
-                    // cross-block value.
+                    // cross-block value. The map belongs to this method
+                    // transform, which is created per method and pass, and
+                    // holds only values that AppendTo has moved, so that no
+                    // entry outlives the pass or names a block the value
+                    // was not moved to.
                     blockTransform = relinkedBlock;
                 }
                 else if (_currentDemandBlock is not null
