@@ -75,6 +75,21 @@ public sealed class IfConversionIRTests : DisposeBase
             return result;
         }
 
+        public static int NestedPredicate(int a)
+        {
+            int result;
+            if (a > 0)
+            {
+                int inner = a > 10 ? a + 1 : a + 2;
+                result = inner > 8 ? inner * 3 : inner - 1;
+            }
+            else
+            {
+                result = a - 1;
+            }
+            return result;
+        }
+
         public static int SequentialDiamonds(int a, int b)
         {
             int first = a / b > 0 ? a + 1 : a + 2;
@@ -202,6 +217,14 @@ public sealed class IfConversionIRTests : DisposeBase
     public void NestedDiamonds_BecomePredicates()
     {
         var method = ApplyIfConversion(GetSnippet(nameof(Snippets.NestedDiamond)));
+        Assert.Equal(0, CountBranches(method));
+    }
+
+    [Fact]
+    public void NestedPredicate_BecomesPredicates()
+    {
+        // The outer predicate reads the phi of the inner diamond
+        var method = ApplyIfConversion(GetSnippet(nameof(Snippets.NestedPredicate)));
         Assert.Equal(0, CountBranches(method));
     }
 

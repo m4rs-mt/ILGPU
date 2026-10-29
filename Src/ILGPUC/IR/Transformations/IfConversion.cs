@@ -199,7 +199,7 @@ sealed class IfConversion(
                 return false;
 
             // Reject blocks with side effects or collectives
-            if (HasSideEffects(current))
+            if (HasSideEffectsOrCollectives(current))
                 return false;
 
             size += current.Count;
@@ -225,7 +225,7 @@ sealed class IfConversion(
     /// threads taking the branch may execute them.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool HasSideEffects(BasicBlock block)
+    private static bool HasSideEffectsOrCollectives(BasicBlock block)
     {
         foreach (var value in block.Values)
         {
