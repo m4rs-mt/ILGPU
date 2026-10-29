@@ -27,7 +27,8 @@ static class TypeDisplay
     /// Returns the C# keyword of the given type, if it has one.
     /// </summary>
     private static string? GetKeyword(Type type) =>
-        Type.GetTypeCode(type) switch
+        // Type.GetTypeCode returns the code of the underlying type for enums
+        type.IsEnum ? null : Type.GetTypeCode(type) switch
         {
             TypeCode.Boolean => "bool",
             TypeCode.Char => "char",
@@ -43,7 +44,6 @@ static class TypeDisplay
             TypeCode.Double => "double",
             TypeCode.Decimal => "decimal",
             TypeCode.String => "string",
-            _ when type.IsEnum => null,
             _ when type == typeof(void) => "void",
             _ when type == typeof(object) => "object",
             _ when type == typeof(IntPtr) => "nint",

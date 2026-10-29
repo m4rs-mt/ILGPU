@@ -443,6 +443,11 @@ sealed class TypeInformationManager
     {
         if (!type.IsValueType)
             return (IntPtr.Size, IntPtr.Size);
+
+        // Int128 and UInt128 consist of two 64-bit fields, but the runtime and
+        // kernels both align them to 16 bytes, which packing can reduce
+        if (type == typeof(Int128) || type == typeof(UInt128))
+            return (16, 16);
         if (type.IsPrimitive || type.IsEnum)
         {
             int primitiveSize = type.SizeOf();

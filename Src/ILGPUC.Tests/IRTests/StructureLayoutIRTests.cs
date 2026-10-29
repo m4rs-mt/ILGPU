@@ -55,6 +55,13 @@ struct LayoutPack4
     public byte C;
 }
 
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+struct LayoutPack8Wide
+{
+    public byte A;
+    public Int128 B;
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 struct LayoutPackedTail
 {
@@ -131,6 +138,11 @@ static class StructureLayoutKernels
         Index1D i,
         ArrayView1D<LayoutPack4, Stride1D.Dense> d) =>
         d[i].B += 1; // Pack4Kernel
+
+    public static void Pack8WideKernel(
+        Index1D i,
+        ArrayView1D<LayoutPack8Wide, Stride1D.Dense> d) =>
+        d[i].A += 1; // Pack8WideKernel
 
     public static void PackedTailKernel(
         Index1D i,
@@ -249,6 +261,9 @@ public sealed class StructureLayoutIRTests
     [InlineData(nameof(StructureLayoutKernels.Pack1Kernel), typeof(LayoutPack1))]
     [InlineData(nameof(StructureLayoutKernels.Pack2Kernel), typeof(LayoutPack2))]
     [InlineData(nameof(StructureLayoutKernels.Pack4Kernel), typeof(LayoutPack4))]
+    [InlineData(
+        nameof(StructureLayoutKernels.Pack8WideKernel),
+        typeof(LayoutPack8Wide))]
     [InlineData(
         nameof(StructureLayoutKernels.PackedTailKernel),
         typeof(LayoutPackedTail))]
