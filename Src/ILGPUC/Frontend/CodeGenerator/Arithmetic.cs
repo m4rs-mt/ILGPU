@@ -65,15 +65,18 @@ partial class CodeGenerator
     /// <summary>
     /// Returns the constant factor of the given scaled byte offset, such as 16
     /// of <c>(nint)i * 16</c> or <c>(nint)i &lt;&lt; 4</c>, or 0 if the offset
-    /// is not scaled by a constant.
+    /// is not scaled by a constant or not computed with native integers: the
+    /// product of 32-bit integers wraps in 32 bits, which dividing its factor
+    /// by the element size would change.
     /// </summary>
     /// <param name="offset">The byte offset.</param>
     /// <returns>The factor of the offset, or 0.</returns>
-    private static long GetScale(BinaryArithmeticValue offset)
+    private long GetScale(BinaryArithmeticValue offset)
     {
         if (offset.Kind is not (BinaryArithmeticKind.Mul or BinaryArithmeticKind.Shl) ||
             offset.Right is not PrimitiveValue factor ||
-            !offset.Left.BasicValueType.IsInt())
+            offset.Left.BasicValueType !=
+                ModuleBuilder.IntPointerType.BasicValueType)
         {
             return 0;
         }
@@ -91,7 +94,7 @@ partial class CodeGenerator
     /// <param name="offset">The byte offset.</param>
     /// <param name="elementSize">The element size in bytes.</param>
     /// <returns>True, if the offset is a multiple of the element size.</returns>
-    private static bool IsElementOffset(Value offset, int elementSize)
+    private bool IsElementOffset(Value offset, int elementSize)
     {
         switch (offset)
         {
@@ -363,15 +366,7 @@ partial class CodeGenerator
             // computations (p + (nint)i * 4), and the IR has no byte-offset
             // pointer-add (LEA) node, so the frontend recognizes the strides of
             // such computations by the shape of their operands (see
-            // IsAddressStride) and not by how the result is used. The known
-            // limit: an integer extended to a native integer and multiplied or
-            // shifted by a constant is treated as a stride even if the program
-            // only uses it as a number and never adds it to a pointer.
-            // DivergentMemoryExecutionTests.DivergentAddress_ProducesCorrectOutput
-            // pins the accepted shapes with addresses that differ per lane.
-            // Planned replacement (V2.1): a byte-offset pointer-add (LEA) IR
-            // node in the frontend, IR builder, SSA, optimizer and all backends,
-            // which makes this heuristic obsolete.
+            // IsAddressStride) and not by how the result is used.
             else if (
                 isOffset &&
                 (right is IntAsPointerCast stride ? stride.Source : right)
@@ -396,7 +391,18 @@ partial class CodeGenerator
             }
             // Native integers are pointers: all other operations on them
             // compute on their integer values, except for the strides of
-            // address computations, which are added to pointers
+            // address computations, which are added to pointers.
+            // The known limit of recognizing strides by shape: an integer
+            // extended to a native integer and multiplied or shifted by a
+            // constant is treated as a stride even if the program only uses
+            // it as a number and never adds it to a pointer. The kernels
+            // NativeStrideKernel and NativeShiftKernel of the execution test
+            // program DivergentAddress (constant strides that differ per lane)
+            // and the element moves of the programs SharedPointerArithmetic
+            // and PointerArithmetic exercise the accepted shapes.
+            // Planned replacement (V2.1): a byte-offset pointer-add (LEA) IR
+            // node in the frontend, IR builder, SSA, optimizer and all backends,
+            // which makes this heuristic obsolete.
             else if (!IsAddressStride(kind, left, right))
             {
                 Utilities.Swap(swapped, ref left, ref right);

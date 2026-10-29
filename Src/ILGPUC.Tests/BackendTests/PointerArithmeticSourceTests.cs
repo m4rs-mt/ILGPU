@@ -109,7 +109,7 @@ public sealed unsafe class PointerArithmeticSourceTests(ITestOutputHelper output
         return source;
     }
 
-    private static readonly Regex PointerVariable = new(@"\b(\w+) int\* tmp_\d+;");
+    private static readonly Regex PointerVariable = new(@"\b(\w+) \w+\* tmp_\d+;");
 
     /// <summary>
     /// The backends and kernels whose pointers are checked, and the address

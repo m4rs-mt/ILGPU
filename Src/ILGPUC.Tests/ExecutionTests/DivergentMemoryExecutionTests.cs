@@ -75,6 +75,8 @@ public abstract class DivergentMemoryExecutionTests : ExecutionTestBase
                 "Kernels.ReverseKernel",
                 "Kernels.SelectKernel",
                 "Kernels.ByteOffsetKernel",
+                "Kernels.NativeStrideKernel",
+                "Kernels.NativeShiftKernel",
             ],
             [
                 "10 20 30 40 50 60 70 80",
@@ -82,6 +84,8 @@ public abstract class DivergentMemoryExecutionTests : ExecutionTestBase
                 "80 70 60 50 40 30 20 10",
                 "10 10 30 10 50 10 70 10",
                 "20 10 40 30 60 50 80 70",
+                "10 20 30 40 50 60 70 80",
+                "10 20 30 40 50 60 70 80",
             ],
             new CompilationProperties { OptimizationLevel = level });
     }

@@ -12,8 +12,9 @@
 
 // disable: max_line_length
 // Test program: PointerArithmetic LocalPointers
-// Kernels index, move and subtract pointers to the fields of local structures.
-// Expected output: 49 89 129 169, 26 160 66 86, 3510 6740 9930 13180, 123 112 131 123, 192 202 212 222, 104222 33333 304222 33333
+// Kernels index, move and subtract pointers to the fields of local structures,
+// and wrap byte offsets that are products of 32-bit integers.
+// Expected output: 49 89 129 169, 26 160 66 86, 3510 6740 9930 13180, 123 112 131 123, 192 202 212 222, 104222 33333 304222 33333, 10 20 30 40
 
 using System;
 using System.Runtime.CompilerServices;
@@ -157,6 +158,23 @@ static unsafe class Kernels
         data[index] = *(int*)a + 10 * *q + 100 * *(int*)b + 1000 * *c +
             10000 * *(int*)s;
     }
+
+    /// <summary>
+    /// Byte offsets that are products of 32-bit integers wrap in 32 bits:
+    /// 0x20000000 * 16 is 0, so the offset reads the first field.
+    /// </summary>
+    public static void WrappedOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        Triple t;
+        t.A = data[index];
+        t.B = 2;
+        t.C = 3;
+        int* p = &t.A;
+        int big = 0x20000000 + (data[index] >> 30);
+        data[index] = *(int*)((byte*)p + big * 16);
+    }
 }
 
 static class Program
@@ -211,6 +229,14 @@ static class Program
         {
             buffer.View.CopyFromCPU(stream, new int[] { 10, 20, 30, 40 });
             stream.Launch((Index1D)4, index => Kernels.SelectOffsetKernel(index, buffer.View));
+            stream.Synchronize();
+            foreach (var v in buffer.GetAsArray1D())
+                Console.WriteLine(v);
+        }
+        using (var buffer = stream.Allocate1D<int>(4))
+        {
+            buffer.View.CopyFromCPU(stream, new int[] { 10, 20, 30, 40 });
+            stream.Launch((Index1D)4, index => Kernels.WrappedOffsetKernel(index, buffer.View));
             stream.Synchronize();
             foreach (var v in buffer.GetAsArray1D())
                 Console.WriteLine(v);

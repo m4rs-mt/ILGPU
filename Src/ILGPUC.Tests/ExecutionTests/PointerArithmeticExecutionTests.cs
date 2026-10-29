@@ -33,7 +33,8 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
     // also when a condition selects between them and when they move backward,
     // as in p -= 2, p-- and p - (nint)2. Pointers moved by bytes keep their
     // pointer types, so that a condition can select them together with other
-    // pointers. The uint indices stay below 2^31.
+    // pointers. The uint indices stay below 2^31, and byte offsets that are
+    // products of 32-bit integers wrap in 32 bits.
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
     [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
@@ -51,6 +52,7 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
                 "Kernels.IntBackKernel",
                 "Kernels.DifferenceKernel",
                 "Kernels.SelectOffsetKernel",
+                "Kernels.WrappedOffsetKernel",
             ],
             [
                 "49", "89", "129", "169",
@@ -59,6 +61,7 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
                 "123", "112", "131", "123",
                 "192", "202", "212", "222",
                 "104222", "33333", "304222", "33333",
+                "10", "20", "30", "40",
             ],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
