@@ -495,7 +495,13 @@ partial class CodeGenerator
         var arrayType = (ArrayType)ModuleBuilder.CreateType(array.GetType());
         var elementType = arrayType.ElementType;
         if (array.Length < 1)
-            return Builder.CreateEmptyArray(Location, arrayType);
+        {
+            // Keep the non-zero lengths of the other dimensions of empty arrays
+            var lengths = new int[array.Rank];
+            for (int i = 0; i < lengths.Length; ++i)
+                lengths[i] = array.GetLength(i);
+            return Builder.CreateEmptyArray(Location, arrayType, lengths);
+        }
 
         var arrayBuilder = Builder.CreateNewArray(Location, arrayType);
         for (int i = 0; i < array.Rank; ++i)

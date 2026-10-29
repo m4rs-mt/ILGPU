@@ -489,6 +489,59 @@ partial class PureValueBuilder
     }
 
     /// <summary>
+    /// Creates a new empty array value that keeps the given constant dimension
+    /// lengths (see the private overload for details).
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="arrayType">The parent array type of this array.</param>
+    /// <param name="dimensionLengths">
+    /// The length of each array dimension, one for each dimension of the array type.
+    /// </param>
+    /// <returns>A reference to the requested value.</returns>
+    public ArrayValue CreateEmptyArray(
+        Location location,
+        ArrayType arrayType,
+        ReadOnlySpan<int> dimensionLengths)
+    {
+        location.Assert(dimensionLengths.Length == arrayType.NumDimensions);
+        var dimensions = ValueBuilderList.Create(Generation, dimensionLengths.Length);
+        foreach (int length in dimensionLengths)
+            dimensions.Add(CreatePrimitiveValue(location, length));
+        return CreateEmptyArray(location, arrayType, ref dimensions);
+    }
+
+    /// <summary>
+    /// Creates a new empty array value that keeps the given dimension lengths.
+    /// A multi-dimensional array can be empty although only some of its
+    /// dimensions are zero (e.g. <c>new int[0, 5]</c>), and
+    /// <see cref="System.Array.GetLength(int)"/> has to report the actual
+    /// length of each dimension.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="arrayType">The parent array type of this array.</param>
+    /// <param name="dimensions">The list of all array dimension lengths.</param>
+    /// <returns>A reference to the requested value.</returns>
+    private ArrayValue CreateEmptyArray(
+        Location location,
+        ArrayType arrayType,
+        ref ValueBuilderList dimensions)
+    {
+        var backBuffer = ModuleBuilder.CreateGlobal(
+            location,
+            arrayType.ElementType,
+            MemoryAddressSpace.Local,
+            CreatePrimitiveValue(location, 1),
+            isAllocatedPerCopy: true).ThrowIfNull();
+        var combined = ValueBuilderList.Create(
+            Generation,
+            1 + dimensions.Count);
+        combined.Add(backBuffer);
+        foreach (var dim in dimensions)
+            combined.Add(dim);
+        return FinishArrayValueCombined(location, arrayType, ref combined);
+    }
+
+    /// <summary>
     /// Creates a new array value with the given length in each dimension.
     /// </summary>
     /// <param name="location">The current location.</param>
@@ -520,7 +573,7 @@ partial class PureValueBuilder
 
         // Optimize empty allocations
         if (totalLength.IsPrimitiveValue(0))
-            return CreateEmptyArray(location, arrayType);
+            return CreateEmptyArray(location, arrayType, ref dimensions);
 
         // Create new global back buffer and return lightweight value reference
         var global = ModuleBuilder.CreateGlobal(

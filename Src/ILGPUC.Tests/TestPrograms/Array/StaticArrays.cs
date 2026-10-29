@@ -11,7 +11,8 @@
 
 // Test program: StaticArrays
 // Kernels read lookup tables from static fields: an ImmutableArray, a 1D array of
-// structs and a 2D array. The arrays are inlined with their contents at compile
+// structs, a 2D array and an empty 2D array that keeps its non-zero dimension
+// length. The arrays are inlined with their contents at compile
 // time (the plain arrays need ArrayMode.InlineMutableStaticArrays).
 // Expected output: one line per lane and kernel.
 
@@ -40,6 +41,8 @@ static class Kernels
 
     static readonly int[,] Grid = { { 1, 2 }, { 3, 4 } };
 
+    static readonly int[,] EmptyGrid = new int[0, 5];
+
     static int Transform(int index)
     {
         var entry = Entries[index];
@@ -66,6 +69,15 @@ static class Kernels
     {
         output[index] = Grid[index / 2, index % 2] * 100 + index;
     }
+
+    public static void EmptyGridKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        output[index] =
+            EmptyGrid.GetLength(0) * 100 + EmptyGrid.GetLength(1) * 10 +
+            EmptyGrid.Length + index;
+    }
 }
 
 static class Program
@@ -91,6 +103,11 @@ static class Program
             Console.WriteLine(v);
 
         stream.Launch((Index1D)4, i => Kernels.GridKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.EmptyGridKernel(i, view));
         stream.Synchronize();
         foreach (var v in output.GetAsArray1D())
             Console.WriteLine(v);
