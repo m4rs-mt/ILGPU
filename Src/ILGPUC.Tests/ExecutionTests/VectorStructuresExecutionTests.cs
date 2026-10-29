@@ -82,4 +82,20 @@ public abstract class VectorStructuresExecutionTests : ExecutionTestBase
                 "-12", "26", "28", "30", "32", "-13", "-14", "-15", "-16"
             ]);
     }
+
+    /// <summary>
+    /// Integer vector types add integer vectors and narrower integer vectors
+    /// atomically from many threads.
+    /// </summary>
+    [SkippableFact]
+    public async Task VectorIntegerAtomics_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/VectorStructures/VectorIntegerAtomics.cs",
+            ["Kernels.VectorIntegerAtomicsKernel"],
+            [
+                "256", "-512", "768", "-128", "1280", "-1536", "1792", "-128", "768",
+                "510"
+            ]);
+    }
 }

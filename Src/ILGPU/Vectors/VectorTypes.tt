@@ -100,7 +100,12 @@ namespace ILGPU.Vectors;
 /// Accumulating many values in half precision quickly loses precision. Use
 /// <see cref="<#= GetTypeNameByName("float", vectorLength) #>"/> or
 /// <see cref="<#= GetTypeNameByName("double", vectorLength) #>"/> as the accumulation
-/// type of <#= typeName #> values in this case.
+/// type of <#= typeName #> values in this case. The atomic additions update pairs of
+/// adjacent elements by 32-bit compare-and-swap operations and require the target to
+/// be aligned to four bytes. The elements of views are, while the structure itself
+/// is only aligned to two bytes: elements of shared and local arrays and fields of
+/// structures carry no such guarantee, for example behind an odd number of
+/// <see cref="Half"/> values.
 /// </remarks>
 <#          } #>
 public readonly record struct <#= typeName #>(
