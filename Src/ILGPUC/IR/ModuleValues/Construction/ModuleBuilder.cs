@@ -727,6 +727,10 @@ partial class ModuleBuilder : IGenerationObject
     /// Collects the type parameters the given type parameter is passed to as a
     /// type argument of the types of the instance fields of its declaring type,
     /// and whether it is nested in that type argument.
+    /// Type arguments are only followed into type parameters that their
+    /// generic type definitions use in their fields, as the others never create
+    /// their type arguments. Types nested in generic types declare their own
+    /// copies of the type parameters of their outer types.
     /// </summary>
     /// <param name="parameter">The generic type parameter.</param>
     /// <param name="flows">The list to add the receiving parameters to.</param>
@@ -734,8 +738,6 @@ partial class ModuleBuilder : IGenerationObject
         Type parameter,
         List<(Type Parameter, bool Expanding)> flows)
     {
-        const BindingFlags FieldFlags = BindingFlags.Instance |
-            BindingFlags.Public | BindingFlags.NonPublic;
         if (parameter.DeclaringType is not Type declaringType)
             return;
         foreach (var field in declaringType.GetFields(FieldFlags))
@@ -753,29 +755,61 @@ partial class ModuleBuilder : IGenerationObject
 
             // Views are created from their element types like arrays
             var arguments = type.GetGenericArguments();
-            if (!type.IsArrayViewType(out _))
+            if (type.IsArrayViewType(out _))
             {
-                var targets = type.GetGenericTypeDefinition().GetGenericArguments();
-                for (int i = 0; i < arguments.Length; ++i)
-                {
-                    if (arguments[i] == parameter)
-                        flows.Add((targets[i], false));
-                    else if (ContainsType(arguments[i], parameter))
-                        flows.Add((targets[i], true));
-                }
+                foreach (var argument in arguments)
+                    Collect(argument);
+                return;
             }
-            foreach (var argument in arguments)
-                Collect(argument);
+            var definition = type.GetGenericTypeDefinition();
+            var targets = definition.GetGenericArguments();
+            for (int i = 0; i < arguments.Length; ++i)
+            {
+                if (!UsesParameter(definition, targets[i]))
+                    continue;
+                if (arguments[i] == parameter)
+                    flows.Add((targets[i], false));
+                else if (ContainsType(arguments[i], parameter))
+                    flows.Add((targets[i], true));
+                Collect(arguments[i]);
+            }
         }
+    }
 
-        static bool ContainsType(Type type, Type parameter) =>
-            type == parameter ||
-            type.HasElementType &&
-                ContainsType(type.GetElementType().AsNotNull(), parameter) ||
-            type.IsGenericType &&
-                Array.Exists(
-                    type.GetGenericArguments(),
-                    argument => ContainsType(argument, parameter));
+    private const BindingFlags FieldFlags = BindingFlags.Instance |
+        BindingFlags.Public | BindingFlags.NonPublic;
+
+    /// <summary>
+    /// Returns true if the given type contains the given type parameter in its
+    /// element type or type arguments.
+    /// </summary>
+    private static bool ContainsType(Type type, Type parameter) =>
+        type == parameter ||
+        type.HasElementType &&
+            ContainsType(type.GetElementType().AsNotNull(), parameter) ||
+        type.IsGenericType &&
+            Array.Exists(
+                type.GetGenericArguments(),
+                argument => ContainsType(argument, parameter));
+
+    /// <summary>
+    /// Returns true if the given generic type definition uses the given type
+    /// parameter in the types of its instance fields or in its base types.
+    /// </summary>
+    private static bool UsesParameter(Type definition, Type parameter)
+    {
+        for (var type = definition; type is not null; type = type.BaseType)
+        {
+            if (type.BaseType is Type baseType && ContainsType(baseType, parameter))
+                return true;
+            foreach (var field in type.GetFields(
+                FieldFlags | BindingFlags.DeclaredOnly))
+            {
+                if (ContainsType(field.FieldType, parameter))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

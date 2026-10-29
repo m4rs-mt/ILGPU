@@ -119,6 +119,26 @@ public sealed class RecursiveTypeTests
         public T Value;
     }
 
+    public sealed class NestedOuter<T>
+    {
+        public struct Inner
+        {
+            public int Value;
+            public NestedOuter<NestedOuter<T>>.Inner[] Children;
+        }
+    }
+
+    public struct PhantomBox<U>
+    {
+        public int Value;
+    }
+
+    public struct PhantomNode<T>
+    {
+        public int Value;
+        public PhantomBox<PhantomNode<PhantomNode<T>>>[] Boxes;
+    }
+
     #endregion
 
     #region Kernels
@@ -199,6 +219,14 @@ public sealed class RecursiveTypeTests
             ArrayView1D<int, Stride1D.Dense> data)
         { // LocalMutual
             var node = new MutualNode<int> { Value = index };
+            data[index] = node.Value;
+        }
+
+        public static void LocalNestedOuterKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        { // LocalNestedOuter
+            var node = new NestedOuter<int>.Inner { Value = index };
             data[index] = node.Value;
         }
 
@@ -306,6 +334,22 @@ public sealed class RecursiveTypeTests
             new TypeInformationManager());
         var type = builder.CreateType(typeof(NestedArgument<int>));
         Assert.Equal(sizeof(int), type.Size);
+    }
+
+    /// <summary>
+    /// A type passing itself, nested, to a type argument that its generic type
+    /// definition never uses in its fields does not create larger instantiations.
+    /// </summary>
+    [Fact]
+    public void PhantomTypeArgument_IsCreated()
+    {
+        var builder = new ModuleBuilder(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+        var type = builder.CreateType(typeof(PhantomNode<int>));
+        Assert.Equal(2 * sizeof(int), type.Size);
     }
 
     /// <summary>
@@ -471,6 +515,14 @@ public sealed class RecursiveTypeTests
             "Recursive type 'GrowingNode<int>' is not supported in GPU kernels: " +
             "it contains ever larger instantiations of 'GrowingNode<T>'.",
             "LocalGrowing");
+
+    [Fact]
+    public void LocalNestedOuter_ReportsRecursiveType() =>
+        AssertRecursiveType(
+            nameof(Kernels.LocalNestedOuterKernel),
+            "Recursive type 'Inner<int>' is not supported in GPU kernels: " +
+            "it contains ever larger instantiations of 'Inner<T>'.",
+            "LocalNestedOuter");
 
     [Fact]
     public void LocalMutual_ReportsRecursiveType() =>
