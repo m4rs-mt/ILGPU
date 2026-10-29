@@ -457,7 +457,7 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Exception handling is not supported in kernels: &apos;{0}&apos; contains a try block, which C# also creates for using statements, foreach loops over disposable enumerators and fixed statements left by a jump.
+        ///   Looks up a localized string similar to Exception handling is not supported in kernels: &apos;{0}&apos; contains a try block that you wrote, or one that C# creates for using statements, foreach loops over disposable enumerators and fixed statements left by a jump.
         /// </summary>
         internal static string NotSupportedExceptionHandling {
             get {

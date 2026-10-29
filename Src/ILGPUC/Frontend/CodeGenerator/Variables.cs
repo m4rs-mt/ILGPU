@@ -91,6 +91,12 @@ partial class CodeGenerator
     /// Rejects uses of the variables of catch clauses, which hold caught
     /// exceptions and are reported as exception handling.
     /// </summary>
+    /// <remarks>
+    /// This is a backstop that handler code never reaches: handlers and filters
+    /// are only entered by the runtime, so the frontend does not generate their
+    /// code, and the exception handling error is reported earlier, at the throw or
+    /// at the leave of the try block. No test can reach it.
+    /// </remarks>
     /// <param name="var">The variable reference.</param>
     private void VerifyNoCaughtException(VariableRef var)
     {
