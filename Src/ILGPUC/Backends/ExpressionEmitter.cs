@@ -622,12 +622,12 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var left = Emit(binary.Left);
         var right = Emit(binary.Right);
 
-        // Half divisions by constants are correctly rounded if fusion is
-        // turned off and no fast math mode is requested
+        // Half divisions by constants are correctly rounded unless a fast math
+        // mode is requested; the rounding of divisions is independent of the
+        // fusion of multiplications and additions
         if (binary.Kind == BinaryArithmeticKind.Div &&
             binary.ArithmeticBasicValueType == ArithmeticBasicValueType.Float16 &&
             binary.Right is PrimitiveValue divisor &&
-            context.Module.FusedMultiplyAddMode == FusedMultiplyAddMode.Off &&
             context.Module.MathMode == MathMode.Default &&
             IntrinsicEmitter.EmitPreciseHalfDivision(
                 left.Text,

@@ -679,12 +679,15 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// With fusion turned off, every Half value divided by constants,
-    /// including subnormal values, the largest finite value and powers of two,
-    /// matches System.Half on the host.
+    /// Every Half value divided by constants, including subnormal values, the
+    /// largest finite value and powers of two, matches System.Half on the
+    /// host, with fusion allowed (default) and turned off.
     /// </summary>
-    [SkippableFact]
-    public async Task HalfDivisionByConstants_ProducesCorrectOutput()
+    [SkippableTheory]
+    [InlineData(FusedMultiplyAddMode.Fast)]
+    [InlineData(FusedMultiplyAddMode.Off)]
+    public async Task HalfDivisionByConstants_ProducesCorrectOutput(
+        FusedMultiplyAddMode fusedMultiplyAdd)
     {
         RequireCapability(Backend, BackendCapability.Float16);
         await VerifyProgramOutputAsync(
@@ -694,24 +697,21 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
                 "0: 0", "1: 0", "2: 0", "3: 0", "4: 0", "5: 0", "6: 0", "7: 0",
                 "8: 0", "9: 0"
             ],
-            new CompilationProperties(
-                FusedMultiplyAddMode: FusedMultiplyAddMode.Off));
+            new CompilationProperties(FusedMultiplyAddMode: fusedMultiplyAdd));
     }
 
     /// <summary>
-    /// Half divisions by constants compile and run with fusion allowed and
-    /// in the fast math mode, which keep the native division of the backend.
+    /// Half divisions by constants compile and run in the fast math mode, which
+    /// keeps the native division of the backend.
     /// </summary>
-    [SkippableTheory]
-    [InlineData(MathMode.Default)]
-    [InlineData(MathMode.Fast)]
-    public async Task HalfDivisionByConstantsNative_ProducesOutput(MathMode mathMode)
+    [SkippableFact]
+    public async Task HalfDivisionByConstantsNative_ProducesOutput()
     {
         RequireCapability(Backend, BackendCapability.Float16);
         var result = await RunProgramAsync(
             "TestPrograms/HalfPrecision/HalfDivisionByConstants.cs",
             ["Kernels.HalfDivisionByConstantsKernel"],
-            new CompilationProperties(MathMode: mathMode));
+            new CompilationProperties(MathMode: MathMode.Fast));
 
         Assert.False(result.TimedOut, "Test program timed out");
         Assert.Equal(0, result.ExitCode);

@@ -116,16 +116,16 @@ public sealed class MetalSourceTests
             BindingFlags.NonPublic | BindingFlags.Static)!;
 
     /// <summary>
-    /// Turning fusion off disables multiply-add fusion and divides
-    /// half values by constants through the correctly rounded division helper
-    /// unless a fast math mode is requested; by default, the native division
-    /// and multiply-adds are kept.
+    /// Turning fusion off disables multiply-add fusion. Half values are divided
+    /// by constants through the correctly rounded division helper unless a fast
+    /// math mode is requested, independent of the fusion mode.
     /// </summary>
     [Theory]
-    [InlineData(FusedMultiplyAddMode.Fast, MathMode.Default, false)]
+    [InlineData(FusedMultiplyAddMode.Fast, MathMode.Default, true)]
     [InlineData(FusedMultiplyAddMode.Fast, MathMode.Fast, false)]
     [InlineData(FusedMultiplyAddMode.Off, MathMode.Default, true)]
     [InlineData(FusedMultiplyAddMode.Off, MathMode.Fast, false)]
+    [InlineData(FusedMultiplyAddMode.Fast, MathMode.Fast32BitOnly, false)]
     public void HalfDivision_EmitsPreciseMath(
         FusedMultiplyAddMode fusedMultiplyAdd,
         MathMode mathMode,
