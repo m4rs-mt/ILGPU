@@ -123,6 +123,12 @@ sealed partial class CodeGenerator
     private readonly HashSet<VariableRef> _pinnedArrayLocals = [];
 
     /// <summary>
+    /// The indices of the locals holding caught exceptions, which are never
+    /// created.
+    /// </summary>
+    private readonly HashSet<int> _exceptionLocals = [];
+
+    /// <summary>
     /// Maps the addresses of boxed values to the boxed value type; see
     /// <see cref="MakeBox"/>.
     /// </summary>
@@ -362,13 +368,15 @@ sealed partial class CodeGenerator
                 throw GetFunctionPointerException();
             }
 
-            // The variable of a catch clause holds the caught exception: report
-            // the exception handling instead of its unsupported class type
-            if (typeof(Exception).IsAssignableFrom(variable.LocalType))
+            // The variable of a catch clause holds the caught exception: it is
+            // not created, and its first use reports the exception handling
+            // instead of its unsupported class type. Code removed at compile
+            // time never uses it, so it does not fail the compilation
+            if (typeof(Exception).IsAssignableFrom(variable.LocalType) &&
+                IsInCatchHandler(FindLocalVariableUse(i)))
             {
-                int use = FindLocalVariableUse(i);
-                if (IsInCatchHandler(use))
-                    throw GetExceptionHandlingException(use);
+                _exceptionLocals.Add(i);
+                continue;
             }
 
             TypeValue variableType;
