@@ -450,6 +450,9 @@ abstract partial class Transformation(TransformationArgs args)
                 if (value is not PureValue pureValue || !visited.Add(pureValue))
                     return;
 
+                // The recursion visits once per nesting level of an expression
+                StackGuard.EnsureSufficientStack(pureValue, transform.OldMethod);
+
                 // Visit children first (bottom-up) so that converters for
                 // child values have already run before a parent converter
                 // tries to rewrite them via transform.Rewrite(child). The

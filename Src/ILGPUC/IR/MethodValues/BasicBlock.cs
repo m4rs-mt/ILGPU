@@ -529,6 +529,7 @@ sealed partial class BasicBlock(in MethodValueInitializer initializer, string? n
         where TValue : Value<Method>
     {
         if (!set.Add(pureValue)) return;
+        StackGuard.EnsureSufficientStack(pureValue, pureValue.Scope);
         if (pureValue is TValue cast)
             callback(cast);
 

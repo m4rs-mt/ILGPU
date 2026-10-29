@@ -55,6 +55,9 @@ readonly struct PureValueRewriter(MethodBuilder methodBuilder) : IPureValueRewri
             return oldValue;
         }
 
+        // Rewriting a value rewrites its operands, recursing once per nesting
+        // level of an expression
+        StackGuard.EnsureSufficientStack(pureValue, methodBuilder.Method);
         newValue = pureValue.Rewrite(this);
         _replaced.Add(pureValue, newValue);
         return newValue;

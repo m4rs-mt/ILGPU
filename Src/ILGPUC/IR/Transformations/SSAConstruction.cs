@@ -242,6 +242,7 @@ sealed class SSAConstruction(TransformationArgs args) :
                 return isRemoved;
 
             removed[value.Id] = false;
+            StackGuard.EnsureSufficientStack(value, transform.OldMethod);
             foreach (var operand in value.Values)
             {
                 if (IsRemoved(operand))

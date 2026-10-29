@@ -622,6 +622,7 @@ sealed class InferAddressSpaces : Transformation
             return;
         }
 
+        StackGuard.EnsureSufficientStack(value, transform.BasicBlock.Method);
         foreach (var operand in value.Values)
             ConvertSetFields(transform, operand, visited);
         if (value is SetField setField &&

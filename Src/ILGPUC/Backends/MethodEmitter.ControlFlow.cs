@@ -1505,13 +1505,37 @@ partial class MethodEmitter
     /// variable of one of the given values. Values with their own variable
     /// are read from that variable and do not read their operands.
     /// </summary>
-    private bool ReadsAny(Value value, HashSet<Value> variables)
+    private bool ReadsAny(Value value, HashSet<Value> variables) =>
+        ReadsAny(value, variables, context.NeedsVariable);
+
+    /// <summary>
+    /// Returns true if the emitted expression of the given value reads the
+    /// variable of one of the given values.
+    /// </summary>
+    /// <param name="value">The value to test.</param>
+    /// <param name="variables">The values whose variables are read.</param>
+    /// <param name="hasVariable">Tests whether a value has its own variable.</param>
+    /// <exception cref="KernelCompilationException">
+    /// The expression is nested too deeply.
+    /// </exception>
+    internal static bool ReadsAny(
+        Value value,
+        HashSet<Value> variables,
+        Func<Value, bool> hasVariable)
     {
         if (variables.Contains(value))
             return true;
-        if (value is not PureValue || context.NeedsVariable(value))
+        if (value is not PureValue pureValue || hasVariable(value))
             return false;
-        return ReadsAnyOperand(value, variables);
+
+        // Recurses once per nesting level of an expression
+        StackGuard.EnsureSufficientStack(pureValue, pureValue.Scope);
+        foreach (var operand in value.Values)
+        {
+            if (ReadsAny(operand, variables, hasVariable))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

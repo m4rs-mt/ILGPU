@@ -694,7 +694,8 @@ sealed class MethodTransform :
         if (!visited.Add(value.Id))
             return true;
 
-        // Check all operands recursively
+        // Check all operands recursively, once per nesting level of an expression
+        StackGuard.EnsureSufficientStack(value, OldMethod);
         foreach (var operand in value.Values)
         {
             if (!CanRewriteSafely(operand, visited))

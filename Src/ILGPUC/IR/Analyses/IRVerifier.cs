@@ -527,6 +527,7 @@ sealed class VerificationContext
     {
         if (!_visitedPureValues.Add(pureValue.Id))
             return;
+        StackGuard.EnsureSufficientStack(pureValue, method);
 
         var pureRef = pureValue.ToReferenceString();
 
