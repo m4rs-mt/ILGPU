@@ -328,7 +328,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             // Start the storage one element into a longer zeroed array, which
             // keeps it away from address 0, the null pointer. Without zeroing
             // the unused element, the Metal compiler read the first bytes of
-            // the storage through byte pointers as zero.
+            // the storage through byte pointers as zero. The root cause was not
+            // isolated.
             sb.Append($"{storageTypeName} {storageName}_base[{length + 1}] = {{}};");
             sb.Append('\n');
             sb.Append(

@@ -48,6 +48,7 @@ allocates and can be called more than once per thread, or if it calls itself and
 `uint`, as in .NET.
 Unlike in .NET, the `Length` of a `null` array is 0, and accessing an element of a `null` array is undefined behavior on
 GPUs (the CPU accelerator throws a `NullReferenceException`).
+Element access of an array that is statically `null`, such as `((int[])null)[0]`, is not diagnosed.
 Accesses to the elements of arrays created in kernels are not bounds-checked: accessing an element outside of an array
 is undefined behavior on every accelerator.
 
