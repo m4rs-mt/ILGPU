@@ -988,6 +988,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Structure type &apos;{0}&apos; nests structure types more than {1} levels deep, which the compiler does not follow..
+        /// </summary>
+        internal static string NotSupportedDeeplyNestedType {
+            get {
+                return ResourceManager.GetString("NotSupportedDeeplyNestedType", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Kernel code uses an unsupported construct: {0}.
         /// </summary>
         internal static string KernelDiagnosticUnsupportedConstruct {

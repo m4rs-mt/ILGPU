@@ -619,7 +619,54 @@ partial class ModuleBuilder : IGenerationObject
                     TypeDisplay.Format(type),
                     TypeDisplay.Format(definition)));
         }
+        // Types that nest ever deeper without repeating are bounded like the
+        // search for delegate fields, instead of overflowing the stack: a chain
+        // that repeats a generic definition is reported as ever larger
+        // instantiations of it, any other chain as nesting too deeply
+        if (_typesInProgress.Count >= MaxDelegateFieldDepth)
+        {
+            if (GetGrowingType() is { } growing)
+            {
+                throw new NotSupportedException(
+                    string.Format(
+                        ErrorMessages.NotSupportedExpandingGenericType,
+                        TypeDisplay.Format(growing),
+                        TypeDisplay.Format(growing.GetGenericTypeDefinition())));
+            }
+            throw new NotSupportedException(
+                string.Format(
+                    ErrorMessages.NotSupportedDeeplyNestedType,
+                    TypeDisplay.Format(_typesInProgress[0].Type),
+                    MaxDelegateFieldDepth));
+        }
         _typesInProgress.Add((type, null));
+    }
+
+    /// <summary>
+    /// Returns the outermost type being created whose generic type definition
+    /// occurs several times among the types being created, which is the type that
+    /// grows, or null if no generic definition occurs several times.
+    /// </summary>
+    private Type? GetGrowingType()
+    {
+        foreach (var (candidate, _) in _typesInProgress)
+        {
+            if (!candidate.IsGenericType)
+                continue;
+            var definition = candidate.GetGenericTypeDefinition();
+            int count = 0;
+            foreach (var (other, _) in _typesInProgress)
+            {
+                if (other.IsGenericType &&
+                    other.GetGenericTypeDefinition() == definition)
+                {
+                    ++count;
+                }
+            }
+            if (count > 1)
+                return candidate;
+        }
+        return null;
     }
 
     /// <summary>
@@ -794,19 +841,77 @@ partial class ModuleBuilder : IGenerationObject
 
     /// <summary>
     /// Returns true if the given generic type definition uses the given type
-    /// parameter in the types of its instance fields or in its base types.
+    /// parameter in the types of its instance fields or in its base types,
+    /// directly or by passing it on as a type argument to a generic type
+    /// definition that uses the corresponding parameter.
     /// </summary>
-    private static bool UsesParameter(Type definition, Type parameter)
+    private static bool UsesParameter(Type definition, Type parameter) =>
+        UsesParameter(definition, parameter, []);
+
+    /// <summary>
+    /// Returns true if the given generic type definition uses the given type
+    /// parameter, skipping the pairs that are being examined (cycles).
+    /// </summary>
+    private static bool UsesParameter(
+        Type definition,
+        Type parameter,
+        HashSet<(Type, Type)> examined)
     {
+        // A definition that is being examined passes the parameter on to itself
+        // through nested type arguments, as in Node<Node<T>>, which creates ever
+        // larger instantiations: the parameter is used
+        if (!examined.Add((definition, parameter)))
+            return true;
         for (var type = definition; type is not null; type = type.BaseType)
         {
-            if (type.BaseType is Type baseType && ContainsType(baseType, parameter))
+            if (type.BaseType is Type baseType &&
+                IsUsedIn(baseType, parameter, examined))
+            {
                 return true;
+            }
             foreach (var field in type.GetFields(
                 FieldFlags | BindingFlags.DeclaredOnly))
             {
-                if (ContainsType(field.FieldType, parameter))
+                if (IsUsedIn(field.FieldType, parameter, examined))
                     return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if a field or base type of the given type uses the given
+    /// type parameter: the parameter itself, an element type that uses it, or a
+    /// type argument that uses it for a parameter that its generic type
+    /// definition uses. Views and arrays use the parameters of their elements.
+    /// </summary>
+    private static bool IsUsedIn(
+        Type type,
+        Type parameter,
+        HashSet<(Type, Type)> examined)
+    {
+        if (type == parameter)
+            return true;
+        if (type.HasElementType)
+            return IsUsedIn(type.GetElementType().AsNotNull(), parameter, examined);
+        if (!type.IsGenericType)
+            return false;
+
+        var arguments = type.GetGenericArguments();
+        if (type.IsArrayViewType(out _))
+        {
+            return Array.Exists(
+                arguments,
+                argument => IsUsedIn(argument, parameter, examined));
+        }
+        var definition = type.GetGenericTypeDefinition();
+        var targets = definition.GetGenericArguments();
+        for (int i = 0; i < arguments.Length; ++i)
+        {
+            if (IsUsedIn(arguments[i], parameter, examined) &&
+                UsesParameter(definition, targets[i], examined))
+            {
+                return true;
             }
         }
         return false;
@@ -848,15 +953,18 @@ partial class ModuleBuilder : IGenerationObject
                     type));
         }
 
-        VerifyNoDelegateFields(type, type, []);
-        var typeInfo = GetTypeInfo(type);
-        builder = new StructureType.Builder(
-            this,
-            typeInfo.NumFlattenedFields,
-            typeInfo.Size);
+        // Recursive types are rejected before anything walks their fields: the
+        // walks over the fields of a generic type that nests itself in ever larger
+        // instantiations would not end
         BeginTypeCreation(type);
         try
         {
+            VerifyNoDelegateFields(type, type, []);
+            var typeInfo = GetTypeInfo(type);
+            builder = new StructureType.Builder(
+                this,
+                typeInfo.NumFlattenedFields,
+                typeInfo.Size);
             foreach (var field in typeInfo.Fields)
                 builder.Add(CreateFieldType(field, addressSpace));
         }
@@ -867,6 +975,11 @@ partial class ModuleBuilder : IGenerationObject
     }
 
     /// <summary>
+    /// The nesting of structure types that the search for delegate fields follows.
+    /// </summary>
+    private const int MaxDelegateFieldDepth = 64;
+
+    /// <summary>
     /// Rejects types with fields of delegate types, including the fields of
     /// nested structures: delegates are bound to their targets at compile time
     /// and have no representation in memory.
@@ -874,13 +987,49 @@ partial class ModuleBuilder : IGenerationObject
     /// <param name="type">The type to verify.</param>
     /// <param name="containingType">The type the verified type is part of.</param>
     /// <param name="visited">The structure types visited so far.</param>
+    /// <param name="depth">The nesting of the verified type.</param>
     private static void VerifyNoDelegateFields(
         Type type,
         Type containingType,
-        HashSet<Type> visited)
+        HashSet<Type> visited,
+        int depth = 0)
     {
         const BindingFlags FieldFlags = BindingFlags.Instance |
             BindingFlags.Public | BindingFlags.NonPublic;
+        // Structures nest finitely, but a generic type that nests itself in ever
+        // larger instantiations through its fields has no end of types to visit:
+        // it is reported like the expanding generic types that the creation of
+        // a structure type rejects, and any other chain that nests too deeply as
+        // such
+        if (depth > MaxDelegateFieldDepth)
+        {
+            if (type.IsGenericType)
+            {
+                var definition = type.GetGenericTypeDefinition();
+                int count = 0;
+                foreach (var other in visited)
+                {
+                    if (other.IsGenericType &&
+                        other.GetGenericTypeDefinition() == definition)
+                    {
+                        ++count;
+                    }
+                }
+                if (count > 1)
+                {
+                    throw new NotSupportedException(
+                        string.Format(
+                            ErrorMessages.NotSupportedExpandingGenericType,
+                            TypeDisplay.Format(type),
+                            TypeDisplay.Format(definition)));
+                }
+            }
+            throw new NotSupportedException(
+                string.Format(
+                    ErrorMessages.NotSupportedDeeplyNestedType,
+                    TypeDisplay.Format(containingType),
+                    MaxDelegateFieldDepth));
+        }
         foreach (var field in type.GetFields(FieldFlags))
         {
             var fieldType = field.FieldType;
@@ -891,7 +1040,7 @@ partial class ModuleBuilder : IGenerationObject
                 !fieldType.IsEnum &&
                 visited.Add(fieldType))
             {
-                VerifyNoDelegateFields(fieldType, containingType, visited);
+                VerifyNoDelegateFields(fieldType, containingType, visited, depth + 1);
             }
         }
     }

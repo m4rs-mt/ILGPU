@@ -509,6 +509,10 @@
     <value>Recursive type '{0}' is not supported in GPU kernels: it contains ever larger instantiations of '{1}'.</value>
     <comment/>
   </data>
+  <data name="NotSupportedDeeplyNestedType" xml:space="preserve">
+    <value>Structure type '{0}' nests structure types more than {1} levels deep, which the compiler does not follow.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnsupportedConstruct" xml:space="preserve">
     <value>Kernel code uses an unsupported construct: {0}</value>
     <comment/>

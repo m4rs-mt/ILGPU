@@ -139,6 +139,33 @@ public sealed class RecursiveTypeTests
         public PhantomBox<PhantomNode<PhantomNode<T>>>[] Boxes;
     }
 
+    public struct ForwardingBox<U>
+    {
+        public PhantomBox<U> Inner;
+    }
+
+    public struct ForwardingNode<T>
+    {
+        public int Value;
+        public ForwardingBox<ForwardingNode<ForwardingNode<T>>>[] Boxes;
+    }
+
+    public struct StoringBox<U>
+    {
+        public StoringValue<U> Inner;
+    }
+
+    public struct StoringValue<V>
+    {
+        public V Value;
+    }
+
+    public struct StoringNode<T>
+    {
+        public int Value;
+        public StoringBox<StoringNode<StoringNode<T>>>[] Boxes;
+    }
+
     #endregion
 
     #region Kernels
@@ -350,6 +377,115 @@ public sealed class RecursiveTypeTests
             new TypeInformationManager());
         var type = builder.CreateType(typeof(PhantomNode<int>));
         Assert.Equal(2 * sizeof(int), type.Size);
+    }
+
+    /// <summary>
+    /// A type argument that is only passed on to another type whose generic type
+    /// definition never uses it in its fields is not used either, so that the
+    /// nested type does not create larger instantiations behind one more
+    /// definition.
+    /// </summary>
+    [Fact]
+    public void ForwardedPhantomTypeArgument_IsCreated()
+    {
+        var builder = new ModuleBuilder(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+        var type = builder.CreateType(typeof(ForwardingNode<int>));
+        Assert.Equal(2 * sizeof(int), type.Size);
+    }
+
+    /// <summary>
+    /// A type argument that is passed on to another type that stores it in a
+    /// field is used, so that a type passing itself, nested, creates ever larger
+    /// instantiations and is rejected.
+    /// </summary>
+    [Fact]
+    public void ForwardedStoredTypeArgument_IsRejected()
+    {
+        var builder = new ModuleBuilder(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+        var exception = Assert.ThrowsAny<Exception>(
+            () => builder.CreateType(typeof(StoringNode<int>)));
+        Assert.Contains(
+            "ever larger instantiations of 'StoringNode<T>'",
+            exception.Message);
+    }
+
+    /// <summary>
+    /// Creates a chain of the given number of distinct types, in which every type
+    /// has a single field of the type before it. No generic definition repeats in
+    /// the chain, and it is not recursive. Returns the outermost type.
+    /// </summary>
+    private static Type CreateChain(int length, bool structures)
+    {
+        var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("RecursiveTypeTests.Chain." + Guid.NewGuid().ToString("N")),
+            System.Reflection.Emit.AssemblyBuilderAccess.Run);
+        var module = assembly.DefineDynamicModule("Chain");
+        var attributes = TypeAttributes.Public | TypeAttributes.Sealed;
+        var type = typeof(int);
+        for (int i = 0; i < length; ++i)
+        {
+            var builder = structures
+                ? module.DefineType(
+                    "Struct" + i,
+                    attributes | TypeAttributes.SequentialLayout,
+                    typeof(ValueType))
+                : module.DefineType("Class" + i, attributes, typeof(object));
+            builder.DefineField("Inner", type, FieldAttributes.Public);
+            type = builder.CreateType();
+        }
+        return type;
+    }
+
+    /// <summary>
+    /// A chain of nested structures that does not repeat any generic definition
+    /// is rejected as nesting too deeply, not as ever larger instantiations,
+    /// which it does not create. Shorter chains are created.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeepChain_IsRejectedAsNestingTooDeeply(bool structures)
+    {
+        var builder = new ModuleBuilder(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+        Assert.NotNull(builder.CreateType(CreateChain(40, structures)));
+
+        var type = CreateChain(70, structures);
+        var exception = Assert.ThrowsAny<NotSupportedException>(
+            () => builder.CreateType(type));
+        Assert.Equal(
+            $"Structure type '{TypeDisplay.Format(type)}' nests structure types " +
+            "more than 64 levels deep, which the compiler does not follow.",
+            exception.Message);
+        Assert.DoesNotContain("ever larger", exception.Message);
+    }
+
+    /// <summary>
+    /// A chain of the same generic definition nested too deeply is still
+    /// reported as ever larger instantiations of the definition.
+    /// </summary>
+    [Fact]
+    public void DeepRepeatingChain_IsRejectedAsExpandingGenericType()
+    {
+        var builder = new ModuleBuilder(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+        var exception = Assert.ThrowsAny<NotSupportedException>(
+            () => builder.CreateType(Nest(typeof(Wrapper<>), 70, typeof(int))));
+        Assert.Contains("ever larger instantiations of 'Wrapper<T>'", exception.Message);
     }
 
     /// <summary>
