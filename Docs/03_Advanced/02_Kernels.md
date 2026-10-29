@@ -59,9 +59,10 @@ All parameter types must be value types and must not be passed by reference (e.g
 Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
 alignment and the size of every structure rounded up to its alignment.
 The `Pack` and `Size` fields of a `StructLayout` attribute are therefore only supported if they leave this layout
-unchanged: a `Pack` that is not smaller than the alignment of any field, such as
-`[StructLayout(LayoutKind.Sequential, Pack = 8)]` on a structure of an `int` and a `float`, and a `Size` that is either
-not larger than the natural size of the structure or a multiple of its alignment.
+unchanged: a `Pack` that moves no field and does not change the size of the structure, for example a `Pack` that is not
+smaller than the alignment of any field, such as `[StructLayout(LayoutKind.Sequential, Pack = 8)]` on a structure of an
+`int` and a `float`, and a `Size` that is either not larger than the natural size of the structure or a multiple of its
+alignment. A smaller `Pack` is rejected when it moves a field or changes the size, also inside an outer structure.
 A structure whose layout the runtime changes in another way, such as `[StructLayout(LayoutKind.Sequential, Pack = 1)]`
 on a structure of a `byte` and an `int`, or a `Size` that is larger than the natural size and not a multiple of the
 alignment, is rejected with error `ILGPU1200`, also if it is nested in another structure, as the offsets of its fields

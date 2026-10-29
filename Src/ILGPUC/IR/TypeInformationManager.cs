@@ -457,9 +457,18 @@ sealed class TypeInformationManager
             : int.MaxValue;
         int offset = 0;
         int alignment = 1;
+
+        // The element of an inline array is repeated: its layout is computed once
+        Type? previousType = null;
+        (int, int) previousLayout = default;
         foreach (var field in GetLayoutFields(type))
         {
-            var (fieldSize, fieldAlignment) = ComputeLayout(field.FieldType, packed);
+            if (field.FieldType != previousType)
+            {
+                previousType = field.FieldType;
+                previousLayout = ComputeLayout(previousType, packed);
+            }
+            var (fieldSize, fieldAlignment) = previousLayout;
             fieldAlignment = Math.Min(fieldAlignment, pack);
             offset = TypeValue.Align(offset, fieldAlignment);
             offsets?.Add(offset);
