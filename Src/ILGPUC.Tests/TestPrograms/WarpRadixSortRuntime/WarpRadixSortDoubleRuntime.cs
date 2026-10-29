@@ -12,7 +12,9 @@
 // Test program: WarpRadixSortDoubleRuntime
 // Warp radix sorts of double values order negative values by magnitude before
 // positive ones, in ascending and descending order. The 8 real values are
-// padded to the warp size with values that sort to the end.
+// padded to the warp size with values that sort to the end. The values
+// include keys that differ only in their lowest mantissa bit, in both signs,
+// and +0 next to -0 (-0 sorts first because the sort orders by key bits).
 // Expected output: the ascending, then the descending order of the inputs.
 
 using System;
@@ -46,7 +48,11 @@ static class Kernels
 static class Program
 {
     static readonly double[] Values =
-        [3.5, -1.0, -0.0, -100.25, 2.0, -2.0, -0.5, 7.0];
+    [
+        3.5, BitConverter.Int64BitsToDouble(0x3FF0000000000001L), -1.0, 0.0,
+        BitConverter.Int64BitsToDouble(unchecked((long)0xBFF0000000000001UL)),
+        1.0, -0.0, -100.25,
+    ];
 
     static double[] Pad(double padding, int ws)
     {

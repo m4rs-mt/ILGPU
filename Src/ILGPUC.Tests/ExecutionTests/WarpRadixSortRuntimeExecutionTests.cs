@@ -50,7 +50,8 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Float keys sort negative values by magnitude before positive ones, in both
-    /// directions.
+    /// directions, including keys that differ only in their lowest bit and -0
+    /// before +0.
     /// </summary>
     [SkippableFact]
     public async Task WarpRadixSortFloat_Runtime_ProducesCorrectOutput()
@@ -62,14 +63,15 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.WarpRadixSortFloatRuntimeDescendingKernel"
             ],
             [
-                "-100.25", "-2", "-1", "-0.5", "-0", "2", "3.5", "7",
-                "7", "3.5", "2", "-0", "-0.5", "-1", "-2", "-100.25"
+                "-100.25", "-1.0000001", "-1", "-0", "0", "1", "1.0000001", "3.5",
+                "3.5", "1.0000001", "1", "0", "-0", "-1", "-1.0000001", "-100.25"
             ]);
     }
 
     /// <summary>
     /// Double keys sort negative values by magnitude before positive ones, in both
-    /// directions.
+    /// directions, including keys that differ only in their lowest bit and -0
+    /// before +0.
     /// </summary>
     [SkippableFact]
     public async Task WarpRadixSortDouble_Runtime_ProducesCorrectOutput()
@@ -82,14 +84,17 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.WarpRadixSortDoubleRuntimeDescendingKernel"
             ],
             [
-                "-100.25", "-2", "-1", "-0.5", "-0", "2", "3.5", "7",
-                "7", "3.5", "2", "-0", "-0.5", "-1", "-2", "-100.25"
+                "-100.25", "-1.0000000000000002", "-1", "-0", "0", "1",
+                "1.0000000000000002", "3.5",
+                "3.5", "1.0000000000000002", "1", "0", "-0", "-1",
+                "-1.0000000000000002", "-100.25"
             ]);
     }
 
     /// <summary>
     /// Half keys sort negative values by magnitude before positive ones, in both
-    /// directions.
+    /// directions, including keys that differ only in their lowest bit and -0
+    /// before +0.
     /// </summary>
     [SkippableFact]
     public async Task WarpRadixSortHalf_Runtime_ProducesCorrectOutput()
@@ -102,8 +107,8 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.WarpRadixSortHalfRuntimeDescendingKernel"
             ],
             [
-                "-100.25", "-2", "-1", "-0.5", "-0", "2", "3.5", "7",
-                "7", "3.5", "2", "-0", "-0.5", "-1", "-2", "-100.25"
+                "-100.25", "-1.001", "-1", "-0", "0", "1", "1.001", "3.5",
+                "3.5", "1.001", "1", "0", "-0", "-1", "-1.001", "-100.25"
             ]);
     }
 }

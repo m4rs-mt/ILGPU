@@ -12,7 +12,9 @@
 // Test program: WarpRadixSortFloatRuntime
 // Warp radix sorts of float values order negative values by magnitude before
 // positive ones, in ascending and descending order. The 8 real values are
-// padded to the warp size with values that sort to the end.
+// padded to the warp size with values that sort to the end. The values
+// include keys that differ only in their lowest mantissa bit, in both signs,
+// and +0 next to -0 (-0 sorts first because the sort orders by key bits).
 // Expected output: the ascending, then the descending order of the inputs.
 
 using System;
@@ -46,7 +48,11 @@ static class Kernels
 static class Program
 {
     static readonly float[] Values =
-        [3.5f, -1.0f, -0.0f, -100.25f, 2.0f, -2.0f, -0.5f, 7.0f];
+    [
+        3.5f, BitConverter.Int32BitsToSingle(0x3F800001), -1.0f, 0.0f,
+        BitConverter.Int32BitsToSingle(unchecked((int)0xBF800001)), 1.0f, -0.0f,
+        -100.25f,
+    ];
 
     static float[] Pad(float padding, int ws)
     {
