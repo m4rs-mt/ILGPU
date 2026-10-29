@@ -895,8 +895,9 @@ public sealed class KernelDiagnosticTests
                 if (i == 3)
                     result = &second;
             }
-            return result;
-        } // ReturnedLoopAddress
+            // The closing brace shares the line of the return, which release IL has
+            // no sequence point for: the error is located there in both builds
+            return result; } // ReturnedLoopAddress
 
         private static readonly Pair s_pair = new Pair { First = 5, Second = 6 };
 
@@ -2436,6 +2437,34 @@ public sealed class KernelDiagnosticTests
             }
         }
     }
+
+    /// <summary>
+    /// A helper that is not inlined cannot return a boxed value, whose storage
+    /// is local to the helper: boxed values are objects, and the helper that
+    /// returns one is rejected because kernels support no class types, so the
+    /// check for returned local addresses has no box storage to report.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ReturnedBox_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            using System.Runtime.CompilerServices;
+            static class K
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static object BoxOf(int x) =>
+                    x;
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    d[i] = (int)BoxOf(d[i]); // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Class type 'System.Object' is not supported",
+            optimizationLevel);
 
     #endregion
 

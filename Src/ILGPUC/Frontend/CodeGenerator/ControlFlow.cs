@@ -85,6 +85,12 @@ partial class CodeGenerator
     /// a field or an element of it, in any address space and as a pointer to any
     /// type. Phis and selects are searched in all of their operands.
     /// </summary>
+    /// <remarks>
+    /// The storage of boxed values and other temporaries is not reported: a
+    /// boxed value is an object, which a helper cannot return because kernels
+    /// support no class types (see
+    /// <c>KernelDiagnosticTests.ReturnedBox_FailsBuild</c>).
+    /// </remarks>
     /// <param name="value">The value to test.</param>
     /// <param name="visited">The values visited so far.</param>
     /// <returns>The alloca, or null if the value is not a local address.</returns>

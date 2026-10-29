@@ -112,7 +112,10 @@ public sealed class StoredAddressIRTests(ITestOutputHelper output) :
     /// <summary>
     /// A store of the address of a local removed like a promoted allocation would be
     /// removed with the local, so the verification of SSA construction reports it as
-    /// an internal compiler error that names the kernel.
+    /// an internal compiler error that names the kernel. The removal is applied by
+    /// a pass of its own because SSA construction never removes such a local, as
+    /// <see cref="LocalWhoseAddressIsStored_KeepsItsAllocation"/> checks through
+    /// the real pipeline.
     /// </summary>
     [Fact]
     public void RemovedLocalWhoseAddressIsStored_ReportsInternalError()
@@ -127,7 +130,10 @@ public sealed class StoredAddressIRTests(ITestOutputHelper output) :
         var exception = Assert.Throws<InternalCompilerException>(
             () => transformer.Apply(properties, helper.TypeManager, module));
         var message = exception.InnerException?.Message;
-        Assert.Contains("st_", message);
-        Assert.Contains($"'{nameof(StoredAddressKernel)}'", message);
+        Assert.Matches(
+            @"^st_\d+: addrcast_\d+ -> ptrcast_\d+ in 'StoredAddressKernel' " +
+            @"uses ptrcast_\d+, which depends on an allocation promoted to " +
+            "SSA form$",
+            message);
     }
 }
