@@ -1366,7 +1366,7 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Method &apos;{0}&apos; calls itself, directly or through other methods, and accesses an array that it allocates after such a call: all calls share the buffer of the array, so the call would overwrite the array of its caller. Allocate the array outside of the recursion and pass it to the method, or use local variables instead..
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; calls itself, directly or through other methods, and accesses an array that it allocates after such a call or passes it to one: all calls share the buffer of the array, so the call would overwrite the array of its caller. Allocate the array outside of the recursion and pass it to the method, or use local variables instead..
         /// </summary>
         internal static string KernelDiagnosticArrayInRecursion {
             get {

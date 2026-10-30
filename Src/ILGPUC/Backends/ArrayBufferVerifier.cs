@@ -35,7 +35,8 @@ namespace ILGPUC.Backends;
 /// if it escapes the call: if the method returns it or stores it to memory,
 /// directly, through the methods it calls or as a part of a view or a structure.
 /// It is also rejected in a method that calls itself, directly or through other
-/// methods, if it is accessed after such a call, which uses the same buffer.
+/// methods, if it is passed to such a call or accessed after it, as the call uses
+/// the same buffer and overwrites the array.
 /// Buffers that only live during a call are not rejected, and neither are the
 /// buffers of a method called once per thread. The check runs on the final
 /// module, after optimization has inlined what it can and has promoted the
@@ -64,6 +65,11 @@ static partial class ArrayBufferVerifier
         /// The methods of all call cycles.
         /// </summary>
         public HashSet<Method> Recursive { get; } = [];
+
+        /// <summary>
+        /// The methods of the call cycle of every method of a call cycle.
+        /// </summary>
+        public Dictionary<Method, HashSet<Method>> Cycles { get; } = [];
 
         /// <summary>
         /// The calling methods of every method, once per call.
@@ -101,7 +107,12 @@ static partial class ArrayBufferVerifier
     {
         var context = new Context();
         foreach (var cycle in CallCycle.FindAll(module.Methods.ToArray()))
+        {
             context.Recursive.UnionWith(cycle.Methods);
+            var members = new HashSet<Method>(cycle.Methods);
+            foreach (var member in cycle.Methods)
+                context.Cycles.Add(member, members);
+        }
         foreach (var method in module.Methods)
         {
             if (!method.HasImplementation)
@@ -332,15 +343,18 @@ static partial class ArrayBufferVerifier
     }
 
     /// <summary>
-    /// Returns true if a value of a block that uses one of the given derived
-    /// values follows a call of a method of the call cycle of the given method,
-    /// in the same block or in a block reachable from it, also through a loop.
+    /// Returns true if one of the given derived values is passed to a call of a
+    /// method of the call cycle of the given method, or if a value of a block
+    /// that uses one of them follows such a call, in the same block or in a block
+    /// reachable from it, also through a loop. The called method has the buffer of
+    /// the derived values, which it overwrites where it allocates its array.
     /// </summary>
     private static bool IsAccessedAfterRecursiveCall(
         Context context,
         Method method,
         HashSet<Value> derived)
     {
+        var cycle = context.Cycles[method];
         var reachable = new HashSet<BasicBlock>();
         var worklist = new Stack<BasicBlock>();
         foreach (var block in method.Blocks)
@@ -350,9 +364,10 @@ static partial class ArrayBufferVerifier
             {
                 if (afterCall && UsesAny(value, derived))
                     return true;
-                if (value is MethodCall call &&
-                    context.Recursive.Contains(call.Target))
+                if (value is MethodCall call && cycle.Contains(call.Target))
                 {
+                    if (UsesAny(call, derived))
+                        return true;
                     afterCall = true;
                 }
             }

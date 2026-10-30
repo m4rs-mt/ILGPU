@@ -39,11 +39,18 @@ A loop that uses the array of an iteration after its allocation has run again, s
 structure or memory for the next iteration, or compared with the array of a later iteration, is rejected with error
 `ILGPU1200` at the allocation, also for the arrays that a helper method called in the loop returns or stores.
 Arrays used in their iteration and the array of the last iteration used after the loop are supported.
+Kernels do not clear the arrays they allocate outside of loops, so the build cannot see where such an array is
+allocated: it assumes that the allocation can run anywhere in the blocks that dominate all uses of the array, up to its
+first use, which includes the loop header if only the loop uses the array.
+An array that a kernel allocates before a loop and passes between iterations, such as the second array of a double
+buffer that only the loop references through a select, is therefore rejected like an array allocated in the loop.
+Using the array before the loop, for example by initializing an element there, makes the build accept it.
 Every inlined copy of a helper method has buffers of its own, so a helper method that is inlined returns a new array
 from every call.
 A helper method that is not inlined, such as one marked with `[MethodImpl(MethodImplOptions.NoInlining)]`, uses the same
 buffers in every call: it is rejected with error `ILGPU1200` at the allocation if it returns or stores an array that it
-allocates and can be called more than once per thread, or if it calls itself and accesses such an array after the call.
+allocates and can be called more than once per thread, or if it calls itself, directly or through other methods, and
+passes such an array to the call or accesses it after the call.
 `Array.Empty<T>()` returns the same array for the same `T` and different arrays for different types, also for `int` and
 `uint`, as in .NET.
 Unlike in .NET, the `Length` of a `null` array is 0, and accessing an element of a `null` array is undefined behavior on
