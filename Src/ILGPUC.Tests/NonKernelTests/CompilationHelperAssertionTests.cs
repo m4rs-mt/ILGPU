@@ -113,23 +113,25 @@ public sealed class CompilationHelperAssertionTests
         output[index] = OuterRecorderProbe.Value;
 
     /// <summary>
-    /// Trips an assertion, and then multiplies Int128 values, which kernels do not
-    /// support, so that the compilation throws.
+    /// Trips an assertion, and then calls <see cref="Array.Rank"/>, which kernels do
+    /// not support and which the frontend rejects with ILGPU1200, so that the
+    /// compilation throws.
     /// </summary>
-    private static void ThrowingKernel(
-        Index1D index,
-        ArrayView<int> output,
-        ArrayView<Int128> data)
+    private static void ThrowingKernel(Index1D index, ArrayView<int> output)
     {
         output[index] = ThrowingProbe.Value;
-        data[index] = data[index] * data[index];
+        var values = new int[2];
+        output[index] += values.Rank;
     }
 
     /// <summary>
-    /// Multiplies Int128 values without tripping an assertion.
+    /// Calls <see cref="Array.Rank"/> without tripping an assertion.
     /// </summary>
-    private static void UnsupportedKernel(Index1D index, ArrayView<Int128> data) =>
-        data[index] = data[index] * data[index];
+    private static void UnsupportedKernel(Index1D index, ArrayView<int> output)
+    {
+        var values = new int[2];
+        output[index] = values.Rank;
+    }
 
     #endregion
 
@@ -189,14 +191,29 @@ public sealed class CompilationHelperAssertionTests
     [SkippableFact]
     public async Task CompileToNativeAsync_ReportsAssertions()
     {
-        var available = await Availability.IsCompilerAvailableAsync(BackendType.Metal);
-        Skip.IfNot(available, "Native compiler for Metal is not available");
+        // The native compiler of any backend that has one on this machine
+        BackendType? backend = null;
+        foreach (var candidate in new[]
+        {
+            BackendType.Metal,
+            BackendType.Cuda,
+            BackendType.OpenCL,
+            BackendType.ROCm,
+        })
+        {
+            if (await Availability.IsCompilerAvailableAsync(candidate))
+            {
+                backend = candidate;
+                break;
+            }
+        }
+        Skip.If(backend is null, "No native compiler is available");
 
         using var helper = new CompilationHelper();
         var exception = await Assert.ThrowsAsync<FailException>(
             () => helper.CompileToNativeAsync(
                 GetKernel(nameof(NativeKernel)),
-                BackendType.Metal));
+                backend!.Value));
         AssertProbeReported(exception, nameof(NativeProbe));
     }
 
@@ -214,6 +231,7 @@ public sealed class CompilationHelperAssertionTests
                 BackendType.CPU));
         AssertProbeReported(exception, nameof(ThrowingProbe));
         Assert.Contains(nameof(KernelCompilationException), exception.Message);
+        Assert.Contains("ILGPU1200", exception.Message);
     }
 
     /// <summary>
@@ -223,10 +241,11 @@ public sealed class CompilationHelperAssertionTests
     public void ThrowingStage_WithoutAssertions_Throws()
     {
         using var helper = new CompilationHelper();
-        Assert.Throws<KernelCompilationException>(
+        var exception = Assert.Throws<KernelCompilationException>(
             () => helper.GenerateBackendCode(
                 GetKernel(nameof(UnsupportedKernel)),
                 BackendType.CPU));
+        Assert.Equal("ILGPU1200", exception.Id);
     }
 
     /// <summary>

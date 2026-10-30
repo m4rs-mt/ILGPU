@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -85,6 +86,28 @@ sealed class AssertionRecorder : IDisposable
     /// </summary>
     public static Task<T> RecordAsync<T>(Func<Task<T>> compile) =>
         IsRecording ? compile() : RunAsync(compile);
+
+    /// <summary>
+    /// True if the compiler (the ILGPUC assembly) is built with assertions: the
+    /// <see cref="Debug.Assert(bool)"/> calls of a Release build are compiled out, so
+    /// that the recorder sees none of their failures.
+    /// </summary>
+    public static bool CompilerAssertionsEnabled { get; } =
+        typeof(ILGPUC.Backends.Backend).Assembly
+            .GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled
+            ?? false;
+
+    /// <summary>
+    /// Skips the current test if the compiler is built without assertions, so that
+    /// a test that checks that compiling trips none cannot pass without having
+    /// checked anything. The test must be a <see cref="SkippableFactAttribute"/>.
+    /// </summary>
+    public static void SkipWithoutCompilerAssertions() =>
+        Skip.IfNot(
+            CompilerAssertionsEnabled,
+            "The ILGPUC assembly is built without assertions (a Release build), " +
+            "so the recorder cannot see its assertion failures; run the tests " +
+            "with -c Debug.");
 
     /// <summary>
     /// The messages of the recorded assertion failures.

@@ -243,16 +243,29 @@ sealed class CompilationHelper : DisposeBase
         CompilationProperties? props)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        // Apply global optimizations
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         // Generate code
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
+    }
+
+    /// <summary>
+    /// Compiles the given method to a module, applies the global optimizations
+    /// and verifies that no call of a helper whose code generation failed remains.
+    /// This is the pipeline that all code generating stages share.
+    /// </summary>
+    private IRModule CompileAndOptimize(
+        MethodInfo method,
+        CompilationProperties properties,
+        BackendType backend)
+    {
+        var rawModule = CompileToModule(
+            method, properties, backend, null, out var failedMethods);
+
+        var optTransformer = properties.OptimizationLevel.CreateTransformer();
+        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        return optimizedModule;
     }
 
     /// <summary>
@@ -277,10 +290,7 @@ sealed class CompilationHelper : DisposeBase
         CompilationProperties? props)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(method, properties, backend);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var compiled = backendInstance.GenerateCode(
@@ -318,12 +328,7 @@ sealed class CompilationHelper : DisposeBase
         CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(
