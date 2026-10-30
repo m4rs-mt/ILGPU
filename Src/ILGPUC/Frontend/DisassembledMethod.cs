@@ -185,10 +185,19 @@ sealed class DisassembledMethod(
     /// not a nop, or the number of instructions if there is none.
     /// </summary>
     /// <param name="index">The index to start at.</param>
-    private int FindStatement(int index)
+    private int FindStatement(int index) => FindStatement(index, Instructions.Length);
+
+    /// <summary>
+    /// Returns the index of the first instruction from the given index on that is
+    /// not a nop, or the limit if the instructions up to it are nops. Debug builds
+    /// have a nop at an opening brace where release builds have the first statement.
+    /// </summary>
+    /// <param name="index">The index to start at.</param>
+    /// <param name="limit">The index at which the search stops.</param>
+    internal int FindStatement(int index, int limit)
     {
         var instructions = Instructions;
-        while (index < instructions.Length &&
+        while (index < limit &&
             instructions[index].InstructionType == ILInstructionType.Nop)
         {
             ++index;

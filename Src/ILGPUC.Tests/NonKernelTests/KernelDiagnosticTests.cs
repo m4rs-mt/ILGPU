@@ -1534,6 +1534,45 @@ public sealed class KernelDiagnosticTests
             "in method 'ReadThroughClosure' captures 'view'",
             optimizationLevel);
 
+    /// <summary>
+    /// The closure that a block allocates for the variable it declares is hidden
+    /// code inside the method, which keeps the location of the statement before it:
+    /// the error is located at the same line in debug and release IL.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ClosureInBlockCapturesSharedMemory_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static int ReadThroughClosure(ArrayView<int> view, int j)
+                {
+                    int sum = j;
+                    for (int n = 0; n < 2; ++n)
+                    {
+                        var inner = view; // error
+                        Func<int, int> read = k => inner[k] + n;
+                        sum += read(j);
+                    }
+                    return sum;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var shared = Group.GetSharedMemory<int>(4);
+                    shared[Group.Index] = Group.Index * 3;
+                    Group.Barrier();
+                    data[i] = ReadThroughClosure(shared, 3 - Group.Index);
+                }
+            }
+            """,
+            "ILGPU1204",
+            "in method 'ReadThroughClosure' captures",
+            optimizationLevel);
+
     [Fact]
     public void LocalFunctionCapturesLocalMemory_Reports1204() =>
         AssertDiagnostic(

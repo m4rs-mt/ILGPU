@@ -283,7 +283,11 @@ sealed class ILInstruction(
             if (Flags.HasFlags((ILInstructionFlags)i))
             {
                 // Subtract two bytes (OpCode) and the one-byte operand of the
-                // no. and unaligned. prefixes
+                // no. and unaligned. prefixes. Only the offset of the outermost
+                // prefix is exact: with several prefixes, such as unaligned.
+                // volatile., the offsets in between assume the order of the flags
+                // and can be off, as the code does not record where each prefix
+                // starts
                 offset -= i <= (int)ILInstructionFlags.Unaligned ? 3 : 2;
                 operation.Apply(this, offset);
             }
