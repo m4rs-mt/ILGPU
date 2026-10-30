@@ -24,6 +24,7 @@
 # directory; the existence check above covers the others.
 # Exit code: 0 if every check passes, 1 otherwise.
 
+import functools
 import json
 import os
 import re
@@ -52,12 +53,25 @@ def rel(path):
     return os.path.relpath(os.path.normpath(path)).replace(os.sep, "/")
 
 
+@functools.cache
+def target_framework():
+    """Returns the target framework that the projects take from Directory.Build.props."""
+    output = subprocess.run(
+        ["dotnet", "msbuild", "ILGPU/ILGPU.csproj", "-nologo",
+         "-getProperty:LibraryLatestTargetFramework"],
+        capture_output=True, text=True)
+    if output.returncode != 0 or not output.stdout.strip():
+        print(output.stdout + output.stderr)
+        sys.exit("FAIL: reading the target framework failed")
+    return output.stdout.strip()
+
+
 def declared_inputs(project):
     """Returns the (input, template) pairs that the project declares."""
     csproj = f"{project}/{project}.csproj"
     output = subprocess.run(
         ["dotnet", "msbuild", csproj, "-nologo",
-         "-getItem:TextTemplateInput", "-p:TargetFramework=net10.0"],
+         "-getItem:TextTemplateInput", f"-p:TargetFramework={target_framework()}"],
         capture_output=True, text=True)
     if output.returncode != 0:
         print(output.stdout + output.stderr)

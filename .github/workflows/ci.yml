@@ -34,7 +34,7 @@ name: CI
 #    any Windows / Linux / macOS / GPU-container minutes are spent
 #  - `check-t4-inputs` gates the same two roots: a T4 template that reads a
 #    data file without a matching TextTemplateInput declaration fails here in
-#    about two minutes instead of shipping a stale generated file
+#    about a minute instead of shipping a stale generated file
 #  - the test-cpu job is the gate for the four compile-only jobs: a CPU
 #    regression fails fast and saves the runner credits the GPU pulls would
 #    burn

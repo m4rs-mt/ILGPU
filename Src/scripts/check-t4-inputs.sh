@@ -22,6 +22,8 @@ ILGPU=ILGPU/ILGPU.csproj
 ILGPUC=ILGPUC/ILGPUC.csproj
 MATH=ILGPUC/Static/Intrinsics/Math.xml
 PROBE=ILGPUC/Static/Intrinsics/ZzT4InputsProbe.xml
+# The target framework of the libraries (Src/Directory.Build.props)
+TFM=$(dotnet msbuild "$ILGPU" -nologo -getProperty:LibraryLatestTargetFramework) || exit 1
 WORK=$(mktemp -d)
 FAILED=0
 cp "$MATH" "$WORK/Math.xml"
@@ -36,7 +38,7 @@ trap restore EXIT
 # Runs the transform of a project the way a build does.
 transform() {
     if ! dotnet msbuild "$1" -nologo -v:q -t:TextTemplateTransformOnBuild \
-        -p:TargetFramework=net10.0 < /dev/null > "$WORK/msbuild.txt" 2>&1; then
+        "-p:TargetFramework=$TFM" < /dev/null > "$WORK/msbuild.txt" 2>&1; then
         cat "$WORK/msbuild.txt"
         echo "FAIL: transform of $1 failed"
         exit 1
