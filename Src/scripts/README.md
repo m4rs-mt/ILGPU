@@ -7,6 +7,7 @@ resolve their own location.
 |--------|---------|
 | `deploy-compiler-service.sh` | Build, push, and start `ILGPUC.CompilerService` on a remote Linux host as a systemd service |
 | `update-snapshots.sh` | Regenerate IR snapshots and commit them in the `Snapshots` submodule |
+| `check-t4-inputs.sh` | Check that editing a data file read by a T4 template regenerates exactly the affected outputs |
 
 ---
 
