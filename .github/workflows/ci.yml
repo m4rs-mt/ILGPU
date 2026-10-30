@@ -162,9 +162,12 @@ jobs:
   # ===========================================================================
 
   check-t4-inputs:
-    # Runs Src/scripts/check-t4-inputs.sh: edits, adds and deletes data files
-    # read by T4 templates and asserts that exactly the outputs of the
-    # templates reading them are regenerated (see Src/TextTemplateInputs.targets).
+    # Runs Src/scripts/check-t4-inputs.sh: checks that every XML file in ILGPU
+    # and ILGPUC is the declared input of a template and that every XML file a
+    # template loads is one of its declared inputs, then touches each declared
+    # input, edits, adds and deletes data files, and asserts that exactly the
+    # outputs of the templates reading them are regenerated (see
+    # Src/TextTemplateInputs.targets).
     # Needs only a restore (no build), takes about a minute and gates the
     # heavy build roots next to check-style. The script edits files in the
     # tree, so it runs on its own fresh checkout and the last step asserts

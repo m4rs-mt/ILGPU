@@ -18,6 +18,9 @@
        deleted if one of its inputs is newer, or if the set of inputs
        changed (a file matched by a wildcard was added or deleted). T4.Build
        then regenerates exactly these outputs. All outputs are .cs files.
+       Src/scripts/check-t4-inputs.sh (a CI job) fails when a template
+       loads an XML file that it does not declare, or when an XML file of
+       the project is not declared.
        =================================================================== -->
 
   <PropertyGroup>

@@ -4,6 +4,11 @@
 # regenerates exactly the outputs of the templates that read it (see
 # Src/TextTemplateInputs.targets), and that all other templates are skipped.
 #
+# check-t4-inputs.py first checks the declarations against the tree: every
+# XML file is the declared input of a template, and every XML file a template
+# loads is one of its declared inputs. It also lists the declared inputs,
+# which this script then touches one by one.
+#
 # The script edits and touches XML files in the working tree and restores
 # their content on exit (their mtimes stay newer). Run it on a tree whose
 # projects have been restored (any `dotnet build` does that).
@@ -31,7 +36,7 @@ trap restore EXIT
 # Runs the transform of a project the way a build does.
 transform() {
     if ! dotnet msbuild "$1" -nologo -v:q -t:TextTemplateTransformOnBuild \
-        -p:TargetFramework=net10.0 > "$WORK/msbuild.txt" 2>&1; then
+        -p:TargetFramework=net10.0 < /dev/null > "$WORK/msbuild.txt" 2>&1; then
         cat "$WORK/msbuild.txt"
         echo "FAIL: transform of $1 failed"
         exit 1
@@ -74,6 +79,9 @@ begin() {
 INTRINSICS="ILGPUC/Static/IntrinsicGeneration.cs
 ILGPUC/Static/IntrinsicImplementations.cs ILGPUC/Static/IntrinsicRemapping.cs"
 
+touch "$WORK/cases.txt"
+if ! python3 scripts/check-t4-inputs.py "$WORK/cases.txt"; then FAILED=1; fi
+
 # Bring both projects up to date first.
 transform "$ILGPUC"
 transform "$ILGPU"
@@ -99,14 +107,14 @@ if grep -q CopySignT4Probe ILGPUC/Static/IntrinsicRemapping.cs; then
     FAILED=1
 fi
 
-begin
-touch ILGPUC/Static/Values.xml
-check "touch Values.xml" "$ILGPUC" ILGPUC/Static/ValueKinds.cs
-
-begin
-touch ILGPUC/Static/BinaryMathOperations.xml
-check "touch BinaryMathOperations.xml" "$ILGPUC" ILGPUC/Static/ValueKinds.cs \
-    ILGPUC/IR/PureValues/Construction/ArithmeticOperations.cs
+# Touching a declared input regenerates exactly the outputs of the templates
+# that declare it, for every input (one per directory and set of templates).
+while IFS=$'\t' read -r project input outputs; do
+    begin
+    touch "$input"
+    # shellcheck disable=SC2086 # the outputs are separated by spaces
+    check "touch $input" "$project" $outputs
+done < "$WORK/cases.txt"
 
 # Added and deleted files are detected even when they are older than the
 # outputs.
@@ -119,22 +127,6 @@ check "add an Intrinsics/*.xml file" "$ILGPUC" $INTRINSICS
 begin
 rm -f "$PROBE"
 check "delete an Intrinsics/*.xml file" "$ILGPUC" $INTRINSICS
-
-begin
-touch ILGPU/Static/CudaVersions.xml
-check "touch CudaVersions.xml" "$ILGPU" \
-    ILGPU/Runtime/Cuda/CudaArchitecture.Generated.cs \
-    ILGPU/Runtime/Cuda/CudaDriverVersion.Generated.cs \
-    ILGPU/Runtime/Cuda/CudaInstructionSet.Generated.cs
-
-begin
-touch ILGPU/Runtime/OpenCL/CLAPI.xml
-check "touch OpenCL/CLAPI.xml" "$ILGPU" ILGPU/Static/DllImports.cs
-
-begin
-touch ILGPU/Runtime/Cuda/Libraries/API/CuRandAPI.xml
-check "touch CuRandAPI.xml" "$ILGPU" \
-    ILGPU/Runtime/Cuda/Libraries/API/CuRandNativeMethods.cs
 
 begin
 check "no change afterwards (ILGPUC)" "$ILGPUC"
