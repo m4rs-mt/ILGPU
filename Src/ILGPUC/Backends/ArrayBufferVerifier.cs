@@ -161,7 +161,7 @@ static partial class ArrayBufferVerifier
         string? message = null;
         if (escape.Stored || escape.Returned)
             message = ErrorMessages.KernelDiagnosticArrayReturnedFromCalls;
-        else if (recursive && IsAccessedAfterRecursiveCall(context, method, derived))
+        else if (recursive && IsUsedByRecursiveCall(context, method, derived))
             message = ErrorMessages.KernelDiagnosticArrayInRecursion;
         if (message is null)
             return;
@@ -349,7 +349,7 @@ static partial class ArrayBufferVerifier
     /// reachable from it, also through a loop. The called method has the buffer of
     /// the derived values, which it overwrites where it allocates its array.
     /// </summary>
-    private static bool IsAccessedAfterRecursiveCall(
+    private static bool IsUsedByRecursiveCall(
         Context context,
         Method method,
         HashSet<Value> derived)

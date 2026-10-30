@@ -2604,7 +2604,8 @@ public sealed class KernelDiagnosticTests
             """,
             "ILGPU1200",
             "Method 'K.Sum' calls itself, directly or through other methods, and " +
-            "accesses an array that it allocates after such a call",
+            "passes an array that it allocates to such a call or accesses the " +
+            "array after such a call",
             optimizationLevel);
 
     /// <summary>
@@ -2638,23 +2639,35 @@ public sealed class KernelDiagnosticTests
         }
         """,
         "F")]
-    public Task ArrayPassedToRecursiveCall_FailsBuild(
+    public async Task ArrayPassedToRecursiveCall_FailsBuild(
         string helpers,
-        string methodName) =>
-        AssertBuildErrorAsync(
-            $$"""
-            using System.Runtime.CompilerServices;
-            static class K
-            {
-            {{helpers}}
-                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d) =>
-                    d[i] = F(2, null);
-            }
-            """,
-            "ILGPU1200",
-            $"Method 'K.{methodName}' calls itself, directly or through other " +
-            "methods, and accesses an array that it allocates after such a call or " +
-            "passes it to one");
+        string methodName)
+    {
+        foreach (var optimizationLevel in new[]
+        {
+            RoslynOptimizationLevel.Debug,
+            RoslynOptimizationLevel.Release,
+        })
+        {
+            await AssertBuildErrorAsync(
+                $$"""
+                using System.Runtime.CompilerServices;
+                static class K
+                {
+                {{helpers}}
+                    public static void Kern(
+                        Index1D i,
+                        ArrayView1D<int, Stride1D.Dense> d) =>
+                        d[i] = F(2, null);
+                }
+                """,
+                "ILGPU1200",
+                $"Method 'K.{methodName}' calls itself, directly or through other " +
+                "methods, and passes an array that it allocates to such a call or " +
+                "accesses the array after such a call",
+                optimizationLevel);
+        }
+    }
 
     /// <summary>
     /// A method calling itself that accesses its array after calling another
@@ -3053,6 +3066,44 @@ public sealed class KernelDiagnosticTests
                 }
             }
             """,
+            optimizationLevel);
+
+    /// <summary>
+    /// A double buffer whose second array is referenced only in the loop is
+    /// rejected like an array allocated in the loop, as the documentation says:
+    /// no block that dominates the loop references the array.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArraysDoubleBufferedInLoopWithoutReference_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var a = new int[2];
+                    var b = new int[2]; // error
+                    a[0] = i;
+                    var current = a;
+                    int s = 0;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        var next = k % 2 == 0 ? b : a;
+                        next[0] = current[0] + k;
+                        current = next;
+                        s += current[0];
+                    }
+                    d[i] = s;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Method 'K.Kern' allocates an array in a loop, directly or through a " +
+            "method it calls, and uses the array of an iteration after the " +
+            "allocation runs again",
             optimizationLevel);
 
     #endregion
