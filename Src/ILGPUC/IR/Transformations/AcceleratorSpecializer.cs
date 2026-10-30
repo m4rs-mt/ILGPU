@@ -35,13 +35,27 @@ namespace ILGPUC.IR.Transformations;
 /// is fixed for the target). Larger allocations of shared memory per thread or per
 /// warp are rejected with a diagnostic.
 /// </param>
+/// <param name="MaxConstantMemoryBytes">
+/// The number of bytes of constant memory that the read-only tables of static arrays
+/// share (if the limit is fixed for the target). Tables that do not fit are placed in
+/// global memory (see <paramref name="SupportsProgramScopeGlobals"/>). Targets without
+/// a limit place all tables in constant memory.
+/// </param>
+/// <param name="SupportsProgramScopeGlobals">
+/// True if the target declares writable-address-space arrays (global memory) at
+/// program scope, which the tables over the constant memory limit use. Targets that
+/// do not (OpenCL C before 2.0, for which they are an optional feature of 3.0) give
+/// these tables an initialized copy per thread.
+/// </param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
     AcceleratorArchitecture Architecture,
     bool SupportsViews,
     int MaxNumThreadsPerGroup,
-    long? MaxStaticSharedMemoryBytes = null)
+    long? MaxStaticSharedMemoryBytes = null,
+    long? MaxConstantMemoryBytes = null,
+    bool SupportsProgramScopeGlobals = true)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 }

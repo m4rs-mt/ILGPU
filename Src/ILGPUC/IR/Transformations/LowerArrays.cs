@@ -20,7 +20,14 @@ namespace ILGPUC.IR.Transformations;
 /// Lowers array values and types into view/pointer operations.
 /// 1D arrays become ViewType values; nD arrays become structs with a view + dim lengths.
 /// </summary>
-sealed class LowerArrays(TransformationArgs args) : LowerTypes<ArrayType>(args)
+/// <param name="args">The transformation args.</param>
+/// <param name="viewTablesAsLocalArrays">
+/// True to view the tables of static arrays in read-only memory that are passed to
+/// methods, or whose element addresses are, as local arrays, which the generic pointers
+/// of the target accept (see <see cref="LowerStaticTables.UsesPointerViewsOfTables"/>).
+/// </param>
+sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays = false)
+    : LowerTypes<ArrayType>(args)
 {
     /// <summary>
     /// Maps all array operations to be transformed.
@@ -78,10 +85,20 @@ sealed class LowerArrays(TransformationArgs args) : LowerTypes<ArrayType>(args)
     /// Lowers an array value (allocation) to a view or struct.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static Value? Lower(PureValueTransform transform, ArrayValue value)
+    private Value? Lower(PureValueTransform transform, ArrayValue value)
     {
         var location = value.Location;
         var backBuffer = transform.Rewrite(value.BackBuffer);
+        if (viewTablesAsLocalArrays && IsTablePassedToMethod(value))
+        {
+            // The methods take the arrays as views of the local address space, whose
+            // structures are distinct types of the generated source. The generic
+            // pointers of the target accept the read-only data of the table
+            backBuffer = transform.CreateAddressSpaceCast(
+                location,
+                backBuffer,
+                MemoryAddressSpace.Local);
+        }
         int numDims = value.NumDimensions;
 
         // Compute total length for the view
@@ -108,6 +125,46 @@ sealed class LowerArrays(TransformationArgs args) : LowerTypes<ArrayType>(args)
         for (int i = 0; i < numDims; ++i)
             structBuilder.Add(transform.Rewrite(value.Dimensions[i]));
         return structBuilder.Seal();
+    }
+
+    /// <summary>
+    /// Returns true if the given array is a table of a static array in read-only
+    /// memory that is passed to a method that is not inlined, or whose element
+    /// addresses are passed to one. The view of the read-only data is cast for every
+    /// use of the array, so that the direct loads and the methods use the same pointer.
+    /// </summary>
+    private static bool IsTablePassedToMethod(ArrayValue value)
+    {
+        if (value.BackBuffer is not Global
+            {
+                IsTable: true,
+                AddressSpace: not MemoryAddressSpace.Local
+            })
+        {
+            return false;
+        }
+        return IsPassedToMethod(value);
+    }
+
+    /// <summary>
+    /// Returns true if the given array or address derived from it is passed to a
+    /// method that is not inlined.
+    /// </summary>
+    private static bool IsPassedToMethod(Value value)
+    {
+        foreach (var use in value.Uses)
+        {
+            switch (use.Target)
+            {
+                case MethodCall when use.Index > 0:
+                    return true;
+                case LoadArrayElementAddress or LoadElementAddress or
+                    LoadFieldAddress or PointerCast or BaseAddressSpaceCast
+                    when use.Index == 0 && IsPassedToMethod(use.Target):
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

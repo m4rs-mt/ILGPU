@@ -185,8 +185,9 @@ public enum ArrayMode
     Default,
 
     /// <summary>
-    /// Loads from static arrays are supported and realized by inlining static
-    /// array values.
+    /// Loads from static arrays are supported: the contents the arrays have at
+    /// compile time are emitted once per module as read-only data of the target,
+    /// which kernels index directly. Kernels must not store to these tables.
     /// </summary>
     InlineMutableStaticArrays,
 }

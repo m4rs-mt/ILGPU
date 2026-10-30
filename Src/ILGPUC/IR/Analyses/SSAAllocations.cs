@@ -531,7 +531,9 @@ sealed class SSAGlobalAllocations : SSAAllocations
         // threads — they must persist as actual allocations, never promote
         // to SSA. Local memory globals (per-thread private) can be promoted
         // as long as their uses fall within a single function (checked below).
-        if (global.AddressSpace is MemoryAddressSpace.Shared)
+        // Tables are initialized with their contents and live in the memory of the
+        // target
+        if (global.AddressSpace is MemoryAddressSpace.Shared || global.IsTable)
         {
             return false;
         }

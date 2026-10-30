@@ -643,21 +643,12 @@ sealed partial class CPUMethodEmitter(
     /// </summary>
     private void EmitGlobalDeclarations()
     {
-        var config = (CPULanguageConfiguration)context.LanguageConfig;
         bool hasGlobals = false;
 
         foreach (var global in context.Module.Globals)
         {
-            var elemSize = global.AllocType.Size;
             var arrayLen = global.ArrayLength?.Int32Value ?? 1;
-            var totalSize = arrayLen * elemSize;
-            // Local arrays are private to each lane: allocate one copy per
-            // lane (shared memory stays a single copy for all lanes).
-            var storageSize = global.AddressSpace == MemoryAddressSpace.Local
-                ? $"SIMDWidth * {totalSize}"
-                : $"{totalSize}";
             var name = context.GetValueName(global);
-            var storageName = $"_gstorage_{global.Id}";
             var elemType = GetGlobalElementType(global);
 
             if (!hasGlobals)
@@ -665,6 +656,29 @@ sealed partial class CPUMethodEmitter(
                 context.WriteLine("// Local/shared memory backing storage");
                 hasGlobals = true;
             }
+
+            // Read-only tables in memory shared by all lanes are views over their
+            // pinned static arrays
+            if (global.IsTable && global.AddressSpace != MemoryAddressSpace.Local)
+            {
+                context.WriteLine($"CPURuntimeView<{elemType}> {name};");
+                context.WriteLine(
+                    $"fixed ({elemType}* _gptr_{global.Id} = " +
+                    $"{GetTableName(global)})");
+                context.WriteLine(
+                    $"    {name} = new CPURuntimeView<{elemType}>(" +
+                    $"_gptr_{global.Id}, {arrayLen});");
+                continue;
+            }
+
+            var elemSize = global.AllocType.Size;
+            var totalSize = arrayLen * elemSize;
+            // Local arrays are private to each lane: allocate one copy per
+            // lane (shared memory stays a single copy for all lanes).
+            var storageSize = global.AddressSpace == MemoryAddressSpace.Local
+                ? $"SIMDWidth * {totalSize}"
+                : $"{totalSize}";
+            var storageName = $"_gstorage_{global.Id}";
 
             // Allocate raw storage on the stack
             context.WriteLine(
@@ -678,16 +692,41 @@ sealed partial class CPUMethodEmitter(
             context.WriteLine(
                 $"    {name} = new CPURuntimeView<{elemType}>(" +
                 $"_gptr_{global.Id}, {arrayLen});");
+
+            // Every lane starts with its own copy of the contents of a table
+            if (global.IsTable)
+            {
+                context.WriteLine(
+                    "for (int _lane = 0; _lane < SIMDWidth; ++_lane)");
+                context.WriteLine(
+                    $"    {GetTableName(global)}.AsSpan().CopyTo(" +
+                    $"new Span<{elemType}>(({elemType}*){name}.Ptr + " +
+                    $"_lane * {arrayLen}, {arrayLen}));");
+            }
         }
         if (hasGlobals)
             context.WriteLine();
     }
 
     /// <summary>
+    /// Returns the name of the static array that holds the contents of a table.
+    /// </summary>
+    internal static string GetTableName(Global global) => $"_table_{global.Id}";
+
+    /// <summary>
     /// Returns the element type of the view over the backing storage of a
     /// global.
     /// </summary>
     private string GetGlobalElementType(Global global) =>
+        GetGlobalElementType(context, global);
+
+    /// <summary>
+    /// Returns the element type of the view over the backing storage of a
+    /// global.
+    /// </summary>
+    internal static string GetGlobalElementType(
+        GenerationContext context,
+        Global global) =>
         global.AllocType switch
         {
             PrimitiveType pt => ((CPULanguageConfiguration)context.LanguageConfig)

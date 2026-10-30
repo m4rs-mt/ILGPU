@@ -45,6 +45,25 @@ class CudaLanguageConfiguration : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
+    /// Read-only tables that do not fit into constant memory are file-scope
+    /// <c>__device__</c> variables in global memory.
+    /// </remarks>
+    public override string GetGlobalStorageKeyword(Global global) =>
+        global.AddressSpace == MemoryAddressSpace.Global
+            ? "__device__"
+            : base.GetGlobalStorageKeyword(global);
+
+    /// <inheritdoc/>
+    public override bool StoresHalfTablesAsBits => true;
+
+    /// <inheritdoc/>
+    public override string? FormatGlobalAddress(Global global, string name) =>
+        HoldsHalfTableAsBits(global)
+            ? $"(__half*){name}"
+            : null;
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Per-thread <see cref="MemoryAddressSpace.Local"/> globals (used by
     /// <c>LowerArrays</c> for stack-allocated <c>new T[N]</c>) must be
     /// emitted inside the kernel function body, not at file scope. nvcc

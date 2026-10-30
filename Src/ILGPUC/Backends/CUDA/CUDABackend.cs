@@ -60,7 +60,9 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             SupportsViews: false,
             MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
             // CUDA allows 48 KB of static shared memory in a group
-            MaxStaticSharedMemoryBytes: 48 * 1024);
+            MaxStaticSharedMemoryBytes: 48 * 1024,
+            // CUDA has 64 KB of constant memory for the variables of a module
+            MaxConstantMemoryBytes: 64 * 1024);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

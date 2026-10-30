@@ -1015,11 +1015,155 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to The static array &apos;{0}&apos; has {1} elements, more than the {2} that can be inlined into a kernel. Pass the data to the kernel in an ArrayView..
+        ///   Looks up a localized string similar to The static array &apos;{0}&apos; has {1} elements, more than a table that kernels can read at compile time can hold. Pass the data to the kernel in an ArrayView..
         /// </summary>
         internal static string NotSupportedStaticArrayTooLarge {
             get {
                 return ResourceManager.GetString("NotSupportedStaticArrayTooLarge", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Cannot store to an element of the static array &apos;{0}&apos;: kernels read the contents it has at compile time from read-only data that all threads share. Pass the data to the kernel in an ArrayView or use a local array..
+        /// </summary>
+        internal static string NotSupportedStoreToStaticArray {
+            get {
+                return ResourceManager.GetString("NotSupportedStoreToStaticArray", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Cannot store to an element of the static array &apos;{0}&apos;: this method receives it from the call of &apos;{1}&apos; at {2}, and kernels read the contents the array has at compile time from read-only data that all threads share. Pass the data to the kernel in an ArrayView or use a local array..
+        /// </summary>
+        internal static string NotSupportedStoreToStaticArrayInCallee {
+            get {
+                return ResourceManager.GetString("NotSupportedStoreToStaticArrayInCallee", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Cannot use the address of an element of the static array &apos;{0}&apos; as {1}: kernels read the contents it has at compile time from read-only data that all threads share, and the compiler rejects stores to it only while its address stays a pointer, a view or an array. Pass the data to the kernel in an ArrayView or use a local array..
+        /// </summary>
+        internal static string NotSupportedStaticArrayAddressEscape {
+            get {
+                return ResourceManager.GetString("NotSupportedStaticArrayAddressEscape", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to an integer or another value that is not a pointer.
+        /// </summary>
+        internal static string StaticArrayEscapeReasonInteger {
+            get {
+                return ResourceManager.GetString("StaticArrayEscapeReasonInteger", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to an argument of an inline language statement such as CudaAsm.
+        /// </summary>
+        internal static string StaticArrayEscapeReasonStatement {
+            get {
+                return ResourceManager.GetString("StaticArrayEscapeReasonStatement", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to an argument of a method without implementation, such as an out parameter of CudaLibDevice.
+        /// </summary>
+        internal static string StaticArrayEscapeReasonExternal {
+            get {
+                return ResourceManager.GetString("StaticArrayEscapeReasonExternal", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to a value that is not a pointer, since it is read from memory that holds the address as another type.
+        /// </summary>
+        internal static string StaticArrayEscapeReasonReinterpreted {
+            get {
+                return ResourceManager.GetString("StaticArrayEscapeReasonReinterpreted", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to a value that is stored to memory that the compiler cannot follow: memory that the views of the kernel parameters may alias (this includes a local array or structure that one structure, tuple or closure holds together with such a view), or that inline assembly or a method without implementation may read.
+        /// </summary>
+        internal static string StaticArrayEscapeReasonMemory {
+            get {
+                return ResourceManager.GetString("StaticArrayEscapeReasonMemory", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The elements of the static array &apos;{0}&apos; of type &apos;{1}&apos; cannot be stored in a read-only table. Use elements of primitive types, enums or structures of them, or pass the data to the kernel in an ArrayView..
+        /// </summary>
+        internal static string NotSupportedStaticTableElement {
+            get {
+                return ResourceManager.GetString("NotSupportedStaticTableElement", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The static array &apos;{0}&apos; of {1} bytes needs a copy in the local memory of every thread: {3}. This target does not support copies of more than {2} bytes. {4}...
+        /// </summary>
+        internal static string NotSupportedStaticTableCopy {
+            get {
+                return ResourceManager.GetString("NotSupportedStaticTableCopy", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Index the array in the kernel or in methods that the compiler inlines, or pass the data to the kernel in an ArrayView..
+        /// </summary>
+        internal static string StaticTableCopyAdviceIndex {
+            get {
+                return ResourceManager.GetString("StaticTableCopyAdviceIndex", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Pass the data to the kernel in an ArrayView..
+        /// </summary>
+        internal static string StaticTableCopyAdviceView {
+            get {
+                return ResourceManager.GetString("StaticTableCopyAdviceView", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to it is passed to a method that the compiler does not inline and that cannot take read-only data on this target, or whose implementation is not available.
+        /// </summary>
+        internal static string StaticTableCopyReasonMethod {
+            get {
+                return ResourceManager.GetString("StaticTableCopyReasonMethod", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to it is merged with other arrays, or its array or element addresses are used in other ways than to load elements.
+        /// </summary>
+        internal static string StaticTableCopyReasonEscapes {
+            get {
+                return ResourceManager.GetString("StaticTableCopyReasonEscapes", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to the half values of the array cannot initialize read-only data on this target.
+        /// </summary>
+        internal static string StaticTableCopyReasonHalf {
+            get {
+                return ResourceManager.GetString("StaticTableCopyReasonHalf", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to it exceeds the constant memory of the target and the OpenCL C version of the kernel has no program-scope arrays in global memory.
+        /// </summary>
+        internal static string StaticTableCopyReasonProgramGlobals {
+            get {
+                return ResourceManager.GetString("StaticTableCopyReasonProgramGlobals", resourceCulture);
             }
         }
         

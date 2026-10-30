@@ -344,6 +344,11 @@ sealed class CPUExpressionEmitter(
         if (store.Target.Type is PointerType ptrStore)
         {
             var storeValType = GetTypeNameForCodegen(ptrStore.ElementType);
+
+            // Every lane stores the view of its own copy of a local array
+            if (VectorizationAnalysis.IsLaneArrayView(store.Value))
+                value = ResolveViews(store.Value);
+
             if (analysis.IsScalar(store.Value))
             {
                 context.WriteLine(

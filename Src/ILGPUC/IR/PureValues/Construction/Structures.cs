@@ -472,6 +472,33 @@ partial class PureValueBuilder
     }
 
     /// <summary>
+    /// Creates an array value whose back buffer is the given read-only table, with
+    /// the given constant dimension lengths. All arrays of the same table share its
+    /// back buffer.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="arrayType">The parent array type of this array.</param>
+    /// <param name="table">The global that holds the table.</param>
+    /// <param name="dimensionLengths">
+    /// The length of each array dimension, one for each dimension of the array type.
+    /// </param>
+    /// <returns>A reference to the requested value.</returns>
+    public ArrayValue CreateStaticTableArray(
+        Location location,
+        ArrayType arrayType,
+        Global table,
+        ReadOnlySpan<int> dimensionLengths)
+    {
+        location.Assert(
+            table.IsTable && dimensionLengths.Length == arrayType.NumDimensions);
+        var combined = ValueBuilderList.Create(Generation, 1 + dimensionLengths.Length);
+        combined.Add(table);
+        foreach (int length in dimensionLengths)
+            combined.Add(CreatePrimitiveValue(location, length));
+        return FinishArrayValueCombined(location, arrayType, ref combined);
+    }
+
+    /// <summary>
     /// Creates a new empty array value that keeps the given constant dimension
     /// lengths (see the private overload for details).
     /// </summary>

@@ -494,7 +494,71 @@
     <comment/>
   </data>
   <data name="NotSupportedStaticArrayTooLarge" xml:space="preserve">
-    <value>The static array '{0}' has {1} elements, more than the {2} that can be inlined into a kernel. Pass the data to the kernel in an ArrayView.</value>
+    <value>The static array '{0}' has {1} elements, more than a table that kernels can read at compile time can hold. Pass the data to the kernel in an ArrayView.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStoreToStaticArray" xml:space="preserve">
+    <value>Cannot store to an element of the static array '{0}': kernels read the contents it has at compile time from read-only data that all threads share. Pass the data to the kernel in an ArrayView or use a local array.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStoreToStaticArrayInCallee" xml:space="preserve">
+    <value>Cannot store to an element of the static array '{0}': this method receives it from the call of '{1}' at {2}, and kernels read the contents the array has at compile time from read-only data that all threads share. Pass the data to the kernel in an ArrayView or use a local array.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStaticArrayAddressEscape" xml:space="preserve">
+    <value>Cannot use the address of an element of the static array '{0}' as {1}: kernels read the contents it has at compile time from read-only data that all threads share, and the compiler rejects stores to it only while its address stays a pointer, a view or an array. Pass the data to the kernel in an ArrayView or use a local array.</value>
+    <comment/>
+  </data>
+  <data name="StaticArrayEscapeReasonInteger" xml:space="preserve">
+    <value>an integer or another value that is not a pointer</value>
+    <comment/>
+  </data>
+  <data name="StaticArrayEscapeReasonStatement" xml:space="preserve">
+    <value>an argument of an inline language statement such as CudaAsm</value>
+    <comment/>
+  </data>
+  <data name="StaticArrayEscapeReasonExternal" xml:space="preserve">
+    <value>an argument of a method without implementation, such as an out parameter of CudaLibDevice</value>
+    <comment/>
+  </data>
+  <data name="StaticArrayEscapeReasonReinterpreted" xml:space="preserve">
+    <value>a value that is not a pointer, since it is read from memory that holds the address as another type</value>
+    <comment/>
+  </data>
+  <data name="StaticArrayEscapeReasonMemory" xml:space="preserve">
+    <value>a value that is stored to memory that the compiler cannot follow: memory that the views of the kernel parameters may alias (this includes a local array or structure that one structure, tuple or closure holds together with such a view), or that inline assembly or a method without implementation may read</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStaticTableElement" xml:space="preserve">
+    <value>The elements of the static array '{0}' of type '{1}' cannot be stored in a read-only table. Use elements of primitive types, enums or structures of them, or pass the data to the kernel in an ArrayView.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStaticTableCopy" xml:space="preserve">
+    <value>The static array '{0}' of {1} bytes needs a copy in the local memory of every thread: {3}. This target does not support copies of more than {2} bytes. {4}</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyAdviceIndex" xml:space="preserve">
+    <value>Index the array in the kernel or in methods that the compiler inlines, or pass the data to the kernel in an ArrayView.</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyAdviceView" xml:space="preserve">
+    <value>Pass the data to the kernel in an ArrayView.</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyReasonMethod" xml:space="preserve">
+    <value>it is passed to a method that the compiler does not inline and that cannot take read-only data on this target, or whose implementation is not available</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyReasonEscapes" xml:space="preserve">
+    <value>it is merged with other arrays, or its array or element addresses are used in other ways than to load elements</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyReasonHalf" xml:space="preserve">
+    <value>the half values of the array cannot initialize read-only data on this target</value>
+    <comment/>
+  </data>
+  <data name="StaticTableCopyReasonProgramGlobals" xml:space="preserve">
+    <value>it exceeds the constant memory of the target and the OpenCL C version of the kernel has no program-scope arrays in global memory</value>
     <comment/>
   </data>
   <data name="NotSupportedNestedStaticArray" xml:space="preserve">
