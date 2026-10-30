@@ -195,8 +195,8 @@ public sealed class RecursiveTypeTests
         public static void CapturedClassKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // CapturedClass
-            ClassNode? node = null;
+        {
+            ClassNode? node = null; // CapturedClass
             Func<int, int> f = x => node is null ? x : node.Value;
             data[index] = f(index);
         }
@@ -204,56 +204,56 @@ public sealed class RecursiveTypeTests
         public static void LocalGenericKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalGeneric
-            var node = new GenericNode<int> { Value = index };
+        {
+            var node = new GenericNode<int> { Value = index }; // LocalGeneric
             data[index] = node.Value;
         }
 
         public static void LocalExpandingKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalExpanding
-            var node = new ExpandingNode<int> { Value = index };
+        {
+            var node = new ExpandingNode<int> { Value = index }; // LocalExpanding
             data[index] = node.Value;
         }
 
         public static void LocalGenericTreeKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalGenericTree
-            var node = new GenericTree<int> { Value = index };
+        {
+            var node = new GenericTree<int> { Value = index }; // LocalGenericTree
             data[index] = node.Value;
         }
 
         public static void LocalStructClassKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalStructClass
-            var node = new StructNode { Value = index };
+        {
+            var node = new StructNode { Value = index }; // LocalStructClass
             data[index] = node.Value;
         }
 
         public static void LocalGrowingKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalGrowing
-            var node = new GrowingNode<int> { Value = index };
+        {
+            var node = new GrowingNode<int> { Value = index }; // LocalGrowing
             data[index] = node.Value;
         }
 
         public static void LocalMutualKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalMutual
-            var node = new MutualNode<int> { Value = index };
+        {
+            var node = new MutualNode<int> { Value = index }; // LocalMutual
             data[index] = node.Value;
         }
 
         public static void LocalNestedOuterKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // LocalNestedOuter
-            var node = new NestedOuter<int>.Inner { Value = index };
+        {
+            var node = new NestedOuter<int>.Inner { Value = index }; // LocalNestedOuter
             data[index] = node.Value;
         }
 

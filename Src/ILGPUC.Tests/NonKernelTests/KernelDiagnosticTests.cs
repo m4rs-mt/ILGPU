@@ -181,10 +181,11 @@ public sealed class KernelDiagnosticTests
             data[index] = read(3 - Group.Index);
         }
 
-        // Captured parameters are copied into the closure on entry
+        // Captured parameters are copied into the closure on entry, which is
+        // located at the first statement
         private static int ReadThroughClosure(ArrayView<int> view, int j)
-        { // ClosureCapturesSharedMemoryParameter
-            Func<int, int> read = k => view[k];
+        {
+            Func<int, int> read = k => view[k]; // ClosureCapturesSharedMemoryParameter
             return read(j);
         }
 
@@ -210,12 +211,12 @@ public sealed class KernelDiagnosticTests
         }
 
         // r3_capdelegate: a closure capturing a delegate
-        // Closures are allocated at the start of the scope of their variables
+        // Closures allocated on entry are located at the first statement
         public static void ClosureCapturesDelegateKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // ClosureCapturesDelegate
-            Func<int, int> f = x => x + 1;
+        {
+            Func<int, int> f = x => x + 1; // ClosureCapturesDelegate
             Func<int, int> g = y => f(y) * 2;
             data[index] = g(data[index]);
         }
@@ -286,8 +287,8 @@ public sealed class KernelDiagnosticTests
         public static void NestedLambdaKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
-        { // NestedLambda
-            int k = 3;
+        {
+            int k = 3; // NestedLambda
             Func<int, int> outer = x =>
             {
                 Func<int, int> inner = y => y * k;
@@ -1499,6 +1500,40 @@ public sealed class KernelDiagnosticTests
             "in method 'ReadThroughClosure' captures 'view'",
             "ClosureCapturesSharedMemoryParameter");
 
+    /// <summary>
+    /// The copy of a captured parameter into the closure on entry of a method has
+    /// no line of its own. It was reported at the opening brace of the method in
+    /// debug builds and at its first statement in release builds, which have no
+    /// sequence point for the opening brace.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ClosureCapturesSharedMemoryParameter_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static int ReadThroughClosure(ArrayView<int> view, int j)
+                {
+                    Func<int, int> read = k => view[k]; // error
+                    return read(j);
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var shared = Group.GetSharedMemory<int>(4);
+                    shared[Group.Index] = Group.Index * 3;
+                    Group.Barrier();
+                    data[i] = ReadThroughClosure(shared, 3 - Group.Index);
+                }
+            }
+            """,
+            "ILGPU1204",
+            "in method 'ReadThroughClosure' captures 'view'",
+            optimizationLevel);
+
     [Fact]
     public void LocalFunctionCapturesLocalMemory_Reports1204() =>
         AssertDiagnostic(
@@ -2036,18 +2071,23 @@ public sealed class KernelDiagnosticTests
     /// <summary>
     /// An exception variable outside of catch clauses in a method with catch
     /// clauses is not the variable of a catch clause: its class type is
-    /// reported, as in methods without catch clauses, at the opening brace of
-    /// the method in debug builds. It was reported as exception handling.
+    /// reported, as in methods without catch clauses, at the first statement of
+    /// the method. It was reported as exception handling. Debug builds reported
+    /// it at the opening brace of the method, which release builds have no
+    /// sequence point for.
     /// </summary>
-    [Fact]
-    public Task ExceptionVariableOutsideCatch_FailsBuild() =>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ExceptionVariableOutsideCatch_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
         AssertBuildErrorAsync(
             """
             static class K
             {
                 public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
-                { // error
-                    if (data[i] > 10)
+                {
+                    if (data[i] > 10) // error
                     {
                         var exception = new InvalidOperationException();
                         data[i] = exception.HResult;
@@ -2066,7 +2106,7 @@ public sealed class KernelDiagnosticTests
             """,
             "ILGPU1200",
             "Class type 'System.InvalidOperationException' is not supported",
-            RoslynOptimizationLevel.Debug);
+            optimizationLevel);
 
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
@@ -2169,6 +2209,64 @@ public sealed class KernelDiagnosticTests
             "Method 'NestedLambdaKernel' creates a lambda inside a lambda or " +
             "local function that captures variables, which is not supported.",
             "NestedLambda");
+
+    /// <summary>
+    /// A closure allocated on entry of a method has no line of its own. It was
+    /// reported at the opening brace of the method in debug builds and at its
+    /// first statement in release builds, which have no sequence point for the
+    /// opening brace.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ClosureCapturesDelegate_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    Func<int, int> f = x => x + 1; // error
+                    Func<int, int> g = y => f(y) * 2;
+                    data[i] = g(data[i]);
+                }
+            }
+            """,
+            "ILGPU1205",
+            "Method 'Kern' uses a delegate stored in the closure of a lambda or " +
+            "local function capturing 'f'.",
+            optimizationLevel);
+
+    /// <summary>
+    /// The closure holding the delegate cache of a nested lambda is allocated on
+    /// entry of the method, which is located at its first statement in debug
+    /// and release builds.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task NestedLambda_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int k = 3; // error
+                    Func<int, int> outer = x =>
+                    {
+                        Func<int, int> inner = y => y * k;
+                        return inner(x) + 1;
+                    };
+                    data[i] = outer(data[i]);
+                }
+            }
+            """,
+            "ILGPU1205",
+            "Method 'Kern' creates a lambda inside a lambda or local function " +
+            "that captures variables, which is not supported.",
+            optimizationLevel);
 
     [Fact]
     public void DelegateStaticField_Reports1206() =>

@@ -141,9 +141,59 @@ sealed class DisassembledMethod(
             {
                 foreach (var instruction in Instructions)
                     instruction.UpdateLocation(sequencePoints);
+                AttachEntryLocations(sequencePoints.SequencePoints.Span[0].Offset);
             }
             _locationsAttached = true;
         }
+    }
+
+    /// <summary>
+    /// Locates the instructions before the first sequence point of this method at
+    /// its first statement.
+    /// </summary>
+    /// <param name="firstOffset">The offset of the first sequence point.</param>
+    /// <remarks>
+    /// The code before the first sequence point has no line of its own: C# emits
+    /// the closures allocated on entry of a method, and the copies of captured
+    /// parameters into them, under a hidden sequence point. The next sequence
+    /// point is the opening brace of the method in debug builds and its first
+    /// statement in release builds, which omit the nop at the opening brace.
+    /// Locating this code at the first statement gives both the same line.
+    /// </remarks>
+    private void AttachEntryLocations(int firstOffset)
+    {
+        var instructions = Instructions;
+        int entryLength = 0;
+        while (entryLength < instructions.Length &&
+            instructions[entryLength].Offset < firstOffset)
+        {
+            ++entryLength;
+        }
+        if (entryLength < 1)
+            return;
+
+        int statement = FindStatement(entryLength);
+        if (statement >= instructions.Length)
+            return;
+        var location = instructions[statement].Location;
+        for (int i = 0; i < entryLength; ++i)
+            instructions[i].UpdateLocation(location);
+    }
+
+    /// <summary>
+    /// Returns the index of the first instruction from the given index on that is
+    /// not a nop, or the number of instructions if there is none.
+    /// </summary>
+    /// <param name="index">The index to start at.</param>
+    private int FindStatement(int index)
+    {
+        var instructions = Instructions;
+        while (index < instructions.Length &&
+            instructions[index].InstructionType == ILInstructionType.Nop)
+        {
+            ++index;
+        }
+        return index;
     }
 
     /// <summary>
@@ -162,9 +212,24 @@ sealed class DisassembledMethod(
     public ILInstruction FirstInstruction => Instructions[0];
 
     /// <summary>
-    /// Returns the first location of this function.
+    /// Returns the first location of this function: the location of its first
+    /// instruction that is not a nop.
     /// </summary>
-    public Location FirstLocation => FirstInstruction.Location;
+    /// <remarks>
+    /// Debug builds start methods with a nop at their opening brace, which
+    /// release builds omit, so that both locate the start of a method at its
+    /// first statement.
+    /// </remarks>
+    public Location FirstLocation
+    {
+        get
+        {
+            int statement = FindStatement(0);
+            return statement < Count
+                ? Instructions[statement].Location
+                : FirstInstruction.Location;
+        }
+    }
 
     /// <summary>
     /// Returns the disassembled instructions.

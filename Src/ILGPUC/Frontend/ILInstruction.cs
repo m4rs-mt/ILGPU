@@ -321,6 +321,13 @@ sealed class ILInstruction(
     public void UpdateLocation(SequencePointEnumerator enumerator) =>
         ForEachOffset(new LocationOffsetOperation(enumerator));
 
+    /// <summary>
+    /// Replaces the internal location with the given one, which locates
+    /// instructions without a line of their own at the statement they belong to.
+    /// </summary>
+    /// <param name="location">The new location.</param>
+    public void UpdateLocation(Location location) => Location = location;
+
     #endregion
 
     #region IEquatable

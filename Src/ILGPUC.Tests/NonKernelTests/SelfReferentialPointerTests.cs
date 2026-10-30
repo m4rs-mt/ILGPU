@@ -271,13 +271,11 @@ public sealed class SelfReferentialPointerTests
             "it refers to itself through 'ArrayNode.Children'.",
             diagnostic.Message);
 
-        // The local is created with the kernel, at the first sequence point of
-        // the kernel: its opening brace in debug builds or the declaration
-        int line = FindMarkerLine("ArrayNode");
-        Assert.InRange(
-            Assert.IsAssignableFrom<FileLocation>(exception.SourceLocation).StartLine,
-            line - 1,
-            line);
+        // The local is created with the kernel, at the first statement of the
+        // kernel, which is its declaration
+        Assert.Equal(
+            FindMarkerLine("ArrayNode"),
+            Assert.IsAssignableFrom<FileLocation>(exception.SourceLocation).StartLine);
     }
 
     /// <summary>
