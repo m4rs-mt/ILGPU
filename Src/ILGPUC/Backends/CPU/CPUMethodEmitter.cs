@@ -680,9 +680,27 @@ sealed partial class CPUMethodEmitter(
                 : $"{totalSize}";
             var storageName = $"_gstorage_{global.Id}";
 
-            // Allocate raw storage on the stack
-            context.WriteLine(
-                $"Span<byte> {storageName} = stackalloc byte[{storageSize}];");
+            if (UsesHeapCopies(global))
+            {
+                // The copies of a large table do not fit the stack: every thread
+                // keeps a pinned buffer of the copies, which all launches of the
+                // thread reuse
+                var copies = GetTableCopiesName(global);
+                context.WriteLine(
+                    $"if ({copies} is null || {copies}.Length < {storageSize})");
+                context.WriteLine(
+                    $"    {copies} = GC.AllocateUninitializedArray<byte>(" +
+                    $"{storageSize}, pinned: true);");
+                context.WriteLine(
+                    $"Span<byte> {storageName} = " +
+                    $"new Span<byte>({copies}, 0, {storageSize});");
+            }
+            else
+            {
+                // Allocate raw storage on the stack
+                context.WriteLine(
+                    $"Span<byte> {storageName} = stackalloc byte[{storageSize}];");
+            }
             // Wrap in CPURuntimeView<T> via fixed pointer
             context.WriteLine(
                 $"CPURuntimeView<{elemType}> {name};");
@@ -712,6 +730,31 @@ sealed partial class CPUMethodEmitter(
     /// Returns the name of the static array that holds the contents of a table.
     /// </summary>
     internal static string GetTableName(Global global) => $"_table_{global.Id}";
+
+    /// <summary>
+    /// The size in bytes above which the per-lane copy of a table of a lane does
+    /// not live on the stack, which the copies of all lanes would overflow: a
+    /// table of up to 16 KiB is copied to the stack for every lane.
+    /// </summary>
+    internal const int MaxStackTableBytesPerLane = 16 * 1024;
+
+    /// <summary>
+    /// Returns true if the per-lane copies of the given table live in a buffer
+    /// on the heap, since a copy of the table for every lane is too large for the
+    /// stack.
+    /// </summary>
+    internal static bool UsesHeapCopies(Global global) =>
+        global.IsTable &&
+        global.AddressSpace == MemoryAddressSpace.Local &&
+        (long)(global.ArrayLength?.Int32Value ?? 1) * global.AllocType.Size >
+        MaxStackTableBytesPerLane;
+
+    /// <summary>
+    /// Returns the name of the thread static buffer that holds the per-lane
+    /// copies of a large table.
+    /// </summary>
+    internal static string GetTableCopiesName(Global global) =>
+        $"_tablecopies_{global.Id}";
 
     /// <summary>
     /// Returns the element type of the view over the backing storage of a

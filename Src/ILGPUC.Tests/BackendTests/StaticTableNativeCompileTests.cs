@@ -13,6 +13,8 @@ using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using ILGPUC.Tests.NonKernelTests;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -203,4 +205,67 @@ public sealed class StaticTableNativeCompileTests
     [Trait("Backend", "OpenCL")]
     public Task OpenCL_StructuresHoldingTables_CompileNatively() =>
         StructuresHoldingTables_CompileNatively(BackendType.OpenCL);
+
+    /// <summary>
+    /// Kernels whose methods load a table themselves and return it, or return a
+    /// box holding a table: the return types of the methods are views of local
+    /// memory, so that the tables they return have to have the same types. The
+    /// helper that returns a reference to an element of the table is only
+    /// expressible where the targets pass pointer views of the read-only data;
+    /// Metal and OpenCL reject it with ILGPU1200 (see StaticArrayTests).
+    /// </summary>
+    private async Task ReturnedTables_CompileNatively(BackendType backend)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(backend),
+            $"Native compiler for {backend} is not available");
+        using var helper = new CompilationHelper(backend);
+        var kernels = new List<(Type Type, string Name)>
+        {
+            (typeof(StaticArrayTests.FlowKernels),
+                nameof(StaticArrayTests.FlowKernels.ReadsThroughOwnTableGetter)),
+            (typeof(StaticArrayProbeTests.StoreKernels),
+                nameof(StaticArrayProbeTests.StoreKernels.V15_OwnBoxRead)),
+        };
+        if (backend is BackendType.Cuda or BackendType.ROCm)
+        {
+            kernels.Add((
+                typeof(StaticArrayTests.FlowKernels),
+                nameof(StaticArrayTests.FlowKernels.ReadsThroughOwnTableGetters)));
+        }
+        foreach (var (type, name) in kernels)
+        {
+            var kernel = type.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
+            foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
+            {
+                var result = await AssertionRecorder.RunAsync(() =>
+                    helper.CompileToNativeAsync(
+                        kernel,
+                        backend,
+                        InlineArrays with { OptimizationLevel = level }));
+                Assert.NotNull(result);
+                Assert.True(result!.Success, $"{name} at {level}: {result.StdErr}");
+            }
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Backend", "Metal")]
+    public Task Metal_ReturnedTables_CompileNatively() =>
+        ReturnedTables_CompileNatively(BackendType.Metal);
+
+    [SkippableFact]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_ReturnedTables_CompileNatively() =>
+        ReturnedTables_CompileNatively(BackendType.Cuda);
+
+    [SkippableFact]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_ReturnedTables_CompileNatively() =>
+        ReturnedTables_CompileNatively(BackendType.ROCm);
+
+    [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_ReturnedTables_CompileNatively() =>
+        ReturnedTables_CompileNatively(BackendType.OpenCL);
 }

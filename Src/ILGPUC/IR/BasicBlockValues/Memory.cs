@@ -193,14 +193,24 @@ sealed partial class Store : MemoryValue
     }
 
     /// <summary>
+    /// The operand index of the target view.
+    /// </summary>
+    public const int TargetIndex = 0;
+
+    /// <summary>
+    /// The operand index of the value to store.
+    /// </summary>
+    public const int ValueIndex = 1;
+
+    /// <summary>
     /// Returns the target view.
     /// </summary>
-    public Value Target => GetValue<Value>(0);
+    public Value Target => GetValue<Value>(TargetIndex);
 
     /// <summary>
     /// Returns the value to store.
     /// </summary>
-    public Value Value => GetValue<Value>(1);
+    public Value Value => GetValue<Value>(ValueIndex);
 
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter)

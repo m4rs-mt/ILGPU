@@ -19,6 +19,7 @@ using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -245,9 +246,13 @@ partial class CodeGenerator
         {
             if (Properties.ArrayMode < ArrayMode.InlineMutableStaticArrays)
             {
-                throw Location.GetNotSupportedException(
-                    ErrorMessages.NotSupportedLoadFromStaticArray,
-                    FormatField(field));
+                throw new KernelCompilationException(
+                    KernelDiagnostic.UnsupportedConstructId,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        ErrorMessages.NotSupportedLoadFromStaticArray,
+                        FormatField(field)),
+                    Location);
             }
             return CreateStaticArrayValue(field, fieldValue as Array);
         }
@@ -476,9 +481,13 @@ partial class CodeGenerator
     {
         if (array is null)
         {
-            throw Location.GetNotSupportedException(
-                ErrorMessages.NotSupportedNullStaticArray,
-                FormatField(field));
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.NotSupportedNullStaticArray,
+                    FormatField(field)),
+                Location);
         }
         // The same type that loads of the field and calls on it expect
         var arrayType = (ArrayType)ModuleBuilder.CreateType(array.GetType());
@@ -517,10 +526,14 @@ partial class CodeGenerator
         long numValues = (long)array.Length * valuesPerElement;
         if (numValues > Array.MaxLength)
         {
-            throw Location.GetNotSupportedException(
-                ErrorMessages.NotSupportedStaticArrayTooLarge,
-                FormatField(field),
-                array.Length);
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.NotSupportedStaticArrayTooLarge,
+                    FormatField(field),
+                    array.Length),
+                Location);
         }
 
         var values = new PrimitiveValueBox[numValues];

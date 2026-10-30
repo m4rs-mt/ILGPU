@@ -177,7 +177,8 @@ abstract class SSAAllocations(GlobalValueMap<SSAValueFieldRef>? valueRefs) :
     /// of the address itself writes it to memory, from where it can be loaded and
     /// dereferenced again, so the address escapes.
     /// </summary>
-    private static bool IsStoreTarget(Use use) => use.Index == 0;
+    private static bool IsStoreTarget(Use use) =>
+        use.Target is Store && use.Index == Store.TargetIndex;
 
     /// <summary>
     /// Returns true if the given use requires an explicit address in memory. An

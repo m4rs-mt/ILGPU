@@ -1812,6 +1812,8 @@ public sealed class StaticArrayProbeTests
         var properties = group == nameof(StructureKernels) ? new() : Inline;
         if (outcome == 'O')
         {
+            // A valid kernel generates code here; whether the native compilers
+            // accept it is checked by StaticTableNativeCompileTests
             var code = helper.GenerateBackendCode(kernel, backend, properties);
             Assert.False(string.IsNullOrWhiteSpace(code.SourceCode));
             return;
@@ -1845,7 +1847,7 @@ public sealed class StaticArrayProbeTests
 
     [Theory]
     [MemberData(nameof(ProbeRows))]
-    public void Probe_CompilesOrIsRejectedAtTheUse(
+    public void Probe_GeneratesCodeOrIsRejectedAtTheUse(
         string group,
         string kernelName,
         char outcome,

@@ -529,6 +529,10 @@
     <value>a value that is stored to memory that the compiler cannot follow: memory that the views of the kernel parameters may alias (this includes a local array or structure that one structure, tuple or closure holds together with such a view), or that inline assembly or a method without implementation may read</value>
     <comment/>
   </data>
+  <data name="NotSupportedStaticArrayReturnedAddress" xml:space="preserve">
+    <value>Cannot use the address of an element of the static array '{0}' as the result of a method: Metal and OpenCL return a table as a copy, which a reference to one of its elements cannot point into. Pass the data to the kernel in an ArrayView or use a local array.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedStaticTableElement" xml:space="preserve">
     <value>The elements of the static array '{0}' of type '{1}' cannot be stored in a read-only table. Use elements of primitive types, enums or structures of them, or pass the data to the kernel in an ArrayView.</value>
     <comment/>

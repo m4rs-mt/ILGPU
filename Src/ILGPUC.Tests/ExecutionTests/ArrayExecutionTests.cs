@@ -102,8 +102,10 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     /// <summary>
     /// A table over the limit of the constant memory, two tables and a table in a
     /// recursion that are passed to methods that are not inlined. The CPU, Cuda and
-    /// ROCm pass the read-only data to the methods, whereas Metal and OpenCL would copy
-    /// 80,000 bytes for every thread and reject the kernel at compile time.
+    /// ROCm pass the arrays to the methods, Cuda and ROCm also pass the addresses of
+    /// elements, and the CPU copies the table for every lane in that case, whereas Metal
+    /// and OpenCL would copy 80,000 bytes for every thread and reject the kernel at
+    /// compile time.
     /// </summary>
     [SkippableFact]
     public async Task StaticTablesPassedToHelpers_ProducesCorrectOutput()
@@ -126,6 +128,39 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
                 "106", "105", "104", "103",
                 "52", "197", "442", "787",
             ],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// A method that is not inlined loads a static array and returns it: the return
+    /// type of the method and the table agree on every target.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReturnedStaticTable_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ReturnedStaticTable.cs",
+            ["Kernels.ReturnedKernel"],
+            ["2", "3", "4", "5"],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// A table of 1.2 MB whose element is passed to a method that is not inlined:
+    /// the CPU copies it for every SIMD lane, which the stack could not hold, so the
+    /// copies live on the heap. The GPUs reject copies of more than 16 KiB per
+    /// thread at compile time.
+    /// </summary>
+    [SkippableFact]
+    public async Task LargeStaticTableCopies_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is not BackendType.CPU,
+            "Copies of tables of more than 16 KiB per thread are compile errors");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/LargeStaticTableCopies.cs",
+            ["Kernels.HugeKernel"],
+            ["2003", "4017", "6031", "8045"],
             new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
     }
 

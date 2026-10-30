@@ -1096,6 +1096,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Cannot use the address of an element of the static array &apos;{0}&apos; as the result of a method: Metal and OpenCL return a table as a copy, which a reference to one of its elements cannot point into. Pass the data to the kernel in an ArrayView or use a local array..
+        /// </summary>
+        internal static string NotSupportedStaticArrayReturnedAddress {
+            get {
+                return ResourceManager.GetString("NotSupportedStaticArrayReturnedAddress", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The elements of the static array &apos;{0}&apos; of type &apos;{1}&apos; cannot be stored in a read-only table. Use elements of primitive types, enums or structures of them, or pass the data to the kernel in an ArrayView..
         /// </summary>
         internal static string NotSupportedStaticTableElement {

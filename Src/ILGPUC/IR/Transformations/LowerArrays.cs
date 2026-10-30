@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System.Runtime.CompilerServices;
@@ -129,9 +130,10 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
 
     /// <summary>
     /// Returns true if the given array is a table of a static array in read-only
-    /// memory that is passed to a method that is not inlined, or whose element
-    /// addresses are passed to one. The view of the read-only data is cast for every
-    /// use of the array, so that the direct loads and the methods use the same pointer.
+    /// memory that is passed to a method that is not inlined or returned from a
+    /// method, or whose element addresses are passed to one. The view of the
+    /// read-only data is cast for every use of the array, so that the direct loads
+    /// and the methods use the same pointer.
     /// </summary>
     private static bool IsTablePassedToMethod(ArrayValue value)
     {
@@ -148,7 +150,7 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
 
     /// <summary>
     /// Returns true if the given array or address derived from it is passed to a
-    /// method that is not inlined.
+    /// method that is not inlined or returned from a method.
     /// </summary>
     private static bool IsPassedToMethod(Value value)
     {
@@ -157,6 +159,10 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
             switch (use.Target)
             {
                 case MethodCall when use.Index > 0:
+                    return true;
+                case BasicBlock block when
+                    block.TerminationKind == BlockTerminationKind.Return:
+                    // The return type of the method is a view of local memory
                     return true;
                 case LoadArrayElementAddress or LoadElementAddress or
                     LoadFieldAddress or PointerCast or BaseAddressSpaceCast

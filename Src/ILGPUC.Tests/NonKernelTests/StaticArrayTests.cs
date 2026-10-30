@@ -433,7 +433,7 @@ public sealed class StaticArrayTests
     /// parameters and structures (the cases of the whole-program analysis of
     /// <c>LowerStaticTables</c>).
     /// </summary>
-    private static class FlowKernels
+    internal static class FlowKernels
     {
         public static readonly int[] Writable = [1, 2, 3];
         public static readonly int[] Other = [4, 5, 6];
@@ -556,6 +556,10 @@ public sealed class StaticArrayTests
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = RecDirect(index % 3)[1] + Writable[2];
+        public static void ReadsThroughOwnTableGetter(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = GetW()[1] + index;
         public static void ReadsThroughOwnTableGetters(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
@@ -1106,6 +1110,26 @@ public sealed class StaticArrayTests
     }
 
     [Theory]
+    [InlineData(nameof(Kernels.ReadsTable), false)]
+    [InlineData(nameof(Kernels.ReadsMissing), true)]
+    [InlineData(nameof(Kernels.ReadsJagged), true)]
+    public void UnusableStaticArrays_ReportILGPU1200(string kernelName, bool inline)
+    {
+        // A load from a mutable array, a null array and a jagged array are reported
+        // with the identifier of unsupported constructs
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var kernel = typeof(Kernels).GetMethod(kernelName)!;
+
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GenerateBackendCode(
+                kernel,
+                BackendType.CPU,
+                inline ? Inline : null));
+
+        Assert.Equal("ILGPU1200", exception.Id);
+    }
+
+    [Theory]
     [InlineData(nameof(Kernels.ReadsHuge), BackendType.CPU)]
     [InlineData(nameof(Kernels.ReadsHuge), BackendType.Metal)]
     [InlineData(nameof(Kernels.ReadsHuge), BackendType.Cuda)]
@@ -1333,10 +1357,8 @@ public sealed class StaticArrayTests
 
     [Theory]
     [InlineData(BackendType.CPU)]
-    [InlineData(BackendType.Metal)]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.ROCm)]
-    [InlineData(BackendType.OpenCL)]
     public void ReadThroughReturnedValue_Compiles(BackendType backend)
     {
         using var helper = new CompilationHelper(backend);
@@ -1641,7 +1663,7 @@ public sealed class StaticArrayTests
             var data = new TheoryData<string, BackendType>();
             foreach (var kernel in new[]
             {
-                nameof(FlowKernels.ReadsThroughOwnTableGetters),
+                nameof(FlowKernels.ReadsThroughOwnTableGetter),
                 nameof(FlowKernels.ReassignsLocalAfterTable),
                 nameof(FlowKernels.StoresToLocalBufferThroughOutHelper),
                 nameof(FlowKernels.ReadsThroughSharedIdentity),
@@ -1650,6 +1672,18 @@ public sealed class StaticArrayTests
             {
                 foreach (var backend in AllBackends)
                     data.Add(kernel, backend);
+            }
+            // The helper that returns a reference to an element is valid on the CPU
+            // and on the targets that pass pointer views of the read-only data;
+            // Metal and OpenCL reject it
+            foreach (var backend in new[]
+            {
+                BackendType.CPU,
+                BackendType.Cuda,
+                BackendType.ROCm,
+            })
+            {
+                data.Add(nameof(FlowKernels.ReadsThroughOwnTableGetters), backend);
             }
             // The 20,000 byte table is read only: the copy that Metal and OpenCL
             // make of it exceeds their limit
@@ -1670,7 +1704,7 @@ public sealed class StaticArrayTests
 
     [Theory]
     [MemberData(nameof(ValidFlows))]
-    public void ReadsThroughAnyFlow_Compiles(string kernelName, BackendType backend)
+    public void ReadsThroughAnyFlow_GeneratesCode(string kernelName, BackendType backend)
     {
         using var helper = new CompilationHelper(backend);
         var kernel = typeof(FlowKernels).GetMethod(kernelName)!;
@@ -1694,6 +1728,60 @@ public sealed class StaticArrayTests
 
         // Getters that return the table do not make it escape
         Assert.Contains("__constant__", source.SourceCode, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<bool, string, string, BackendType> ReturnedReferences
+    {
+        get
+        {
+            var data = new TheoryData<bool, string, string, BackendType>();
+            foreach (var backend in new[] { BackendType.Metal, BackendType.OpenCL })
+            {
+                // A helper that loads the table itself, and one that takes the table
+                data.Add(
+                    true,
+                    nameof(FlowKernels.ReadsThroughOwnTableGetters),
+                    "ref Writable[0]",
+                    backend);
+                data.Add(
+                    false,
+                    nameof(Kernels.ReadsThroughReturnedArray),
+                    "ref values[0]",
+                    backend);
+            }
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ReturnedReferences))]
+    public void ReturnedElementReference_IsRejectedOnMetalAndOpenCL(
+        bool flowKernel,
+        string kernelName,
+        string returnedSource,
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var kernel = (flowKernel ? typeof(FlowKernels) : typeof(Kernels))
+            .GetMethod(kernelName)!;
+
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GenerateBackendCode(kernel, backend, Inline));
+
+        // These targets return tables as copies, which a reference to an element
+        // of the table cannot be: the generated source does not compile natively.
+        // ILGPU1200 at the reference that the helper returns
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains(
+            "the result of a method",
+            exception.Message,
+            StringComparison.Ordinal);
+        var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
+        Assert.Equal(
+            nameof(StaticArrayTests) + ".cs",
+            Path.GetFileName(location.FileName));
+        var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
+        Assert.Contains(returnedSource, line, StringComparison.Ordinal);
     }
 
     [Fact]

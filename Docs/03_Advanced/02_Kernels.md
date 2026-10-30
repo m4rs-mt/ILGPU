@@ -196,7 +196,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 
 | Diagnostic | Rejected kernel code |
 |---|---|
-| `ILGPU1200` | Other constructs kernels do not support. Examples are `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`. Expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, are rejected as well. So are arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), static arrays of more than 16 KiB that a GPU target would have to copy for every thread, and stores to static arrays and addresses of them that the compiler cannot follow (see the static arrays above). Structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields are rejected too (see [General Information](#general-information)). |
+| `ILGPU1200` | Other constructs kernels do not support. Examples are `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`. Static arrays that cannot be read at compile time (a load from a mutable static array without `--arrays InlineMutableStaticArrays`, a `null` array, a jagged static array and an array with too many elements) are rejected as well. Expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, are rejected as well. So are arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), static arrays of more than 16 KiB that a GPU target would have to copy for every thread, and stores to static arrays and addresses of them that the compiler cannot follow (see the static arrays above). Structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields are rejected too (see [General Information](#general-information)). |
 | `ILGPU1201` | Null tests and comparisons of delegates (`f?.Invoke(x)`, `f != null`, `f == null`, `f == g`, `Equals`), casts and type tests to delegate types, and delegate members other than `Invoke`, such as `+=`/`Delegate.Combine`, `Method` or `Target` |
 | `ILGPU1202` | Invoking a delegate, or passing it to a method, that cannot be traced to a lambda or a static method in kernel code, such as a delegate returned from a method |
 | `ILGPU1203` | Delegate variables passed as `ref`, `out` or `in` arguments, or used through a reference |
@@ -322,8 +322,14 @@ error, see below). Every thread then holds a copy of the table in local memory t
 data. Every GPU target (Cuda, ROCm, Metal and OpenCL) rejects a copy of more than
 16 KiB (16,384 bytes) per table with error `ILGPU1200` at the use of the table. The message names the reason: a method
 that is not inlined, a merged or escaping array, half values, or a table over the constant memory on OpenCL C versions
-without program-scope arrays in global memory. The CPU does not limit its copies. Index large tables directly, or pass
+without program-scope arrays in global memory. The CPU does not limit its copies: the copies of a table of up to 16 KiB
+live on the stack of the thread, and the copies of larger tables, which the lanes of the CPU would not fit on the stack,
+live in a buffer on the heap that the thread reuses. Index large tables directly, or pass
 the data to the kernel in an `ArrayView`.
+A method that returns a table or a reference to one of its elements follows the same rules: Cuda and ROCm return a view of the
+read-only data, whereas Metal and OpenCL return a copy, which cannot be expressed for a reference to an element: a method
+that returns a reference to an element of a static array is rejected there with error `ILGPU1200`, at the returned
+reference.
 
 Kernels must not write to static arrays, since all threads share the table. The compiler decides this with a
 whole-program, flow-insensitive and field-sensitive may-point-to analysis over all methods that the kernel reaches. It

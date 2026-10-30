@@ -118,6 +118,16 @@ sealed class CPUCodeGenerator(
                 leadingZeroElement: false);
             context.Write(");");
             context.WriteLine();
+            if (CPUMethodEmitter.UsesHeapCopies(global))
+            {
+                // Every thread allocates its own buffer when it first needs it
+                context.WriteLine("#pragma warning disable CS8618");
+                context.WriteLine("[System.ThreadStatic]");
+                context.WriteLine(
+                    "private static byte[] " +
+                    $"{CPUMethodEmitter.GetTableCopiesName(global)};");
+                context.WriteLine("#pragma warning restore CS8618");
+            }
             any = true;
         }
         if (!any)

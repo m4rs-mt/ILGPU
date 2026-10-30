@@ -12,9 +12,11 @@
 using ILGPU.Resources;
 using ILGPU.Util;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -54,9 +56,13 @@ partial class PureValueBuilder
         if (managedType.IsArray || managedType.IsImmutableArray(out _))
         {
             // Arrays inside other values would have to be copied on every load
-            throw location.GetNotSupportedException(
-                ErrorMessages.NotSupportedNestedStaticArray,
-                managedType);
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.NotSupportedNestedStaticArray,
+                    managedType),
+                location);
         }
 
         // Reject class types for now

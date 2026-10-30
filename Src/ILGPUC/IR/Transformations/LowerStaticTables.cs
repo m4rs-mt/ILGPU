@@ -260,11 +260,15 @@ sealed class LowerStaticTables(
                 _copyReasons[table] = CopyReason.HalfValues;
                 continue;
             }
+            // The native compilers align every table to its element alignment
             long numBytes = GetNumBytes(table);
+            long alignedBytes = TypeValue.Align(
+                usedBytes,
+                Math.Max(1, table.AllocType.Alignment));
             if (specification.MaxConstantMemoryBytes is not long limit ||
-                usedBytes + numBytes <= limit)
+                alignedBytes + numBytes <= limit)
             {
-                usedBytes += numBytes;
+                usedBytes = alignedBytes + numBytes;
                 _placement[table] = MemoryAddressSpace.Constant;
             }
             else
@@ -403,7 +407,9 @@ sealed class LowerStaticTables(
             table,
             aliases,
             PassesTablesToMethods,
-            UsesPointerViewsOfTables(specification));
+            UsesPointerViewsOfTables(specification),
+            specification.AcceleratorType is AcceleratorType.Metal
+                or AcceleratorType.OpenCL);
         flow.Run();
         flow.RejectStores();
         bool indexedOnly = flow.IsIndexedOnly();
@@ -949,6 +955,12 @@ sealed class LowerStaticTables(
         /// The address is stored to memory that the analysis cannot follow.
         /// </summary>
         Memory,
+
+        /// <summary>
+        /// The address of an element is returned by a method on a target that has
+        /// no pointers into read-only data that a method can return.
+        /// </summary>
+        Returned,
     }
 
     /// <summary>
@@ -993,7 +1005,8 @@ sealed class LowerStaticTables(
         Global table,
         AliasClasses aliases,
         bool passesTablesToMethods,
-        bool passesAddressesToMethods)
+        bool passesAddressesToMethods,
+        bool rejectsReturnedAddresses)
     {
         /// <summary>
         /// A value and the (flattened) field of it that is marked, or -1 for values
@@ -1007,6 +1020,7 @@ sealed class LowerStaticTables(
         private readonly HashSet<(Method Method, int Field)> _returning = [];
         private readonly List<(Value Value, EscapeKind Kind, MethodCall? Call)>
             _escapes = [];
+        private readonly List<(Value Value, MethodCall? Call)> _returned = [];
 
         /// <summary>
         /// The first reason found for which the table cannot stay read-only data.
@@ -1086,6 +1100,14 @@ sealed class LowerStaticTables(
                     break;
                 case BasicBlock block:
                     // The callers get the value back
+                    if (block.TerminationKind == BlockTerminationKind.Return &&
+                        rejectsReturnedAddresses &&
+                        GetFieldType(value.Type, field) is PointerType)
+                    {
+                        // Metal and OpenCL C return arrays as copies, which a
+                        // pointer to an element of read-only data cannot be
+                        _returned.Add((value, call));
+                    }
                     if (block.TerminationKind == BlockTerminationKind.Return &&
                         _returning.Add((block.Method, field)))
                     {
@@ -1278,6 +1300,20 @@ sealed class LowerStaticTables(
                 }
             }
             if (first is null)
+            {
+                // A returned reference is reported only if no store or other
+                // escape explains the rejection better
+                foreach (var (value, call) in _returned)
+                {
+                    if (first is null || value.Id.CompareTo(first.Id) < 0)
+                    {
+                        first = value;
+                        firstCall = call;
+                        firstEscape = EscapeKind.Returned;
+                    }
+                }
+            }
+            if (first is null)
                 return;
             throw firstEscape is { } escape
                 ? CreateEscapeException(first, escape)
@@ -1309,6 +1345,15 @@ sealed class LowerStaticTables(
                             break;
                         case BasicBlock block when
                             block.TerminationKind == BlockTerminationKind.Return:
+                            // The return types of methods have the types of local
+                            // memory, so that a returned table is a read-only view
+                            // only on the targets that pass tables to methods;
+                            // the others return a copy
+                            if (!passesTablesToMethods)
+                            {
+                                Reason ??= CopyReason.Method;
+                                indexedOnly = false;
+                            }
                             break;
                         case MethodCall call when use.Index > 0:
                             // Targets with pointer views of the table pass element
@@ -1369,7 +1414,9 @@ sealed class LowerStaticTables(
             new(
                 KernelDiagnostic.UnsupportedConstructId,
                 string.Format(
-                    ErrorMessages.NotSupportedStaticArrayAddressEscape,
+                    kind == EscapeKind.Returned
+                        ? ErrorMessages.NotSupportedStaticArrayReturnedAddress
+                        : ErrorMessages.NotSupportedStaticArrayAddressEscape,
                     table.TableData!.Name,
                     kind switch
                     {
@@ -1381,6 +1428,7 @@ sealed class LowerStaticTables(
                             ErrorMessages.StaticArrayEscapeReasonExternal,
                         EscapeKind.Memory =>
                             ErrorMessages.StaticArrayEscapeReasonMemory,
+                        EscapeKind.Returned => string.Empty,
                         _ => ErrorMessages.StaticArrayEscapeReasonReinterpreted,
                     }),
                 value.Location);
