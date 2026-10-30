@@ -249,7 +249,7 @@ public sealed class StaticTableSourceTests
     }
 
     [Fact]
-    public void HalfTableAbove16KiB_OnOpenCL_IsAnError()
+    public void HalfTableAbove16KiB_IsAnErrorOnOpenCL()
     {
         var exception = Assert.Throws<KernelCompilationException>(() =>
             Generate(nameof(StaticTableCases.HalfLargeKernel), BackendType.OpenCL));
