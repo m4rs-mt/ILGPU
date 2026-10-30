@@ -721,8 +721,8 @@ public static unsafe partial class MetalAPI
     #region Argument Setting
 
     /// <summary>
-    /// The largest number of bytes that Metal documents for
-    /// <c>setBytes:length:atIndex:</c>. Larger data is passed in a buffer.
+    /// Metal recommends <c>setBytes:length:atIndex:</c> for data of about 4 KB or
+    /// less. Larger data is passed in a buffer.
     /// </summary>
     public const int MaxInlineBytes = 4096;
 
@@ -755,7 +755,7 @@ public static unsafe partial class MetalAPI
 
     /// <summary>
     /// Copies the bytes into a new buffer and binds it at the given index. The
-    /// command buffer of the encoder retains the buffer until it completed, so
+    /// command buffer of the encoder retains the buffer until it has completed, so
     /// the reference of this method is released before it returns, also when
     /// binding fails.
     /// </summary>
