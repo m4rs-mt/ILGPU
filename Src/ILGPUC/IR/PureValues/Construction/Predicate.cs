@@ -49,6 +49,17 @@ partial class PureValueBuilder
                 else
                     trueValue = CreateNull(location, falsePointerType);
             }
+            else if (trueValue.Type is PointerType { ElementType: AddressSpaceType } &&
+                falseValue.Type is PointerType { ElementType: AddressSpaceType })
+            {
+                // Pointers to pointers or views whose pointees differ in address
+                // spaces are selected as pointers to generic pointees, like the
+                // pointers held in structures: casting the false arm to the pointee
+                // of the true arm would read its pointers in the wrong space
+                var type = GetGenericType(trueValue.Type, falseValue.Type);
+                trueValue = CreateAddressSpaceCoercion(location, trueValue, type);
+                falseValue = CreateAddressSpaceCoercion(location, falseValue, type);
+            }
             else if (trueValue.Type is PointerType truePointer &&
                 falseValue.Type is PointerType)
             {

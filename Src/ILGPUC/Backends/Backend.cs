@@ -295,9 +295,12 @@ abstract class Backend(
                         integer,
                         value.Location);
                 }
+                // Structure values are verified completely above: the verification
+                // of their fields does not depend on the origin of generic pointers
                 if (value is CompareValue ||
+                    (value.Type is not StructureType &&
                     (results[value].Flags & AddressSpaceFlags.Generic) !=
-                    AddressSpaceFlags.None)
+                    AddressSpaceFlags.None))
                 {
                     deferred.Add((method, value));
                 }

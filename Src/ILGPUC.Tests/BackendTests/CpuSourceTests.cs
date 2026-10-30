@@ -275,4 +275,28 @@ public sealed class CpuSourceTests
         Assert.Matches(@"\(long\)\(nint\)\(\w+\.Field0 \+ \d+\)", source);
         Assert.DoesNotMatch(@"\(nint\)\w", source);
     }
+
+    /// <summary>
+    /// The pointer fields of structures hold typed pointers, whereas the lanes of
+    /// a per-lane pointer hold addresses: the fields that are read are converted
+    /// to <c>nint</c> and the fields that are written are cast back to typed
+    /// pointers, lane by lane.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void PointerFields_AreConvertedPerLane(OptimizationLevel opt)
+    {
+        var kernel = typeof(PointerFieldKernels).GetMethod(
+            nameof(PointerFieldKernels.SelectHolderKernel))!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+
+        Assert.Matches(@"= \(nint\)\w+\[_si\]\.Field0;", source);
+        Assert.Matches(@"Field0 = \(int\*\)[\w.]+\[_si\]", source);
+    }
 }
