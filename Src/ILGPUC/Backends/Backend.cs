@@ -287,24 +287,13 @@ abstract class Backend(
                 VerifyNotGeneric(module, results, method, value);
                 if (value is Store store)
                     VerifyNotStoredGeneric(module, results, method, store);
-                if (value is IntAsPointerCast cast &&
-                    addresses.IsUsedAsAddress(cast))
+                if (addresses.TryGetAddressInteger(value, out var integer))
                 {
                     VerifyIntegerPointer(
                         addresses,
                         method,
-                        cast.Source,
-                        cast.Location);
-                }
-                if (value is LoadElementAddress address &&
-                    !addresses.IsKnownAddress(address.Source) &&
-                    addresses.IsUsedAsAddress(address))
-                {
-                    VerifyIntegerPointer(
-                        addresses,
-                        method,
-                        address.Offset,
-                        address.Location);
+                        integer,
+                        value.Location);
                 }
                 if (value is CompareValue ||
                     (results[value].Flags & AddressSpaceFlags.Generic) !=

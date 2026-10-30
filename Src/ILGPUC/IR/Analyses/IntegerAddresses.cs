@@ -15,6 +15,7 @@ using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace ILGPUC.IR.Analyses;
 
@@ -84,6 +85,31 @@ sealed class IntegerAddresses(Module module, AddressSpaceResults results)
         var flags = results[value].Flags;
         return flags != AddressSpaceFlags.None &&
             (flags & AddressSpaceFlags.Generic) == AddressSpaceFlags.None;
+    }
+
+    /// <summary>
+    /// Returns the integer that the given value turns into an address, which has
+    /// to be traced to the addresses it can hold: the source of an integer
+    /// converted to a pointer, and the offset of an address computation whose
+    /// source is not a known address, as in <c>n + (nint)(long)&amp;x</c>, if the
+    /// value is used as an address.
+    /// </summary>
+    /// <param name="value">The value to test.</param>
+    /// <param name="integer">The integer to trace (if any).</param>
+    /// <returns>True, if the value turns an integer into an address.</returns>
+    public bool TryGetAddressInteger(
+        Value value,
+        [NotNullWhen(true)] out Value? integer)
+    {
+        integer = value switch
+        {
+            IntAsPointerCast cast when IsUsedAsAddress(cast) => cast.Source,
+            LoadElementAddress address when
+                !IsKnownAddress(address.Source) && IsUsedAsAddress(address) =>
+                address.Offset,
+            _ => null,
+        };
+        return integer is not null;
     }
 
     /// <summary>

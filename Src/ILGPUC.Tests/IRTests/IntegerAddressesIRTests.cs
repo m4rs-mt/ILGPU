@@ -205,10 +205,14 @@ public sealed class IntegerAddressesIRTests
 
     /// <summary>
     /// Traces all native integers that are converted to pointers or moved by an
-    /// offset in the given kernel, as the backends do, and returns the number of
-    /// integers used as addresses and the shared and local spaces they can hold.
+    /// offset in the given kernel, selected like the backends do (see
+    /// <see cref="IntegerAddresses.TryGetAddressInteger"/>), and returns the number
+    /// of integers used as addresses, the shared and local spaces they can hold and
+    /// the number of integers converted to pointers and the number of them that are
+    /// used as addresses.
     /// </summary>
-    private static (int Used, AddressSpaceFlags Spaces) Analyze(
+    private static (int Used, AddressSpaceFlags Spaces, int Casts, int UsedCasts)
+        Analyze(
         string kernelName,
         OptimizationLevel level)
     {
@@ -220,30 +224,30 @@ public sealed class IntegerAddressesIRTests
         var addresses = new IntegerAddresses(module, results);
 
         int used = 0;
+        int casts = 0;
+        int usedCasts = 0;
         var spaces = AddressSpaceFlags.None;
         foreach (var method in module.Methods)
         {
             if (!method.HasImplementation)
                 continue;
+            void Trace(Value value)
+            {
+                if (!addresses.TryGetAddressInteger(value, out var integer))
+                    return;
+                ++used;
+                spaces |= addresses.GetLocalSpaces(integer);
+            }
+
             method.ForEachValue<IntAsPointerCast>(cast =>
             {
-                if (!addresses.IsUsedAsAddress(cast))
-                    return;
-                ++used;
-                spaces |= addresses.GetLocalSpaces(cast.Source);
+                ++casts;
+                if (addresses.IsUsedAsAddress(cast)) ++usedCasts;
+                Trace(cast);
             });
-            method.ForEachValue<LoadElementAddress>(address =>
-            {
-                if (addresses.IsKnownAddress(address.Source) ||
-                    !addresses.IsUsedAsAddress(address))
-                {
-                    return;
-                }
-                ++used;
-                spaces |= addresses.GetLocalSpaces(address.Offset);
-            });
+            method.ForEachValue<LoadElementAddress>(Trace);
         }
-        return (used, spaces);
+        return (used, spaces, casts, usedCasts);
     }
 
     #endregion
@@ -272,7 +276,7 @@ public sealed class IntegerAddressesIRTests
             OptimizationLevel.O2,
         })
         {
-            var (used, spaces) = Analyze(kernelName, level);
+            var (used, spaces, _, _) = Analyze(kernelName, level);
             Assert.True(used > 0, $"{kernelName} at {level}: no address use");
             Assert.Equal(expected, spaces);
         }
@@ -280,13 +284,16 @@ public sealed class IntegerAddressesIRTests
 
     // Native integers that are never converted back to addresses, such as the
     // distance of two local or shared addresses, are no addresses, also in fields
-    // of structures and when passed to helpers
+    // of structures and when passed to helpers. The kernels convert the distances
+    // to pointers except for the one that keeps it in a field of a structure, so
+    // that the negative cases of IsUsedAsAddress are exercised: none of the
+    // converted integers is used as an address.
     [Theory]
-    [InlineData(nameof(AddressKernels.LocalOffsetSelect))]
-    [InlineData(nameof(AddressKernels.LocalOffsetHelper))]
-    [InlineData(nameof(AddressKernels.LocalOffsetField))]
-    [InlineData(nameof(AddressKernels.SharedOffsetIndex))]
-    public void LocalDistance_IsNoAddressUse(string kernelName)
+    [InlineData(nameof(AddressKernels.LocalOffsetSelect), true)]
+    [InlineData(nameof(AddressKernels.LocalOffsetHelper), true)]
+    [InlineData(nameof(AddressKernels.LocalOffsetField), false)]
+    [InlineData(nameof(AddressKernels.SharedOffsetIndex), true)]
+    public void LocalDistance_IsNoAddressUse(string kernelName, bool convertsToPointer)
     {
         foreach (var level in new[]
         {
@@ -295,7 +302,9 @@ public sealed class IntegerAddressesIRTests
             OptimizationLevel.O2,
         })
         {
-            var (_, spaces) = Analyze(kernelName, level);
+            var (_, spaces, casts, usedCasts) = Analyze(kernelName, level);
+            Assert.Equal(convertsToPointer, casts > 0);
+            Assert.Equal(0, usedCasts);
             Assert.Equal(AddressSpaceFlags.None, spaces);
         }
     }
@@ -305,7 +314,7 @@ public sealed class IntegerAddressesIRTests
     [Fact]
     public void LoadedAddress_HoldsNoLocalSpaces()
     {
-        var (used, spaces) = Analyze(
+        var (used, spaces, _, _) = Analyze(
             nameof(AddressKernels.LoadedAddress),
             OptimizationLevel.O1);
         Assert.True(used > 0);

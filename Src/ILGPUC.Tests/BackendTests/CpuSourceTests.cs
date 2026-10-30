@@ -253,4 +253,26 @@ public sealed class CpuSourceTests
         Assert.DoesNotContain("chunksPerGroup", launcher);
         Assert.DoesNotContain("_offset", launcher);
     }
+
+    /// <summary>
+    /// Differences of pointers are computed on the integer values of their
+    /// addresses, which are parenthesized: addresses such as view + 3 bind more
+    /// loosely than the casts to integers.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void PointerDifferences_ParenthesizeTheirAddresses(OptimizationLevel opt)
+    {
+        var kernel = typeof(ConvertIntKernels).GetMethod(
+            nameof(ConvertIntKernels.PointerDifferencesKernel))!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+        Assert.Matches(@"\(long\)\(nint\)\(\w+\.Field0 \+ \d+\)", source);
+        Assert.DoesNotMatch(@"\(nint\)\w", source);
+    }
 }
