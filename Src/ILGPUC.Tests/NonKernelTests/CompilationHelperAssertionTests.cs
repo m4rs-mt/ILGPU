@@ -85,6 +85,11 @@ public sealed class CompilationHelperAssertionTests
         public static readonly int Value = Trip(nameof(OuterRecorderProbe));
     }
 
+    private static class ThrowingProbe
+    {
+        public static readonly int Value = Trip(nameof(ThrowingProbe));
+    }
+
     #endregion
 
     #region Kernels
@@ -106,6 +111,25 @@ public sealed class CompilationHelperAssertionTests
 
     private static void OuterRecorderKernel(Index1D index, ArrayView<int> output) =>
         output[index] = OuterRecorderProbe.Value;
+
+    /// <summary>
+    /// Trips an assertion, and then multiplies Int128 values, which kernels do not
+    /// support, so that the compilation throws.
+    /// </summary>
+    private static void ThrowingKernel(
+        Index1D index,
+        ArrayView<int> output,
+        ArrayView<Int128> data)
+    {
+        output[index] = ThrowingProbe.Value;
+        data[index] = data[index] * data[index];
+    }
+
+    /// <summary>
+    /// Multiplies Int128 values without tripping an assertion.
+    /// </summary>
+    private static void UnsupportedKernel(Index1D index, ArrayView<Int128> data) =>
+        data[index] = data[index] * data[index];
 
     #endregion
 
@@ -174,6 +198,35 @@ public sealed class CompilationHelperAssertionTests
                 GetKernel(nameof(NativeKernel)),
                 BackendType.Metal));
         AssertProbeReported(exception, nameof(NativeProbe));
+    }
+
+    /// <summary>
+    /// A stage that throws after it tripped an assertion fails the test with both,
+    /// so that a test expecting the exception cannot hide the assertion.
+    /// </summary>
+    [Fact]
+    public void ThrowingStage_ReportsAssertionsAndException()
+    {
+        using var helper = new CompilationHelper();
+        var exception = Assert.Throws<FailException>(
+            () => helper.GenerateBackendCode(
+                GetKernel(nameof(ThrowingKernel)),
+                BackendType.CPU));
+        AssertProbeReported(exception, nameof(ThrowingProbe));
+        Assert.Contains(nameof(KernelCompilationException), exception.Message);
+    }
+
+    /// <summary>
+    /// A stage that throws without tripping an assertion throws its exception.
+    /// </summary>
+    [Fact]
+    public void ThrowingStage_WithoutAssertions_Throws()
+    {
+        using var helper = new CompilationHelper();
+        Assert.Throws<KernelCompilationException>(
+            () => helper.GenerateBackendCode(
+                GetKernel(nameof(UnsupportedKernel)),
+                BackendType.CPU));
     }
 
     /// <summary>

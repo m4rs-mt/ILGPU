@@ -93,24 +93,44 @@ sealed class AssertionRecorder : IDisposable
 
     /// <summary>
     /// Runs <paramref name="compile"/> and fails the current test if it tripped a
-    /// compiler assertion, also when the compiler recovered from it.
+    /// compiler assertion, also when the compiler recovered from it or threw
+    /// afterwards. Without assertions, an exception of the compilation propagates.
     /// </summary>
     public static T Run<T>(Func<T> compile)
     {
         using var recorder = Start();
-        var result = compile();
+        T result;
+        try
+        {
+            result = compile();
+        }
+        catch (Exception exception)
+        {
+            recorder.AssertNoFailures(exception);
+            throw;
+        }
         recorder.AssertNoFailures();
         return result;
     }
 
     /// <summary>
     /// Runs <paramref name="compile"/> and fails the current test if it tripped a
-    /// compiler assertion, also when the compiler recovered from it.
+    /// compiler assertion, also when the compiler recovered from it or threw
+    /// afterwards. Without assertions, an exception of the compilation propagates.
     /// </summary>
     public static async Task<T> RunAsync<T>(Func<Task<T>> compile)
     {
         using var recorder = Start();
-        var result = await compile().ConfigureAwait(false);
+        T result;
+        try
+        {
+            result = await compile().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            recorder.AssertNoFailures(exception);
+            throw;
+        }
         recorder.AssertNoFailures();
         return result;
     }
@@ -118,14 +138,22 @@ sealed class AssertionRecorder : IDisposable
     /// <summary>
     /// Stops recording and fails the current test if an assertion failed.
     /// </summary>
-    public void AssertNoFailures()
+    /// <param name="exception">
+    /// The exception that the recorded code threw, if any, which the failure then
+    /// includes, so that a test expecting it fails on the assertions.
+    /// </param>
+    public void AssertNoFailures(Exception? exception = null)
     {
         Dispose();
         if (_failures.Count > 0)
         {
+            var thrown = exception is null
+                ? string.Empty
+                : Environment.NewLine +
+                    $"The compilation then threw {exception.GetType()}: {exception}";
             Assert.Fail(
                 "Compiler assertions failed:" + Environment.NewLine +
-                string.Join(Environment.NewLine, _failures));
+                string.Join(Environment.NewLine, _failures) + thrown);
         }
     }
 
