@@ -140,5 +140,10 @@ begin
 check "no change afterwards (ILGPUC)" "$ILGPUC"
 check "no change afterwards (ILGPU)" "$ILGPU"
 
-if [ "$FAILED" = 0 ]; then echo "All T4 input checks passed."; fi
+if [ "$FAILED" = 0 ]; then
+    echo "All T4 input checks passed."
+else
+    echo "T4 input checks failed: declare every data file a template reads as a"
+    echo "TextTemplateInput of that template (see Src/TextTemplateInputs.targets)."
+fi
 exit "$FAILED"
