@@ -90,75 +90,6 @@ sealed class InferAddressSpaces : Transformation
                 : analysisValue[access.Index].UnifiedAddressSpace);
 
     /// <summary>
-    /// Converts a rewritten value into the given target type, which differs
-    /// from the value's type in address spaces only (possibly nested in the
-    /// element types of pointers and views or in structure fields).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static Value Coerce(
-        PureValueBuilder builder,
-        Location location,
-        Value value,
-        TypeValue targetType)
-    {
-        if (value.Type.Equals(targetType))
-            return value;
-
-        // Null pointers (e.g. delegate handles of non-capturing lambdas merged
-        // with closures in local memory) are null in every address space
-        if (value is NullValue && targetType is PointerType)
-            return builder.CreateNull(location, targetType);
-
-        switch (value.Type)
-        {
-            case PointerType sourcePointer when targetType is PointerType target:
-                {
-                    var result = sourcePointer.ElementType.Equals(target.ElementType)
-                        ? value
-                        : builder.CreatePointerCast(
-                            location,
-                            value,
-                            target.ElementType);
-                    return builder.CreateAddressSpaceCast(
-                        location,
-                        result,
-                        target.AddressSpace);
-                }
-            case ViewType sourceView when targetType is ViewType target:
-                {
-                    var result = sourceView.ElementType.Equals(target.ElementType)
-                        ? value
-                        : builder.CreateViewCast(
-                            location,
-                            value,
-                            target.ElementType);
-                    return builder.CreateAddressSpaceCast(
-                        location,
-                        result,
-                        target.AddressSpace);
-                }
-            case StructureType sourceStructure
-                when targetType is StructureType target &&
-                sourceStructure.NumFields == target.NumFields:
-                {
-                    var instance = builder.CreateStructure(location, target);
-                    for (int i = 0; i < target.NumFields; ++i)
-                    {
-                        var field = builder.CreateGetField(
-                            location,
-                            value,
-                            new FieldSpan(i));
-                        instance.Add(Coerce(builder, location, field!, target[i]));
-                    }
-                    return instance.Seal();
-                }
-            default:
-                throw location.GetInvalidOperationException(
-                    $"Cannot convert {value} into {targetType}");
-        }
-    }
-
-    /// <summary>
     /// Returns true if the given value of the input module may change its type
     /// without breaking any of its users.
     /// </summary>
@@ -360,7 +291,10 @@ sealed class InferAddressSpaces : Transformation
                 }
                 builder.AddArgument(
                     source,
-                    Coerce(transform, phi.Location, argument, phiType));
+                    transform.CreateAddressSpaceCoercion(
+                        phi.Location,
+                        argument,
+                        phiType));
             }
             builder.Seal();
         }
@@ -378,11 +312,11 @@ sealed class InferAddressSpaces : Transformation
                 continue;
             }
             var blockTransform = transform.GetBasicBlockTransform(block);
-            blockTransform.CreateReturnTermination(Coerce(
-                blockTransform,
-                returnView.Location,
-                returnValue,
-                returnType));
+            blockTransform.CreateReturnTermination(
+                blockTransform.CreateAddressSpaceCoercion(
+                    returnView.Location,
+                    returnValue,
+                    returnType));
         }
     }
 
@@ -507,7 +441,8 @@ sealed class InferAddressSpaces : Transformation
         return transform.CreateStore(
             store.Location,
             target,
-            Coerce(transform, store.Location, value, targetType.ElementType))
+            transform.CreateAddressSpaceCoercion(
+                store.Location, value, targetType.ElementType))
             ?? store;
     }
 
@@ -538,8 +473,10 @@ sealed class InferAddressSpaces : Transformation
         return transform.CreatePredicate(
             predicate.Location,
             transform.Rewrite(predicate.Condition),
-            Coerce(transform, predicate.Location, trueValue, type),
-            Coerce(transform, predicate.Location, falseValue, type))
+            transform.CreateAddressSpaceCoercion(
+                predicate.Location, trueValue, type),
+            transform.CreateAddressSpaceCoercion(
+                predicate.Location, falseValue, type))
             ?? predicate;
     }
 
@@ -585,10 +522,10 @@ sealed class InferAddressSpaces : Transformation
         var type = transform.Rewrite(setField.Type).As<StructureType>();
         return transform.CreateSetField(
             setField.Location,
-            Coerce(transform, setField.Location, source, type),
+            transform.CreateAddressSpaceCoercion(
+                setField.Location, source, type),
             fieldSpan,
-            Coerce(
-                transform,
+            transform.CreateAddressSpaceCoercion(
                 setField.Location,
                 value,
                 type.Get(transform.ModuleBuilder, fieldSpan)));
@@ -752,7 +689,8 @@ sealed class InferAddressSpaces : Transformation
             if (newArg.Type.Equals(paramType))
                 continue;
 
-            arguments[i] = Coerce(transform, call.Location, newArg, paramType);
+            arguments[i] = transform.CreateAddressSpaceCoercion(
+                call.Location, newArg, paramType);
             anyChanges = true;
         }
 

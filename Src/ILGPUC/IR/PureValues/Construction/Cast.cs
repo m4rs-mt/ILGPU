@@ -265,6 +265,80 @@ partial class PureValueBuilder
     }
 
     /// <summary>
+    /// Converts the given value into the given target type, which differs from
+    /// the value's type in address spaces only (possibly nested in the element
+    /// types of pointers and views or in structure fields).
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="value">The value to convert.</param>
+    /// <param name="targetType">The target type.</param>
+    /// <returns>The converted value.</returns>
+    public Value CreateAddressSpaceCoercion(
+        Location location,
+        Value value,
+        TypeValue targetType)
+    {
+        if (value.Type.Equals(targetType))
+            return value;
+
+        // Null pointers (e.g. delegate handles of non-capturing lambdas merged
+        // with closures in local memory) are null in every address space
+        if (value is NullValue && targetType is PointerType)
+            return CreateNull(location, targetType);
+
+        switch (value.Type)
+        {
+            case PointerType sourcePointer when targetType is PointerType target:
+                {
+                    var result = sourcePointer.ElementType.Equals(target.ElementType)
+                        ? value
+                        : CreatePointerCast(
+                            location,
+                            value,
+                            target.ElementType);
+                    return CreateAddressSpaceCast(
+                        location,
+                        result,
+                        target.AddressSpace)!;
+                }
+            case ViewType sourceView when targetType is ViewType target:
+                {
+                    var result = sourceView.ElementType.Equals(target.ElementType)
+                        ? value
+                        : CreateViewCast(
+                            location,
+                            value,
+                            target.ElementType);
+                    return CreateAddressSpaceCast(
+                        location,
+                        result,
+                        target.AddressSpace)!;
+                }
+            case StructureType sourceStructure
+                when targetType is StructureType target &&
+                sourceStructure.NumFields == target.NumFields:
+                {
+                    var instance = CreateStructure(location, target);
+                    for (int i = 0; i < target.NumFields; ++i)
+                    {
+                        var field = CreateGetField(
+                            location,
+                            value,
+                            new FieldSpan(i));
+                        instance.Add(CreateAddressSpaceCoercion(
+                            location,
+                            field!,
+                            target[i]));
+                    }
+                    return instance.Seal();
+                }
+            default:
+                throw location.GetInvalidOperationException(
+                    $"Cannot convert {value} into {targetType}");
+        }
+    }
+
+    /// <summary>
     /// Creates a float as int reinterpret bit cast.
     /// </summary>
     /// <param name="location">The current location.</param>
