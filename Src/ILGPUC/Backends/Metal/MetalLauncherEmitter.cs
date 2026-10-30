@@ -25,9 +25,7 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             $"_runtimeKernel, {ctx.KernelNameLiteral}, " +
             $"{ctx.AcceleratorTypeExpression});");
         ctx.WriteLine("var metalStream = (MetalStream)stream;");
-        ctx.WriteLine(
-            "var launchConfig = stream.PrepareKernelLaunch(" +
-            "metalKernel, config);");
+        EmitPrepareKernelLaunch(ctx, "metalKernel");
         ctx.WriteLine(
             "launchConfig = metalKernel" +
             ".GetCombinedSharedMemoryConfig(launchConfig);");

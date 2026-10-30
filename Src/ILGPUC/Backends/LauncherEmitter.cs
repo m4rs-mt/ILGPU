@@ -319,6 +319,21 @@ abstract class LauncherEmitter
     }
 
     /// <summary>
+    /// Emits the statement that resolves the launch configuration of the given
+    /// loaded kernel. Implicitly grouped launches use a group size chosen for the
+    /// accelerator, which the runtime reduces to the maximum of the kernel.
+    /// </summary>
+    protected static void EmitPrepareKernelLaunch(
+        LauncherEmissionContext ctx,
+        string kernel)
+    {
+        var prepare = ctx.Launch.IsImplicit
+            ? "PrepareImplicitKernelLaunch"
+            : "PrepareKernelLaunch";
+        ctx.WriteLine($"var launchConfig = stream.{prepare}({kernel}, config);");
+    }
+
+    /// <summary>
     /// Emits a small block of C# that derives explicit 3-D grid and block
     /// dimensions (<c>_ilgpuc_gX/Y/Z</c> / <c>_ilgpuc_bX/Y/Z</c>). Grouped
     /// launches use the user's <c>KernelConfig</c> as is. Implicitly grouped

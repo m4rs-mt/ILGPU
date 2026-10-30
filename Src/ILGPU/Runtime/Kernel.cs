@@ -33,9 +33,12 @@ public abstract class Kernel(Accelerator accelerator, CompiledKernel compiledKer
         compiledKernel.SharedMemoryMode;
 
     /// <summary>
-    /// Returns the desired maximum number of threads per group (if any).
+    /// Returns the maximum number of threads per group this kernel can be launched
+    /// with on its accelerator, which is known once the kernel is loaded. It can be
+    /// less than the maximum of the accelerator, for example when the kernel uses
+    /// many registers or when its shared memory is sized for fewer threads.
     /// </summary>
-    public int? MaxNumThreadsPerGroup { get; }
+    public int? MaxNumThreadsPerGroup { get; protected internal set; }
 
     /// <summary>
     /// Gets or sets the automatic group size.
