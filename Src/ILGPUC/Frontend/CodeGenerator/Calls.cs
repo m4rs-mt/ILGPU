@@ -172,6 +172,34 @@ partial class CodeGenerator
     }
 
     /// <summary>
+    /// Rejects a call of an instance member of <see cref="Array"/> that has no
+    /// intrinsic generator, such as <c>Rank</c> or <c>Clone</c>. The receiver of a
+    /// call of an <see cref="Array"/> member is an array of any concrete type,
+    /// which only the members implemented as intrinsics (such as
+    /// <c>GetLength</c>) can use; the others would be compiled from the IL of the
+    /// runtime library.
+    /// </summary>
+    /// <param name="method">The called method.</param>
+    private void VerifyArrayMemberIntrinsic(MethodBase method)
+    {
+        if (method.IsStatic ||
+            method.DeclaringType != typeof(Array) ||
+            Intrinsics.HasIntrinsicGenerator(method))
+        {
+            return;
+        }
+        var message = string.Format(
+            ErrorMessages.KernelDiagnosticUnsupportedArrayMember,
+            FrontendDisplay.Format(method));
+        if (!Location.IsKnown)
+            throw Location.GetException(new NotSupportedException(message));
+        throw new KernelCompilationException(
+            KernelDiagnostic.UnsupportedConstructId,
+            message,
+            Location);
+    }
+
+    /// <summary>
     /// Implements a call return value.
     /// </summary>
     /// <param name="method">The method that was called.</param>
@@ -249,6 +277,7 @@ partial class CodeGenerator
         if (TryMakeReflectionCall(target) || TryMakeGetType(target, null))
             return;
         VerifyNoNumericOperation(target);
+        VerifyArrayMemberIntrinsic(target);
         var delegateArguments = PeekDelegateArguments(target);
         var values = Block.PopMethodArgs(Location, target, null);
         CreateCall(target, ref values, delegateArguments);
@@ -417,6 +446,7 @@ partial class CodeGenerator
             return;
         }
         VerifyDelegateMemberCall(target);
+        VerifyArrayMemberIntrinsic(target);
         target = ResolveVirtualCallTarget(target, constrainedType);
         MakeCall(target);
     }

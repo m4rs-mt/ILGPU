@@ -1474,6 +1474,42 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The length of the local memory per thread must be a compile-time constant. Expressions that involve kernel parameters or other runtime values are not supported: declare the length or the extent with constants..
+        /// </summary>
+        internal static string KernelDiagnosticLocalMemoryPerThreadLength {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticLocalMemoryPerThreadLength", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} does not support values of type &apos;{1}&apos;. Only primitive types and structures of primitive types can be broadcast, shuffled, reduced or scanned..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedCollectiveType {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedCollectiveType", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedNumericOperation {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedNumericOperation", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;. Of the members of System.Array, kernels only support Empty, GetValue, SetValue, Length, LongLength, GetLength, GetLongLength, GetLowerBound and GetUpperBound; use the length of the array or its element accessors instead..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedArrayMember {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedArrayMember", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; returns the address of one of its local variables, of a field of one, or of a parameter it receives by value, which no longer exists once the method returns. Return the value instead, or an address of memory that the caller provides, such as a parameter passed by reference or an element of a view..
         /// </summary>
         internal static string KernelDiagnosticReturnedLocalAddress {
@@ -1560,33 +1596,6 @@ namespace ILGPU.Resources {
         internal static string KernelDiagnosticArrayReusedInLoop {
             get {
                 return ResourceManager.GetString("KernelDiagnosticArrayReusedInLoop", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to The length of the local memory per thread must be a compile-time constant. Expressions that involve kernel parameters or other runtime values are not supported: declare the length or the extent with constants..
-        /// </summary>
-        internal static string KernelDiagnosticLocalMemoryPerThreadLength {
-            get {
-                return ResourceManager.GetString("KernelDiagnosticLocalMemoryPerThreadLength", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to {0} does not support values of type &apos;{1}&apos;. Only primitive types and structures of primitive types can be broadcast, shuffled, reduced or scanned..
-        /// </summary>
-        internal static string KernelDiagnosticUnsupportedCollectiveType {
-            get {
-                return ResourceManager.GetString("KernelDiagnosticUnsupportedCollectiveType", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
-        /// </summary>
-        internal static string KernelDiagnosticUnsupportedNumericOperation {
-            get {
-                return ResourceManager.GetString("KernelDiagnosticUnsupportedNumericOperation", resourceCulture);
             }
         }
 

@@ -263,6 +263,25 @@ public sealed class KernelDiagnosticTests
             data[index] = array[0, 0](data[index]);
         }
 
+        // A member of System.Array that has no kernel implementation
+        public static void ArrayRankKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            var array = new int[2, 2];
+            data[index] = array.Rank; // ArrayRank
+        }
+
+        // Another member of System.Array without kernel implementation
+        public static void ArrayCloneKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            var array = new int[2, 2];
+            var clone = (int[,])array.Clone(); // ArrayClone
+            data[index] = clone.GetLength(0);
+        }
+
         // k36_nestedlambda: a capturing lambda creating another lambda
         public static void NestedLambdaKernel(
             Index1D index,
@@ -2125,6 +2144,22 @@ public sealed class KernelDiagnosticTests
             "ILGPU1205",
             "uses a delegate stored in an array of 'Func<Int32, Int32>'.",
             "MultiDimDelegateArray");
+
+    [Fact]
+    public void ArrayRank_Reports1200() =>
+        AssertDiagnostic(
+            Compile(nameof(Kernels.ArrayRankKernel)),
+            "ILGPU1200",
+            "cannot call 'Array.get_Rank'",
+            "ArrayRank");
+
+    [Fact]
+    public void ArrayClone_Reports1200() =>
+        AssertDiagnostic(
+            Compile(nameof(Kernels.ArrayCloneKernel)),
+            "ILGPU1200",
+            "cannot call 'Array.Clone'",
+            "ArrayClone");
 
     [Fact]
     public void NestedLambda_Reports1205() =>
