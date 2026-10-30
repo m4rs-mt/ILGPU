@@ -67,6 +67,26 @@ sealed class AssertionRecorder : IDisposable
     public static AssertionRecorder Start() => new();
 
     /// <summary>
+    /// Returns true if a recorder is active in the current flow.
+    /// </summary>
+    public static bool IsRecording => s_current.Value is not null;
+
+    /// <summary>
+    /// Runs <paramref name="compile"/> like <see cref="Run{T}(Func{T})"/>, unless a
+    /// recorder is already active in the current flow, which then keeps the failures.
+    /// </summary>
+    public static T Record<T>(Func<T> compile) =>
+        IsRecording ? compile() : Run(compile);
+
+    /// <summary>
+    /// Runs <paramref name="compile"/> like <see cref="RunAsync{T}(Func{Task{T}})"/>,
+    /// unless a recorder is already active in the current flow, which then keeps the
+    /// failures.
+    /// </summary>
+    public static Task<T> RecordAsync<T>(Func<Task<T>> compile) =>
+        IsRecording ? compile() : RunAsync(compile);
+
+    /// <summary>
     /// The messages of the recorded assertion failures.
     /// </summary>
     public IReadOnlyList<string> Failures => _failures;
