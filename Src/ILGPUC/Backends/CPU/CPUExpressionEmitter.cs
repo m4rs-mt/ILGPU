@@ -816,7 +816,10 @@ sealed class CPUExpressionEmitter(
             var math = isFloat ? "MathF" : "Math";
             var one = isFloat ? "1.0f" : "1.0";
             var two = isFloat ? "2.0f" : "2.0";
-            var value = isHalf ? $"(float){operand}" : operand;
+            // The operand may be an inlined expression that binds less tightly
+            // than the operators and the cast, such as a conditional.
+            var atom = Parenthesize(operand);
+            var value = isHalf ? $"(float){atom}" : atom;
             var expr = unary.Kind switch
             {
                 UnaryArithmeticKind.Neg => $"-{value}",
@@ -938,7 +941,10 @@ sealed class CPUExpressionEmitter(
         string Lane(Value operand)
         {
             var name = ResolveOperand(operand);
-            var lane = analysis.IsScalar(operand) ? name : $"{name}[_bi]";
+            // Uniform operands may be inlined conditionals
+            var lane = analysis.IsScalar(operand)
+                ? Parenthesize(name)
+                : $"{name}[_bi]";
             return ternary.BasicValueType == BasicValueType.Float16
                 ? $"(float){lane}"
                 : lane;

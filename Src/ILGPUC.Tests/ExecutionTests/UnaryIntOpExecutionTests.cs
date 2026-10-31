@@ -70,6 +70,23 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task UnaryOfConditional_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/UnaryOfConditional.cs",
+            [
+                "Kernels.NegIntKernel", "Kernels.NotIntKernel",
+                "Kernels.NegLiteralsKernel", "Kernels.NotBoolKernel",
+                "Kernels.NegLongKernel", "Kernels.NotLongKernel",
+                "Kernels.NegSByteKernel", "Kernels.NotShortKernel",
+                "Kernels.NegFloatKernel", "Kernels.RcpFloatKernel",
+                "Kernels.NegHalfKernel", "Kernels.SqrtHalfKernel",
+                "Kernels.FmaFloatKernel", "Kernels.FmaHalfKernel",
+            ],
+            ["mismatches 0"]);
+    }
+
+    [SkippableFact]
     public async Task NegLong_ProducesCorrectOutput()
     {
         await VerifyProgramOutputAsync(

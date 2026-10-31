@@ -27,6 +27,15 @@ namespace ILGPUC.Tests.BackendTests;
 /// </summary>
 public sealed class CpuSourceTests
 {
+    /// <summary>
+    /// A conditional whose condition directly follows a prefix operator, a cast
+    /// or an arithmetic operator, which then applies to the condition alone.
+    /// </summary>
+    private static readonly Regex UnparenthesizedConditional =
+        new(@"(?:[-~!]|\(float\)|[*/+] )\w+ \? ");
+
+    private static readonly Regex ParenthesizedConditional = new(@"\(\w+ \? ");
+
     private static readonly Regex ConstantStore =
         new(@"\.ScatterFill\([^,]+, 0L?, activeMask\);");
 
@@ -298,5 +307,50 @@ public sealed class CpuSourceTests
 
         Assert.Matches(@"= \(nint\)\w+\[_si\]\.Field0;", source);
         Assert.Matches(@"Field0 = \(int\*\)[\w.]+\[_si\]", source);
+    }
+
+    /// <summary>
+    /// The kernels applying operators to uniform conditionals.
+    /// </summary>
+    public static TheoryData<string, OptimizationLevel> UnaryOfConditionalCases
+    {
+        get
+        {
+            // Without optimizations, the conditionals remain branches
+            var data = new TheoryData<string, OptimizationLevel>();
+            foreach (var opt in new[] { OptimizationLevel.O1, OptimizationLevel.O2 })
+            {
+                foreach (var kernel in typeof(UnaryPrecedenceKernels).GetMethods(
+                    BindingFlags.Public | BindingFlags.Static))
+                {
+                    data.Add(kernel.Name, opt);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Uniform conditionals with a single use are emitted inline: as the
+    /// operand of a unary operator, a cast to float or a multiply-add they are
+    /// parenthesized, as the operator would otherwise apply to the condition
+    /// alone, which C# rejects (CS0023) or, for a logical negation,
+    /// silently evaluates.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(UnaryOfConditionalCases))]
+    public void UnaryOfConditional_IsParenthesized(
+        string kernelName,
+        OptimizationLevel opt)
+    {
+        var kernel = typeof(UnaryPrecedenceKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+
+        Assert.DoesNotMatch(UnparenthesizedConditional, source);
+        Assert.Matches(ParenthesizedConditional, source);
     }
 }
