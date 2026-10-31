@@ -209,10 +209,6 @@ sealed class VerificationContext
         // The dominator analysis relies on consistent blocks
         if (_errors.Count == numErrors)
             VerifyDominance(method);
-
-        // TODO: 192 orphans from newly-inlined ComputeElementIndexChecked +
-        // 21 Half optimizer crashes. Orphans need systematic fix.
-        // VerifyNoOrphanedOperands(method);
     }
 
     /// <summary>
@@ -391,9 +387,10 @@ sealed class VerificationContext
     /// Verifies that every value is defined where it is used: an operand must be
     /// defined earlier in the block of its use or in a block that dominates it,
     /// and a phi argument must be defined at the end of its source block. Values
-    /// that pure values read are checked where the pure value is used. Values
-    /// that are in no value chain of a reachable block are not checked, as some
-    /// passes still leave collectives outside the value chains of their blocks.
+    /// that pure values read are checked where the pure value is used. A used
+    /// value of the method must be in the value chain of one of its blocks: a
+    /// value outside every chain has no place in the order of its block, so
+    /// where it runs, if at all, depends on how a backend places it.
     /// </summary>
     /// <param name="method">The method whose values to verify.</param>
     private void VerifyDominance(Method method)
@@ -493,9 +490,17 @@ sealed class VerificationContext
             return;
         }
 
-        if (operand is not BasicBlockValue value ||
-            !_definitions.TryGetValue(value, out var definition))
+        if (operand is not BasicBlockValue value)
+            return;
+        if (!_definitions.TryGetValue(value, out var definition))
         {
+            // Values of other methods are reported by the operand checks
+            if (value.BasicBlock.Method == block.Method)
+            {
+                AddError(
+                    $"{user.ToReferenceString()} uses {value.ToReferenceString()}, " +
+                    "which is in no value chain of a block of the method");
+            }
             return;
         }
 

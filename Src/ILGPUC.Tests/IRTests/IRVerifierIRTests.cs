@@ -24,8 +24,9 @@ namespace ILGPUC.Tests.IRTests;
 /// Tests that the IR verifier rejects values used where they are not defined,
 /// that is, in a block their definition does not dominate or, for a phi
 /// argument, at the end of a source block their definition does not dominate,
-/// and accepts the values of a loop that phi values carry around its back edge.
-/// The methods are built by hand, as no pass is known to produce such uses.
+/// rejects used values that are in no value chain of a block, and accepts the
+/// values of a loop that phi values carry around its back edge. The methods are
+/// built by hand, as no pass is known to produce such uses.
 /// </summary>
 public sealed class IRVerifierIRTests
 {
@@ -109,6 +110,24 @@ public sealed class IRVerifierIRTests
         $"{user.ToReferenceString()} uses {value.ToReferenceString()} of " +
         $"{definition.BasicBlock.ToReferenceString()} in " +
         $"{use.BasicBlock.ToReferenceString()}, where it is not defined";
+
+    /// <summary>
+    /// Returns the error the verifier reports for a use of
+    /// <paramref name="value"/>, which is in no value chain.
+    /// </summary>
+    private static string OutsideValueChainsError(Value user, Value value) =>
+        $"{user.ToReferenceString()} uses {value.ToReferenceString()}, which is " +
+        "in no value chain of a block of the method";
+
+    /// <summary>
+    /// Creates a load of the given pointer that the given block does not link
+    /// into its value chain.
+    /// </summary>
+    private static Value CreateUnlinkedLoad(BasicBlockBuilder block, Value pointer)
+    {
+        using var scope = block.PushLastValue(null);
+        return block.CreateLoad(Location.Unknown, pointer);
+    }
 
     /// <summary>
     /// A store in the join block of a conditional block stores a value
@@ -196,6 +215,87 @@ public sealed class IRVerifierIRTests
             $"[IRVerifier after {PassName}] 1 verification error(s):",
             message);
         Assert.Contains(NotDefinedError(phi, load, then, other), message);
+    }
+
+    /// <summary>
+    /// A store stores a load that is in no value chain of its block.
+    /// </summary>
+    [Fact]
+    public void OperandOutsideValueChains_IsRejected()
+    {
+        var setup = new MethodSetup();
+        var entry = setup.Entry;
+
+        var load = CreateUnlinkedLoad(entry, setup.Pointer);
+        var store = entry.CreateStore(Location.Unknown, setup.Pointer, load)!;
+        entry.CreateReturnTermination(entry.CreatePrimitiveValue(Location.Unknown, 0));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(OutsideValueChainsError(store, load), message);
+    }
+
+    /// <summary>
+    /// A block returns a value computed from a load that is in no value chain
+    /// of its block.
+    /// </summary>
+    [Fact]
+    public void ReturnValueOutsideValueChains_IsRejected()
+    {
+        var setup = new MethodSetup("Exit");
+        var exit = setup.Blocks[0];
+        var location = Location.Unknown;
+
+        setup.Entry.CreateUnconditionalTermination(exit.BasicBlock);
+        var load = CreateUnlinkedLoad(exit, setup.Pointer);
+        exit.CreateReturnTermination(exit.CreateArithmetic(
+            location,
+            load,
+            exit.CreatePrimitiveValue(location, 1),
+            BinaryArithmeticKind.Add));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(OutsideValueChainsError(exit.BasicBlock, load), message);
+    }
+
+    /// <summary>
+    /// A phi value of a join block takes a load that is in no value chain of
+    /// its source block as its argument.
+    /// </summary>
+    [Fact]
+    public void PhiArgumentOutsideValueChains_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = CreateUnlinkedLoad(then, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        var phiBuilder = join.CreatePhi(location, setup.IntType);
+        phiBuilder.AddArgument(then.BasicBlock, load);
+        phiBuilder.AddArgument(
+            setup.Entry.BasicBlock,
+            setup.Entry.CreatePrimitiveValue(location, 0));
+        var phi = phiBuilder.Seal();
+        join.CreateReturnTermination(phi);
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(OutsideValueChainsError(phi, load), message);
     }
 
     /// <summary>
