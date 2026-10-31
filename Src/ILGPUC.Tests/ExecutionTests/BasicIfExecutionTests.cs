@@ -75,4 +75,25 @@ public abstract class BasicIfExecutionTests : ExecutionTestBase
             ["Kernels.IfChainKernel"],
             ["30", "30", "30", "30"]);
     }
+
+    [SkippableFact]
+    public async Task ConditionalCondition_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicIf/ConditionalCondition.cs",
+            [
+                "Kernels.SelectConditionKernel",
+                "Kernels.NotSelectConditionKernel",
+                "Kernels.NotSelectBoolStoreKernel",
+                "Kernels.SharedSelectConditionKernel",
+                "Kernels.PerLaneSelectConditionKernel",
+            ],
+            [
+                "11 22 22 22 22 11",
+                "2 1 1 1 1 2",
+                "0 1 1 1 1 0",
+                "132 506 506 506 506 132",
+                "11 22 22 22 22 11",
+            ]);
+    }
 }

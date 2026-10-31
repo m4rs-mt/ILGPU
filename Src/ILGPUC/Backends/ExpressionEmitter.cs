@@ -1641,7 +1641,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var condition = Emit(predicate.Condition);
         var trueValue = Emit(predicate.TrueValue);
         var falseValue = Emit(predicate.FalseValue);
-        var condText = Parenthesize(condition, Prec.Ternary);
+        // A conditional as the condition must be parenthesized, since
+        // a ? b : c ? x : y reads as a ? b : (c ? x : y)
+        var condText = Parenthesize(condition, Prec.Ternary + 1);
         var trueText = Parenthesize(trueValue, Prec.Ternary);
         var falseText = Parenthesize(falseValue, Prec.Ternary, isRightChild: true);
         return new Emitted($"{condText} ? {trueText} : {falseText}", Prec.Ternary);
