@@ -156,7 +156,177 @@ public sealed class BasicBlockTransformIRTests
                 (ref double target, double compare, double val) =>
                     Atomic.CompareExchange(ref target, compare, val));
         }
+
+        public static void WarpExclusiveScanKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Warp.ExclusiveScan(data[index], 0, (x, y) => x + y);
+        }
+
+        public static void GroupReduceKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.Reduce(data[index], 0, (x, y) => x + y);
+        }
+
+        public static void GroupInclusiveScanKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.InclusiveScan(data[index], 0, (x, y) => x + y);
+        }
     }
+
+    #region Eager converters
+
+    /// <summary>
+    /// The identity of each field of the structure collectives built by
+    /// <see cref="EagerStructureCollectives"/>.
+    /// </summary>
+    private static readonly long[] FieldIdentities = [3, 5, -7];
+
+    /// <summary>
+    /// Turns every <see cref="WarpScan"/>, <see cref="GroupReduce"/> and
+    /// <see cref="GroupScan"/> with an identity into an <c>Add</c> collective of
+    /// the same kind over a structure <c>{ int, long, short }</c> of its value,
+    /// and returns the sum of the fields of the result. Its mapping is eager, so
+    /// only the pure sum takes the place of the collective.
+    /// </summary>
+    private sealed class EagerStructureCollectives(TransformationArgs args) :
+        Transformation(args)
+    {
+        protected override void OnMap(ModuleTransform transform)
+        {
+            base.OnMap(transform);
+
+            MapBasicBlockValue<WarpScan>(static (transform, value) =>
+                value.Identity is null
+                ? value
+                : GetSum(transform, value, transform.CreateWarpScan(
+                    value.Location,
+                    CreateStructure(transform, value),
+                    BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None,
+                    value.Kind,
+                    CreateIdentity(transform, value))));
+            MapBasicBlockValue<GroupReduce>(static (transform, value) =>
+                GetSum(transform, value, transform.CreateGroupReduce(
+                    value.Location,
+                    CreateStructure(transform, value),
+                    BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None,
+                    value.Kind,
+                    CreateIdentity(transform, value))));
+            MapBasicBlockValue<GroupScan>(static (transform, value) =>
+                GetSum(transform, value, transform.CreateGroupScan(
+                    value.Location,
+                    CreateStructure(transform, value),
+                    BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None,
+                    value.Kind,
+                    CreateIdentity(transform, value))));
+        }
+
+        private static Value CreateStructure(
+            BasicBlockTransform transform,
+            ThreadValue value)
+        {
+            var variable = transform.Rewrite(value.Variable);
+            var builder = transform.CreateDynamicStructure(value.Location, 3);
+            builder.Add(variable);
+            builder.Add(transform.CreateConvert(
+                value.Location,
+                variable,
+                BasicValueType.Int64));
+            builder.Add(transform.CreateConvert(
+                value.Location,
+                variable,
+                BasicValueType.Int16));
+            return builder.Seal();
+        }
+
+        private static Value CreateIdentity(
+            BasicBlockTransform transform,
+            ThreadValue value)
+        {
+            var builder = transform.CreateDynamicStructure(value.Location, 3);
+            builder.Add(transform.CreatePrimitiveValue(
+                value.Location,
+                (int)FieldIdentities[0]));
+            builder.Add(transform.CreatePrimitiveValue(
+                value.Location,
+                FieldIdentities[1]));
+            builder.Add(transform.CreatePrimitiveValue(
+                value.Location,
+                (short)FieldIdentities[2]));
+            return builder.Seal();
+        }
+
+        private static Value? GetSum(
+            BasicBlockTransform transform,
+            ThreadValue value,
+            Value? collective)
+        {
+            var location = value.Location;
+            var sum = transform.CreateGetField(location, collective, new FieldSpan(0));
+            for (int i = 1; i < FieldIdentities.Length; ++i)
+            {
+                var field = transform.CreateGetField(
+                    location,
+                    collective,
+                    new FieldSpan(i));
+                sum = transform.CreateArithmetic(
+                    location,
+                    sum,
+                    transform.CreateConvert(location, field, BasicValueType.Int32),
+                    BinaryArithmeticKind.Add);
+            }
+            return sum;
+        }
+    }
+
+    /// <summary>
+    /// Turns every <see cref="GroupReduce"/> of a value into a reduction of the
+    /// reduction of the value, and returns the second one plus one. Its mapping is
+    /// eager, so only the pure sum takes the place of the reduction, and it reads
+    /// the first reduction only through the second one.
+    /// </summary>
+    private sealed class EagerChainedReductions(TransformationArgs args) :
+        Transformation(args)
+    {
+        protected override void OnMap(ModuleTransform transform)
+        {
+            base.OnMap(transform);
+
+            MapBasicBlockValue<GroupReduce>(static (transform, value) =>
+            {
+                var location = value.Location;
+                var first = transform.CreateGroupReduce(
+                    location,
+                    transform.Rewrite(value.Variable),
+                    BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None,
+                    value.Kind,
+                    transform.Rewrite(value.Identity));
+                var second = transform.CreateGroupReduce(
+                    location,
+                    first,
+                    BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None,
+                    value.Kind,
+                    transform.Rewrite(value.Identity));
+                return transform.CreateArithmetic(
+                    location,
+                    second,
+                    transform.CreatePrimitiveValue(location, 1),
+                    BinaryArithmeticKind.Add);
+            });
+        }
+    }
+
+    #endregion
 
     #region Helpers
 
@@ -381,6 +551,18 @@ public sealed class BasicBlockTransformIRTests
     }
 
     /// <summary>
+    /// Returns the store of the given method that stores a value reading the
+    /// given value, directly or through pure values.
+    /// </summary>
+    private static (Store Store, BasicBlock Block, int Index) FindStoreOf(
+        Method method,
+        BasicBlockValue value) =>
+        Assert.Single(
+            FindValues<Store>(method),
+            entry => entry.Value.Value == value
+                || GetBlockOperands(entry.Value.Value).Contains(value));
+
+    /// <summary>
     /// Returns the values that the value the kernel stores at the end reads,
     /// directly or through pure values.
     /// </summary>
@@ -541,6 +723,48 @@ public sealed class BasicBlockTransformIRTests
         var cast = (IntAsFloatCast)store.Value;
         Assert.Same(exchange, cast.Source);
         Assert.Equal(BasicValueType.Float64, cast.BasicValueType);
+    }
+
+    #endregion
+
+    #region New values of the block
+
+    [Theory]
+    [InlineData(nameof(TransformKernels.WarpExclusiveScanKernel))]
+    [InlineData(nameof(TransformKernels.GroupReduceKernel))]
+    [InlineData(nameof(TransformKernels.GroupInclusiveScanKernel))]
+    public void EagerPureResult_PlacesNewValues(string kernelName)
+    {
+        var kernel = Apply(
+            kernelName,
+            static args => new EagerStructureCollectives(args));
+
+        // The structure collective takes the place of the old collective, before
+        // the store of the sum of its fields
+        var (collective, block, index) = Assert.Single(FindValues<ThreadValue>(kernel));
+        Assert.IsType<StructureType>(collective.Type);
+        var (store, storeBlock, storeIndex) = FindStoreOf(kernel, collective);
+        Assert.Same(block, storeBlock);
+        Assert.True(index < storeIndex, $"{collective} comes after {store}");
+    }
+
+    [Fact]
+    public void EagerPureResult_PlacesDependenciesFirst()
+    {
+        var kernel = Apply(
+            nameof(TransformKernels.GroupReduceKernel),
+            static args => new EagerChainedReductions(args));
+
+        // The sum reads the second reduction only, which reads the first one
+        var reductions = FindValues<GroupReduce>(kernel);
+        Assert.Equal(2, reductions.Count);
+        var (first, block, firstIndex) = reductions[0];
+        var (second, secondBlock, secondIndex) = reductions[1];
+        Assert.Same(first, second.Variable);
+        Assert.Same(block, secondBlock);
+        var (_, storeBlock, storeIndex) = FindStoreOf(kernel, second);
+        Assert.Same(block, storeBlock);
+        Assert.True(firstIndex < secondIndex && secondIndex < storeIndex);
     }
 
     #endregion
