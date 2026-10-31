@@ -630,6 +630,14 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var left = Emit(binary.Left);
         var right = Emit(binary.Right);
 
+        // Signed 8-bit and 16-bit constants are typed (see TypeSmallConstant)
+        if (IsBinaryIntrinsic(binary.Kind))
+        {
+            var type = binary.ArithmeticBasicValueType;
+            left = TypeSmallConstant(binary.Left, left, type);
+            right = TypeSmallConstant(binary.Right, right, type);
+        }
+
         // Half divisions by constants are correctly rounded unless a fast math
         // mode is requested; the rounding of divisions is independent of the
         // fusion of multiplications and additions
@@ -665,6 +673,30 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             binary.ArithmeticBasicValueType,
             binary.IsUnsigned);
     }
+
+    /// <summary>
+    /// Casts a signed 8-bit or 16-bit constant operand of an intrinsic call to
+    /// its type.
+    /// </summary>
+    /// <remarks>
+    /// Integer literals have type int, and the min/max functions of Metal and
+    /// OpenCL C are overloaded for char and short as well as for int: a call
+    /// with a char or short variable and an int literal matches both, so the
+    /// call is ambiguous and the kernel does not compile. All other operands of
+    /// these types are variables or casts that already have their type, and
+    /// unsigned operands are cast to their unsigned types by the intrinsic
+    /// emitters.
+    /// </remarks>
+    private Emitted TypeSmallConstant(
+        Value value,
+        Emitted operand,
+        ArithmeticBasicValueType type) =>
+        value is PrimitiveValue &&
+        type is ArithmeticBasicValueType.Int8 or ArithmeticBasicValueType.Int16
+            ? new Emitted(
+                $"({typeEmitter.GetTypeName(type)}){Parenthesize(operand, Prec.Unary)}",
+                Prec.Unary)
+            : operand;
 
     /// <summary>
     /// Emits a binary arithmetic operation on the given operands.
