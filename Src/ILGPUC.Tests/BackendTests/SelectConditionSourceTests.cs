@@ -53,6 +53,15 @@ public sealed class SelectConditionSourceTests
         new(@"\?[^;()?:]*:[^;()?:]*\?", RegexOptions.Compiled);
 
     /// <summary>
+    /// A parenthesized conditional in the false arm of another conditional:
+    /// c ? a : (d ? x : y).
+    /// </summary>
+    private static readonly Regex ParenthesizedFalseArm =
+        new(
+            @"\? [^;()?:]+ : \([^;()?:]+ \? [^;()?:]+ : [^;()?:]+\)",
+            RegexOptions.Compiled);
+
+    /// <summary>
     /// A parenthesized conditional followed by the question mark of its parent.
     /// </summary>
     private static readonly Regex ParenthesizedCondition =
@@ -105,9 +114,13 @@ public sealed class SelectConditionSourceTests
 
     /// <summary>
     /// A conditional in the false arm of another conditional stays correctly
-    /// associated: it is parenthesized there already.
+    /// associated: it is parenthesized there, as in c ? a : (d ? x : y). The
+    /// kernel has a bool parameter as the outer condition, which the optimizer
+    /// does not invert, so that the source has a conditional in a false arm.
+    /// The test fails if the emitter leaves that conditional unparenthesized.
     /// </summary>
     [Theory]
+    [InlineData(BackendType.CPU)]
     [InlineData(BackendType.Metal)]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.OpenCL)]
@@ -116,8 +129,9 @@ public sealed class SelectConditionSourceTests
     {
         var code = GenerateCode(
             backend,
-            nameof(SelectConditionKernels.SelectInFalseArmKernel));
+            nameof(SelectConditionKernels.SelectInFalseArmOfValuesKernel));
 
+        Assert.Matches(ParenthesizedFalseArm, code);
         Assert.DoesNotMatch(UnparenthesizedFalseArm, code);
     }
 

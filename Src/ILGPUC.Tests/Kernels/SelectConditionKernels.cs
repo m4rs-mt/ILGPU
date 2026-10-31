@@ -71,16 +71,22 @@ static class SelectConditionKernels
     }
 
     /// <summary>
-    /// A conditional in the false arm is already parenthesized, and a comparison
-    /// as the condition needs no parentheses.
+    /// A conditional in the false arm of another conditional. The condition of
+    /// the outer conditional is a bool parameter and its arms are parameters, so
+    /// that the optimizer neither rewrites the arms into arithmetic nor inverts
+    /// the condition to move the nested conditional into the true arm (it does
+    /// that for a comparison as the condition).
     /// </summary>
-    public static void SelectInFalseArmKernel(
+    public static void SelectInFalseArmOfValuesKernel(
         Index1D index,
         ArrayView1D<int, Stride1D.Dense> output,
-        int p,
-        int q)
+        bool flag,
+        int q,
+        int a,
+        int b,
+        int c)
     {
-        output[index] = p > 3 ? 1 : q > 0 ? 2 : 3;
+        output[index] = flag ? a : q > 0 ? b : c;
     }
 
     /// <summary>
