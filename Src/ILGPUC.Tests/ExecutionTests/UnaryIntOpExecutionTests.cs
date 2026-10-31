@@ -79,6 +79,20 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task NegNegated_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/NegNegated.cs",
+            ["Kernels.NegNegKernel"],
+            [
+                "5", "6", "7", "8",
+                "5", "5", "5", "-6", "-6", "-6",
+                "1.5", "-2.25",
+                "9", "9",
+            ]);
+    }
+
+    [SkippableFact]
     public async Task NotLong_ProducesCorrectOutput()
     {
         await VerifyProgramOutputAsync(

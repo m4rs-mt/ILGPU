@@ -947,6 +947,11 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         if (simpleOp is not null)
         {
             var inner = Parenthesize(operand, Prec.Unary);
+            // A minus sign in front of a negation or a negative literal would
+            // form the decrement operator `--`, which decrements a variable
+            // operand instead of negating it twice.
+            if (simpleOp == "-" && inner.StartsWith('-'))
+                inner = $"({inner})";
             return new Emitted($"{simpleOp}{inner}", Prec.Unary);
         }
 
