@@ -150,6 +150,62 @@ public sealed class IRVerifierIRTests
     }
 
     /// <summary>
+    /// A call that passes fewer arguments than its target has parameters, which
+    /// passes and backends would map to the parameters by position, is rejected.
+    /// </summary>
+    [Fact]
+    public void CallWithMissingArgument_IsRejected()
+    {
+        var setup = new MethodSetup();
+        var location = Location.Unknown;
+        var callee = setup.Module.GetOrCreateMethod(new MethodDeclaration(
+            MethodHandle.Create("Callee"),
+            setup.IntType,
+            MethodFlags.None));
+        callee.CreateParameter(setup.IntType, "first");
+        callee.CreateParameter(setup.IntType, "second");
+        callee.EntryBuilder.CreateReturnTermination(
+            callee.EntryBuilder.CreatePrimitiveValue(location, 0));
+
+        var builder = setup.Entry.CreateCall(location, callee.Method);
+        builder.Add(setup.Entry.CreatePrimitiveValue(location, 1));
+        var call = builder.Seal();
+        setup.Entry.CreateReturnTermination(call);
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.Contains(
+            $"Call {call.ToReferenceString()} in " +
+            $"{setup.Entry.BasicBlock.ToReferenceString()} passes 1 arguments to " +
+            $"{callee.Method.ToReferenceString()}, which has 2 parameters",
+            message);
+    }
+
+    /// <summary>
+    /// A call that passes as many arguments as its target has parameters is
+    /// accepted.
+    /// </summary>
+    [Fact]
+    public void CallWithAllArguments_IsAccepted()
+    {
+        var setup = new MethodSetup();
+        var location = Location.Unknown;
+        var callee = setup.Module.GetOrCreateMethod(new MethodDeclaration(
+            MethodHandle.Create("Callee"),
+            setup.IntType,
+            MethodFlags.None));
+        callee.CreateParameter(setup.IntType, "value");
+        callee.EntryBuilder.CreateReturnTermination(
+            callee.EntryBuilder.CreatePrimitiveValue(location, 0));
+
+        var builder = setup.Entry.CreateCall(location, callee.Method);
+        builder.Add(setup.Entry.CreatePrimitiveValue(location, 1));
+        setup.Entry.CreateReturnTermination(builder.Seal());
+
+        Assert.Null(setup.Verify());
+    }
+
+    /// <summary>
     /// A store in the join block of a conditional block stores a value
     /// computed from a load in the conditional block, which does not dominate
     /// the join block.
