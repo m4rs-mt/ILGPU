@@ -74,6 +74,26 @@ sealed class VerificationContext
     private readonly List<string> _errors = new();
 
     /// <summary>
+    /// The block and the position in its block of every value of the reachable
+    /// blocks of the method whose dominance is verified. Phi values have the
+    /// position -1, as they are defined at the entry of their block.
+    /// </summary>
+    private readonly Dictionary<BasicBlockValue, (BasicBlock Block, int Position)>
+        _definitions = new();
+
+    /// <summary>
+    /// The reachable blocks of the method whose dominance is verified.
+    /// </summary>
+    private readonly HashSet<BasicBlock> _reachable = new();
+
+    /// <summary>
+    /// The basic-block values that each visited pure value reads, directly or
+    /// through nested pure values.
+    /// </summary>
+    private readonly Dictionary<PureValue, HashSet<BasicBlockValue>> _pureReads =
+        new();
+
+    /// <summary>
     /// Initializes a new verification context for a single pass.
     /// </summary>
     /// <param name="generation">
@@ -179,11 +199,16 @@ sealed class VerificationContext
         }
 
         // Verify all blocks
+        int numErrors = _errors.Count;
         foreach (var block in method.Blocks)
         {
             VerifyGeneration(block, $"method {methodRef} block");
             VerifyBasicBlock(block, method);
         }
+
+        // The dominator analysis relies on consistent blocks
+        if (_errors.Count == numErrors)
+            VerifyDominance(method);
 
         // TODO: 192 orphans from newly-inlined ComputeElementIndexChecked +
         // 21 Half optimizer crashes. Orphans need systematic fix.
@@ -360,6 +385,153 @@ sealed class VerificationContext
                 $"{target.ToReferenceString()}, which has " +
                 $"{target.NumParameters} parameters");
         }
+    }
+
+    /// <summary>
+    /// Verifies that every value is defined where it is used: an operand must be
+    /// defined earlier in the block of its use or in a block that dominates it,
+    /// and a phi argument must be defined at the end of its source block. Values
+    /// that pure values read are checked where the pure value is used. Values
+    /// that are in no value chain of a reachable block are not checked, as some
+    /// passes still leave collectives outside the value chains of their blocks.
+    /// </summary>
+    /// <param name="method">The method whose values to verify.</param>
+    private void VerifyDominance(Method method)
+    {
+        var blocks = method.Blocks;
+        _reachable.Clear();
+        _definitions.Clear();
+        foreach (var block in blocks)
+        {
+            _reachable.Add(block);
+            foreach (var phi in block.PhiValues)
+                _definitions[phi] = (block, -1);
+            int position = 0;
+            for (var value = block.FirstValue; value is not null; value = value.Next)
+            {
+                if (!_definitions.TryAdd(value, (block, position++)))
+                    break;
+            }
+        }
+
+        // The dominator analysis requires every predecessor to be reachable,
+        // which sealing ensures, as it links only the blocks it reaches
+        foreach (var block in blocks)
+        {
+            foreach (var pred in block.Predecessors)
+            {
+                if (!_reachable.Contains(pred))
+                    return;
+            }
+        }
+
+        // All values of a method with a single block are in that block
+        var dominators = blocks.Count > 1 ? blocks.CreateDominators() : null;
+
+        foreach (var block in blocks)
+        {
+            foreach (var phi in block.PhiValues)
+            {
+                var sources = phi.Sources;
+                for (int i = 0; i < phi.NumArguments; i++)
+                {
+                    if (!_reachable.Contains(sources[i]))
+                        continue;
+                    VerifyDefinedAt(
+                        phi.Arguments[i],
+                        sources[i],
+                        int.MaxValue,
+                        phi,
+                        dominators);
+                }
+            }
+
+            int position = 0;
+            for (var value = block.FirstValue; value is not null; value = value.Next)
+            {
+                if (_definitions[value] != (block, position))
+                    break;
+                foreach (var operand in value.Values)
+                    VerifyDefinedAt(operand, block, position, value, dominators);
+                position++;
+            }
+
+            if (block.HasSeparateTerminationValue &&
+                block.TerminationValue is { } termValue)
+            {
+                VerifyDefinedAt(termValue, block, int.MaxValue, block, dominators);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <paramref name="operand"/>, or every basic-block value it
+    /// reads if it is a pure value, is defined before the given position.
+    /// </summary>
+    /// <param name="operand">The used value.</param>
+    /// <param name="block">The block of the use.</param>
+    /// <param name="position">
+    /// The position of the use in its block, or <see cref="int.MaxValue"/> for
+    /// the end of the block.
+    /// </param>
+    /// <param name="user">The value or block that uses the operand.</param>
+    /// <param name="dominators">
+    /// The dominators of the method, or <see langword="null"/> if the method has
+    /// a single block.
+    /// </param>
+    private void VerifyDefinedAt(
+        Value operand,
+        BasicBlock block,
+        int position,
+        Value user,
+        Dominators<Forwards>? dominators)
+    {
+        if (operand is PureValue pureValue)
+        {
+            foreach (var read in GetPureReads(pureValue))
+                VerifyDefinedAt(read, block, position, user, dominators);
+            return;
+        }
+
+        if (operand is not BasicBlockValue value ||
+            !_definitions.TryGetValue(value, out var definition))
+        {
+            return;
+        }
+
+        bool isDefined = definition.Block == block
+            ? definition.Position < position
+            : dominators!.Dominates(definition.Block, block);
+        if (!isDefined)
+        {
+            AddError(
+                $"{user.ToReferenceString()} uses {value.ToReferenceString()} " +
+                $"of {definition.Block.ToReferenceString()} in " +
+                $"{block.ToReferenceString()}, where it is not defined");
+        }
+    }
+
+    /// <summary>
+    /// Returns the basic-block values that <paramref name="pureValue"/> reads,
+    /// directly or through nested pure values.
+    /// </summary>
+    /// <param name="pureValue">The pure value.</param>
+    /// <returns>The read basic-block values.</returns>
+    private HashSet<BasicBlockValue> GetPureReads(PureValue pureValue)
+    {
+        if (_pureReads.TryGetValue(pureValue, out var reads))
+            return reads;
+
+        reads = new();
+        _pureReads[pureValue] = reads;
+        foreach (var operand in pureValue.Values)
+        {
+            if (operand is BasicBlockValue value)
+                reads.Add(value);
+            else if (operand is PureValue nested)
+                reads.UnionWith(GetPureReads(nested));
+        }
+        return reads;
     }
 
     /// <summary>

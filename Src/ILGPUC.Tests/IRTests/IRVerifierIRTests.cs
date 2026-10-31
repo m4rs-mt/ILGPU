@@ -1,0 +1,255 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: IRVerifierIRTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPUC.IR;
+using ILGPUC.IR.Analyses;
+using ILGPUC.IR.BasicBlockValues.Construction;
+using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.ModuleValues.Construction;
+using ILGPUC.IR.PureValues;
+using Xunit;
+using IRModule = ILGPUC.IR.ModuleValues.Module;
+
+namespace ILGPUC.Tests.IRTests;
+
+/// <summary>
+/// Tests that the IR verifier rejects values used where they are not defined,
+/// that is, in a block their definition does not dominate or, for a phi
+/// argument, at the end of a source block their definition does not dominate,
+/// and accepts the values of a loop that phi values carry around its back edge.
+/// The methods are built by hand, as no pass is known to produce such uses.
+/// </summary>
+public sealed class IRVerifierIRTests
+{
+    /// <summary>
+    /// The name of the pass reported by the verifier.
+    /// </summary>
+    private const string PassName = "Test";
+
+    /// <summary>
+    /// Builds a method <c>int Method(bool condition, int* pointer)</c> with an
+    /// entry block and further blocks of the given names.
+    /// </summary>
+    private sealed class MethodSetup
+    {
+        public MethodSetup(params string[] blockNames)
+        {
+            Module = new ModuleBuilder(
+                new CompilationProperties(),
+                new Generation(),
+                Location.Unknown,
+                new TypeInformationManager());
+            IntType = Module.GetPrimitiveType(BasicValueType.Int32);
+            Declaration = new MethodDeclaration(
+                MethodHandle.Create("Method"),
+                IntType,
+                MethodFlags.None);
+            Method = Module.GetOrCreateMethod(Declaration);
+            Condition = Method.CreateParameter(
+                Module.GetPrimitiveType(BasicValueType.Int1),
+                "condition");
+            Pointer = Method.CreateParameter(
+                Module.CreatePointerType(IntType, MemoryAddressSpace.Generic),
+                "pointer");
+            Blocks = new BasicBlockBuilder[blockNames.Length];
+            for (int i = 0; i < blockNames.Length; ++i)
+                Blocks[i] = Method.CreateBasicBlock(Location.Unknown, blockNames[i]);
+        }
+
+        public ModuleBuilder Module { get; }
+        public TypeValue IntType { get; }
+        public MethodDeclaration Declaration { get; }
+        public MethodBuilder Method { get; }
+        public Value Condition { get; }
+        public Value Pointer { get; }
+        public BasicBlockBuilder Entry => Method.EntryBuilder;
+        public BasicBlockBuilder[] Blocks { get; }
+
+        /// <summary>
+        /// Seals the module and returns the errors the verifier reports.
+        /// </summary>
+        public string? Verify()
+        {
+            var module = Module.Seal(Declaration.Handle);
+            return VerifyModule(module);
+        }
+    }
+
+    /// <summary>
+    /// Verifies the given module, independent of the build configuration, and
+    /// returns the message of the verification exception, if any.
+    /// </summary>
+    private static string? VerifyModule(IRModule module)
+    {
+        var context = new VerificationContext(module.Generation, PassName);
+        context.VerifyModule(module);
+        var exception = Record.Exception(context.ThrowIfErrors);
+        if (exception is null)
+            return null;
+        return Assert.IsType<IRVerificationException>(exception).Message;
+    }
+
+    /// <summary>
+    /// Returns the error the verifier reports for a use of
+    /// <paramref name="value"/> where it is not defined.
+    /// </summary>
+    private static string NotDefinedError(
+        Value user,
+        Value value,
+        BasicBlockBuilder definition,
+        BasicBlockBuilder use) =>
+        $"{user.ToReferenceString()} uses {value.ToReferenceString()} of " +
+        $"{definition.BasicBlock.ToReferenceString()} in " +
+        $"{use.BasicBlock.ToReferenceString()}, where it is not defined";
+
+    /// <summary>
+    /// A store in the join block of a conditional block stores a value
+    /// computed from a load in the conditional block, which does not dominate
+    /// the join block.
+    /// </summary>
+    [Fact]
+    public void OperandOutsideDominatingBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = then.CreateLoad(location, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        var sum = join.CreateArithmetic(
+            location,
+            load,
+            join.CreatePrimitiveValue(location, 1),
+            BinaryArithmeticKind.Add);
+        var store = join.CreateStore(location, setup.Pointer, sum)!;
+        join.CreateReturnTermination(join.CreatePrimitiveValue(location, 0));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(store, load, then, join), message);
+    }
+
+    /// <summary>
+    /// The join block of a conditional block returns a load of the
+    /// conditional block, which does not dominate the join block.
+    /// </summary>
+    [Fact]
+    public void ReturnValueOutsideDominatingBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = then.CreateLoad(Location.Unknown, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        join.CreateReturnTermination(load);
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.Contains(NotDefinedError(join.BasicBlock, load, then, join), message);
+    }
+
+    /// <summary>
+    /// A phi value of a join block takes a load of one branch as its argument
+    /// for the other branch, at the end of which the load is not defined.
+    /// </summary>
+    [Fact]
+    public void PhiArgumentOutsideDominatingBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Else", "Join");
+        var (then, other, join) = (setup.Blocks[0], setup.Blocks[1], setup.Blocks[2]);
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            other.BasicBlock);
+        var load = then.CreateLoad(Location.Unknown, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        other.CreateUnconditionalTermination(join.BasicBlock);
+        var phiBuilder = join.CreatePhi(Location.Unknown, setup.IntType);
+        phiBuilder.AddArgument(then.BasicBlock, load);
+        phiBuilder.AddArgument(other.BasicBlock, load);
+        var phi = phiBuilder.Seal();
+        join.CreateReturnTermination(phi);
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(phi, load, then, other), message);
+    }
+
+    /// <summary>
+    /// A loop whose header phi values take a load of the loop body around the
+    /// back edge and a value computed from another phi value, whose body uses
+    /// the phi values of the header, and whose exit returns a header phi value:
+    /// every value is defined where it is used.
+    /// </summary>
+    [Fact]
+    public void LoopCarriedPhiValues_AreAccepted()
+    {
+        var setup = new MethodSetup("Header", "Body", "Exit");
+        var (header, body, exit) = (setup.Blocks[0], setup.Blocks[1], setup.Blocks[2]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateUnconditionalTermination(header.BasicBlock);
+
+        var counterBuilder = header.CreatePhi(location, setup.IntType);
+        var valueBuilder = header.CreatePhi(location, setup.IntType);
+        var counter = counterBuilder.PhiValue;
+        var value = valueBuilder.PhiValue;
+        header.CreateConditionalTermination(
+            header.CreateCompare(
+                location,
+                counter,
+                header.CreatePrimitiveValue(location, 8),
+                CompareKind.LessThan),
+            body.BasicBlock,
+            exit.BasicBlock);
+
+        var load = body.CreateLoad(location, setup.Pointer);
+        body.CreateStore(
+            location,
+            setup.Pointer,
+            body.CreateArithmetic(location, load, value, BinaryArithmeticKind.Add));
+        var next = body.CreateArithmetic(
+            location,
+            counter,
+            body.CreatePrimitiveValue(location, 1),
+            BinaryArithmeticKind.Add)!;
+        body.CreateUnconditionalTermination(header.BasicBlock);
+
+        counterBuilder.AddArgument(
+            setup.Entry.BasicBlock,
+            setup.Entry.CreatePrimitiveValue(location, 0));
+        counterBuilder.AddArgument(body.BasicBlock, next);
+        counterBuilder.Seal();
+        valueBuilder.AddArgument(
+            setup.Entry.BasicBlock,
+            setup.Entry.CreatePrimitiveValue(location, 0));
+        valueBuilder.AddArgument(body.BasicBlock, load);
+        valueBuilder.Seal();
+        exit.CreateReturnTermination(value);
+
+        Assert.Null(setup.Verify());
+    }
+}
