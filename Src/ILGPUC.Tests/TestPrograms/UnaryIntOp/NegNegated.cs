@@ -13,9 +13,10 @@
 // disable: max_line_length
 // Test program: NegNegated
 // Negations of values that are themselves negations, also across casts, of
-// floats and of scalar parameters. The generated source must not glue the two
+// floats, longs, halves and of scalar parameters. The generated source must not glue the two
 // minus signs into a decrement.
-// Expected output: 5 6 7 8, then 5 5 5 -6 -6 -6, then 1.5 -2.25, then 9 9
+// Expected output: 5 6 7 8, then 5 5 5 -6 -6 -6, then 1.5 -2.25, then 9 9, then
+// 5000000000 -7, then 1.5 -2.25
 
 using System;
 using System.Globalization;
@@ -30,6 +31,12 @@ static class Kernels
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static float IdF(float value) => value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long IdL(long value) => value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static Half IdH(Half value) => value;
 
     public static void NegNegKernel(
         Index1D index,
@@ -59,6 +66,22 @@ static class Kernels
         ArrayView1D<float, Stride1D.Dense> data)
     {
         float value = -IdF(data[index]);
+        data[index] = -value;
+    }
+
+    public static void NegNegLongKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data)
+    {
+        long value = -IdL(data[index]);
+        data[index] = -value;
+    }
+
+    public static void NegNegHalfKernel(
+        Index1D index,
+        ArrayView1D<Half, Stride1D.Dense> data)
+    {
+        Half value = -IdH(data[index]);
         data[index] = -value;
     }
 
@@ -106,5 +129,17 @@ static class Program
         stream.Synchronize();
         foreach (var v in scalarOutput.GetAsArray1D())
             Console.WriteLine(v);
+
+        using var longs = stream.Allocate1D(new long[] { 5000000000L, -7L });
+        stream.Launch((Index1D)2, index => Kernels.NegNegLongKernel(index, longs.View));
+        stream.Synchronize();
+        foreach (var v in longs.GetAsArray1D())
+            Console.WriteLine(v);
+
+        using var halves = stream.Allocate1D(new Half[] { (Half)1.5f, (Half)(-2.25f) });
+        stream.Launch((Index1D)2, index => Kernels.NegNegHalfKernel(index, halves.View));
+        stream.Synchronize();
+        foreach (var v in halves.GetAsArray1D())
+            Console.WriteLine(((float)v).ToString(CultureInfo.InvariantCulture));
     }
 }

@@ -83,12 +83,18 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     {
         await VerifyProgramOutputAsync(
             "TestPrograms/UnaryIntOp/NegNegated.cs",
-            ["Kernels.NegNegKernel"],
+            [
+                "Kernels.NegNegKernel",
+                "Kernels.NegNegLongKernel",
+                "Kernels.NegNegHalfKernel",
+            ],
             [
                 "5", "6", "7", "8",
                 "5", "5", "5", "-6", "-6", "-6",
                 "1.5", "-2.25",
                 "9", "9",
+                "5000000000", "-7",
+                "1.5", "-2.25",
             ]);
     }
 
