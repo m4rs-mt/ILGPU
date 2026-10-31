@@ -36,6 +36,39 @@ public sealed class CpuSourceTests
 
     private static readonly Regex ParenthesizedConditional = new(@"\(\w+ \? ");
 
+    /// <summary>
+    /// The fragment that each kernel emits for its operator applied to a
+    /// conditional: the operator, its cast or its call, and the parenthesized
+    /// conditional.
+    /// </summary>
+    private static readonly System.Collections.Generic.Dictionary<string, string>
+        ExpectedConditionals = new()
+        {
+            [nameof(UnaryPrecedenceKernels.AbsSelectIntKernel)] =
+                @"Math\.Abs\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.BinarySelectKernel)] =
+                @"\(int\)\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.ConvertSelectKernel)] =
+                @"\(float\)\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.FusedMultiplyAddSelectHalfKernel)] =
+                @"\(float\)\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.FusedMultiplyAddSelectKernel)] =
+                @"MultiplyAdd\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectDoubleKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectFloatKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectHalfKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectIntKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectLongKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectSByteKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectBoolKernel)] = @"= !\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectIntKernel)] = @"= ~\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectShortKernel)] = @"= ~\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.RcpSelectFloatKernel)] =
+                @"1\.0f / \(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.SqrtSelectHalfKernel)] =
+                @"Sqrt\(\(float\)\(\w+ \? ",
+        };
+
     private static readonly Regex ConstantStore =
         new(@"\.ScatterFill\([^,]+, 0L?, activeMask\);");
 
@@ -352,5 +385,8 @@ public sealed class CpuSourceTests
 
         Assert.DoesNotMatch(UnparenthesizedConditional, source);
         Assert.Matches(ParenthesizedConditional, source);
+        // The operator of the kernel applies to the parenthesized conditional
+        if (ExpectedConditionals.TryGetValue(kernelName, out var expected))
+            Assert.Matches(expected, source);
     }
 }
