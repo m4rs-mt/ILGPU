@@ -1360,9 +1360,12 @@ sealed class CPUExpressionEmitter(
 
         if (analysis.IsScalar(predicate))
         {
-            // Scalar condition and operands — plain ternary
+            // Scalar condition and operands — plain ternary. An inlined
+            // conditional as the condition must be parenthesized, since
+            // a ? b : c ? x : y reads as a ? b : (c ? x : y)
             context.WriteLine(
-                $"{Declare(result)} = {condition} ? {trueVal} : {falseVal};");
+                $"{Declare(result)} = {Parenthesize(condition)} ? " +
+                $"{trueVal} : {falseVal};");
             return;
         }
 

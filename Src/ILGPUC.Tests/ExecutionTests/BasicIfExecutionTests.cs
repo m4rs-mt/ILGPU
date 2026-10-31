@@ -96,4 +96,55 @@ public abstract class BasicIfExecutionTests : ExecutionTestBase
                 "11 22 22 22 22 11",
             ]);
     }
+
+    /// <summary>
+    /// Conditionals whose condition and arms are compound expressions, with
+    /// uniform and per-lane conditions and arms, match .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task PredicateOperands_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicIf/PredicateOperands.cs",
+            [
+                "Kernels.UniformSelectConditionKernel",
+                "Kernels.UniformSharedSelectKernel",
+                "Kernels.PerLaneConditionUniformArmsKernel",
+                "Kernels.PerLaneSharedSelectKernel",
+                "Kernels.LogicConditionKernel",
+                "Kernels.BitwiseConditionKernel",
+                "Kernels.CompareOfComparesKernel",
+                "Kernels.CastArmsKernel",
+                "Kernels.NestedArmsKernel",
+                "Kernels.NotSelectConditionKernel",
+                "Kernels.PerLaneSelectConditionKernel",
+                "Kernels.UniformSelectArmsKernel",
+                "Kernels.FloatOperandsKernel",
+                "Kernels.LongSharedSelectKernel",
+                "Kernels.BoolSelectKernel",
+                "Kernels.ViewSelectKernel",
+            ],
+            [
+                "UniformSelectCondition ok",
+                "UniformSharedSelect ok",
+                "PerLaneConditionUniformArms ok",
+                "PerLaneSharedSelect ok",
+                "LogicCondition ok",
+                "BitwiseCondition ok",
+                "CompareOfCompares ok",
+                "CastArms ok",
+                "NestedArms ok",
+                "NotSelectCondition ok",
+                "PerLaneSelectCondition ok",
+                "UniformSelectArms ok",
+                "FloatOperands ok",
+                "LongSharedSelect ok",
+                "BoolSelect ok",
+                "ViewSelect ok",
+            ],
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }

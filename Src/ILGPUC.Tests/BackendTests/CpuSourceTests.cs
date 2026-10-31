@@ -389,4 +389,95 @@ public sealed class CpuSourceTests
         if (ExpectedConditionals.TryGetValue(kernelName, out var expected))
             Assert.Matches(expected, source);
     }
+
+    /// <summary>
+    /// A uniform operand of a per-lane select that is broadcast to all lanes.
+    /// </summary>
+    private static readonly Regex SelectOperand =
+        new(@"CPUVectorIntrinsics\.Broadcast<\w+>\(_sel_\d+_[ctf], (?<operand>[^;]*)\);");
+
+    /// <summary>
+    /// A per-lane select and its four arguments.
+    /// </summary>
+    private static readonly Regex Select =
+        new(@"CPUVectorIntrinsics\.Select<\w+>\((?<arguments>[^;]*)\);");
+
+    private static readonly Regex Name = new(@"^[\w.]+$");
+
+    private static readonly Regex Comments =
+        new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline);
+
+    /// <summary>
+    /// A conditional as the condition of another conditional without
+    /// parentheses, which reads as c ? a : (b ? x : y).
+    /// </summary>
+    private static readonly Regex UnparenthesizedCondition =
+        new(@"\?[^;()?:]*:[^;()?:]*\?");
+
+    /// <summary>
+    /// The kernels whose per-lane selects have a conditional as their uniform
+    /// condition or arm.
+    /// </summary>
+    public static TheoryData<string, OptimizationLevel> PredicateOperandCases
+    {
+        get
+        {
+            var data = new TheoryData<string, OptimizationLevel>();
+            foreach (var opt in new[]
+                { OptimizationLevel.O0, OptimizationLevel.O1, OptimizationLevel.O2 })
+            {
+                data.Add(
+                    nameof(PredicateOperandKernels.UniformSelectConditionKernel),
+                    opt);
+                data.Add(nameof(PredicateOperandKernels.NotSelectConditionKernel), opt);
+                data.Add(nameof(PredicateOperandKernels.BoolSelectKernel), opt);
+                data.Add(nameof(PredicateOperandKernels.ViewSelectKernel), opt);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Conditionals with a uniform condition and uniform arms are emitted by
+    /// the shared expression emitter. A per-lane select passes its uniform
+    /// operands, which may be inlined conditionals, as arguments of a call, and
+    /// selects between names, so no operand of a select is read as part of an
+    /// operator expression around it, and no conditional reads as the false
+    /// arm of the conditional it is the condition of.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PredicateOperandCases))]
+    public void PredicateOperands_AreCallArguments(
+        string kernelName,
+        OptimizationLevel opt)
+    {
+        var kernel = typeof(PredicateOperandKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        // As in the execution tests, without the bounds checks of the views
+        var props = new CompilationProperties(
+            EnableAssertions: false,
+            OptimizationLevel: opt);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, BackendType.CPU, props))
+            .SourceCode;
+
+        Assert.DoesNotMatch(
+            UnparenthesizedCondition,
+            Comments.Replace(source, string.Empty));
+        foreach (Match select in Select.Matches(source))
+        {
+            var arguments = select.Groups["arguments"].Value.Split(", ");
+            Assert.Equal(4, arguments.Length);
+            Assert.All(arguments, argument => Assert.Matches(Name, argument));
+        }
+
+        // Without optimizations, most conditionals remain branches
+        if (opt != OptimizationLevel.O0)
+        {
+            Assert.Matches(Select, source);
+            Assert.Contains(
+                SelectOperand.Matches(source),
+                operand => operand.Groups["operand"].Value.Contains(" ? "));
+        }
+    }
 }
