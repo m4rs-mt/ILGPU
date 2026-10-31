@@ -631,7 +631,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var right = Emit(binary.Right);
 
         // Signed 8-bit and 16-bit constants are typed (see TypeSmallConstant)
-        if (IsBinaryIntrinsic(binary.Kind))
+        if (binary.Kind is BinaryArithmeticKind.Min or BinaryArithmeticKind.Max)
         {
             var type = binary.ArithmeticBasicValueType;
             left = TypeSmallConstant(binary.Left, left, type);
@@ -692,7 +692,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         Emitted operand,
         ArithmeticBasicValueType type) =>
         value is PrimitiveValue &&
-        type is ArithmeticBasicValueType.Int8 or ArithmeticBasicValueType.Int16
+        type is (ArithmeticBasicValueType.Int8 or ArithmeticBasicValueType.Int16)
             ? new Emitted(
                 $"({typeEmitter.GetTypeName(type)}){Parenthesize(operand, Prec.Unary)}",
                 Prec.Unary)
