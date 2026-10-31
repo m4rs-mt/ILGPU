@@ -85,7 +85,8 @@ public sealed class SelectConditionSourceTests
     }
 
     /// <summary>
-    /// A comparison as the condition keeps its compact form.
+    /// A comparison as the condition keeps its compact form: it is not wrapped
+    /// in parentheses, since it binds tighter than the conditional operator.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal)]
@@ -96,10 +97,28 @@ public sealed class SelectConditionSourceTests
     {
         var code = GenerateCode(
             backend,
+            nameof(SelectConditionKernels.ComparisonConditionKernel));
+
+        Assert.Matches(@"\w+ > \w+ \? \w+ : \w+", code);
+        Assert.DoesNotMatch(@"\([^;()?:]*[<>=][^;()?:]*\) \?", code);
+    }
+
+    /// <summary>
+    /// A conditional in the false arm of another conditional stays correctly
+    /// associated: it is parenthesized there already.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.ROCm)]
+    public void ConditionalInFalseArm_IsParenthesized(BackendType backend)
+    {
+        var code = GenerateCode(
+            backend,
             nameof(SelectConditionKernels.SelectInFalseArmKernel));
 
         Assert.DoesNotMatch(UnparenthesizedFalseArm, code);
-        Assert.Matches(@"= \w+ \? \w+ & \w+ > 0 \? 2 : 3 : 1;", code);
     }
 
     /// <summary>

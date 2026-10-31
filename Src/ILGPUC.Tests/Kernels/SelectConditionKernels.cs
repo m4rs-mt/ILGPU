@@ -82,4 +82,15 @@ static class SelectConditionKernels
     {
         output[index] = p > 3 ? 1 : q > 0 ? 2 : 3;
     }
+
+    /// <summary>
+    /// A single conditional whose condition is a plain comparison.
+    /// </summary>
+    public static void ComparisonConditionKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output,
+        int p)
+    {
+        output[index] = p > 3 ? 11 : 22;
+    }
 }
