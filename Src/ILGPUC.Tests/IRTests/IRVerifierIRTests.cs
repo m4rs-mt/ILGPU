@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.Analyses;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.ModuleValues.Construction;
@@ -22,11 +23,14 @@ namespace ILGPUC.Tests.IRTests;
 
 /// <summary>
 /// Tests that the IR verifier rejects values used where they are not defined,
-/// that is, in a block their definition does not dominate or, for a phi
-/// argument, at the end of a source block their definition does not dominate,
-/// rejects used values that are in no value chain of a block, and accepts the
-/// values of a loop that phi values carry around its back edge. The methods are
-/// built by hand, as no pass is known to produce such uses.
+/// that is, in a block their definition does not dominate, before their
+/// definition in the same block, or, for a phi argument, at the end of a source
+/// block their definition does not dominate, rejects used values that are in no
+/// value chain of a block, follows nested pure values and separate termination
+/// values to the values they read, skips the dominance checks of methods with
+/// failed block checks or unreachable predecessors, and accepts the values of a
+/// loop that phi values carry around its back edge. The methods are built by
+/// hand, as no pass is known to produce such uses.
 /// </summary>
 public sealed class IRVerifierIRTests
 {
@@ -77,11 +81,7 @@ public sealed class IRVerifierIRTests
         /// <summary>
         /// Seals the module and returns the errors the verifier reports.
         /// </summary>
-        public string? Verify()
-        {
-            var module = Module.Seal(Declaration.Handle);
-            return VerifyModule(module);
-        }
+        public string? Verify() => VerifyModule(Module.Seal(Declaration.Handle));
     }
 
     /// <summary>
@@ -127,6 +127,26 @@ public sealed class IRVerifierIRTests
     {
         using var scope = block.PushLastValue(null);
         return block.CreateLoad(Location.Unknown, pointer);
+    }
+
+    /// <summary>
+    /// Creates a store of a load of the given block, and moves the load behind
+    /// the store in the value chain of the block, which makes the store use the
+    /// load before it is defined.
+    /// </summary>
+    private static (Value Store, Value Load) CreateStoreBeforeLoad(
+        BasicBlockBuilder block,
+        Value pointer)
+    {
+        var load = block.CreateLoad(Location.Unknown, pointer);
+        var store = block.CreateStore(Location.Unknown, pointer, load)!;
+        var (loadValue, storeValue) = (
+            Assert.IsAssignableFrom<BasicBlockValue>(load),
+            Assert.IsAssignableFrom<BasicBlockValue>(store));
+        storeValue.Previous = null;
+        loadValue.Previous = storeValue;
+        _ = block.PushLastValue(loadValue);
+        return (store, load);
     }
 
     /// <summary>
@@ -296,6 +316,226 @@ public sealed class IRVerifierIRTests
             $"[IRVerifier after {PassName}] 1 verification error(s):",
             message);
         Assert.Contains(OutsideValueChainsError(phi, load), message);
+    }
+
+    /// <summary>
+    /// A store of the only block of a method stores a load that follows the
+    /// store in the value chain of the block.
+    /// </summary>
+    [Fact]
+    public void OperandDefinedLaterInSingleBlock_IsRejected()
+    {
+        var setup = new MethodSetup();
+        var entry = setup.Entry;
+
+        var (store, load) = CreateStoreBeforeLoad(entry, setup.Pointer);
+        entry.CreateReturnTermination(entry.CreatePrimitiveValue(Location.Unknown, 0));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(store, load, entry, entry), message);
+    }
+
+    /// <summary>
+    /// A store of a block of a method with several blocks stores a load that
+    /// follows the store in the value chain of the block.
+    /// </summary>
+    [Fact]
+    public void OperandDefinedLaterInSameBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var (store, load) = CreateStoreBeforeLoad(then, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        join.CreateReturnTermination(join.CreatePrimitiveValue(Location.Unknown, 0));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(store, load, then, then), message);
+    }
+
+    /// <summary>
+    /// A store stores a value computed in several steps from a load of a block
+    /// that does not dominate the block of the store: the verifier follows
+    /// nested pure values to the values they read.
+    /// </summary>
+    [Fact]
+    public void NestedPureReadOutsideDominatingBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = then.CreateLoad(location, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        var inner = join.CreateArithmetic(
+            location,
+            load,
+            join.CreatePrimitiveValue(location, 1),
+            BinaryArithmeticKind.Add);
+        var outer = join.CreateArithmetic(
+            location,
+            inner,
+            join.CreatePrimitiveValue(location, 2),
+            BinaryArithmeticKind.Mul);
+        Assert.IsAssignableFrom<PureValue>(outer);
+        var store = join.CreateStore(location, setup.Pointer, outer)!;
+        join.CreateReturnTermination(join.CreatePrimitiveValue(location, 0));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(store, load, then, join), message);
+    }
+
+    /// <summary>
+    /// The join block of a conditional block branches on a comparison of a
+    /// load of the conditional block: the condition is a termination value
+    /// outside the value chain of the join block, whose reads the verifier
+    /// checks at the end of the block.
+    /// </summary>
+    [Fact]
+    public void ConditionOutsideDominatingBlock_IsRejected()
+    {
+        var setup = new MethodSetup("Then", "Join", "Left", "Right");
+        var (then, join, left, right) = (
+            setup.Blocks[0],
+            setup.Blocks[1],
+            setup.Blocks[2],
+            setup.Blocks[3]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = then.CreateLoad(location, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        join.CreateConditionalTermination(
+            join.CreateCompare(
+                location,
+                load,
+                join.CreatePrimitiveValue(location, 0),
+                CompareKind.Equal),
+            left.BasicBlock,
+            right.BasicBlock);
+        left.CreateReturnTermination(left.CreatePrimitiveValue(location, 0));
+        right.CreateReturnTermination(right.CreatePrimitiveValue(location, 1));
+
+        var message = setup.Verify();
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(NotDefinedError(join.BasicBlock, load, then, join), message);
+    }
+
+    /// <summary>
+    /// A block returns a value computed from the last load of the block: the
+    /// termination value reads the value at the end of the block, where every
+    /// value of the block is defined.
+    /// </summary>
+    [Fact]
+    public void ReturnValueReadingOwnBlock_IsAccepted()
+    {
+        var setup = new MethodSetup();
+        var entry = setup.Entry;
+        var location = Location.Unknown;
+
+        var load = entry.CreateLoad(location, setup.Pointer);
+        entry.CreateReturnTermination(entry.CreateArithmetic(
+            location,
+            load,
+            entry.CreatePrimitiveValue(location, 1),
+            BinaryArithmeticKind.Add));
+
+        Assert.Null(setup.Verify());
+    }
+
+    /// <summary>
+    /// A block check that fails, here a value that does not link back to its
+    /// predecessor, suppresses the dominance checks: only the block error is
+    /// reported, although a store uses a load of a block that does not dominate
+    /// it.
+    /// </summary>
+    [Fact]
+    public void FailedBlockChecks_SkipDominanceChecks()
+    {
+        var setup = new MethodSetup("Then", "Join");
+        var (then, join) = (setup.Blocks[0], setup.Blocks[1]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var first = then.CreateLoad(location, setup.Pointer);
+        var load = then.CreateLoad(location, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        join.CreateStore(location, setup.Pointer, load);
+        join.CreateReturnTermination(join.CreatePrimitiveValue(location, 0));
+
+        var module = setup.Module.Seal(setup.Declaration.Handle);
+        Assert.Contains("where it is not defined", VerifyModule(module));
+        Assert.IsAssignableFrom<BasicBlockValue>(load).Previous = null;
+
+        var message = VerifyModule(module);
+        Assert.NotNull(message);
+        Assert.StartsWith(
+            $"[IRVerifier after {PassName}] 1 verification error(s):",
+            message);
+        Assert.Contains(
+            $"Value {load.ToReferenceString()} in " +
+            $"{then.BasicBlock.ToReferenceString()} has Previous=null " +
+            $"(expected {first.ToReferenceString()})",
+            message);
+    }
+
+    /// <summary>
+    /// A block that no block reaches branches to the join block of a
+    /// conditional block, whose store stores a load of the conditional block:
+    /// the verifier skips the dominance checks of a method with such a block,
+    /// as the dominator analysis does not support it. The builder drops such
+    /// blocks when it seals the method, so the test links the block afterwards.
+    /// </summary>
+    [Fact]
+    public void UnreachablePredecessor_SkipsDominanceChecks()
+    {
+        var setup = new MethodSetup("Then", "Join", "Dead");
+        var (then, join, dead) = (setup.Blocks[0], setup.Blocks[1], setup.Blocks[2]);
+        var location = Location.Unknown;
+
+        setup.Entry.CreateConditionalTermination(
+            setup.Condition,
+            then.BasicBlock,
+            join.BasicBlock);
+        var load = then.CreateLoad(location, setup.Pointer);
+        then.CreateUnconditionalTermination(join.BasicBlock);
+        dead.CreateUnconditionalTermination(join.BasicBlock);
+        join.CreateStore(location, setup.Pointer, load);
+        join.CreateReturnTermination(join.CreatePrimitiveValue(location, 0));
+
+        var module = setup.Module.Seal(setup.Declaration.Handle);
+        dead.Seal();
+        Assert.Contains(dead.BasicBlock, join.BasicBlock.Predecessors.ToArray());
+        Assert.Null(VerifyModule(module));
     }
 
     /// <summary>
