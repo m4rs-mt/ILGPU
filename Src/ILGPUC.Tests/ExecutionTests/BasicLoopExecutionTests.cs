@@ -235,4 +235,20 @@ public abstract class BasicLoopExecutionTests : ExecutionTestBase
                 "4858", "13239", "21140", "29311"
             ]);
     }
+
+    [SkippableFact]
+    public async Task DoWhileLiveOutStore_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicLoop/DoWhileLiveOutStore.cs",
+            ["Kernels.SumKernel"],
+            [
+                "29,30,31,32,33,34,35,36",
+                "217,218,219,220,221,222,223,224",
+                "29,27,31,29,33,31,35,33",
+                "29,41,32,34,42,49,37,44",
+                "1,1,1,1,1,1,1,1",
+                "3,12,9,0,5,14,2,10,7,11,1,8,13,29,15,6",
+            ]);
+    }
 }
