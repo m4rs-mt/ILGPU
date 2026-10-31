@@ -12,10 +12,11 @@
 
 // disable: max_line_length
 // Test program: LoopHeaderReads
-// Loops whose condition runs a group reduction, stores to memory, or reads a value
-// that a call, a load or an atomic computed before the loop. Each loop condition
-// must run exactly once per test, and a value from before the loop must not be
-// computed again by the loop condition. Eight threads form one group.
+// Loops whose condition runs a group or warp reduction, stores to memory, or reads
+// a value that a call, a load or an atomic computed before the loop. Each loop
+// condition must run exactly once per test, and a value from before the loop must
+// not be computed again by the loop condition. Eight threads form one group, which
+// lies in one warp.
 // Expected output: one line per kernel, "Name: v0,...,v7".
 
 using System;
@@ -34,6 +35,19 @@ static class Kernels
         int v = data[index];
         int n = 0;
         while (Group.AllReduce(v, 0, (a, b) => a + b) > 0)
+        {
+            v >>= 1;
+            n++;
+        }
+        data[index] = n;
+    }
+
+    public static void WarpReduceCondition(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int v = data[index];
+        int n = 0;
+        while (Warp.AllReduce(v, (a, b) => a + b) > 0)
         {
             v >>= 1;
             n++;
@@ -107,6 +121,13 @@ static class Program
             stream.Launch((Index1D)8, index => Kernels.GroupReduceCondition(index, data.View));
             stream.Synchronize();
             Print("GroupReduceCondition", data.GetAsArray1D());
+        }
+
+        using (var data = stream.Allocate1D(new int[] { 1, 2, 3, 4, 5, 6, 7, 40 }))
+        {
+            stream.Launch((Index1D)8, index => Kernels.WarpReduceCondition(index, data.View));
+            stream.Synchronize();
+            Print("WarpReduceCondition", data.GetAsArray1D());
         }
 
         using (var data = stream.Allocate1D(ramp))

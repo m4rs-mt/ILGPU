@@ -67,6 +67,7 @@ public abstract class BasicLoopExecutionTests : ExecutionTestBase
             ["Kernels.GroupReduceCondition"],
             [
                 "GroupReduceCondition: 6,6,6,6,6,6,6,6",
+                "WarpReduceCondition: 6,6,6,6,6,6,6,6",
                 "HeaderCallAfterLoop: 600,11,202,218,409,1205,11,807",
                 "LoadBeforeLoop: 0,201,402,603,804,1005,1206,1407",
                 "AtomicBeforeLoop: 0,3,6,9,12,15,18,21",
