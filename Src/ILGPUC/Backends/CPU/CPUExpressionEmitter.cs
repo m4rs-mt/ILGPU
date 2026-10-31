@@ -1362,7 +1362,9 @@ sealed class CPUExpressionEmitter(
         {
             // Scalar condition and operands — plain ternary. An inlined
             // conditional as the condition must be parenthesized, since
-            // a ? b : c ? x : y reads as a ? b : (c ? x : y)
+            // a ? b : c ? x : y reads as a ? b : (c ? x : y). Uniform selects
+            // go through the shared expression emitter today, so this branch is
+            // defensive and no test covers it.
             context.WriteLine(
                 $"{Declare(result)} = {Parenthesize(condition)} ? " +
                 $"{trueVal} : {falseVal};");
