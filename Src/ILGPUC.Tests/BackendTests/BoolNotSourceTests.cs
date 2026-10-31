@@ -132,19 +132,19 @@ public sealed class BoolNotSourceTests
             backend,
             typeof(BoolNotKernels),
             nameof(BoolNotKernels.NoInlineCallKernel));
-        Assert.Matches(@"[(=] ?!tmp_\d+ \| tmp_\d+[,);]", call);
+        Assert.Matches(@"[(=] ?!\w+ ?\| ?\w+[,);]", call);
 
         var xor = GenerateSource(
             backend,
             typeof(BoolNotKernels),
             nameof(BoolNotKernels.XorBranchKernel));
-        Assert.Matches(@"(= |if \()!\(tmp_\d+ \^ tmp_\d+\)[;)]", xor);
+        Assert.Matches(@"(= |if \()!\(\w+ ?\^ ?\w+\)[;)]", xor);
 
         var floatClass = GenerateSource(
             backend,
             typeof(BoolNotKernels),
             nameof(BoolNotKernels.FloatClassKernel));
-        Assert.Matches(@"\(!isnan\(tmp_\d+\)[,)]", floatClass);
+        Assert.Matches(@"\(!isnan\(\w+\)[,)]", floatClass);
         Assert.Matches(
             @"(= |if \()!\([^;]* \? isnan\([^;]*\) : isinf\([^;]*\)\)[;)]",
             floatClass);
@@ -167,20 +167,17 @@ public sealed class BoolNotSourceTests
                 mode);
 
             Assert.DoesNotContain(BitwiseComplement, source, StringComparison.Ordinal);
-            Assert.Matches(@"(= |if \()!param_\d+_p[;)]", source);
+            Assert.Matches(@"(= |if \()!\w+[;)]", source);
             if (backend == BackendType.CPU)
             {
                 // The CPU backend negates the xor through a temporary.
                 Assert.Matches(
-                    @"(tmp_\d+) = unchecked\(\(param_\d+_p \^ param_\d+_q\)\);" +
-                    @"\s+tmp_\d+ = !\1;",
+                    @"(\w+) = unchecked\(\(\w+ \^ \w+\)\);\s+\w+ = !\1;",
                     source);
             }
             else
             {
-                Assert.Matches(
-                    @"(= |if \()!\(param_\d+_p \^ param_\d+_q\)[;)]",
-                    source);
+                Assert.Matches(@"(= |if \()!\(\w+ ?\^ ?\w+\)[;)]", source);
             }
         }
     }

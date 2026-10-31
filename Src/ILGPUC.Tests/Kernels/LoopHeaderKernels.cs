@@ -21,7 +21,9 @@ namespace ILGPUC.Tests.Kernels;
 /// </summary>
 /// <remarks>
 /// The execution tests use copies of the same kernels in
-/// <c>TestPrograms/BasicLoop/LoopHeader*.cs</c>.
+/// <c>TestPrograms/BasicLoop/LoopHeader*.cs</c>, under names without the
+/// <c>Kernel</c> suffix. Nothing checks that the copies match these kernels, so a
+/// change of a kernel has to be made in both places.
 /// </remarks>
 static class LoopHeaderKernels
 {
