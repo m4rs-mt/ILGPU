@@ -58,6 +58,79 @@ public abstract class BasicLoopExecutionTests : ExecutionTestBase
             ["120", "120", "120", "120"]);
     }
 
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.CompilationModes), MemberType = typeof(TestTypes))]
+    public async Task LoopHeaderReads_ProducesCorrectOutput(CompilationMode mode)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicLoop/LoopHeaderReads.cs",
+            ["Kernels.GroupReduceCondition"],
+            [
+                "GroupReduceCondition: 6,6,6,6,6,6,6,6",
+                "HeaderCallAfterLoop: 600,11,202,218,409,1205,11,807",
+                "LoadBeforeLoop: 0,201,402,603,804,1005,1206,1407",
+                "AtomicBeforeLoop: 0,3,6,9,12,15,18,21",
+                "AtomicBeforeLoop.Counters: 0,0,0,0,0,0,0,0",
+                "StoreCondition: 4,3,2,1,0,0,0,0",
+                "StoreCondition.Counters: 5,5,5,5,5,6,7,8",
+            ],
+            new CompilationProperties().WithMode(mode));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.CompilationModes), MemberType = typeof(TestTypes))]
+    public async Task LoopHeaderEffects_ProducesCorrectOutput(CompilationMode mode)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicLoop/LoopHeaderEffects.cs",
+            ["Kernels.AtomicCondition"],
+            [
+                "AtomicCondition: 5,4,3,2,1,0,0,0",
+                "AtomicCondition.Counters: 6,6,6,6,6,6,7,8",
+                "AtomicBreakAtTop: 5,4,3,2,1,0,0,0",
+                "AtomicBreakAtTop.Counters: 6,6,6,6,6,6,7,8",
+                "CallCondition: 5,4,3,2,1,0,0,0",
+                "CallCondition.Counters: 6,6,6,6,6,6,7,8",
+                "HeaderLoadAfterLoop: 300,501,502,0,500,201,200,503",
+                "HeaderBranchAfterLoop: 2,1,1,2,1,2,2,1",
+            ],
+            new CompilationProperties().WithMode(mode));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.CompilationModes), MemberType = typeof(TestTypes))]
+    public async Task LoopExitPolarity_ProducesCorrectOutput(CompilationMode mode)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicLoop/LoopExitPolarity.cs",
+            ["Kernels.PhiBreakAtTop"],
+            [
+                "PhiBreakAtTop: 3105,3104,2303,3103,3903,2302,2702,3102",
+                "PhiBreakNoCounter: 31,31,23,31,39,23,27,31",
+                "GotoLoop: 3105,3104,2303,3103,3903,2302,2702,3102",
+                "LoadBreakAtTop: 903,100,200,902,701,500,901,700",
+                "LoadEqualBreak: 0,1,2,3,4,5,6,7",
+                "CallBreakAtTop: 404,403,402,401,400,601,600,1306",
+                "BoolCallBreak: 103,900,501,1100,302,1300,701,1500",
+            ],
+            new CompilationProperties().WithMode(mode));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.CompilationModes), MemberType = typeof(TestTypes))]
+    public async Task LoopExitPolarityDivergent_ProducesCorrectOutput(
+        CompilationMode mode)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicLoop/LoopExitPolarityDivergent.cs",
+            ["Kernels.ForBreak"],
+            [
+                "ForBreak: 5,4,3,2,1,0,0,0",
+                "CompoundBreak: 6306,6305,501,6304,7904,500,1301,6303",
+            ],
+            new CompilationProperties().WithMode(mode));
+    }
+
     [SkippableFact]
     public async Task DivergentLoop_ProducesCorrectOutput()
     {
