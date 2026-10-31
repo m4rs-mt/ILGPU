@@ -518,26 +518,68 @@ sealed class VerificationContext
 
     /// <summary>
     /// Returns the basic-block values that <paramref name="pureValue"/> reads,
-    /// directly or through nested pure values.
+    /// directly or through nested pure values. Pure values that read nothing, such
+    /// as constants, share one empty set. The nested pure values are visited with
+    /// an explicit stack, as chains of pure values can be deep.
     /// </summary>
     /// <param name="pureValue">The pure value.</param>
     /// <returns>The read basic-block values.</returns>
     private HashSet<BasicBlockValue> GetPureReads(PureValue pureValue)
     {
-        if (_pureReads.TryGetValue(pureValue, out var reads))
-            return reads;
+        if (_pureReads.TryGetValue(pureValue, out var cached))
+            return cached;
 
-        reads = new();
-        _pureReads[pureValue] = reads;
-        foreach (var operand in pureValue.Values)
+        // Values whose operands are being visited, which breaks cycles
+        var visiting = new HashSet<PureValue>();
+        var stack = new Stack<(PureValue Value, bool Expanded)>();
+        stack.Push((pureValue, false));
+        while (stack.TryPop(out var entry))
         {
-            if (operand is BasicBlockValue value)
-                reads.Add(value);
-            else if (operand is PureValue nested)
-                reads.UnionWith(GetPureReads(nested));
+            var (value, expanded) = entry;
+            if (_pureReads.ContainsKey(value))
+                continue;
+            if (!expanded)
+            {
+                if (!visiting.Add(value))
+                    continue;
+                stack.Push((value, true));
+                foreach (var operand in value.Values)
+                {
+                    if (operand is PureValue nested &&
+                        !_pureReads.ContainsKey(nested) &&
+                        !visiting.Contains(nested))
+                    {
+                        stack.Push((nested, false));
+                    }
+                }
+                continue;
+            }
+
+            HashSet<BasicBlockValue>? reads = null;
+            foreach (var operand in value.Values)
+            {
+                if (operand is BasicBlockValue read)
+                {
+                    (reads ??= []).Add(read);
+                }
+                else if (operand is PureValue nested &&
+                    _pureReads.TryGetValue(nested, out var nestedReads) &&
+                    nestedReads.Count > 0)
+                {
+                    (reads ??= []).UnionWith(nestedReads);
+                }
+            }
+            _pureReads[value] = reads ?? NoPureReads;
+            visiting.Remove(value);
         }
-        return reads;
+        return _pureReads[pureValue];
     }
+
+    /// <summary>
+    /// The reads of pure values that read no basic-block values. It is never
+    /// modified.
+    /// </summary>
+    private static readonly HashSet<BasicBlockValue> NoPureReads = [];
 
     /// <summary>
     /// Verifies the termination value, termination condition, successor count
