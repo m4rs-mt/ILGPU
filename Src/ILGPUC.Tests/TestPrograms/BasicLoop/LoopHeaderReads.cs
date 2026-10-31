@@ -15,8 +15,10 @@
 // Loops whose condition runs a group or warp reduction, stores to memory, or reads
 // a value that a call, a load or an atomic computed before the loop. Each loop
 // condition must run exactly once per test, and a value from before the loop must
-// not be computed again by the loop condition. Eight threads form one group, which
-// lies in one warp.
+// not be computed again by the loop condition. The reduction kernels launch one
+// whole warp (at least eight threads), so that every lane of the warp takes part
+// in the collective on all backends; the lanes beyond the eighth hold zero and
+// do not change the sums.
 // Expected output: one line per kernel, "Name: v0,...,v7".
 
 using System;
@@ -116,18 +118,22 @@ static class Program
         var stream = accelerator.DefaultStream;
         int[] ramp = [0, 1, 2, 3, 4, 5, 6, 7];
 
-        using (var data = stream.Allocate1D(new int[] { 1, 2, 3, 4, 5, 6, 7, 40 }))
+        int lanes = Math.Max(accelerator.WarpSize, 8);
+        int[] reduceInput = new int[lanes];
+        new int[] { 1, 2, 3, 4, 5, 6, 7, 40 }.CopyTo(reduceInput, 0);
+
+        using (var data = stream.Allocate1D(reduceInput))
         {
-            stream.Launch((Index1D)8, index => Kernels.GroupReduceCondition(index, data.View));
+            stream.Launch((Index1D)lanes, index => Kernels.GroupReduceCondition(index, data.View));
             stream.Synchronize();
-            Print("GroupReduceCondition", data.GetAsArray1D());
+            Print("GroupReduceCondition", data.GetAsArray1D()[..8]);
         }
 
-        using (var data = stream.Allocate1D(new int[] { 1, 2, 3, 4, 5, 6, 7, 40 }))
+        using (var data = stream.Allocate1D(reduceInput))
         {
-            stream.Launch((Index1D)8, index => Kernels.WarpReduceCondition(index, data.View));
+            stream.Launch((Index1D)lanes, index => Kernels.WarpReduceCondition(index, data.View));
             stream.Synchronize();
-            Print("WarpReduceCondition", data.GetAsArray1D());
+            Print("WarpReduceCondition", data.GetAsArray1D()[..8]);
         }
 
         using (var data = stream.Allocate1D(ramp))

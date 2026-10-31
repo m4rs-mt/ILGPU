@@ -19,7 +19,8 @@
 //   4: Warp.Index * Warp.Dimension + Warp.LaneIndex != Group.Index
 //   8: Grid.Dimension * Group.Dimension < n
 //  16: Group.Index or Grid.Index outside [0, Group.Dimension) or [0, Grid.Dimension)
-//  32: Group.AllReduce(1) over the group != number of threads in the group
+//  32: Group.AllReduce(1) of a full group != Group.Dimension, or a recorded
+//      count != 0 for the partial last group (which does not run it)
 // Each line prints the size, the number of elements that were not written and
 // the OR of all error bits. Multi-dimensional launches check bits 2, 4 and 16
 // only, because the GPU backends report the group and grid indices of the X
@@ -41,9 +42,16 @@ static class Kernels
         ArrayView1D<int, Stride1D.Dense> values,
         int n)
     {
-        // The collective runs before the bounds check so that every thread of
-        // the group participates.
-        int count = Group.AllReduce(1, 0, (a, b) => a + b);
+        // CUDA and OpenCL kernels return early for the threads that fill the
+        // last group beyond the launch extent, and a group collective needs
+        // every thread of its warps to take part (the butterfly shuffles read
+        // the lanes of exited threads otherwise). Therefore only groups that
+        // lie completely inside the extent run the collective. The condition
+        // depends on group-uniform values only, so all threads of a group
+        // agree on it. The partial last group records 0.
+        int count = 0;
+        if ((Grid.Index + 1) * Group.Dimension <= n)
+            count = Group.AllReduce(1, 0, (a, b) => a + b);
 
         if (index.X < n)
         {
@@ -133,7 +141,8 @@ static class Program
                 bits |= 1;
             if ((long)gridDim * groupDim < n)
                 bits |= 8;
-            if (v[o + 8] != Math.Min(groupDim, n - gridIdx * groupDim))
+            bool fullGroup = (long)(gridIdx + 1) * groupDim <= n;
+            if (v[o + 8] != (fullGroup ? groupDim : 0))
                 bits |= 32;
         }
         Console.WriteLine($"{n} {unwritten} {bits}");
