@@ -249,9 +249,6 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task UIntAsIntWidening_ProducesCorrectOutput()
     {
-        Skip.If(
-            Backend != BackendType.CPU,
-            "The C-family backends widen inline conversions to uint with zeros yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/ConvertInt/UIntAsIntWidening.cs",
             ["Kernels.LaneKernel", "Kernels.UniformKernel"],
