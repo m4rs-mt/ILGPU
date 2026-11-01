@@ -114,9 +114,11 @@ public sealed class ConvertIntIRTests : CompilationTestBase
     [Theory]
     [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
     public void NarrowToSigned_AfterGlobalOpt(
-        OptimizationLevel opt, CompilationMode mode) =>
+        OptimizationLevel opt,
+        CompilationMode mode) =>
         VerifyAfterGlobalOpt(GetKernel(
-            typeof(ConvertIntKernels), nameof(ConvertIntKernels.NarrowToSignedKernel)),
+            typeof(ConvertIntKernels),
+            nameof(ConvertIntKernels.NarrowToSignedKernel)),
             opt, mode);
 
     // --- Widening of uint values reinterpreted as int ---
