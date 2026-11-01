@@ -231,6 +231,20 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Results of unsigned divisions, remainders, shifts, Min, Max and
+    /// conversions converted to the signed type of the same size are divided,
+    /// compared, shifted and widened as signed values.
+    /// </summary>
+    [SkippableFact]
+    public async Task UnsignedResultSignedUse_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/UnsignedResultSignedUse.cs",
+            ["Kernels.UnsignedResultSignedUseKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// A hash whose 64 rounds each read their intermediate value twice matches
     /// the hash computed on the host.
     /// </summary>
