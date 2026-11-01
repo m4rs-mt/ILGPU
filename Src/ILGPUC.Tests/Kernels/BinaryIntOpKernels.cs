@@ -91,6 +91,31 @@ static class BinaryIntOpKernels
         result[index] = a[index] ^ b[index];
     }
 
+    /// <summary>
+    /// Min, Max and Clamp of byte and ushort values, with variable and
+    /// constant operands, stored as int and as the small types.
+    /// </summary>
+    public static void SmallUnsignedMinMaxKernel(
+        Index1D index,
+        ArrayView1D<byte, Stride1D.Dense> bytes,
+        ArrayView1D<ushort, Stride1D.Dense> ushorts,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        byte a = bytes[index * 2];
+        byte b = bytes[index * 2 + 1];
+        ushort x = ushorts[index * 2];
+        ushort y = ushorts[index * 2 + 1];
+        int offset = index * 6;
+        result[offset + 0] = System.Math.Min(a, b);
+        result[offset + 1] = XMath.Max(b, a);
+        result[offset + 2] = System.Math.Clamp(b, (byte)10, (byte)200);
+        result[offset + 3] = XMath.Min(x, y);
+        result[offset + 4] = System.Math.Max(y, x);
+        result[offset + 5] = XMath.Clamp(y, (ushort)10, (ushort)40000);
+        bytes[index * 2] = System.Math.Max(a, b);
+        ushorts[index * 2] = XMath.Min(x, y);
+    }
+
     public static void UnsignedMinMaxKernel(
         Index1D index,
         ArrayView1D<uint, Stride1D.Dense> u32,

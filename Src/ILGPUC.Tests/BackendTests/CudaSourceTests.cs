@@ -112,4 +112,32 @@ public sealed class CudaSourceTests
         using var helper = new CompilationHelper(BackendType.Cuda);
         return helper.GenerateBackendCode(kernel, BackendType.Cuda).SourceCode;
     }
+
+    /// <summary>
+    /// Byte and ushort values are stored in signed variables, and CUDA has no
+    /// min/max overloads for them: <c>min(a, b)</c> promotes both to int with
+    /// their sign extended, so a byte 200 (stored as -56) compares as less than
+    /// 10. Both operands of min and max are cast to the unsigned type, whose
+    /// promotion to int is zero-extending.
+    /// </summary>
+    [Fact]
+    public void SmallUnsignedMinMax_CastsOperandsToUnsigned()
+    {
+        var kernel = typeof(BinaryIntOpKernels)
+            .GetMethod(nameof(BinaryIntOpKernels.SmallUnsignedMinMaxKernel))!;
+        using var helper = new CompilationHelper(BackendType.Cuda);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, BackendType.Cuda)).SourceCode;
+
+        Assert.Matches(
+            @"\bmin\(\(unsigned char\)\(tmp_\d+\), \(unsigned char\)\(tmp_\d+\)\)",
+            source);
+        Assert.Matches(
+            @"\bmax\(\(unsigned short\)\(tmp_\d+\), \(unsigned short\)\(tmp_\d+\)\)",
+            source);
+        Assert.Contains("(unsigned char)(-56)", source);
+        Assert.Contains("(unsigned short)(-25536)", source);
+        Assert.DoesNotMatch(@"\b(min|max)\((?!\(unsigned (char|short)\)\()", source);
+        Assert.DoesNotMatch(@", (-?\d+|tmp_\d+)\)", source);
+    }
 }

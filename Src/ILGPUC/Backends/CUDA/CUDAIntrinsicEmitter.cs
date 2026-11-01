@@ -164,6 +164,8 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
             ArithmeticBasicValueType.Int64 => $"llmin({arg1}, {arg2})",
             ArithmeticBasicValueType.UInt64 => $"ullmin({arg1}, {arg2})",
             ArithmeticBasicValueType.UInt32 => $"umin({arg1}, {arg2})",
+            ArithmeticBasicValueType.UInt8 or ArithmeticBasicValueType.UInt16 =>
+                EmitSmallUnsignedMinMax("min", arg1, arg2, type),
             _ => $"min({arg1}, {arg2})"
         };
 
@@ -176,8 +178,30 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
             ArithmeticBasicValueType.Int64 => $"llmax({arg1}, {arg2})",
             ArithmeticBasicValueType.UInt64 => $"ullmax({arg1}, {arg2})",
             ArithmeticBasicValueType.UInt32 => $"umax({arg1}, {arg2})",
+            ArithmeticBasicValueType.UInt8 or ArithmeticBasicValueType.UInt16 =>
+                EmitSmallUnsignedMinMax("max", arg1, arg2, type),
             _ => $"max({arg1}, {arg2})"
         };
+
+    /// <summary>
+    /// Emits min or max of byte or ushort values. These values are stored in
+    /// signed variables, and CUDA has no min/max overloads for the small types,
+    /// so <c>min(a, b)</c> promotes them to int with their sign extended and
+    /// compares signed: a byte 200 is stored as -56 and is less than 10. Both
+    /// operands are cast to the unsigned type, which promotes them to int with
+    /// zero extension and selects <c>min(int, int)</c>.
+    /// </summary>
+    private static string EmitSmallUnsignedMinMax(
+        string function,
+        string arg1,
+        string arg2,
+        ArithmeticBasicValueType type)
+    {
+        var typeName = type == ArithmeticBasicValueType.UInt8
+            ? "unsigned char"
+            : "unsigned short";
+        return $"{function}(({typeName})({arg1}), ({typeName})({arg2}))";
+    }
 
     /// <inheritdoc/>
     public override string EmitFloor(string arg, ArithmeticBasicValueType type) =>
