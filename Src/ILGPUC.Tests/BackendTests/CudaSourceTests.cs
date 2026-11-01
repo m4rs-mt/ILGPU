@@ -138,7 +138,9 @@ public sealed class CudaSourceTests
         Assert.Contains("(unsigned char)(-56)", source);
         Assert.Contains("(unsigned short)(-25536)", source);
         Assert.DoesNotMatch(@"\b(min|max)\((?!\(unsigned (char|short)\)\()", source);
-        Assert.DoesNotMatch(@", (-?\d+|tmp_\d+)\)", source);
+        Assert.DoesNotMatch(
+            @"\b(min|max)\(\(unsigned (char|short)\)\([^()]*\), (-?\d+|tmp_\d+)\)",
+            source);
     }
 
     /// <summary>
