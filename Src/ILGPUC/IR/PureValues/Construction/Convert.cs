@@ -150,10 +150,14 @@ partial class PureValueBuilder
             var sourceBasicType = convert.BasicValueType;
             var targetBasicType = targetPrimitiveType.BasicValueType;
 
-            // Zero-extending a signed integer extends it from 32 bits, as the
-            // evaluation stack holds integers of 8 and 16 bits as sign-extended
-            // 32-bit integers, such as in (ulong)(uint) of a short: neither a
-            // single sign nor zero extension of the inner value does this
+            // Zero-extending an 8 or 16-bit integer of a signed conversion extends
+            // its bits with zeros: the evaluation stack holds sbyte and short
+            // values sign-extended to 32 bits, so this reads a value of an unsigned
+            // type, such as a byte loaded after a signed truncation stored it or
+            // returned it. Neither the signedness of the inner conversion nor a
+            // single conversion of the inner value does this. Zero-extending a
+            // sign extension, such as in (ulong)(uint) of a short, extends the
+            // result of the inner conversion with zeros as well.
             if (isSourceUnsigned &&
                 targetBasicType.IsInt() &&
                 sourceBasicType.IsInt() &&
@@ -161,15 +165,13 @@ partial class PureValueBuilder
                 sourceBasicType < targetBasicType)
             {
                 if (sourceBasicType < BasicValueType.Int32 &&
-                    targetBasicType > BasicValueType.Int32 &&
                     !convert.IsResultUnsigned)
                 {
-                    var wideValue = CreateConvert(
-                        location,
+                    return Append(new ConvertValue(
+                        GetInitializer(location),
                         node,
-                        ModuleBuilder.GetPrimitiveType(BasicValueType.Int32),
-                        ConvertFlags.None);
-                    return CreateConvert(location, wideValue, targetType, flags);
+                        targetType,
+                        flags));
                 }
                 if (!convert.IsSourceUnsigned &&
                     convert.Value.BasicValueType < sourceBasicType)

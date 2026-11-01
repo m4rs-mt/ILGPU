@@ -259,6 +259,20 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Byte, ushort and char values of locals that helpers return or store to out
+    /// parameters extend with zeros when the callers widen, shift, divide and
+    /// compare them, both per lane and as uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedReturns_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallUnsignedReturns.cs",
+            ["Kernels.LaneKernel", "Kernels.UniformKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Chars in buffers and kernel parameters are unsigned 16-bit integers, so
     /// values from 0x8000 widen, shift, compare, divide and convert to float as
     /// unsigned values.
