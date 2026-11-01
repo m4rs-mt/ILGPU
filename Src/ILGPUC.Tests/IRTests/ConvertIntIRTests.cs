@@ -50,6 +50,11 @@ public sealed class ConvertIntIRTests : CompilationTestBase
         VerifyAfterFrontend(GetKernel(
             typeof(ConvertIntKernels), nameof(ConvertIntKernels.SignExtendKernel)));
 
+    [Fact]
+    public void NarrowToUnsigned_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(ConvertIntKernels), nameof(ConvertIntKernels.NarrowToUnsignedKernel)));
+
     // --- AfterGlobalOpt ---
 
     [Theory]
@@ -81,6 +86,13 @@ public sealed class ConvertIntIRTests : CompilationTestBase
     public void SignExtend_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
         VerifyAfterGlobalOpt(GetKernel(
             typeof(ConvertIntKernels), nameof(ConvertIntKernels.SignExtendKernel)), opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void NarrowToUnsigned_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(ConvertIntKernels), nameof(ConvertIntKernels.NarrowToUnsignedKernel)),
+            opt, mode);
 
     // --- AfterBackendTransforms ---
 
