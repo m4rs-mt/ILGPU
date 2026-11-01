@@ -240,6 +240,23 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Integers and floats converted to uint and reinterpreted as int extend with
+    /// their signs when they are widened to long, as conv.i8 says, while widening
+    /// the uint extends it with zeros, both per lane and as uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task UIntAsIntWidening_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend != BackendType.CPU,
+            "The C-family backends widen inline conversions to uint with zeros yet");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/UIntAsIntWidening.cs",
+            ["Kernels.LaneKernel", "Kernels.UniformKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Chars in buffers and kernel parameters are unsigned 16-bit integers, so
     /// values from 0x8000 widen, shift, compare, divide and convert to float as
     /// unsigned values.

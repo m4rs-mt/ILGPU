@@ -170,4 +170,21 @@ static class ConvertIntKernels
         int negative = (sbyte)(byte)wide < 0 ? 1 : 0;
         data[index] = quotient + widened + negative;
     }
+
+    /// <summary>
+    /// Widening of uint values: long -> uint and float -> uint reinterpreted as int
+    /// and sign-extended to long (conv.u4, conv.i8), and long -> uint zero-extended
+    /// to long (conv.u4, conv.u8).
+    /// </summary>
+    public static void UIntAsIntWideningKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data,
+        long value,
+        float scaled)
+    {
+        long signed = (int)(uint)value;
+        long unsigned = (uint)value;
+        long fromFloat = (int)(uint)scaled;
+        data[index] = signed * 3 + unsigned * 5 + fromFloat;
+    }
 }
