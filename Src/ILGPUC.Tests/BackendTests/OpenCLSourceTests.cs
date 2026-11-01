@@ -154,6 +154,28 @@ public sealed class OpenCLSourceTests
         Assert.Contains("((global int*)0)", source);
     }
 
+    /// <summary>
+    /// The integer abs functions of OpenCL C return the unsigned type of their
+    /// operand: integer Abs results are cast to their signed types, so that
+    /// they are divided, compared and widened as signed values.
+    /// </summary>
+    [Fact]
+    public void IntegerAbsResults_AreSigned()
+    {
+        var source = GenerateSource(
+            typeof(UnaryIntOpKernels),
+            nameof(UnaryIntOpKernels.AbsSignedResultKernel));
+
+        Assert.Matches(@"\(int\)abs\(\w+\) / \(\w+ - 20\)", source);
+        Assert.Matches(@"\(int\)abs\(\w+\) \+ \(\w+ - 20\)", source);
+        Assert.Matches(@"\(int\)abs\(\w+\) < \w+ - 20", source);
+        Assert.Matches(@"\(long\)abs\(\w+\) / \(\w+ - 20L\)", source);
+        Assert.Matches(@"\(long\)\(char\)abs\(\w+\)", source);
+        Assert.Matches(@"\(long\)\(short\)abs\(\w+\)", source);
+        Assert.Matches(@"\(long\)\(int\)abs\(\w+\)", source);
+        Assert.DoesNotMatch(@"(?<!\((char|short|int|long)\))\babs\(", source);
+    }
+
     private const string Fp16Pragma =
         "#pragma OPENCL EXTENSION cl_khr_fp16 : enable";
 

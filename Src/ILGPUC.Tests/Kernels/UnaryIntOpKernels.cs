@@ -46,4 +46,29 @@ static class UnaryIntOpKernels
     {
         result[index] = T.Abs(input[index]);
     }
+
+    /// <summary>
+    /// Integer Abs results in signed operations: a division by a negative
+    /// value, a negative sum widened to long, a comparison with a negative
+    /// value, and sbyte, short and int results widened to long.
+    /// </summary>
+    public static void AbsSignedResultKernel(
+        Index1D index,
+        ArrayView1D<sbyte, Stride1D.Dense> sbytes,
+        ArrayView1D<short, Stride1D.Dense> shorts,
+        ArrayView1D<int, Stride1D.Dense> ints,
+        ArrayView1D<long, Stride1D.Dense> longs,
+        ArrayView1D<long, Stride1D.Dense> result)
+    {
+        int offset = index * 7;
+        int i = ints[index];
+        long l = longs[index];
+        result[offset + 0] = System.Math.Abs(i) / (i - 20);
+        result[offset + 1] = System.Math.Abs(i) + (i - 20);
+        result[offset + 2] = System.Math.Abs(i) < i - 20 ? 1 : 0;
+        result[offset + 3] = System.Math.Abs(l) / (l - 20);
+        result[offset + 4] = XMath.Abs(sbytes[index]);
+        result[offset + 5] = XMath.Abs(shorts[index]);
+        result[offset + 6] = System.Math.Abs(i);
+    }
 }

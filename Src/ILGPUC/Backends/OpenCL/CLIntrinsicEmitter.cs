@@ -99,12 +99,22 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         $"(int)ctz({arg})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The integer abs functions of OpenCL C return the unsigned type of their
+    /// operand, so their results are cast back to the signed type: otherwise
+    /// they would be divided, compared and widened as unsigned values. Abs of
+    /// a minimum value wraps around to the minimum value.
+    /// </remarks>
     public override string EmitAbs(string arg, ArithmeticBasicValueType type) =>
         type switch
         {
             ArithmeticBasicValueType.Float16 or
             ArithmeticBasicValueType.Float32 or
             ArithmeticBasicValueType.Float64 => $"fabs({arg})",
+            ArithmeticBasicValueType.Int8 => $"(char)abs({arg})",
+            ArithmeticBasicValueType.Int16 => $"(short)abs({arg})",
+            ArithmeticBasicValueType.Int32 => $"(int)abs({arg})",
+            ArithmeticBasicValueType.Int64 => $"(long)abs({arg})",
             _ => $"abs({arg})"
         };
 
