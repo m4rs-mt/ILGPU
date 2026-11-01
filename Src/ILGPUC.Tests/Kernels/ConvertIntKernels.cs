@@ -83,8 +83,18 @@ static class ConvertIntKernels
     static readonly byte UnsignedByteField = 200;
 
     /// <summary>
+    /// A static ushort field of 32,768 or more.
+    /// </summary>
+    static readonly ushort UnsignedShortField = 40000;
+
+    /// <summary>
+    /// A negative static sbyte field.
+    /// </summary>
+    static readonly sbyte SignedByteField = -100;
+
+    /// <summary>
     /// Zero extension: sbyte -> byte and short -> ushort compared and divided as
-    /// int, and a static byte field.
+    /// int, and static byte, ushort and sbyte fields.
     /// </summary>
     public static void NarrowToUnsignedKernel(
         Index1D index,
@@ -93,7 +103,8 @@ static class ConvertIntKernels
         short wide)
     {
         int greater = unchecked((byte)value) > 100 ? 1 : 0;
-        data[index] = greater + (ushort)wide / 3 + UnsignedByteField;
+        data[index] = greater + (ushort)wide / 3 + UnsignedByteField +
+            UnsignedShortField + SignedByteField;
     }
 
     /// <summary>

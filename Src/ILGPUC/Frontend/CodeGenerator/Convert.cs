@@ -32,7 +32,8 @@ partial class CodeGenerator
         var convertFlags = ConvertFlags.None;
         if (instructionFlags.HasFlags(ILInstructionFlags.Unsigned))
             convertFlags |= ConvertFlags.SourceUnsigned;
-        if (targetType.IsUnsignedInt())
+        bool isTargetUnsigned = targetType.IsUnsignedInt();
+        if (isTargetUnsigned)
         {
             convertFlags |= ConvertFlags.SourceUnsigned;
             convertFlags |= ConvertFlags.TargetUnsigned;
@@ -47,7 +48,7 @@ partial class CodeGenerator
         // bits, as loads of them do: uses of 8 and 16-bit values on the stack
         // extend them with their signs, and conversions to the same size, such as
         // from sbyte to byte, keep the signed value
-        Block.Push(targetType.IsUnsignedInt()
+        Block.Push(isTargetUnsigned
             ? LoadOntoEvaluationStack(conversion, ConvertFlags.TargetUnsigned)
             : conversion);
     }
