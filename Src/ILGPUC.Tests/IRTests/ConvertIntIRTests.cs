@@ -89,7 +89,8 @@ public sealed class ConvertIntIRTests : CompilationTestBase
 
     [Theory]
     [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
-    public void NarrowToUnsigned_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+    public void NarrowToUnsigned_AfterGlobalOpt(
+        OptimizationLevel opt, CompilationMode mode) =>
         VerifyAfterGlobalOpt(GetKernel(
             typeof(ConvertIntKernels), nameof(ConvertIntKernels.NarrowToUnsignedKernel)),
             opt, mode);
