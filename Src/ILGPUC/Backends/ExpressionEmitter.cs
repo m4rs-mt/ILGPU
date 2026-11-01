@@ -175,6 +175,12 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// extend the quotient with zeros. Values assigned to variables or stored
     /// are converted to their types by the assignment, and conversions that
     /// truncate their operands or cast them to unsigned types need no cast.
+    /// Only two parents skip the cast, and both are listed here: a store
+    /// (<see cref="EmitStore"/>), whose target converts the value to its type
+    /// anyway, and a conversion for which <see cref="ConvertsOperandType"/>
+    /// returns true, which truncates or re-casts its operand and gives the same
+    /// result for the signed and the unsigned type. Every other parent receives
+    /// the cast.
     /// </remarks>
     private Emitted ConvertToStorageType(Value value, Emitted emitted)
     {
