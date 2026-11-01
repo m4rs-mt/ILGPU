@@ -213,12 +213,25 @@ partial class PureValueBuilder
 
                 // Folding into an inner conversion of the target type returns
                 // that conversion, which keeps its signedness: (sbyte)(byte)x
-                // would stay unsigned and (byte)(sbyte)x signed
+                // would stay unsigned and (byte)(sbyte)x signed. Truncating the
+                // extension back to the size of the inner conversion yields its
+                // bits, which converting its integer operand again yields with
+                // the requested signedness, such as for a byte value stored with
+                // stind.i1. The bits of float conversions depend on it.
                 if (canSimplify &&
                     innerBasicType == targetBasicType &&
                     convert.Value is ConvertValue innerConvert &&
                     innerConvert.IsResultUnsigned != isTargetUnsigned)
                 {
+                    if (innerConvert.Value.BasicValueType.IsInt())
+                    {
+                        return CreateConvert(
+                            location,
+                            innerConvert.Value,
+                            targetType,
+                            innerConvert.Flags & ConvertFlags.SourceUnsigned |
+                            flags & ~ConvertFlags.SourceUnsigned);
+                    }
                     canSimplify = false;
                 }
 
