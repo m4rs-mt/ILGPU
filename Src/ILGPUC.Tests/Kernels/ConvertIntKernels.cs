@@ -153,4 +153,21 @@ static class ConvertIntKernels
         long bytes = (byte*)element - (byte*)first;
         data[index] += (int)(forward * 1000 + backward * 100 + bytes);
     }
+
+    /// <summary>
+    /// Sign extension of values narrowed from zero-extended values: ushort ->
+    /// sbyte divided and converted through uint to long, and int -> byte -> sbyte
+    /// compared with zero.
+    /// </summary>
+    public static void NarrowToSignedKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data,
+        ushort value,
+        int wide)
+    {
+        long quotient = (sbyte)value / 3;
+        long widened = (long)(uint)(sbyte)value;
+        int negative = (sbyte)(byte)wide < 0 ? 1 : 0;
+        data[index] = quotient + widened + negative;
+    }
 }
