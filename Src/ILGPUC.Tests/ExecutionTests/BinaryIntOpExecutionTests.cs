@@ -170,10 +170,6 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task SmallUnsignedMinMaxSigned_ProducesCorrectOutput()
     {
-        Skip.If(
-            Backend is BackendType.Metal or BackendType.OpenCL,
-            "Metal and OpenCL min and max of byte and ushort values do not keep " +
-            "their storage types yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/BinaryIntOp/SmallUnsignedMinMaxSigned.cs",
             ["Kernels.SmallUnsignedMinMaxSignedKernel"],

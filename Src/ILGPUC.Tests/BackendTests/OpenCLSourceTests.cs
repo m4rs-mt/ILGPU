@@ -222,6 +222,33 @@ public sealed class OpenCLSourceTests
             $"clang failed on the source: {result.StdErr}");
     }
 
+    /// <summary>
+    /// min and max of uchar and ushort operands return uchar and ushort, while
+    /// the backend stores byte and ushort values in char and short variables.
+    /// The results are cast back to these types, so that a conversion to sbyte
+    /// or short extends their sign: (sbyte)Math.Max(10, 200) is -56, not 200.
+    /// </summary>
+    [Fact]
+    public void SmallUnsignedMinMax_IsCastToTheStorageType()
+    {
+        var source = GenerateSource(
+            typeof(BinaryIntOpKernels),
+            nameof(BinaryIntOpKernels.SmallUnsignedMinMaxSignedKernel));
+
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(char\)(min|max)\(\(uchar\)\(tmp_\d+\), " +
+                @"\(uchar\)\(tmp_\d+\)\)").Count);
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(short\)(min|max)\(\(ushort\)\(tmp_\d+\), " +
+                @"\(ushort\)\(tmp_\d+\)\)").Count);
+    }
+
     private static string GenerateSource(Type kernelClass, string kernelName)
     {
         var kernel = kernelClass.GetMethod(kernelName)!;

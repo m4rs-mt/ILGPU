@@ -147,7 +147,10 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
     /// <summary>
     /// Emits a binary integer builtin on unsigned operands. Unsigned values
     /// are stored in signed variables, so both operands are cast to the
-    /// unsigned type to select the unsigned overload.
+    /// unsigned type to select the unsigned overload. The uchar and ushort
+    /// results are cast back to the char and short storage types, so that a
+    /// conversion that extends the sign, such as <c>(sbyte)Math.Max(a, b)</c>,
+    /// sees -56 instead of 200.
     /// </summary>
     private static string EmitUnsignedCall(
         string function,
@@ -155,14 +158,14 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         string arg2,
         ArithmeticBasicValueType type)
     {
-        var typeName = type switch
+        var (typeName, storageCast) = type switch
         {
-            ArithmeticBasicValueType.UInt8 => "uchar",
-            ArithmeticBasicValueType.UInt16 => "ushort",
-            ArithmeticBasicValueType.UInt32 => "uint",
-            _ => "ulong",
+            ArithmeticBasicValueType.UInt8 => ("uchar", "(char)"),
+            ArithmeticBasicValueType.UInt16 => ("ushort", "(short)"),
+            ArithmeticBasicValueType.UInt32 => ("uint", string.Empty),
+            _ => ("ulong", string.Empty),
         };
-        return $"{function}(({typeName})({arg1}), ({typeName})({arg2}))";
+        return $"{storageCast}{function}(({typeName})({arg1}), ({typeName})({arg2}))";
     }
 
     /// <inheritdoc/>
