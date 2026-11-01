@@ -61,6 +61,15 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task AbsSignedResult_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/AbsSignedResult.cs",
+            ["Kernels.AbsSignedResultKernel"],
+            ["mismatches 0"]);
+    }
+
+    [SkippableFact]
     public async Task BitCount_ProducesCorrectOutput()
     {
         await VerifyProgramOutputAsync(
