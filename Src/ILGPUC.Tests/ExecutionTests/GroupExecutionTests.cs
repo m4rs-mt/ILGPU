@@ -135,6 +135,35 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             ["mismatches 0"]);
     }
 
+    /// <summary>
+    /// Warp and group votes, sums and scans of signed 16-bit and 8-bit compares
+    /// with constants, also of shuffled values, in groups of one warp. Apple's GPU
+    /// compiler gets native SIMD-group votes of such compares wrong.
+    /// </summary>
+    [SkippableFact]
+    public async Task NarrowCompareVotes_ProducesCorrectOutput()
+    {
+        RequireCapability(
+            Backend,
+            BackendCapability.PredicateBarriers | BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/NarrowCompareVotes.cs",
+            [
+                "Kernels.ShortOr", "Kernels.ShortAnd", "Kernels.ShortPopCount",
+                "Kernels.SByteOr", "Kernels.IntOr", "Kernels.ShuffledShortOr",
+                "Kernels.ShuffledHalfBitsOr", "Kernels.ShuffledHalfNegativeOr",
+                "Kernels.ShortExclusiveScan", "Kernels.ShortAllReduce",
+                "Kernels.ShortGroupOr", "Kernels.ShortGroupAnd",
+                "Kernels.ShortGroupExclusiveScan",
+            ],
+            [
+                "ShortOr 0", "ShortAnd 0", "ShortPopCount 0", "SByteOr 0", "IntOr 0",
+                "ShuffledShortOr 0", "ShuffledHalfBitsOr 0", "ShuffledHalfNegativeOr 0",
+                "ShortExclusiveScan 0", "ShortAllReduce 0", "ShortGroupOr 0",
+                "ShortGroupAnd 0", "ShortGroupExclusiveScan 0",
+            ]);
+    }
+
     [SkippableFact]
     public async Task GroupDimension_ProducesOutput()
     {

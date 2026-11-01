@@ -378,7 +378,11 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
     /// <inheritdoc/>
     /// <remarks>
     /// Group-level predicate barriers are lowered to group reductions before
-    /// code generation since Metal has no threadgroup-wide vote.
+    /// code generation since Metal has no threadgroup-wide vote. Warp-level
+    /// votes are SIMD-group reductions of 0 or 1 instead of simd_any, simd_all
+    /// and simd_ballot: Apple's GPU compiler evaluates those votes wrongly when
+    /// the predicate compares a signed 8-bit or 16-bit value with a constant
+    /// (it compares the zero-extended value unsigned).
     /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
@@ -391,8 +395,9 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"(int)simd_sum(({predicate}) ? 1u : 0u)",
-            PredicateBarrierPredicateKind.And => $"simd_all({predicate})",
-            _ => $"simd_any({predicate})",
+            PredicateBarrierPredicateKind.And =>
+                $"simd_min(({predicate}) ? 1u : 0u) != 0u",
+            _ => $"simd_max(({predicate}) ? 1u : 0u) != 0u",
         };
         return $"({EmitWarpBarrier()}, {vote})";
     }

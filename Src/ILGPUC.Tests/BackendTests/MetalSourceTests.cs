@@ -75,6 +75,69 @@ public sealed class MetalSourceTests
         Assert.Contains("not supported by Metal", Flatten(exception));
     }
 
+    internal static void WarpOrKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = Warp.BarrierOr(input[index] < 100) ? 1 : 0;
+
+    internal static void WarpAndKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = Warp.BarrierAnd(input[index] < 100) ? 1 : 0;
+
+    internal static void WarpPopCountKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = Warp.BarrierPopCount(input[index] < 100);
+
+    internal static void GroupOrKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = ILGPU.Group.BarrierOr(input[index] < 100) ? 1 : 0;
+
+    internal static void GroupAndKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = ILGPU.Group.BarrierAnd(input[index] < 100) ? 1 : 0;
+
+    internal static void GroupPopCountKernel(
+        Index1D index,
+        ArrayView1D<short, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output) =>
+        output[index] = ILGPU.Group.BarrierPopCount(input[index] < 100);
+
+    /// <summary>
+    /// Apple's GPU compiler evaluates simd_any, simd_all and simd_ballot wrongly
+    /// when the predicate compares a signed 8-bit or 16-bit value with a
+    /// constant, so warp votes are emitted as SIMD-group reductions of 0 or 1,
+    /// and group votes, which are lowered to group reductions, use no native
+    /// vote either.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(WarpOrKernel), @"simd_max\(\(.+\) \? 1u : 0u\) != 0u")]
+    [InlineData(nameof(WarpAndKernel), @"simd_min\(\(.+\) \? 1u : 0u\) != 0u")]
+    [InlineData(nameof(WarpPopCountKernel), @"\(int\)simd_sum\(\(.+\) \? 1u : 0u\)")]
+    [InlineData(nameof(GroupOrKernel), null)]
+    [InlineData(nameof(GroupAndKernel), null)]
+    [InlineData(nameof(GroupPopCountKernel), null)]
+    public void PredicateBarrier_EmitsReductions(string kernelName, string? vote)
+    {
+        var kernel = typeof(MetalSourceTests)
+            .GetMethod(kernelName, BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(kernel, BackendType.Metal)
+            .SourceCode;
+
+        if (vote is not null)
+            Assert.Matches(@"simdgroup_barrier\([^;]*\), " + vote + @"\)", source);
+        Assert.DoesNotMatch(@"\bsimd_(any|all|ballot|vote)\b", source);
+    }
+
     /// <summary>
     /// Metal cannot pass buffers of pointers: views of pointers are passed as
     /// byte pointers and converted in the kernel prologue.
