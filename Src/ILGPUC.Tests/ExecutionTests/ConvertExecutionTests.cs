@@ -217,6 +217,29 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Values narrowed to sbyte and short extend with their signs, also when they
+    /// were narrowed to byte or ushort before or are converted to an unsigned type
+    /// afterwards, and values narrowed from sbyte and short to byte and ushort
+    /// extend with zeros, when they are compared, widened, divided, shifted,
+    /// merged and used as indices, both per lane and as uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallSignedNarrowing_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallSignedNarrowing.cs",
+            [
+                "Kernels.LaneSByteKernel", "Kernels.UniformSByteKernel",
+                "Kernels.LaneShortKernel", "Kernels.UniformShortKernel",
+                "Kernels.LaneIntKernel", "Kernels.UniformIntKernel",
+                "Kernels.LaneLongKernel", "Kernels.UniformLongKernel",
+                "Kernels.LaneByteKernel", "Kernels.UniformByteKernel",
+                "Kernels.LaneUShortKernel", "Kernels.UniformUShortKernel",
+            ],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Chars in buffers and kernel parameters are unsigned 16-bit integers, so
     /// values from 0x8000 widen, shift, compare, divide and convert to float as
     /// unsigned values.

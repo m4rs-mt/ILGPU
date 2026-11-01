@@ -210,6 +210,31 @@ partial class PureValueBuilder
                 canSimplify = innerBasicType < sourceBasicType ||
                     innerBasicType > sourceBasicType &&
                     targetBasicType < sourceBasicType;
+
+                // Folding into an inner conversion of the target type returns
+                // that conversion, which keeps its signedness: (sbyte)(byte)x
+                // would stay unsigned and (byte)(sbyte)x signed
+                if (canSimplify &&
+                    innerBasicType == targetBasicType &&
+                    convert.Value is ConvertValue innerConvert &&
+                    innerConvert.IsResultUnsigned != isTargetUnsigned)
+                {
+                    canSimplify = false;
+                }
+
+                // A sign extension to a small unsigned type, such as (ushort) of
+                // an sbyte, extends further with zeros (see below), which no single
+                // conversion of the inner value does
+                if (canSimplify &&
+                    innerBasicType.IsInt() &&
+                    innerBasicType < sourceBasicType &&
+                    sourceBasicType < BasicValueType.Int32 &&
+                    targetBasicType > sourceBasicType &&
+                    convert.IsResultUnsigned &&
+                    !convert.IsSourceUnsigned)
+                {
+                    canSimplify = false;
+                }
             }
             else if (
                 sourceBasicType == BasicValueType.Float64 &&
@@ -222,10 +247,24 @@ partial class PureValueBuilder
                     innerBasicType <= BasicValueType.Int32;
             }
 
-            // If the existing conversion produces an unsigned result, mark that
-            // the source of the new conversion is unsigned.
+            // A simplified conversion reads the operand of the existing
+            // conversion, which extends it with the existing source signedness.
+            // Otherwise, it reads the result of the existing conversion. Integers
+            // of 32 and 64 bits are read as the instruction says, such as conv.i8
+            // of a uint reinterpreted as int. Smaller integers and floats are read
+            // with the signedness of their type, which is unsigned only if the
+            // existing conversion's target type is: a truncation that read its
+            // source as unsigned, such as (sbyte) of a ushort, yields a signed
+            // value.
+            var sourceFlags = canSimplify
+                ? convert.Flags & ConvertFlags.SourceUnsigned
+                : sourceBasicType.IsInt() && sourceBasicType >= BasicValueType.Int32
+                    ? flags & ConvertFlags.SourceUnsigned
+                    : convert.IsResultUnsigned
+                        ? ConvertFlags.SourceUnsigned
+                        : ConvertFlags.None;
             ConvertFlags newFlags =
-                convert.Flags.ToSourceUnsignedFlags() |
+                sourceFlags |
                 flags & ~ConvertFlags.SourceUnsigned;
             if (canSimplify)
             {
