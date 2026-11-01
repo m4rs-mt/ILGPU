@@ -61,6 +61,37 @@ static class BinaryIntOpKernels
         result[index] = a[index] / b[index];
     }
 
+    public static void UnsignedResultSignedUseKernel(
+        Index1D index,
+        ArrayView1D<uint, Stride1D.Dense> u32,
+        ArrayView1D<ulong, Stride1D.Dense> u64,
+        ArrayView1D<byte, Stride1D.Dense> u8,
+        ArrayView1D<ushort, Stride1D.Dense> u16,
+        ArrayView1D<int, Stride1D.Dense> i32,
+        ArrayView1D<long, Stride1D.Dense> i64,
+        ArrayView1D<long, Stride1D.Dense> result)
+    {
+        // Every row loads its operands, so that no two rows share a value
+        int offset = index * 15;
+        result[offset + 0] =
+            (int)System.Math.Min(u32[index], u32[index + 1]) / i32[index];
+        result[offset + 1] = (int)System.Math.Max(u32[index], u32[index + 1]);
+        result[offset + 2] = (int)(u32[index] / u32[index + 1]) / i32[index];
+        result[offset + 3] = (int)(u32[index] % u32[index + 1]) / i32[index];
+        result[offset + 4] = (int)(u32[index] >> 1) / i32[index];
+        result[offset + 5] = (int)(u32[index] / u32[index + 1]) < i32[index] ? 1 : 0;
+        result[offset + 6] = (int)(u32[index] / u32[index + 1]);
+        result[offset + 7] = (long)(float)(int)(u32[index] / u32[index + 1]);
+        result[offset + 8] = (int)(u32[index] / u32[index + 1]) >> 1;
+        result[offset + 9] = (sbyte)System.Math.Min(u8[index], u8[index + 1]);
+        result[offset + 10] = (short)System.Math.Max(u16[index], u16[index + 1]);
+        result[offset + 11] = (long)(u64[index] / u64[index + 1]) / i64[index];
+        result[offset + 12] =
+            (long)System.Math.Min(u64[index], u64[index + 1]) / i64[index];
+        result[offset + 13] = (int)(uint)i64[index] / i32[index];
+        result[offset + 14] = (int)(uint)(u32[index] * 0.5f) / i32[index];
+    }
+
     public static void AndKernel<T>(
         Index1D index,
         ArrayView1D<T, Stride1D.Dense> a,
