@@ -116,6 +116,27 @@ static class BinaryIntOpKernels
         ushorts[index * 2] = XMath.Min(x, y);
     }
 
+    /// <summary>
+    /// Min and Max of byte and ushort values converted to sbyte and short, which
+    /// extend the sign of the result: (sbyte)Math.Max(10, 200) is -56.
+    /// </summary>
+    public static void SmallUnsignedMinMaxSignedKernel(
+        Index1D index,
+        ArrayView1D<byte, Stride1D.Dense> bytes,
+        ArrayView1D<ushort, Stride1D.Dense> ushorts,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        byte a = bytes[index * 2];
+        byte b = bytes[index * 2 + 1];
+        ushort x = ushorts[index * 2];
+        ushort y = ushorts[index * 2 + 1];
+        int offset = index * 4;
+        result[offset + 0] = (sbyte)System.Math.Min(a, b);
+        result[offset + 1] = (sbyte)XMath.Max(a, b);
+        result[offset + 2] = (short)XMath.Min(x, y);
+        result[offset + 3] = (short)System.Math.Max(x, y);
+    }
+
     public static void UnsignedMinMaxKernel(
         Index1D index,
         ArrayView1D<uint, Stride1D.Dense> u32,

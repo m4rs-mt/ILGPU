@@ -164,6 +164,23 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Math and XMath Min and Max on byte and ushort converted to sbyte and short
+    /// extend the sign of their results.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedMinMaxSigned_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is BackendType.Metal or BackendType.OpenCL,
+            "Metal and OpenCL min and max of byte and ushort values do not keep " +
+            "their storage types yet");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SmallUnsignedMinMaxSigned.cs",
+            ["Kernels.SmallUnsignedMinMaxSignedKernel"],
+            ["mismatches 0", "10 -56 10 -25536"]);
+    }
+
+    /// <summary>
     /// Math.Min and Math.Max on uint and ulong compare unsigned.
     /// </summary>
     [SkippableFact]

@@ -140,4 +140,33 @@ public sealed class CudaSourceTests
         Assert.DoesNotMatch(@"\b(min|max)\((?!\(unsigned (char|short)\)\()", source);
         Assert.DoesNotMatch(@", (-?\d+|tmp_\d+)\)", source);
     }
+
+    /// <summary>
+    /// The min and max of byte and ushort values are int values from 0 to 255 or
+    /// 65535, while the backend stores these types in signed variables. The
+    /// results are cast back to these types, so that a conversion to sbyte or
+    /// short extends their sign: (sbyte)Math.Max(10, 200) is -56, not 200.
+    /// </summary>
+    [Fact]
+    public void SmallUnsignedMinMax_IsCastToTheStorageType()
+    {
+        var kernel = typeof(BinaryIntOpKernels)
+            .GetMethod(nameof(BinaryIntOpKernels.SmallUnsignedMinMaxSignedKernel))!;
+        using var helper = new CompilationHelper(BackendType.Cuda);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, BackendType.Cuda)).SourceCode;
+
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(signed char\)(min|max)\(\(unsigned char\)\(tmp_\d+\), " +
+                @"\(unsigned char\)\(tmp_\d+\)\)").Count);
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(short\)(min|max)\(\(unsigned short\)\(tmp_\d+\), " +
+                @"\(unsigned short\)\(tmp_\d+\)\)").Count);
+    }
 }

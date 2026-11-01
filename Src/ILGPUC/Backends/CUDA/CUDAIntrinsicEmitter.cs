@@ -189,7 +189,9 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
     /// so <c>min(a, b)</c> promotes them to int with their sign extended and
     /// compares signed: a byte 200 is stored as -56 and is less than 10. Both
     /// operands are cast to the unsigned type, which promotes them to int with
-    /// zero extension and selects <c>min(int, int)</c>.
+    /// zero extension and selects <c>min(int, int)</c>. Its int result is cast
+    /// back to the signed storage type, so that a conversion that extends the
+    /// sign, such as <c>(sbyte)Math.Max(a, b)</c>, sees -56 instead of 200.
     /// </summary>
     private static string EmitSmallUnsignedMinMax(
         string function,
@@ -197,10 +199,11 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         string arg2,
         ArithmeticBasicValueType type)
     {
-        var typeName = type == ArithmeticBasicValueType.UInt8
-            ? "unsigned char"
-            : "unsigned short";
-        return $"{function}(({typeName})({arg1}), ({typeName})({arg2}))";
+        var (typeName, storageTypeName) = type == ArithmeticBasicValueType.UInt8
+            ? ("unsigned char", "signed char")
+            : ("unsigned short", "short");
+        return $"({storageTypeName}){function}(({typeName})({arg1}), " +
+            $"({typeName})({arg2}))";
     }
 
     /// <inheritdoc/>
