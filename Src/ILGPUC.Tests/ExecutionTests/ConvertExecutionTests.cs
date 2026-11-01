@@ -258,6 +258,19 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// byte, ushort and char values read from parameters, views, local arrays,
+    /// fields, static fields and helper results extend with zeros.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedLoads_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallUnsignedLoads.cs",
+            ["Kernels.SmallUnsignedLoadsKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Native integers, which are pointers in the IR, compute with their integer
     /// values, also when they are parameters of helpers, and unsigned integers
     /// extend to them with zeros.
