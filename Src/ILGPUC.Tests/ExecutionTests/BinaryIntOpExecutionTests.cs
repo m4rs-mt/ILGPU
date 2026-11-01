@@ -151,6 +151,19 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Math and XMath Min, Max and Clamp on byte and ushort compare unsigned.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SmallUnsignedMinMax.cs",
+            ["Kernels.SmallUnsignedMinMaxKernel"],
+            ["mismatches 0",
+                "10 200 10 200 200 10 10 40000 10 40000 40000 10 10 40000"]);
+    }
+
+    /// <summary>
     /// Math.Min and Math.Max on uint and ulong compare unsigned.
     /// </summary>
     [SkippableFact]
