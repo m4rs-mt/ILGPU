@@ -236,6 +236,28 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Values narrowed to byte, ushort and char extend with zeros, and values
+    /// narrowed to sbyte and short extend with their signs, when they are used
+    /// in comparisons, arithmetic, conversions and indices, both per lane and as
+    /// uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallIntegerNarrowing_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallIntegerNarrowing.cs",
+            [
+                "Kernels.LaneSByteKernel", "Kernels.UniformSByteKernel",
+                "Kernels.LaneShortKernel", "Kernels.UniformShortKernel",
+                "Kernels.LaneIntKernel", "Kernels.UniformIntKernel",
+                "Kernels.LaneLongKernel", "Kernels.UniformLongKernel",
+                "Kernels.LaneByteKernel", "Kernels.UniformByteKernel",
+                "Kernels.LaneUShortKernel", "Kernels.UniformUShortKernel",
+            ],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Native integers, which are pointers in the IR, compute with their integer
     /// values, also when they are parameters of helpers, and unsigned integers
     /// extend to them with zeros.

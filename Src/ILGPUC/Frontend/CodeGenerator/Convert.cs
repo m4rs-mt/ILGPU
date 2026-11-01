@@ -38,10 +38,18 @@ partial class CodeGenerator
             convertFlags |= ConvertFlags.TargetUnsigned;
         }
         var targetTypeNode = ModuleBuilder.CreateType(targetType);
-        Block.Push(CreateConversion(
+        var conversion = CreateConversion(
             value,
             targetTypeNode,
-            convertFlags));
+            convertFlags);
+
+        // The evaluation stack holds byte and ushort values zero-extended to 32
+        // bits, as loads of them do: uses of 8 and 16-bit values on the stack
+        // extend them with their signs, and conversions to the same size, such as
+        // from sbyte to byte, keep the signed value
+        Block.Push(targetType.IsUnsignedInt()
+            ? LoadOntoEvaluationStack(conversion, ConvertFlags.TargetUnsigned)
+            : conversion);
     }
 
     /// <summary>
