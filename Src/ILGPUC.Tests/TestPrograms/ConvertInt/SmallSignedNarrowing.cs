@@ -11,11 +11,12 @@
 
 // Test program: SmallSignedNarrowing
 // Integers of all sizes and signs are narrowed to sbyte and short (conv.i1 and
-// conv.i2), also after narrowing them to byte and ushort, and the other way
-// round. The narrowed values are compared, widened through unsigned and float
-// types, divided, shifted, merged by conditionals and used as indices. Narrowing
-// to a signed type extends the value with its sign, also when the value was
-// zero-extended before and when an unsigned operation follows. Every operation
+// conv.i2), also after narrowing them to byte and ushort. The narrowed values are
+// compared, widened through unsigned and float types, divided, shifted, merged by
+// conditionals and used as indices. Values narrowed the other way round, from
+// sbyte and short to byte and ushort, are only widened. Narrowing to a signed
+// type extends the value with its sign, also when the value was zero-extended
+// before and when an unsigned operation follows. Every operation
 // runs on all pairs of edge values, on per-lane and on uniform values, and its
 // result is compared with the host's.
 // Expected output:

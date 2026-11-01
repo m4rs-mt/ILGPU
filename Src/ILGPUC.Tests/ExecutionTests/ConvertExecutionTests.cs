@@ -219,9 +219,11 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     /// <summary>
     /// Values narrowed to sbyte and short extend with their signs, also when they
     /// were narrowed to byte or ushort before or are converted to an unsigned type
-    /// afterwards, and values narrowed from sbyte and short to byte and ushort
-    /// extend with zeros, when they are compared, widened, divided, shifted,
-    /// merged and used as indices, both per lane and as uniform values.
+    /// afterwards, when they are compared, widened, divided, shifted, merged and
+    /// used as indices, both per lane and as uniform values. Values narrowed from
+    /// sbyte and short to byte and ushort are only checked when they are widened,
+    /// where they extend with zeros: comparing or dividing them relies on the zero
+    /// extension of conv.u1 and conv.u2 results, which this test does not cover.
     /// </summary>
     [SkippableFact]
     public async Task SmallSignedNarrowing_ProducesCorrectOutput()
