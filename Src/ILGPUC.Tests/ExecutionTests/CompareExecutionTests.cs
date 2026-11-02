@@ -162,6 +162,23 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             programOptimization: programOptimization);
     }
 
+    /// <summary>
+    /// Bools turned into ints compared with integers other than 0 and 1, which
+    /// optimized IL compares with the bools directly, in optimized and in debug IL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task CompareBoolInt_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolIntCompare.cs",
+            ["Kernels.BoolIntCompareKernel"],
+            ["mismatches 0"],
+            programOptimization: programOptimization);
+    }
+
     // --- CompareFloat: remaining float operators ---
 
     [SkippableFact]

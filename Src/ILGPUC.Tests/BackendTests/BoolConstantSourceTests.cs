@@ -21,9 +21,10 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Checks that constant bools turned into ints in optimized IL, which compares
-/// them as unsigned integers with 0 (<c>ldc.i4.0; cgt.un</c>), fold to constants.
-/// The test assembly is built from debug IL, which branches on the bools instead,
-/// so the kernel is compiled from source with optimizations.
+/// them as unsigned integers with 0 (<c>ldc.i4.0; cgt.un</c>), fold to constants,
+/// also when compared with integers other than 0 and 1. The test assembly is built
+/// from debug IL, which branches on the bools instead, so the kernels are compiled
+/// from source with optimizations.
 /// </summary>
 public sealed class BoolConstantSourceTests
 {
@@ -46,10 +47,20 @@ public sealed class BoolConstantSourceTests
                 data[index] = (On ? 1 : 0) * 1000 + (Off ? 1 : 0) * 100 +
                     ToInt(true) * 10 + ToInt(false) + 3000;
             }
+
+            public static void BoolIntCompareKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> data)
+            {
+                data[index] = ((On ? 1 : 0) < 2 ? 1 : 0) * 1000 +
+                    ((On ? 1 : 0) == 2 ? 1 : 0) * 100 +
+                    ((Off ? 1 : 0) > -1 ? 1 : 0) * 10 +
+                    ((On ? 1 : 0) >= 2 ? 1 : 0) + 6000;
+            }
         }
         """;
 
-    private static MethodInfo CompileKernel()
+    private static MethodInfo CompileKernel(string name)
     {
         var compilation = RoslynCompiler.CreateCompilation(
             [KernelSource],
@@ -61,7 +72,7 @@ public sealed class BoolConstantSourceTests
         Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
         var assembly = Assembly.Load(stream.ToArray());
         return assembly.GetType("BoolConstantKernels")!
-            .GetMethod("BoolConstantKernel")!;
+            .GetMethod(name)!;
     }
 
     /// <summary>
@@ -76,10 +87,31 @@ public sealed class BoolConstantSourceTests
     [InlineData(BackendType.OpenCL)]
     public void BoolConstantToInt_FoldsToConstant(BackendType backend)
     {
-        var kernel = CompileKernel();
+        var kernel = CompileKernel("BoolConstantKernel");
         using var helper = new CompilationHelper(backend);
 
         var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
         Assert.Contains("4010", source);
+    }
+
+    /// <summary>
+    /// The kernel stores the folded constant 7010 (1000 from true &lt; 2, 10 from
+    /// false &gt; -1; true == 2 and true &gt;= 2 are false): the constant bools
+    /// compare with 2 and -1 as the integers 0 and 1, not with the bools 2 != 0
+    /// and -1 != 0.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    public void BoolConstantComparedWithInt_FoldsToConstant(BackendType backend)
+    {
+        var kernel = CompileKernel("BoolIntCompareKernel");
+        using var helper = new CompilationHelper(backend);
+
+        var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+        Assert.Contains("7010", source);
     }
 }
