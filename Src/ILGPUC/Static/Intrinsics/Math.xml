@@ -100,12 +100,11 @@
     </Type>
     <Type Name="System.Numerics.BitOperations">
         <Remapping>
+            <!-- Not the signed overloads: XMath.IsPowerOf2 is true for negated
+                 powers of two, BitOperations.IsPow2 is false for negative values -->
             <Remap Name="IsPow2" Target="XMath.IsPowerOf2">
-                <Specialization Type="int" />
-                <Specialization Type="long" />
                 <Specialization Type="uint" />
                 <Specialization Type="ulong" />
-                <Specialization SourceType="IntPtr" TargetType="long" />
                 <Specialization SourceType="UIntPtr" TargetType="ulong" />
             </Remap>
             <Remap Name="PopCount" Target="XMath.PopCount">

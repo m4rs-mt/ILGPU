@@ -42,6 +42,30 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
             ["-1", "-2", "-3", "-4"]);
     }
 
+    /// <summary>
+    /// BitOperations.IsPow2 and int.IsPow2, long.IsPow2, short.IsPow2 and
+    /// sbyte.IsPow2 (which call it) are false for negative values, as in .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedIsPow2_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/SignedIsPow2.cs",
+            ["Kernels.SignedIsPow2Kernel"],
+            [
+                "0 0 0 0 0 0 0",
+                "1 1 1 1 1 1 1",
+                "1 1 1 1 1 1 1",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "1 1 1 1 1 1 1",
+                "0 0 0 0 0 0 0",
+                "mismatches 0",
+            ]);
+    }
+
     [SkippableFact]
     public async Task AbsInt_ProducesCorrectOutput()
     {
