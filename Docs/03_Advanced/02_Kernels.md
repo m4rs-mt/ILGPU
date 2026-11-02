@@ -7,6 +7,11 @@ Note that exception handling and boxing are also **not supported** and will be r
 conversions with them are rejected by the ILGPU compiler.
 Throwing an exception is fine in a branch that is removed at compile time, as described in
 [Type-Specialized Generic Code](#type-specialized-generic-code).
+Overflow checks are not supported either: `checked` operations compute like unchecked ones and never throw an
+`OverflowException`, on every accelerator including the CPU.
+A checked integer conversion that overflows wraps around like the unchecked C# cast, such as `checked((byte)x)`, which
+yields 44 for `x = 300`, and checked additions, subtractions and multiplications compute like unchecked ones.
+A conversion of a floating-point value outside of the range of the integer type is undefined, as without `checked`.
 Methods that call themselves, directly or through other methods, are compiled as recursive functions instead of being
 inlined, and the build reports each of them with warning `ILGPU1210`.
 Every recursive call uses stack memory of its thread, so keep the depth of the recursion small.
