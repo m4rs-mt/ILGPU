@@ -76,6 +76,13 @@ public sealed class BoolConstantSourceTests
     }
 
     /// <summary>
+    /// Asserts that the source stores the constant: an assignment on the GPUs, a
+    /// scatter of the constant on the CPU.
+    /// </summary>
+    private static void AssertStoresConstant(string source, string constant) =>
+        Assert.Matches($@"(= |, ){constant}(;|,)", source);
+
+    /// <summary>
     /// The kernel stores the folded constant 4010 (1000 from the static readonly
     /// field that is true, 10 from the literal true passed to the helper).
     /// </summary>
@@ -91,7 +98,7 @@ public sealed class BoolConstantSourceTests
         using var helper = new CompilationHelper(backend);
 
         var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
-        Assert.Contains("4010", source);
+        AssertStoresConstant(source, "4010");
     }
 
     /// <summary>
@@ -112,6 +119,6 @@ public sealed class BoolConstantSourceTests
         using var helper = new CompilationHelper(backend);
 
         var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
-        Assert.Contains("7010", source);
+        AssertStoresConstant(source, "7010");
     }
 }
