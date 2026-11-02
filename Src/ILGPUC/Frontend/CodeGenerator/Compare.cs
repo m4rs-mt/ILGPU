@@ -95,6 +95,15 @@ partial class CodeGenerator
         }
         if (IsBoolIntegerCompare(left, right))
             left = CreateConversion(left, right.Type, convertFlags);
+        if (IsOrderedBoolCompare(left, right, compareKind))
+        {
+            // Bools compare as the integers 0 and 1 in IL: ordered comparisons
+            // of two bools must not be signed comparisons of single bits, for
+            // which true would be -1, and are not supported by all backends
+            var intType = ModuleBuilder.GetPrimitiveType(BasicValueType.Int32);
+            left = CreateConversion(left, intType, ConvertFlags.SourceUnsigned);
+            right = CreateConversion(right, intType, ConvertFlags.SourceUnsigned);
+        }
         right = CreateConversion(right, left.Type, convertFlags);
         left = CreateConversion(left, right.Type, convertFlags);
         Location.Assert(left.BasicValueType == right.BasicValueType);
@@ -126,6 +135,22 @@ partial class CodeGenerator
             BasicValueType.Int32 or
             BasicValueType.Int64 &&
         right is not PrimitiveValue { RawValue: 0 or 1 };
+
+    /// <summary>
+    /// Returns true if the given comparison orders two bools, such as
+    /// <c>(a ? 1 : 0) &lt; (b ? 1 : 0)</c>.
+    /// </summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <param name="compareKind">The comparison kind.</param>
+    /// <returns>True if two bools are ordered.</returns>
+    private static bool IsOrderedBoolCompare(
+        Value left,
+        Value right,
+        CompareKind compareKind) =>
+        left.BasicValueType == BasicValueType.Int1 &&
+        right.BasicValueType == BasicValueType.Int1 &&
+        compareKind is not (CompareKind.Equal or CompareKind.NotEqual);
 
     /// <summary>
     /// Returns true if the given comparison compares native integers, which are

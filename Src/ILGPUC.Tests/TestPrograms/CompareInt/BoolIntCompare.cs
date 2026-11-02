@@ -14,9 +14,10 @@
 // than 0 and 1. Optimized IL keeps the bool and compares it with the integer
 // directly, such as `ldarg flag; ldc.i4.0; cgt.un; ldc.i4.2; clt`: constant bools
 // (static readonly fields), bool parameters and per-lane bools, compared with
-// constants, a parameter and the lane index, plus comparisons with 0 and 1 and
-// with the bool on the right as controls. The host compares the results with the
-// values .NET computes.
+// constants, a parameter and the lane index, plus all six operators against 0 and 1,
+// the bool on the right and two non-constant bools as controls. The kernel runs
+// with the flag set and cleared. The host compares the results with the values
+// .NET computes.
 // Expected output:
 //   mismatches 0
 
@@ -32,7 +33,7 @@ static class Constants
 
 static class Kernels
 {
-    public const int Paths = 16;
+    public const int Paths = 30;
 
     public static void BoolIntCompareKernel(
         Index1D index,
@@ -55,9 +56,23 @@ static class Kernels
         data[o + 10] = (uint)(flag ? 1 : 0) < 2u ? 1 : 0;
         data[o + 11] = (x > 1 ? 1 : 0) < x ? 1 : 0;
         data[o + 12] = (x > 1 ? 1 : 0) == x - 1 ? 1 : 0;
-        data[o + 13] = (flag ? 1 : 0) == 1 ? 1 : 0;
-        data[o + 14] = (flag ? 1 : 0) > 0 ? 1 : 0;
-        data[o + 15] = 2 > (flag ? 1 : 0) ? 1 : 0;
+        data[o + 13] = (flag ? 1 : 0) == 0 ? 1 : 0;
+        data[o + 14] = (flag ? 1 : 0) != 0 ? 1 : 0;
+        data[o + 15] = (flag ? 1 : 0) < 0 ? 1 : 0;
+        data[o + 16] = (flag ? 1 : 0) <= 0 ? 1 : 0;
+        data[o + 17] = (flag ? 1 : 0) > 0 ? 1 : 0;
+        data[o + 18] = (flag ? 1 : 0) >= 0 ? 1 : 0;
+        data[o + 19] = (flag ? 1 : 0) == 1 ? 1 : 0;
+        data[o + 20] = (flag ? 1 : 0) != 1 ? 1 : 0;
+        data[o + 21] = (flag ? 1 : 0) < 1 ? 1 : 0;
+        data[o + 22] = (flag ? 1 : 0) <= 1 ? 1 : 0;
+        data[o + 23] = (flag ? 1 : 0) > 1 ? 1 : 0;
+        data[o + 24] = (flag ? 1 : 0) >= 1 ? 1 : 0;
+        data[o + 25] = 2 > (flag ? 1 : 0) ? 1 : 0;
+        data[o + 26] = (x > 1 ? 1 : 0) < (flag ? 1 : 0) ? 1 : 0;
+        data[o + 27] = (x > 1 ? 1 : 0) <= (flag ? 1 : 0) ? 1 : 0;
+        data[o + 28] = (x > 1 ? 1 : 0) > (flag ? 1 : 0) ? 1 : 0;
+        data[o + 29] = (x > 1 ? 1 : 0) >= (flag ? 1 : 0) ? 1 : 0;
     }
 }
 
@@ -71,19 +86,27 @@ static class Program
         var stream = accelerator.DefaultStream;
 
         const int Lanes = 4;
-        const bool Flag = true;
+        int mismatches = 0;
+        foreach (bool flag in new[] { true, false })
+        {
+            mismatches += Run(stream, Lanes, flag);
+        }
+        Console.WriteLine($"mismatches {mismatches}");
+    }
+
+    static int Run(AcceleratorStream stream, int lanes, bool flag)
+    {
         const int N = 2;
-        using var buffer = stream.Allocate1D<int>(Lanes * Kernels.Paths);
+        using var buffer = stream.Allocate1D<int>(lanes * Kernels.Paths);
         stream.Launch(
-            (Index1D)Lanes,
-            index => Kernels.BoolIntCompareKernel(index, buffer.View, Flag, N));
+            (Index1D)lanes,
+            index => Kernels.BoolIntCompareKernel(index, buffer.View, flag, N));
         stream.Synchronize();
 
         var data = buffer.GetAsArray1D();
-        bool flag = Flag;
         int n = N;
         int mismatches = 0;
-        for (int x = 0; x < Lanes; ++x)
+        for (int x = 0; x < lanes; ++x)
         {
             int[] expected =
             [
@@ -100,9 +123,23 @@ static class Program
                 (uint)(flag ? 1 : 0) < 2u ? 1 : 0,
                 (x > 1 ? 1 : 0) < x ? 1 : 0,
                 (x > 1 ? 1 : 0) == x - 1 ? 1 : 0,
-                (flag ? 1 : 0) == 1 ? 1 : 0,
+                (flag ? 1 : 0) == 0 ? 1 : 0,
+                (flag ? 1 : 0) != 0 ? 1 : 0,
+                (flag ? 1 : 0) < 0 ? 1 : 0,
+                (flag ? 1 : 0) <= 0 ? 1 : 0,
                 (flag ? 1 : 0) > 0 ? 1 : 0,
+                (flag ? 1 : 0) >= 0 ? 1 : 0,
+                (flag ? 1 : 0) == 1 ? 1 : 0,
+                (flag ? 1 : 0) != 1 ? 1 : 0,
+                (flag ? 1 : 0) < 1 ? 1 : 0,
+                (flag ? 1 : 0) <= 1 ? 1 : 0,
+                (flag ? 1 : 0) > 1 ? 1 : 0,
+                (flag ? 1 : 0) >= 1 ? 1 : 0,
                 2 > (flag ? 1 : 0) ? 1 : 0,
+                (x > 1 ? 1 : 0) < (flag ? 1 : 0) ? 1 : 0,
+                (x > 1 ? 1 : 0) <= (flag ? 1 : 0) ? 1 : 0,
+                (x > 1 ? 1 : 0) > (flag ? 1 : 0) ? 1 : 0,
+                (x > 1 ? 1 : 0) >= (flag ? 1 : 0) ? 1 : 0,
             ];
             for (int p = 0; p < Kernels.Paths; ++p)
             {
@@ -111,9 +148,9 @@ static class Program
                     continue;
                 ++mismatches;
                 Console.WriteLine(
-                    $"FAIL lane {x} path {p} exp={expected[p]} act={actual}");
+                    $"FAIL flag {flag} lane {x} path {p} exp={expected[p]} act={actual}");
             }
         }
-        Console.WriteLine($"mismatches {mismatches}");
+        return mismatches;
     }
 }

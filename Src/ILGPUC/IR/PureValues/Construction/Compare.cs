@@ -104,22 +104,56 @@ partial class PureValueBuilder
         if (left.Type is PrimitiveType leftType &&
             leftType.BasicValueType == BasicValueType.Int1)
         {
-            // Bool comparison -> convert to logical operation
+            // Bool comparison -> convert to logical operation. Bools compare as
+            // the integers 0 and 1 (like in IL), so that ordered comparisons
+            // such as flag < true (!flag) or flag >= false (true) fold as well.
             if (rightValue is not null)
             {
-                return kind == CompareKind.Equal
-                    ? rightValue.Int1Value
-                        ? left
-                        : CreateArithmetic(
-                            location,
-                            left,
-                            UnaryArithmeticKind.Not)
-                    : rightValue.Int1Value
-                        ? CreateArithmetic(
-                            location,
-                            left,
-                            UnaryArithmeticKind.Not)
-                        : left;
+                bool rightIsTrue = rightValue.Int1Value;
+                switch (kind)
+                {
+                    case CompareKind.Equal:
+                        return rightIsTrue
+                            ? left
+                            : CreateArithmetic(
+                                location,
+                                left,
+                                UnaryArithmeticKind.Not);
+                    case CompareKind.NotEqual:
+                        return rightIsTrue
+                            ? CreateArithmetic(
+                                location,
+                                left,
+                                UnaryArithmeticKind.Not)
+                            : left;
+                    case CompareKind.LessThan:
+                        // left < 1 is !left, left < 0 is false
+                        return rightIsTrue
+                            ? CreateArithmetic(
+                                location,
+                                left,
+                                UnaryArithmeticKind.Not)
+                            : CreatePrimitiveValue(location, false);
+                    case CompareKind.LessEqual:
+                        // left <= 1 is true, left <= 0 is !left
+                        return rightIsTrue
+                            ? CreatePrimitiveValue(location, true)
+                            : CreateArithmetic(
+                                location,
+                                left,
+                                UnaryArithmeticKind.Not);
+                    case CompareKind.GreaterThan:
+                        // left > 1 is false, left > 0 is left
+                        return rightIsTrue
+                            ? CreatePrimitiveValue(location, false)
+                            : left;
+                    default:
+                        // left >= 1 is left, left >= 0 is true
+                        location.Assert(kind == CompareKind.GreaterEqual);
+                        return rightIsTrue
+                            ? left
+                            : CreatePrimitiveValue(location, true);
+                }
             }
         }
 
