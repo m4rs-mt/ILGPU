@@ -138,6 +138,20 @@ public sealed class HalfOverloadResolutionTests
     }
 
     /// <summary>
+    /// Returns true if the type is Half or a reference to a Half.
+    /// </summary>
+    private static bool IsHalf(Type type) =>
+        (type.IsByRef ? type.GetElementType() : type) == typeof(Half);
+
+    /// <summary>
+    /// Returns the argument modifier that the by-reference parameter requires.
+    /// </summary>
+    private static string GetModifier(ParameterInfo parameter) =>
+        !parameter.ParameterType.IsByRef ? string.Empty :
+        parameter.IsOut ? "out " :
+        parameter.IsIn ? "in " : "ref ";
+
+    /// <summary>
     /// Every XMath and Interop overload with a Half parameter, called with byte
     /// values, sbyte values and an integer constant in place of its Half
     /// arguments, resolves to an overload without Half parameters; called with
@@ -149,19 +163,22 @@ public sealed class HalfOverloadResolutionTests
         var halfOverloads = new[] { typeof(XMath), typeof(Interop) }
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Where(m => !m.IsGenericMethod &&
-                m.GetParameters().Any(p => p.ParameterType == typeof(Half)))
+                m.GetParameters().Any(p => IsHalf(p.ParameterType)))
             .ToArray();
         Assert.NotEmpty(halfOverloads);
 
+        // A by-reference Half parameter only takes a Half variable
         string[] kinds = ["b", "sb", "1", "h"];
         var calls = halfOverloads
             .SelectMany(m => kinds.Select(kind => (Method: m, Kind: kind)))
+            .Where(call => call.Kind == "h" || !call.Method.GetParameters().Any(
+                p => p.ParameterType.IsByRef && IsHalf(p.ParameterType)))
             .ToArray();
         var expressions = calls.Select(call =>
         {
             var arguments = call.Method.GetParameters().Select(p =>
-                p.ParameterType == typeof(Half)
-                    ? call.Kind
+                IsHalf(p.ParameterType)
+                    ? GetModifier(p) + call.Kind
                     : $"default({p.ParameterType.FullName})");
             return $"{call.Method.DeclaringType!.Name}.{call.Method.Name}(" +
                 $"{string.Join(", ", arguments)})";
@@ -173,7 +190,7 @@ public sealed class HalfOverloadResolutionTests
         {
             var (method, errors) = results[i];
             var halfParameters = calls[i].Method.GetParameters()
-                .Select(p => p.ParameterType == typeof(Half));
+                .Select(p => IsHalf(p.ParameterType));
             bool ok = errors.Length == 0 && method is not null &&
                 (calls[i].Kind == "h"
                     ? method.Parameters
