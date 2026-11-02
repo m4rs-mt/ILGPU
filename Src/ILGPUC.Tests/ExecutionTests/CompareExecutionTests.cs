@@ -15,6 +15,7 @@ using static ILGPUC.Tests.Framework.BackendCapability;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -142,6 +143,23 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             "TestPrograms/CompareInt/NotEqualLong.cs",
             ["Kernels.NotEqualKernel"],
             ["0", "1", "0", "1"]);
+    }
+
+    /// <summary>
+    /// Constant bools turned into ints, which optimized IL compares as unsigned
+    /// integers with 0, in optimized and in debug IL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task CompareBoolConstant_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolConstant.cs",
+            ["Kernels.BoolConstantKernel"],
+            ["mismatches 0"],
+            programOptimization: programOptimization);
     }
 
     // --- CompareFloat: remaining float operators ---
