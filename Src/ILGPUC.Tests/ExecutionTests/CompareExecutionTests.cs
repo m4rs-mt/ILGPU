@@ -89,6 +89,19 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             ["0", "1", "0", "1"]);
     }
 
+    /// <summary>
+    /// Bools turned into ints compared with 0 and 1 in every comparison kind,
+    /// which optimized IL compares as bools.
+    /// </summary>
+    [SkippableFact]
+    public async Task CompareBoolOrdered_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolOrdered.cs",
+            ["Kernels.BoolOrderedKernel"],
+            ["mismatches 0"]);
+    }
+
     // --- CompareInt: long variants ---
 
     [SkippableFact]

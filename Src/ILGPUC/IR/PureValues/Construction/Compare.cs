@@ -109,51 +109,11 @@ partial class PureValueBuilder
             // such as flag < true (!flag) or flag >= false (true) fold as well.
             if (rightValue is not null)
             {
-                bool rightIsTrue = rightValue.Int1Value;
-                switch (kind)
-                {
-                    case CompareKind.Equal:
-                        return rightIsTrue
-                            ? left
-                            : CreateArithmetic(
-                                location,
-                                left,
-                                UnaryArithmeticKind.Not);
-                    case CompareKind.NotEqual:
-                        return rightIsTrue
-                            ? CreateArithmetic(
-                                location,
-                                left,
-                                UnaryArithmeticKind.Not)
-                            : left;
-                    case CompareKind.LessThan:
-                        // left < 1 is !left, left < 0 is false
-                        return rightIsTrue
-                            ? CreateArithmetic(
-                                location,
-                                left,
-                                UnaryArithmeticKind.Not)
-                            : CreatePrimitiveValue(location, false);
-                    case CompareKind.LessEqual:
-                        // left <= 1 is true, left <= 0 is !left
-                        return rightIsTrue
-                            ? CreatePrimitiveValue(location, true)
-                            : CreateArithmetic(
-                                location,
-                                left,
-                                UnaryArithmeticKind.Not);
-                    case CompareKind.GreaterThan:
-                        // left > 1 is false, left > 0 is left
-                        return rightIsTrue
-                            ? CreatePrimitiveValue(location, false)
-                            : left;
-                    default:
-                        // left >= 1 is left, left >= 0 is true
-                        location.Assert(kind == CompareKind.GreaterEqual);
-                        return rightIsTrue
-                            ? left
-                            : CreatePrimitiveValue(location, true);
-                }
+                return CreateBoolCompare(
+                    location,
+                    left,
+                    rightValue.Int1Value,
+                    kind);
             }
         }
 
@@ -218,6 +178,38 @@ partial class PureValueBuilder
             right,
             kind,
             flags));
+    }
+
+    /// <summary>
+    /// Creates the comparison of a bool with a constant bool as a logical
+    /// operation. Bools compare as the integers 0 and 1 they are in IL, whatever
+    /// the signedness of the comparison: false &lt; true.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="left">The bool operand.</param>
+    /// <param name="right">The constant bool operand.</param>
+    /// <param name="kind">The operation kind.</param>
+    /// <returns>The operand, its negation or a constant.</returns>
+    private Value CreateBoolCompare(
+        Location location,
+        Value left,
+        bool right,
+        CompareKind kind)
+    {
+        Value Not() => CreateArithmetic(
+            location,
+            left,
+            UnaryArithmeticKind.Not).AsNotNull();
+        Value Constant(bool value) => CreatePrimitiveValue(location, value);
+        return kind switch
+        {
+            CompareKind.Equal => right ? left : Not(),
+            CompareKind.NotEqual => right ? Not() : left,
+            CompareKind.LessThan => right ? Not() : Constant(false),
+            CompareKind.LessEqual => right ? Constant(true) : Not(),
+            CompareKind.GreaterThan => right ? Constant(false) : left,
+            _ => right ? left : Constant(true),
+        };
     }
 
     /// <summary>
