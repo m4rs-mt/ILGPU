@@ -95,7 +95,8 @@ public sealed class BoolOrderedCompareSourceTests
 
         var source = AssertionRecorder.Run(
             () => helper.GenerateBackendCode(kernel, backend).SourceCode);
-        Assert.Contains("5011", source);
+        // An assignment on the GPUs, a scatter of the constant on the CPU
+        Assert.Matches(@"(= |, )5011(;|,)", source);
     }
 
     /// <summary>

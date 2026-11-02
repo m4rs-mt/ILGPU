@@ -92,4 +92,41 @@ public sealed class BoolCompareConstructionIRTests
                 break;
         }
     }
+
+    /// <summary>
+    /// The frontend converts ordered comparisons of two bools to unsigned
+    /// integers, so the builder rewrite is a second line of defence for IR that
+    /// passes build. It maps a &lt; b to !a &amp; b, a &lt;= b to !a | b,
+    /// a &gt; b to a &amp; !b and a &gt;= b to a | !b.
+    /// </summary>
+    [Theory]
+    [InlineData("LessThan", "And", true)]
+    [InlineData("LessEqual", "Or", true)]
+    [InlineData("GreaterThan", "And", false)]
+    [InlineData("GreaterEqual", "Or", false)]
+    public void OrderedCompareOfTwoBools_BecomesLogicalOperation(
+        string kindName,
+        string arithmeticName,
+        bool negatesLeft)
+    {
+        var kind = Enum.Parse<CompareKind>(kindName);
+        var arithmetic = Enum.Parse<BinaryArithmeticKind>(arithmeticName);
+        var (module, left, method) = Setup();
+        var right = method.CreateParameter(
+            module.GetPrimitiveType(BasicValueType.Int1),
+            "other");
+        var builder = method.EntryBuilder;
+
+        var result = builder.CreateCompare(Location.Unknown, left, right, kind);
+
+        var binary = Assert.IsType<BinaryArithmeticValue>(result);
+        Assert.Equal(arithmetic, binary.Kind);
+        var negated = negatesLeft ? left : right;
+        var plain = negatesLeft ? right : left;
+        Assert.Contains(plain, new[] { binary.Left, binary.Right });
+        var not = Assert.IsType<UnaryArithmeticValue>(
+            ReferenceEquals(binary.Left, plain) ? binary.Right : binary.Left);
+        Assert.Equal(UnaryArithmeticKind.Not, not.Kind);
+        Assert.Same(negated, not.Value);
+    }
 }
