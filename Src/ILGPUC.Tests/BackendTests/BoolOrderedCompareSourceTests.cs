@@ -20,10 +20,10 @@ using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks that ordered comparisons of a bool with a constant bool, which optimized
-/// IL produces for bools turned into ints (<c>ldc.i4.0; cgt.un</c>) and compared
-/// with 0 or 1, compare false as 0 and true as 1. The test assembly is built from
-/// debug IL, which branches on the bools instead, so the kernel is compiled from
+/// Checks ordered comparisons of bools, which optimized IL produces for bools
+/// turned into ints (<c>ldc.i4.0; cgt.un</c>) and compared with 0, 1 or another
+/// such bool: false compares as 0 and true as 1. The test assembly is built from
+/// debug IL, which branches on the bools instead, so the kernels are compiled from
 /// source with optimizations.
 /// </summary>
 public sealed class BoolOrderedCompareSourceTests
@@ -46,10 +46,23 @@ public sealed class BoolOrderedCompareSourceTests
                     ((a ? 1 : 0) >= 0 ? 10 : 0) +
                     ((uint)(a ? 1 : 0) <= 1u ? 1 : 0);
             }
+
+            public static void BoolOrderedPairKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> data)
+            {
+                bool a = (data[index] & 1) != 0;
+                bool b = (data[index] & 2) != 0;
+                data[index] =
+                    ((a ? 1 : 0) < (b ? 1 : 0) ? 1000 : 0) +
+                    ((a ? 1 : 0) <= (b ? 1 : 0) ? 100 : 0) +
+                    ((a ? 1 : 0) > (b ? 1 : 0) ? 10 : 0) +
+                    ((uint)(a ? 1 : 0) >= (uint)(b ? 1 : 0) ? 1 : 0);
+            }
         }
         """;
 
-    private static MethodInfo CompileKernel()
+    private static MethodInfo CompileKernel(string name)
     {
         var compilation = RoslynCompiler.CreateCompilation(
             [KernelSource],
@@ -61,7 +74,7 @@ public sealed class BoolOrderedCompareSourceTests
         Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
         var assembly = Assembly.Load(stream.ToArray());
         return assembly.GetType("BoolOrderedKernels")!
-            .GetMethod("BoolOrderedKernel")!;
+            .GetMethod(name)!;
     }
 
     /// <summary>
@@ -77,11 +90,29 @@ public sealed class BoolOrderedCompareSourceTests
     [InlineData(BackendType.OpenCL)]
     public void BoolComparedWithConstant_FoldsToConstant(BackendType backend)
     {
-        var kernel = CompileKernel();
+        var kernel = CompileKernel("BoolOrderedKernel");
         using var helper = new CompilationHelper(backend);
 
         var source = AssertionRecorder.Run(
             () => helper.GenerateBackendCode(kernel, backend).SourceCode);
         Assert.Contains("5011", source);
+    }
+
+    /// <summary>
+    /// Ordered comparisons of two bools become logical operations: C# has no
+    /// ordered bool operators, so the CPU kernel did not compile.
+    /// </summary>
+    [Fact]
+    public void BoolsComparedWithEachOther_AreLogicalOperationsOnCPU()
+    {
+        var kernel = CompileKernel("BoolOrderedPairKernel");
+        using var helper = new CompilationHelper(BackendType.CPU);
+
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, BackendType.CPU).SourceCode);
+        Assert.DoesNotContain("LessThan<bool>", source);
+        Assert.DoesNotContain("LessEqual<bool>", source);
+        Assert.DoesNotContain("GreaterThan<bool>", source);
+        Assert.DoesNotContain("GreaterEqual<bool>", source);
     }
 }

@@ -115,6 +115,11 @@ partial class PureValueBuilder
                     rightValue.Int1Value,
                     kind);
             }
+
+            // Ordered bool comparison -> convert to logical operation, since
+            // not every backend language orders bools (C# has no bool < bool)
+            if (kind is not (CompareKind.Equal or CompareKind.NotEqual))
+                return CreateOrderedBoolCompare(location, left, right, kind);
         }
 
         // Two null pointers are equal, such as a pointer local that still holds
@@ -210,6 +215,46 @@ partial class PureValueBuilder
             CompareKind.GreaterThan => right ? Constant(false) : left,
             _ => right ? left : Constant(true),
         };
+    }
+
+    /// <summary>
+    /// Creates the ordered comparison of two bools as a logical operation, with
+    /// false &lt; true: a &lt; b is !a &amp; b, a &lt;= b is !a | b, a &gt; b is
+    /// a &amp; !b and a &gt;= b is a | !b.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="left">The left bool operand.</param>
+    /// <param name="right">The right bool operand.</param>
+    /// <param name="kind">The ordered operation kind.</param>
+    /// <returns>A node that represents the logical operation.</returns>
+    private Value CreateOrderedBoolCompare(
+        Location location,
+        Value left,
+        Value right,
+        CompareKind kind)
+    {
+        bool lessThan = kind is CompareKind.LessThan or CompareKind.LessEqual;
+        if (lessThan)
+        {
+            left = CreateArithmetic(
+                location,
+                left,
+                UnaryArithmeticKind.Not).AsNotNull();
+        }
+        else
+        {
+            right = CreateArithmetic(
+                location,
+                right,
+                UnaryArithmeticKind.Not).AsNotNull();
+        }
+        return CreateArithmetic(
+            location,
+            left,
+            right,
+            kind is CompareKind.LessThan or CompareKind.GreaterThan
+                ? BinaryArithmeticKind.And
+                : BinaryArithmeticKind.Or).AsNotNull();
     }
 
     /// <summary>
