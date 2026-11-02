@@ -38,6 +38,31 @@ static class UnaryIntOpKernels
         result[index] = ~input[index];
     }
 
+    /// <summary>
+    /// Math and XMath Abs of sbyte and short values, widened to long and int and
+    /// compared with zero: Abs of a minimum value wraps around to the minimum
+    /// value, which is negative.
+    /// </summary>
+    public static void SmallIntAbsWidenedKernel(
+        Index1D index,
+        ArrayView1D<sbyte, Stride1D.Dense> sbytes,
+        ArrayView1D<short, Stride1D.Dense> shorts,
+        ArrayView1D<int, Stride1D.Dense> ints,
+        ArrayView1D<long, Stride1D.Dense> longs)
+    {
+        sbyte a = sbytes[index];
+        short s = shorts[index];
+        int offset = index * 6;
+        longs[offset + 0] = XMath.Abs(a);
+        longs[offset + 1] = System.Math.Abs(a);
+        longs[offset + 2] = XMath.Abs(s);
+        longs[offset + 3] = System.Math.Abs(s);
+        longs[offset + 4] = XMath.Abs(a) < 0 ? 1 : 0;
+        longs[offset + 5] = XMath.Abs(s) < 0 ? 1 : 0;
+        ints[index * 2 + 0] = XMath.Abs(a);
+        ints[index * 2 + 1] = XMath.Abs(s);
+    }
+
     public static void AbsKernel<T>(
         Index1D index,
         ArrayView1D<T, Stride1D.Dense> input,

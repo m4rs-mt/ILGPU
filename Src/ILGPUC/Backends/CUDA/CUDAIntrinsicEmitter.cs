@@ -141,6 +141,12 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
             : $"({arg} == 0 ? 32 : __ffs({arg}) - 1)";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// There is no abs overload for signed char and short: their values are
+    /// promoted to int, so the results are cast back to the small types.
+    /// Otherwise, the Abs of a minimum value would be 128 or 32768 when it is
+    /// widened or compared instead of wrapping around to the minimum value.
+    /// </remarks>
     public override string EmitAbs(string arg, ArithmeticBasicValueType type) => type switch
     {
         ArithmeticBasicValueType.Float64 => $"fabs({arg})",
@@ -150,6 +156,8 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         ArithmeticBasicValueType.Float16 => throw new NotSupportedException(
             "Half values have no abs intrinsic: they are widened to float first."),
         ArithmeticBasicValueType.Int64 => $"llabs({arg})",
+        ArithmeticBasicValueType.Int8 => $"(signed char)abs({arg})",
+        ArithmeticBasicValueType.Int16 => $"(short)abs({arg})",
         ArithmeticBasicValueType.UInt8 or ArithmeticBasicValueType.UInt16 or
         ArithmeticBasicValueType.UInt32 or ArithmeticBasicValueType.UInt64 => arg,
         _ => $"abs({arg})"
