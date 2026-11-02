@@ -24,6 +24,10 @@ partial class CodeGenerator
     /// <summary>
     /// Realizes a convert instruction.
     /// </summary>
+    /// <remarks>
+    /// The checked forms (<c>conv.ovf.*</c>) convert like the unchecked ones: kernels
+    /// do not check for overflow.
+    /// </remarks>
     /// <param name="targetType">The target type.</param>
     /// <param name="instructionFlags">The instruction flags.</param>
     private void MakeConvert(Type targetType, ILInstructionFlags instructionFlags)
@@ -40,7 +44,12 @@ partial class CodeGenerator
         bool isTargetUnsigned = targetType.IsUnsignedInt();
         if (isTargetUnsigned)
         {
-            convertFlags |= ConvertFlags.SourceUnsigned;
+            // conv.u* reads its source as unsigned, while the checked forms read
+            // it as signed unless they are .un forms. Kernels do not check for
+            // overflow, so (ulong) of a negative int extends it with its sign, like
+            // the unchecked cast in C#
+            if (!instructionFlags.HasFlags(ILInstructionFlags.Overflow))
+                convertFlags |= ConvertFlags.SourceUnsigned;
             convertFlags |= ConvertFlags.TargetUnsigned;
         }
         var targetTypeNode = ModuleBuilder.CreateType(targetType);
