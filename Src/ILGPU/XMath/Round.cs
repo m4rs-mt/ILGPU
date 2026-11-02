@@ -41,6 +41,7 @@ partial class XMath
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Round(Half value) => (Half)Round((float)value);
 
     /// <summary>
@@ -76,6 +77,7 @@ partial class XMath
     /// </param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Round(Half value, int digits) => (Half)Round((float)value, digits);
 
     /// <summary>
@@ -111,6 +113,7 @@ partial class XMath
     /// </param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Round(Half value, MidpointRounding mode) =>
         (Half)Round((float)value, mode);
 
@@ -156,6 +159,7 @@ partial class XMath
     /// </param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Round(Half value, int digits, MidpointRounding mode) =>
         (Half)Round((float)value, digits, mode);
 
@@ -186,6 +190,7 @@ partial class XMath
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half RoundAwayFromZero(Half value) =>
         (Half)RoundAwayFromZero((float)value);
 
@@ -213,6 +218,7 @@ partial class XMath
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half RoundToEven(Half value) => (Half)RoundToEven((float)value);
 
     /// <summary>
@@ -239,5 +245,6 @@ partial class XMath
     /// <param name="value">The value to truncate.</param>
     /// <returns>The truncated value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Truncate(Half value) => (Half)Truncate((float)value);
 }

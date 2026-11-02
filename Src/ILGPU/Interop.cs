@@ -194,8 +194,14 @@ public static partial class Interop
     /// </summary>
     /// <param name="value">The value to cast.</param>
     /// <returns>The int value.</returns>
+    /// <remarks>
+    /// This overload has a lower overload resolution priority, so that byte and
+    /// sbyte values and small integer constants select the float overload instead
+    /// of being ambiguous.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [InteropIntrinsic]
+    [OverloadResolutionPriority(-1)]
     public static ushort FloatAsInt(Half value) =>
         BitConverter.HalfToUInt16Bits(value);
 
@@ -224,6 +230,13 @@ public static partial class Interop
     /// </summary>
     /// <param name="value">The value to cast.</param>
     /// <returns>The float value.</returns>
+    /// <remarks>
+    /// Byte values and integer constants that fit into a ushort select this
+    /// overload; cast them to uint to reinterpret them as a float. Unlike
+    /// <see cref="FloatAsInt(Half)"/>, this overload keeps the default priority:
+    /// a lower one would let every ushort argument select
+    /// <see cref="IntAsFloat(uint)"/>.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [InteropIntrinsic]
     public static Half IntAsFloat(ushort value) =>

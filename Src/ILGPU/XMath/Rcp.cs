@@ -42,5 +42,6 @@ partial class XMath
     /// <returns>1 / value.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Rcp(Half value) => (Half)Rcp((float)value);
 }
