@@ -252,24 +252,43 @@ public sealed class XMathNativeSourceTests
 
     /// <summary>
     /// Rounding with digits scales values below the largest rounded magnitude of
-    /// .NET: 1e8 for float and 1e16 for double.
+    /// .NET: 1e8 for float and 1e16 for double. The GPU backends compare the
+    /// absolute value with the limit, the CPU backend broadcasts it.
     /// </summary>
     [Theory]
-    [InlineData(BackendType.Cuda, "Float", "< 100000000.0f)")]
-    [InlineData(BackendType.ROCm, "Float", "< 100000000.0f)")]
-    [InlineData(BackendType.OpenCL, "Float", "< 100000000.0f)")]
-    [InlineData(BackendType.Metal, "Float", "< 100000000.0f)")]
-    [InlineData(BackendType.CPU, "Float", ", 100000000f);")]
-    [InlineData(BackendType.Cuda, "Double", "< 10000000000000000.0)")]
-    [InlineData(BackendType.ROCm, "Double", "< 10000000000000000.0)")]
-    [InlineData(BackendType.OpenCL, "Double", "< 10000000000000000.0)")]
-    [InlineData(BackendType.CPU, "Double", ", 10000000000000000.0);")]
+    [InlineData(BackendType.Cuda, "Float", @"[\w:]*abs\w*\(tmp_\d+\) < 100000000\.0f\)")]
+    [InlineData(BackendType.ROCm, "Float", @"[\w:]*abs\w*\(tmp_\d+\) < 100000000\.0f\)")]
+    [InlineData(
+        BackendType.OpenCL,
+        "Float",
+        @"[\w:]*abs\w*\(tmp_\d+\) < 100000000\.0f\)")]
+    [InlineData(BackendType.Metal, "Float", @"[\w:]*abs\w*\(tmp_\d+\) < 100000000\.0f\)")]
+    [InlineData(
+        BackendType.CPU,
+        "Float",
+        @"Broadcast<float>\(pool\.pool_float_\d+, 100000000f\);")]
+    [InlineData(
+        BackendType.Cuda,
+        "Double",
+        @"[\w:]*abs\w*\(tmp_\d+\) < 10000000000000000\.0\)")]
+    [InlineData(
+        BackendType.ROCm,
+        "Double",
+        @"[\w:]*abs\w*\(tmp_\d+\) < 10000000000000000\.0\)")]
+    [InlineData(
+        BackendType.OpenCL,
+        "Double",
+        @"[\w:]*abs\w*\(tmp_\d+\) < 10000000000000000\.0\)")]
+    [InlineData(
+        BackendType.CPU,
+        "Double",
+        @"Broadcast<double>\(pool\.pool_double_\d+, 10000000000000000\.0\);")]
     public void RoundDigitsLimit_IsTheLimitOfDotNet(
         BackendType backend,
         string type,
-        string limit)
+        string limitPattern)
     {
         var source = Generate(backend, $"{type}RoundDigitsInfinityKernel");
-        Assert.Contains(limit, source);
+        Assert.Matches(limitPattern, source);
     }
 }
