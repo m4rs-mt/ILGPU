@@ -65,6 +65,23 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// The negations of the ordered Half comparisons and x != y are unordered:
+    /// true for NaN operands, and -0 equals 0.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfUnorderedComparisons_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfUnorderedComparisons.cs",
+            ["Kernels.HalfUnorderedComparisonsKernel"],
+            [
+                "60", "5", "5", "51", "63", "63", "63", "5", "51", "60", "5", "60",
+                "5"
+            ]);
+    }
+
+    /// <summary>
     /// Conversions between Half and the other primitive types round to
     /// nearest even and match the host.
     /// </summary>
