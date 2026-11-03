@@ -66,6 +66,32 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
             ]);
     }
 
+    /// <summary>
+    /// int.Clamp, long.Clamp, uint.Clamp and byte.Clamp (which call Math.Clamp),
+    /// int.Sign, long.Sign and short.Sign (which call Math.Sign) and the
+    /// INumber&lt;int&gt; members compile to their remappings and match .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task ForwardedIntMath_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/ForwardedIntMath.cs",
+            ["Kernels.ForwardedIntMathKernel"],
+            [
+                "2 2 10 10 2 -1 -1 -1 -1",
+                "2 2 2 2 2 0 0 0 0",
+                "2 2 2 2 2 1 1 1 1",
+                "3 3 3 3 3 1 1 1 1",
+                "7 7 7 7 7 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "2 2 10 2 2 -1 -1 0 -1",
+                "10 10 10 10 10 1 1 -1 1",
+                "mismatches 0",
+            ]);
+    }
+
     [SkippableFact]
     public async Task AbsInt_ProducesCorrectOutput()
     {
