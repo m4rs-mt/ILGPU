@@ -1008,6 +1008,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         // BinaryLog: log(left) / log(right), except that .NET returns NaN for
         // a base of 1, and for a base of 0 or +infinity unless the value is 1,
         // where the quotient would be an infinity or a zero
+        // (the comparisons with 1, 0 and INFINITY are only reliable while the
+        // native compiler does not assume finite values, so a fast math mode
+        // may drop them)
         if (kind == BinaryArithmeticKind.BinaryLog)
         {
             var logLeft = new Emitted($"log({left.Text})", Prec.Postfix);

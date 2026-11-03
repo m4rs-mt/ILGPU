@@ -29,8 +29,19 @@ public sealed class LogBaseSourceTests
     private const string Double = nameof(FloatArithmeticKernels.DoubleLogBaseKernel);
     private const string Half = nameof(FloatArithmeticKernels.HalfLogBaseKernel);
 
-    private static string NormalizeNames(string source) =>
-        Regex.Replace(source, @"(?<=_)\d+", "N");
+    /// <summary>
+    /// Returns the pattern of the selection for the given operand atoms (a value
+    /// and a base, each possibly widened). The atoms are captured once and
+    /// matched again by name, so the test does not depend on how often or where
+    /// the emitter repeats an operand.
+    /// </summary>
+    private static string SelectionPattern(string widening)
+    {
+        var atom = Regex.Escape(widening) + @"tmp_\d+";
+        return $@"\((?<base>{atom}) == 1\.0f \|\| \((?<value>{atom}) != 1\.0f && " +
+            @"\(\k<base> == 0\.0f \|\| \k<base> == INFINITY\)\) \? NAN : " +
+            @"log\(\k<value>\) / log\(\k<base>\)\)";
+    }
 
     /// <summary>
     /// The quotient of the logarithms is selected only if the base is neither
@@ -58,14 +69,7 @@ public sealed class LogBaseSourceTests
             BindingFlags.Public | BindingFlags.Static)!;
         using var helper = new CompilationHelper(backend);
 
-        var source = NormalizeNames(
-            helper.GenerateBackendCode(kernel, backend).SourceCode);
-        var value = widening + "tmp_N";
-        var newBase = widening + "tmp_N";
-        Assert.Contains(
-            $"({newBase} == 1.0f || ({value} != 1.0f && " +
-            $"({newBase} == 0.0f || {newBase} == INFINITY)) ? NAN : " +
-            $"log({value}) / log({newBase}))",
-            source);
+        var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+        Assert.Matches(SelectionPattern(widening), source);
     }
 }
