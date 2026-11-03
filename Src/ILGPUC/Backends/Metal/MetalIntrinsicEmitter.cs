@@ -143,6 +143,12 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         EmitMinMax("max", ">", arg1, arg2, type);
 
     /// <summary>
+    /// Metal's float min and max may return either zero if the operands compare
+    /// equal: max(+0, -0) is -0 and min(-0, +0) is +0 on Apple GPUs.
+    /// </summary>
+    public override bool MinMaxOrdersSignedZeros => false;
+
+    /// <summary>
     /// Emits a min/max operation. Unsigned values are stored in signed
     /// variables, so unsigned operands are cast to select the unsigned
     /// overload. 64-bit integers use a conditional expression since the

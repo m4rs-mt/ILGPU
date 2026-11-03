@@ -899,6 +899,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             }
             else if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig))
             {
+                // .NET orders -0 below +0. Operands that compare equal are the
+                // same value or zeros of opposite signs, of which max returns
+                // the positive and min the negative one.
+                if (!IntrinsicEmitter.MinMaxOrdersSignedZeros)
+                {
+                    var isMax = kind == BinaryArithmeticKind.Max;
+                    var first = Parenthesize(left, Prec.Ternary);
+                    var second = Parenthesize(right, Prec.Ternary, isRightChild: true);
+                    text = $"{Parenthesize(left, Prec.Equality)} == " +
+                        $"{Parenthesize(right, Prec.Equality, isRightChild: true)} " +
+                        $"? (signbit({ClassifyOperand(left, basicType)}) " +
+                        $"? {(isMax ? second : first)} : {(isMax ? first : second)}) " +
+                        $": {text}";
+                }
                 text = $"(isnan({ClassifyOperand(left, basicType)}) || " +
                     $"isnan({ClassifyOperand(right, basicType)}) " +
                     $"? {Parenthesize(left, Prec.Additive)} + " +

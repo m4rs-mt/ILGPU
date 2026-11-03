@@ -98,6 +98,45 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Float min and max order -0 below +0 like .NET, whichever operand holds
+    /// which zero.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMax.cs",
+            ["Kernels.SignedZeroMinMaxKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Double min and max order -0 below +0 like .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMaxDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMaxDouble.cs",
+            ["Kernels.SignedZeroMinMaxDoubleKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Half min and max order -0 below +0 like .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMaxHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMaxHalf.cs",
+            ["Kernels.SignedZeroMinMaxHalfKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Nested float min and max calls keep propagating NaN operands.
     /// </summary>
     [SkippableFact]

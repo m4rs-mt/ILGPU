@@ -37,6 +37,26 @@ static class FloatArithmeticKernels
         result[index] = a[index] % b[index];
     }
 
+    public static void FloatMinMaxKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> a,
+        ArrayView1D<float, Stride1D.Dense> b,
+        ArrayView1D<float, Stride1D.Dense> result)
+    {
+        result[index] = System.MathF.Max(a[index], b[index]) -
+            System.MathF.Min(a[index], b[index]);
+    }
+
+    public static void DoubleMinMaxKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> a,
+        ArrayView1D<double, Stride1D.Dense> b,
+        ArrayView1D<double, Stride1D.Dense> result)
+    {
+        result[index] = System.Math.Max(a[index], b[index]) -
+            System.Math.Min(a[index], b[index]);
+    }
+
     public static void FloatTruncateRoundKernel(
         Index1D index,
         ArrayView1D<float, Stride1D.Dense> data)

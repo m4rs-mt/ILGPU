@@ -189,6 +189,13 @@ abstract class IntrinsicEmitter
     public abstract string EmitMax(string arg1, string arg2, ArithmeticBasicValueType type);
 
     /// <summary>
+    /// Returns true if the floating-point functions of <see cref="EmitMin"/> and
+    /// <see cref="EmitMax"/> order -0 below +0, as .NET does, and false if they
+    /// may return either zero, in which case the zeros are ordered around them.
+    /// </summary>
+    public virtual bool MinMaxOrdersSignedZeros => true;
+
+    /// <summary>
     /// Emits a floor function call (round down).
     /// </summary>
     public abstract string EmitFloor(string arg, ArithmeticBasicValueType type);
