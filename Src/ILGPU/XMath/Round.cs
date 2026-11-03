@@ -274,4 +274,44 @@ partial class XMath
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half Truncate(Half value) => (Half)Truncate((float)value);
+
+    /// <summary>
+    /// Rounds the given value towards negative infinity, as
+    /// <see cref="Floor(double)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Floor instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double RoundToNegativeInfinity(double value) => Floor(value);
+
+    /// <summary>
+    /// Rounds the given value towards negative infinity, as
+    /// <see cref="Floor(float)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Floor instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float RoundToNegativeInfinity(float value) => Floor(value);
+
+    /// <summary>
+    /// Rounds the given value towards positive infinity, as
+    /// <see cref="Ceiling(double)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Ceiling instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double RoundToPositiveInfinity(double value) => Ceiling(value);
+
+    /// <summary>
+    /// Rounds the given value towards positive infinity, as
+    /// <see cref="Ceiling(float)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Ceiling instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float RoundToPositiveInfinity(float value) => Ceiling(value);
 }
