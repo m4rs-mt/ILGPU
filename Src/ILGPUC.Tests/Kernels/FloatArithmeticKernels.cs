@@ -57,6 +57,33 @@ static class FloatArithmeticKernels
             System.Math.Round(x, 2);
     }
 
+    public static void FloatLogBaseKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> a,
+        ArrayView1D<float, Stride1D.Dense> b,
+        ArrayView1D<float, Stride1D.Dense> result)
+    {
+        result[index] = XMath.Log(a[index], b[index]);
+    }
+
+    public static void DoubleLogBaseKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> a,
+        ArrayView1D<double, Stride1D.Dense> b,
+        ArrayView1D<double, Stride1D.Dense> result)
+    {
+        result[index] = XMath.Log(a[index], b[index]);
+    }
+
+    public static void HalfLogBaseKernel(
+        Index1D index,
+        ArrayView1D<System.Half, Stride1D.Dense> a,
+        ArrayView1D<System.Half, Stride1D.Dense> b,
+        ArrayView1D<System.Half, Stride1D.Dense> result)
+    {
+        result[index] = System.Half.Log(a[index], b[index]);
+    }
+
     public static void HalfAbsIsNaNKernel(
         Index1D index,
         ArrayView1D<System.Half, Stride1D.Dense> data,

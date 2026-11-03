@@ -1005,14 +1005,21 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         if (operation is not null)
             return new Emitted($"{operation}({left.Text}, {right.Text})", Prec.Postfix);
 
-        // BinaryLog: log(left) / log(right)
+        // BinaryLog: log(left) / log(right), except that .NET returns NaN for
+        // a base of 1, and for a base of 0 or +infinity unless the value is 1,
+        // where the quotient would be an infinity or a zero
         if (kind == BinaryArithmeticKind.BinaryLog)
         {
             var logLeft = new Emitted($"log({left.Text})", Prec.Postfix);
             var logRight = new Emitted($"log({right.Text})", Prec.Postfix);
             var l = Parenthesize(logLeft, Prec.Multiplicative);
             var r = Parenthesize(logRight, Prec.Multiplicative, isRightChild: true);
-            return new Emitted($"{l} / {r}", Prec.Multiplicative);
+            var value = Parenthesize(left, Prec.Relational);
+            var newBase = Parenthesize(right, Prec.Relational);
+            return new Emitted(
+                $"({newBase} == 1.0f || ({value} != 1.0f && " +
+                $"({newBase} == 0.0f || {newBase} == INFINITY)) ? NAN : {l} / {r})",
+                Prec.Postfix);
         }
 
         return new Emitted($"/* Unknown binary op: {kind} */", Prec.Atom);

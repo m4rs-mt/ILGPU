@@ -493,6 +493,63 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// XMath.Log with a base matches .NET on pairs of special values, including
+    /// the bases 1, 0, -0 and +infinity, for which .NET returns NaN, and so
+    /// does MathF.Log with a base, whose .NET implementation is compiled.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBase_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBase.cs",
+            ["Kernels.LogDegenerateBaseKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "MathF lane: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// XMath.Log and Math.Log with a base on doubles, with the same inputs as
+    /// <see cref="LogDegenerateBase_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBaseDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBaseDouble.cs",
+            ["Kernels.LogDegenerateBaseDoubleKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "Math lane: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Half.Log and XMath.Log with a base on halves, with the same inputs as
+    /// <see cref="LogDegenerateBase_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBaseHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBaseHalf.cs",
+            ["Kernels.LogDegenerateBaseHalfKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "XMath lane: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// MathF.IEEERemainder matches .NET bit for bit on large quotients, on
     /// quotients close to halfway between two integers, on halfway quotients
     /// and on special values.
