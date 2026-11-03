@@ -104,6 +104,18 @@ static class FloatArithmeticKernels
         result[index] = System.Half.Log(a[index], b[index]);
     }
 
+    public static void FloatReciprocalEstimateKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float uniform)
+    {
+        float x = data[index];
+        data[index] = System.MathF.ReciprocalEstimate(x) +
+            System.MathF.ReciprocalSqrtEstimate(x) +
+            float.ReciprocalEstimate(uniform) +
+            float.ReciprocalSqrtEstimate(uniform);
+    }
+
     public static void HalfAbsIsNaNKernel(
         Index1D index,
         ArrayView1D<System.Half, Stride1D.Dense> data,

@@ -358,6 +358,12 @@
                 <Specialization Type="float" />
             </Remap>
 
+            <Remap Name="ReciprocalEstimate" Target="XMath.Rcp">
+                <Specialization Type="float" />
+            </Remap>
+            <Remap Name="ReciprocalSqrtEstimate" Target="XMath.Rsqrt">
+                <Specialization Type="float" />
+            </Remap>
             <Remap Name="Round" Target="XMath.Round">
                 <Specialization Type="float" />
                 <Specialization Type="float,int" />

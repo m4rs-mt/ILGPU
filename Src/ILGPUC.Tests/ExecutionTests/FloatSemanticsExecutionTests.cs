@@ -86,6 +86,28 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.ReciprocalEstimate and MathF.ReciprocalSqrtEstimate, which .NET
+    /// implements as calls to themselves that the JIT replaces, and the float
+    /// methods that forward to them compile to device code on every backend.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReciprocalEstimates_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ReciprocalEstimates.cs",
+            ["Kernels.ReciprocalEstimatesKernel"],
+            [
+                "0.2500 0.5000 0.2500 0.5000 0.7500",
+                "0.0625 0.2500 0.0625 0.2500 0.7500",
+                "4.0000 2.0000 4.0000 2.0000 0.7500",
+                "0.5000 0.7071 0.5000 0.7071 0.7500",
+                "-0.1250 nan -0.1250 nan 0.7500",
+                "inf inf inf inf 0.7500",
+                "0.0000 0.0000 0.0000 0.0000 0.7500",
+            ]);
+    }
+
+    /// <summary>
     /// Float min, max and clamp propagate NaN operands.
     /// </summary>
     [SkippableFact]
