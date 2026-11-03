@@ -435,6 +435,32 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.Round with digits rounds values up to 1e8 as in .NET, where scaling by
+    /// the power of ten and back changes values in [1e7, 1e8).
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsLimit_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsLimit.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits limit: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Math.Round with digits on doubles rounds values up to 1e16 as in .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsLimitDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsLimitDouble.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits limit: mismatches 0"]);
+    }
+
+    /// <summary>
     /// Float operations with constant zeros keep their IEEE 754 results (signed
     /// zeros, NaNs for infinities), nested constants are not reassociated, and
     /// constant IEEE remainders round the quotient to even.

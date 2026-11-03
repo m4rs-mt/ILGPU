@@ -249,4 +249,27 @@ public sealed class XMathNativeSourceTests
         var source = Generate(backend, $"{type}RoundDigitsInfinityKernel");
         AssertCalls(source, functions.Split(','));
     }
+
+    /// <summary>
+    /// Rounding with digits scales values below the largest rounded magnitude of
+    /// .NET: 1e8 for float and 1e16 for double.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "Float", "< 100000000.0f)")]
+    [InlineData(BackendType.ROCm, "Float", "< 100000000.0f)")]
+    [InlineData(BackendType.OpenCL, "Float", "< 100000000.0f)")]
+    [InlineData(BackendType.Metal, "Float", "< 100000000.0f)")]
+    [InlineData(BackendType.CPU, "Float", ", 100000000f);")]
+    [InlineData(BackendType.Cuda, "Double", "< 10000000000000000.0)")]
+    [InlineData(BackendType.ROCm, "Double", "< 10000000000000000.0)")]
+    [InlineData(BackendType.OpenCL, "Double", "< 10000000000000000.0)")]
+    [InlineData(BackendType.CPU, "Double", ", 10000000000000000.0);")]
+    public void RoundDigitsLimit_IsTheLimitOfDotNet(
+        BackendType backend,
+        string type,
+        string limit)
+    {
+        var source = Generate(backend, $"{type}RoundDigitsInfinityKernel");
+        Assert.Contains(limit, source);
+    }
 }
