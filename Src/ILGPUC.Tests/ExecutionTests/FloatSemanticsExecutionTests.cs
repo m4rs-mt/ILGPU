@@ -356,6 +356,59 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.Truncate and MathF.Round with every midpoint rounding mode match
+    /// .NET bit for bit, and MathF.Cbrt and MathF.SinCos match it within the
+    /// accuracy of the device's math library.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRounding_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRounding.cs",
+            ["Kernels.RoundingKernel", "Kernels.CbrtSinCosKernel"],
+            [
+                "rounding: mismatches 0",
+                "cbrt special: mismatches 0",
+                "sincos special: mismatches 0",
+                "cbrt: mismatches 0",
+                "sincos: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Math.Truncate, Math.Round, Math.Cbrt and Math.SinCos on doubles, with
+    /// the same checks as for floats.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRoundingDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRoundingDouble.cs",
+            ["Kernels.RoundingKernel", "Kernels.CbrtSinCosKernel"],
+            [
+                "rounding: mismatches 0",
+                "cbrt special: mismatches 0",
+                "sincos special: mismatches 0",
+                "cbrt: mismatches 0",
+                "sincos: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Half.Truncate, Half.Round, Half.Cbrt and Half.SinCos on all half values.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRoundingHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRoundingHalf.cs",
+            ["Kernels.HalfKernel"],
+            ["rounding: mismatches 0", "cbrt: mismatches 0", "sincos: mismatches 0"]);
+    }
+
+    /// <summary>
     /// Float operations with constant zeros keep their IEEE 754 results (signed
     /// zeros, NaNs for infinities), nested constants are not reassociated, and
     /// constant IEEE remainders round the quotient to even.

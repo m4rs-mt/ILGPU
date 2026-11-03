@@ -1,0 +1,140 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: XMathNativeSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPUC.Backends;
+using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks that cube roots, truncation, rounding and the sine and cosine of
+/// the same value use the native functions of each language instead of their
+/// software implementations: pow-based cube roots, select-based truncation
+/// and bit manipulation for rounding.
+/// </summary>
+public sealed class XMathNativeSourceTests
+{
+    private static string Generate(BackendType backend, string kernelName)
+    {
+        var kernel = typeof(XMathNativeKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(backend);
+        return AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, backend)).SourceCode;
+    }
+
+    private static void AssertCalls(string source, params string[] functions)
+    {
+        foreach (var function in functions)
+            Assert.Matches($@"(?<![\w:]){Regex.Escape(function)}\(", source);
+    }
+
+    private static void AssertNoCalls(string source, params string[] functions)
+    {
+        foreach (var function in functions)
+            Assert.DoesNotMatch($@"(?<![\w:]){Regex.Escape(function)}\(", source);
+    }
+
+    /// <summary>
+    /// Float functions call the native single-precision functions; the sine and
+    /// cosine of the same value are computed by one sincos call.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        BackendType.Cuda,
+        "cbrtf,truncf,rintf,roundf,sincosf",
+        "powf,sinf,cosf,floorf,ceilf,copysign")]
+    [InlineData(
+        BackendType.ROCm,
+        "cbrtf,truncf,rintf,roundf,sincosf",
+        "powf,sinf,cosf,floorf,ceilf,copysign")]
+    [InlineData(
+        BackendType.OpenCL,
+        "cbrt,trunc,rint,round,sincos",
+        "pow,sin,cos,floor,ceil")]
+    [InlineData(
+        BackendType.Metal,
+        "ilgpu_cbrt,metal::trunc,metal::rint,metal::round,metal::sincos",
+        "metal::sin,metal::cos,metal::floor,metal::ceil")]
+    [InlineData(
+        BackendType.CPU,
+        "CPUMathIntrinsics.Cbrt<float>,CPUMathIntrinsics.Truncate<float>," +
+        "CPUMathIntrinsics.Round<float>,CPUMathIntrinsics.RoundAwayFromZero<float>",
+        "CPUMathIntrinsics.Pow<float>,CPUMathIntrinsics.Floor<float>," +
+        "CPUMathIntrinsics.Ceiling<float>")]
+    public void FloatFunctions_AreNative(
+        BackendType backend,
+        string functions,
+        string softwareFunctions)
+    {
+        var source = Generate(backend, nameof(XMathNativeKernels.FloatNativeMathKernel));
+        AssertCalls(source, functions.Split(','));
+        AssertNoCalls(source, softwareFunctions.Split(','));
+    }
+
+    /// <summary>
+    /// Metal's round and Apple's OpenCL round return +0 for negative values that
+    /// round to zero, so the sign of the value is copied to the result.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, "metal::copysign(metal::round(tmp_")]
+    [InlineData(BackendType.OpenCL, "copysign(round(tmp_")]
+    public void RoundAwayFromZero_KeepsTheSignOfZero(BackendType backend, string call)
+    {
+        var source = Generate(backend, nameof(XMathNativeKernels.FloatNativeMathKernel));
+        Assert.Contains(call, source);
+    }
+
+    /// <summary>
+    /// Double functions call the native double-precision functions.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "cbrt,trunc,rint,round,sincos", "pow,sin,cos,floor")]
+    [InlineData(BackendType.ROCm, "cbrt,trunc,rint,round,sincos", "pow,sin,cos,floor")]
+    [InlineData(BackendType.OpenCL, "cbrt,trunc,rint,round,sincos", "pow,sin,cos,floor")]
+    [InlineData(
+        BackendType.CPU,
+        "CPUMathIntrinsics.Cbrt<double>,CPUMathIntrinsics.Truncate<double>," +
+        "CPUMathIntrinsics.Round<double>,CPUMathIntrinsics.RoundAwayFromZero<double>",
+        "CPUMathIntrinsics.Pow<double>,CPUMathIntrinsics.Floor<double>")]
+    public void DoubleFunctions_AreNative(
+        BackendType backend,
+        string functions,
+        string softwareFunctions)
+    {
+        var source = Generate(backend, nameof(XMathNativeKernels.DoubleNativeMathKernel));
+        AssertCalls(source, functions.Split(','));
+        AssertNoCalls(source, softwareFunctions.Split(','));
+    }
+
+    /// <summary>
+    /// Half functions are computed by the native single-precision functions.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "cbrtf,truncf,rintf,roundf", "powf,floorf,ceilf")]
+    [InlineData(BackendType.ROCm, "cbrtf,truncf,rintf,roundf", "powf,floorf,ceilf")]
+    [InlineData(BackendType.OpenCL, "cbrt,trunc,rint,round", "pow,floor,ceil")]
+    [InlineData(
+        BackendType.Metal,
+        "ilgpu_cbrt,metal::trunc,metal::rint,metal::round",
+        "metal::floor,metal::ceil")]
+    public void HalfFunctions_AreNative(
+        BackendType backend,
+        string functions,
+        string softwareFunctions)
+    {
+        var source = Generate(backend, nameof(XMathNativeKernels.HalfNativeMathKernel));
+        AssertCalls(source, functions.Split(','));
+        AssertNoCalls(source, softwareFunctions.Split(','));
+    }
+}
