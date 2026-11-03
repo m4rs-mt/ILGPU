@@ -151,6 +151,24 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
         $"{M(type)}.Ceiling({arg})";
 
     /// <inheritdoc/>
+    public override string EmitTruncate(string arg, ArithmeticBasicValueType type) =>
+        $"{M(type)}.Truncate({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundToEven(string arg, ArithmeticBasicValueType type) =>
+        $"{M(type)}.Round({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundAwayFromZero(
+        string arg,
+        ArithmeticBasicValueType type) =>
+        $"{M(type)}.Round({arg}, MidpointRounding.AwayFromZero)";
+
+    /// <inheritdoc/>
+    public override string EmitCbrt(string arg, ArithmeticBasicValueType type) =>
+        $"{M(type)}.Cbrt({arg})";
+
+    /// <inheritdoc/>
     public override string EmitMultiplyAdd(
         string a,
         string b,

@@ -39,6 +39,7 @@
                 <PropertyValue Name="Atanh" />
                 <PropertyValue Name="CLZ" />
                 <PropertyValue Name="CTZ" />
+                <PropertyValue Name="Cbrt" />
                 <PropertyValue Name="Ceiling" />
                 <PropertyValue Name="Cos" />
                 <PropertyValue Name="Cosh" />
@@ -55,12 +56,15 @@
                 <PropertyValue Name="Not" />
                 <PropertyValue Name="PopC" />
                 <PropertyValue Name="Rcp" />
+                <PropertyValue Name="RoundAwayFromZero" />
+                <PropertyValue Name="RoundToEven" />
                 <PropertyValue Name="Rsqrt" />
                 <PropertyValue Name="Sin" />
                 <PropertyValue Name="Sinh" />
                 <PropertyValue Name="Sqrt" />
                 <PropertyValue Name="Tan" />
                 <PropertyValue Name="Tanh" />
+                <PropertyValue Name="Truncate" />
             </Property>
         </Value>
         <Value Type="BinaryArithmetic" Implementation="BinaryArithmeticValue">

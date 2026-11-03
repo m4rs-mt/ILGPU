@@ -112,6 +112,19 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     public string EmitDefinition(Value value) => EmitDirect(value).Text;
 
     /// <summary>
+    /// Emits the statement that assigns the sine and the cosine of the same
+    /// operand to their variables at once.
+    /// </summary>
+    /// <param name="sin">The sine value.</param>
+    /// <param name="cos">The cosine value of the same operand.</param>
+    public string EmitSinCos(UnaryArithmeticValue sin, UnaryArithmeticValue cos) =>
+        IntrinsicEmitter.EmitSinCos(
+            EmitExpression(sin.Value),
+            context.GetValueName(sin),
+            context.GetValueName(cos),
+            sin.ArithmeticBasicValueType)!;
+
+    /// <summary>
     /// Emits a statement for a value that doesn't produce a result.
     /// </summary>
     public string EmitStatement(Value value)
@@ -1120,6 +1133,10 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         UnaryArithmeticKind.Abs => true,
         UnaryArithmeticKind.Floor => true,
         UnaryArithmeticKind.Ceiling => true,
+        UnaryArithmeticKind.Truncate => true,
+        UnaryArithmeticKind.RoundToEven => true,
+        UnaryArithmeticKind.RoundAwayFromZero => true,
+        UnaryArithmeticKind.Cbrt => true,
         _ => false
     };
 
@@ -1150,6 +1167,13 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             UnaryArithmeticKind.Abs => IntrinsicEmitter.EmitAbs(arg, basicType),
             UnaryArithmeticKind.Floor => IntrinsicEmitter.EmitFloor(arg, basicType),
             UnaryArithmeticKind.Ceiling => IntrinsicEmitter.EmitCeil(arg, basicType),
+            UnaryArithmeticKind.Truncate =>
+                IntrinsicEmitter.EmitTruncate(arg, basicType),
+            UnaryArithmeticKind.RoundToEven =>
+                IntrinsicEmitter.EmitRoundToEven(arg, basicType),
+            UnaryArithmeticKind.RoundAwayFromZero =>
+                IntrinsicEmitter.EmitRoundAwayFromZero(arg, basicType),
+            UnaryArithmeticKind.Cbrt => IntrinsicEmitter.EmitCbrt(arg, basicType),
             _ => $"/* Unknown unary intrinsic: {kind} */"
         };
         return new Emitted(text, Prec.Postfix);

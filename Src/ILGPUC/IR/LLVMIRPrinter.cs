@@ -1020,6 +1020,12 @@ internal sealed class LLVMIRPrinter
                 $"call {ty} @llvm.floor.{ty}({srcTy} {v})",
             UnaryArithmeticKind.Ceiling =>
                 $"call {ty} @llvm.ceil.{ty}({srcTy} {v})",
+            UnaryArithmeticKind.Truncate =>
+                $"call {ty} @llvm.trunc.{ty}({srcTy} {v})",
+            UnaryArithmeticKind.RoundToEven =>
+                $"call {ty} @llvm.roundeven.{ty}({srcTy} {v})",
+            UnaryArithmeticKind.RoundAwayFromZero =>
+                $"call {ty} @llvm.round.{ty}({srcTy} {v})",
             UnaryArithmeticKind.Rcp => isFloat
                 ? $"fdiv {ty} 1.0, {v}"
                 : $"sdiv {ty} 1, {v}",
@@ -1058,6 +1064,8 @@ internal sealed class LLVMIRPrinter
                 $"call {ty} @ilgpu.acosh.{ty}({srcTy} {v})",
             UnaryArithmeticKind.Atanh =>
                 $"call {ty} @ilgpu.atanh.{ty}({srcTy} {v})",
+            UnaryArithmeticKind.Cbrt =>
+                $"call {ty} @ilgpu.cbrt.{ty}({srcTy} {v})",
             _ => $"; unhandled unary {u.Kind} {srcTy} {v}"
         };
         Def(u, rhs);

@@ -1038,6 +1038,19 @@ public static class CPUMathIntrinsics
         => TensorPrimitives.Sqrt<T>(input, target);
 
     /// <summary>
+    /// Computes element-wise cube root across all lanes into a pre-allocated target.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The element type satisfying <see cref="IRootFunctions{T}"/>.
+    /// </typeparam>
+    /// <param name="target">The destination span to write results into.</param>
+    /// <param name="input">The input values, one per lane.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Cbrt<T>(Span<T> target, ReadOnlySpan<T> input)
+        where T : IRootFunctions<T>
+        => TensorPrimitives.Cbrt<T>(input, target);
+
+    /// <summary>
     /// Computes element-wise reciprocal square root across all lanes
     /// into a pre-allocated target.
     /// </summary>
@@ -1374,6 +1387,20 @@ public static class CPUMathIntrinsics
     public static void Round<T>(Span<T> target, ReadOnlySpan<T> input)
         where T : IFloatingPoint<T>
         => TensorPrimitives.Round<T>(input, target);
+
+    /// <summary>
+    /// Computes element-wise rounding with halfway cases rounded away from zero
+    /// across all lanes into a pre-allocated target.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The element type satisfying <see cref="IFloatingPoint{T}"/>.
+    /// </typeparam>
+    /// <param name="target">The destination span to write results into.</param>
+    /// <param name="input">The input values, one per lane.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void RoundAwayFromZero<T>(Span<T> target, ReadOnlySpan<T> input)
+        where T : IFloatingPoint<T>
+        => TensorPrimitives.Round<T>(input, MidpointRounding.AwayFromZero, target);
 
     #endregion
 

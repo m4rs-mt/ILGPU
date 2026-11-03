@@ -147,6 +147,21 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
         yield return "    return metal::signbit(x) ? -r : r;";
         yield return "}";
 
+        // Cube root, which the Metal standard library lacks: the cube root of
+        // the magnitude by pow, refined by one Newton step to within 1 ulp,
+        // with the sign of the value. Magnitudes below 2^-100 are scaled by
+        // 2^102 (the cube of 2^34), so that the cube of the root does not
+        // underflow in the Newton step.
+        yield return "inline float ilgpu_cbrt(float x) {";
+        yield return "    float a = metal::fabs(x);";
+        yield return "    bool tiny = a < 0x1p-100f;";
+        yield return "    float s = tiny ? a * 0x1p102f : a;";
+        yield return "    float t = metal::pow(s, 1.0f / 3.0f);";
+        yield return "    if (s != 0.0f && metal::isfinite(s))";
+        yield return "        t += metal::fma(-t, t * t, s) / (3.0f * t * t);";
+        yield return "    return metal::copysign(tiny ? t * 0x1p-34f : t, x);";
+        yield return "}";
+
         // Correctly rounded half division by a constant divisor c with the
         // single-precision reciprocal r of c. The quotient in single precision
         // is corrected by its exact remainder and rounds to the correctly

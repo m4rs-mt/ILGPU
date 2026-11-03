@@ -22,9 +22,13 @@ namespace ILGPUC.Backends;
 /// inline expressions. Handles phi nodes, values with multiple uses, etc.
 /// </summary>
 /// <remarks>
-/// Constructs a new SSA variable allocator.
+/// Constructs a new SSA variable allocator. The values of the given sine and
+/// cosine pairs always get variables, which their sincos statement assigns.
 /// </remarks>
-sealed class SSAVariableAllocator(GenerationContext context, Method method)
+sealed class SSAVariableAllocator(
+    GenerationContext context,
+    Method method,
+    SinCosPairs sinCosPairs)
 {
     private readonly TypeEmitter _typeEmitter = new(context);
     private readonly ValueSet<Method, Value<Method>> _needsVariable =
@@ -78,7 +82,7 @@ sealed class SSAVariableAllocator(GenerationContext context, Method method)
             return;
 
         // Use smart heuristics to decide
-        if (ShouldAllocateVariable(value))
+        if (ShouldAllocateVariable(value) || sinCosPairs.Contains(value))
         {
             _needsVariable.Add(value);
         }
