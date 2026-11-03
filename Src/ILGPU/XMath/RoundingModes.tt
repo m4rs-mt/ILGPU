@@ -23,12 +23,6 @@ using System.Runtime.CompilerServices;
 <#
     var roundingFunctions = new []
     {
-        new RoundingFunction("RoundToNegativeInfinity", "float"),
-        new RoundingFunction("RoundToNegativeInfinity", "double"),
-
-        new RoundingFunction("RoundToPositiveInfinity", "float"),
-        new RoundingFunction("RoundToPositiveInfinity", "double"),
-
         new RoundingFunction("RoundAwayFromZero", "float"),
         new RoundingFunction("RoundAwayFromZero", "double"),
 
@@ -66,17 +60,7 @@ partial class XMath
 
 <# foreach (var function in roundingFunctions) { #>
         /// <summary>
-<#      if (function.Name == "RoundToNegativeInfinity") { #>
-        /// Rounds the given value towards negative infinity.
-        /// If the value is positive, discard any fractional bits.
-        /// If the value is negative, the fractional bits will round to the next
-        /// smaller integer.
-<#      } else if (function.Name == "RoundToPositiveInfinity") { #>
-        /// Rounds the given value towards positive infinity.
-        /// If the value is negative, discard any fractional bits.
-        /// If the value is positive, the fractional bits will round to the next
-        /// larger integer.
-<#      } else if (function.Name == "RoundAwayFromZero") { #>
+<#      if (function.Name == "RoundAwayFromZero") { #>
         /// Rounds the given value towards the nearest whole number.
         /// If the value is halfway, it is rounded away from zero.
 <#      } else if (function.Name == "RoundToEven") { #>
@@ -103,17 +87,7 @@ partial class XMath
                 - <#= function.FloatTypeName #>ExponentBias;
             if (exponent < 0)
             {
-<#      if (function.Name == "RoundToNegativeInfinity") { #>
-                return Utilities.Select(
-                    (bits & <#= function.FloatTypeName #>SignMask) == 0,
-                    0.0<#= function.FloatValueSuffix #>,
-                    -1.0<#= function.FloatValueSuffix #>);
-<#      } else if (function.Name == "RoundToPositiveInfinity") { #>
-                return Utilities.Select(
-                    (bits & <#= function.FloatTypeName #>SignMask) != 0,
-                    0.0<#= function.FloatValueSuffix #>,
-                    1.0<#= function.FloatValueSuffix #>);
-<#      } else if (function.Name == "RoundAwayFromZero") { #>
+<#      if (function.Name == "RoundAwayFromZero") { #>
                 // If the exponent is -1, it rounds to one.
                 // i.e. 2^(-1) = 0.5 (returns 1, round away from zero).
                 // Otherwise, the value is less than 0.5, round to zero.
@@ -163,25 +137,7 @@ partial class XMath
                 var fractional = mantissa & fractionalMask;
                 var truncatedValue = bits & ~fractionalMask;
 
-<#      if (function.Name == "RoundToNegativeInfinity") { #>
-                // If the value is positive, discard any fractional bits.
-                // If the value is negative, the fractional bits will round to the
-                // next smaller integer.
-                return Utilities.Select(
-                    (bits & <#= function.FloatTypeName #>SignMask) == 0
-                    || fractional <= 0,
-                    Interop.IntAsFloat(truncatedValue),
-                    Interop.IntAsFloat(truncatedValue + (midpoint << 1)));
-<#      } else if (function.Name == "RoundToPositiveInfinity") { #>
-                // If the value is negative, discard any fractional bits.
-                // If the value is positive, the fractional bits will round to the
-                // next larger integer.
-                return Utilities.Select(
-                    (bits & <#= function.FloatTypeName #>SignMask) != 0
-                    || fractional <= 0,
-                    Interop.IntAsFloat(truncatedValue),
-                    Interop.IntAsFloat(truncatedValue + (midpoint << 1)));
-<#      } else if (function.Name == "RoundAwayFromZero") { #>
+<#      if (function.Name == "RoundAwayFromZero") { #>
                 // If the fraction is < 0.5, round towards zero by discarding the
                 // fractional bits. Otherwise, the fraction is >= 0.5, so it should
                 // be rounded away from zero by adding "one".
@@ -320,14 +276,17 @@ partial class XMath
                 //
                 // If the rounding mode is out of range, fallback to the
                 // default MidpointRounding.ToEven.
+                //
+                // Floor and Ceiling keep the sign of zero results, as in .NET:
+                // rounding -0.4 towards positive infinity gives -0.
                 result *= multiplier;
                 result = (int)mode switch
                 {
                     0 => XMath.RoundToEven(result),
                     1 => XMath.RoundAwayFromZero(result),
                     2 => RoundToZero(result),
-                    3 => RoundToNegativeInfinity(result),
-                    4 => RoundToPositiveInfinity(result),
+                    3 => XMath.Floor(result),
+                    4 => XMath.Ceiling(result),
                     _ => XMath.RoundToEven(result)
                 };
                 result /= multiplier;
