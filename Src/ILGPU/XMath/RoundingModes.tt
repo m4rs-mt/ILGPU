@@ -241,10 +241,12 @@ partial class XMath
             var result = value;
 
             // Only need to do work if the supplied value is smaller than the minimum
-            // that we can round.
+            // that we can round. The limits are the ones of .NET: 1e8 for float and
+            // 1e16 for double. At or above them, the value is returned unchanged.
 <#      int maxDigits = function.FloatType == "float" ? 6 : 15; #>
+<#      int roundLimit = function.FloatType == "float" ? 8 : 16; #>
             if (XMath.Abs(result) <
-                1e<#= maxDigits + 1 #><#= function.FloatValueSuffix #>)
+                1e<#= roundLimit #><#= function.FloatValueSuffix #>)
             {
                 // Shift the input value by the number of digits requested.
                 // If digits < 0, fallback to 0 digits.
