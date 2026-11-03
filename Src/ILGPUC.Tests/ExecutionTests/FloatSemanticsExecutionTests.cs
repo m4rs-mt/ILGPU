@@ -409,6 +409,32 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.Round with digits matches .NET bit for bit for every midpoint
+    /// rounding mode, including the sign of zero results.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigits_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigits.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Math.Round with digits on doubles, with the same checks as for floats.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsDouble.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits: mismatches 0"]);
+    }
+
+    /// <summary>
     /// Float operations with constant zeros keep their IEEE 754 results (signed
     /// zeros, NaNs for infinities), nested constants are not reassociated, and
     /// constant IEEE remainders round the quotient to even.

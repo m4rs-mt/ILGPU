@@ -220,4 +220,33 @@ public sealed class XMathNativeSourceTests
         AssertCalls(apart, separate.Split(','));
         AssertNoCalls(apart, pair);
     }
+
+    /// <summary>
+    /// Rounding with digits towards negative and positive infinity uses the native
+    /// floor and ceiling functions, which keep the sign of zero results.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "Float", "floorf,ceilf")]
+    [InlineData(BackendType.ROCm, "Float", "floorf,ceilf")]
+    [InlineData(BackendType.OpenCL, "Float", "floor,ceil")]
+    [InlineData(BackendType.Metal, "Float", "metal::floor,metal::ceil")]
+    [InlineData(
+        BackendType.CPU,
+        "Float",
+        "CPUMathIntrinsics.Floor<float>,CPUMathIntrinsics.Ceiling<float>")]
+    [InlineData(BackendType.Cuda, "Double", "floor,ceil")]
+    [InlineData(BackendType.ROCm, "Double", "floor,ceil")]
+    [InlineData(BackendType.OpenCL, "Double", "floor,ceil")]
+    [InlineData(
+        BackendType.CPU,
+        "Double",
+        "CPUMathIntrinsics.Floor<double>,CPUMathIntrinsics.Ceiling<double>")]
+    public void RoundDigitsInfinityModes_AreFloorAndCeiling(
+        BackendType backend,
+        string type,
+        string functions)
+    {
+        var source = Generate(backend, $"{type}RoundDigitsInfinityKernel");
+        AssertCalls(source, functions.Split(','));
+    }
 }

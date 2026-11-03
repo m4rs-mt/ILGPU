@@ -74,4 +74,28 @@ static class XMathNativeKernels
         output[i + 5] = sin;
         output[i + 6] = cos;
     }
+
+    public static void FloatRoundDigitsInfinityKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        ArrayView1D<float, Stride1D.Dense> output,
+        int digits)
+    {
+        float x = data[index];
+        output[index * 2] = MathF.Round(x, digits, MidpointRounding.ToNegativeInfinity);
+        output[index * 2 + 1] =
+            MathF.Round(x, digits, MidpointRounding.ToPositiveInfinity);
+    }
+
+    public static void DoubleRoundDigitsInfinityKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data,
+        ArrayView1D<double, Stride1D.Dense> output,
+        int digits)
+    {
+        double x = data[index];
+        output[index * 2] = Math.Round(x, digits, MidpointRounding.ToNegativeInfinity);
+        output[index * 2 + 1] =
+            Math.Round(x, digits, MidpointRounding.ToPositiveInfinity);
+    }
 }
