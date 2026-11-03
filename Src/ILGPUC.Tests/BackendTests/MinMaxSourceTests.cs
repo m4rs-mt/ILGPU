@@ -143,6 +143,39 @@ public sealed class MinMaxSourceTests
     }
 
     /// <summary>
+    /// Half collectives are ordered like float ones, with 16-bit sign masks: the
+    /// masks of the lanes are reduced or scanned as 32-bit unsigned values, and
+    /// the sign of the zero is read from the value widened to float.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, "WarpAllReduceMaxHalfKernel", "simd_max", 2)]
+    [InlineData(BackendType.Metal, "WarpAllReduceMinHalfKernel", "simd_min", 1)]
+    [InlineData(
+        BackendType.OpenCL, "WarpAllReduceMaxHalfKernel",
+        "sub_group_reduce_max", 2)]
+    [InlineData(
+        BackendType.OpenCL, "WarpInclusiveScanMaxHalfKernel",
+        "sub_group_scan_inclusive_max", 2)]
+    [InlineData(
+        BackendType.OpenCL, "WarpExclusiveScanMinHalfKernel",
+        "sub_group_scan_exclusive_min", 1)]
+    public void WarpCollectivesOfHalf_OrderSignedZeros(
+        BackendType backend,
+        string kernelName,
+        string intrinsic,
+        int expectedCalls)
+    {
+        var kernel = typeof(WarpReduceKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+
+        Assert.Equal(expectedCalls, Count(source, intrinsic + "("));
+        Assert.Equal(1, Count(source, "0x8000u : 0u"));
+        Assert.Contains("signbit((float)", source);
+        Assert.Contains(expectedCalls == 2 ? " & ~(" : " | (", source);
+    }
+
+    /// <summary>
     /// Integer collectives are not affected, and the backends that order signed
     /// zeros themselves use no masks.
     /// </summary>

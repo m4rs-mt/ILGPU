@@ -127,6 +127,23 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Half warp reductions and scans with min and max order -0 below +0 like
+    /// .NET, in the inclusive and exclusive scans and for every position of the
+    /// zeros.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroWarpMinMaxHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroWarpMinMaxHalf.cs",
+            ["Kernels.AllReduceMaxKernel", "Kernels.AllReduceMinKernel",
+             "Kernels.InclusiveScanMaxKernel", "Kernels.InclusiveScanMinKernel",
+             "Kernels.ExclusiveScanMaxKernel", "Kernels.ExclusiveScanMinKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Double min and max order -0 below +0 like .NET.
     /// </summary>
     [SkippableFact]
