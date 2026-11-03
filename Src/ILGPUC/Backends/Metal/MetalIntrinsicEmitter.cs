@@ -29,6 +29,12 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
     // Metal math functions work for all float types (half, float, double)
     // The compiler selects the appropriate overload based on argument types
 
+    /// <summary>
+    /// Metal's float min and max may return either zero if the operands compare
+    /// equal: max(+0, -0) is -0 and min(-0, +0) is +0 on Apple GPUs.
+    /// </summary>
+    public override bool MinMaxOrdersSignedZeros => false;
+
     /// <inheritdoc/>
     public override string EmitSin(string arg, ArithmeticBasicValueType type) =>
         $"metal::sin({arg})";
@@ -141,12 +147,6 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
     /// <inheritdoc/>
     public override string EmitMax(string arg1, string arg2, ArithmeticBasicValueType type) =>
         EmitMinMax("max", ">", arg1, arg2, type);
-
-    /// <summary>
-    /// Metal's float min and max may return either zero if the operands compare
-    /// equal: max(+0, -0) is -0 and min(-0, +0) is +0 on Apple GPUs.
-    /// </summary>
-    public override bool MinMaxOrdersSignedZeros => false;
 
     /// <summary>
     /// Emits a min/max operation. Unsigned values are stored in signed

@@ -9,14 +9,34 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
+using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
 
 namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Half kernel for <see cref="MinMaxSourceTests"/>. Declared outside the
+/// <c>ILGPUC.Tests.Kernels</c> namespace so that <see cref="KernelRegistry"/> does
+/// not add it to the shared backend corpus.
+/// </summary>
+static class HalfMinMaxKernels
+{
+    public static void HalfMinMaxKernel(
+        Index1D index,
+        ArrayView1D<Half, Stride1D.Dense> a,
+        ArrayView1D<Half, Stride1D.Dense> b,
+        ArrayView1D<Half, Stride1D.Dense> result)
+    {
+        result[index] = XMath.Max(a[index], b[index]) - XMath.Min(a[index], b[index]);
+    }
+}
 
 /// <summary>
 /// Checks that float min and max order -0 below +0 on the backends whose native
@@ -38,12 +58,19 @@ public sealed class MinMaxSourceTests
     [InlineData(BackendType.Cuda, "DoubleMinMaxKernel", false)]
     [InlineData(BackendType.ROCm, "FloatMinMaxKernel", false)]
     [InlineData(BackendType.ROCm, "DoubleMinMaxKernel", false)]
+    // XMath.Max and XMath.Min of Half values compile to the float minimum and
+    // maximum of the widened operands, which get the tie case where float does
+    [InlineData(BackendType.Metal, "HalfMinMaxKernel", true)]
+    [InlineData(BackendType.OpenCL, "HalfMinMaxKernel", true)]
+    [InlineData(BackendType.Cuda, "HalfMinMaxKernel", false)]
+    [InlineData(BackendType.ROCm, "HalfMinMaxKernel", false)]
     public void SignedZeros_AreOrderedWhereNeeded(
         BackendType backend,
         string kernelName,
         bool ordered)
     {
-        var kernel = typeof(FloatArithmeticKernels).GetMethod(kernelName)!;
+        var kernel = (typeof(FloatArithmeticKernels).GetMethod(kernelName) ??
+            typeof(HalfMinMaxKernels).GetMethod(kernelName))!;
         using var helper = new CompilationHelper(backend);
         var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
 
@@ -61,9 +88,12 @@ public sealed class MinMaxSourceTests
             return;
         }
 
-        // One tie case for max and one for min
-        Assert.Equal(
-            ordered ? 2 : 0,
-            source.Split(" ? (signbit(", StringSplitOptions.None).Length - 1);
+        // One tie case for max and one for min: equal operands, of which the
+        // sign of the first selects an operand (all widened to float for Half)
+        const string Operand = @"(\(float\))?tmp_\d+";
+        var tie = new Regex(
+            $@"(?<a>{Operand}) == (?<b>{Operand}) \? " +
+            @"\(signbit\(\k<a>\) \? (\k<a>|\k<b>) : (\k<a>|\k<b>)\)");
+        Assert.Equal(ordered ? 2 : 0, tie.Matches(source).Count);
     }
 }
