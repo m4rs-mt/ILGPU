@@ -15,8 +15,10 @@
 // BitOperations.IsPow2 and the IsPow2 methods of the signed integer types are
 // false for negative values, including negated powers of two. Each line holds
 // BitOperations.IsPow2 of the int, long and nint values and int.IsPow2,
-// long.IsPow2, short.IsPow2 and sbyte.IsPow2 of one input; the last line counts
-// the values that differ from .NET.
+// long.IsPow2, short.IsPow2 and sbyte.IsPow2 of one input; the inputs are long
+// values, and the int, short and sbyte variants take the input narrowed to their
+// type, so that the powers of two above the 32-bit range narrow to 0 and the long
+// variants see them whole. The last line counts the values that differ from .NET.
 // Expected output: see UnaryIntOpExecutionTests.SignedIsPow2_ProducesCorrectOutput.
 
 using System;
@@ -30,14 +32,14 @@ static class Kernels
 
     public static void SignedIsPow2Kernel(
         Index1D index,
-        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<long, Stride1D.Dense> data,
         ArrayView1D<int, Stride1D.Dense> output)
     {
-        int x = data[index];
-        long l = x;
+        long l = data[index];
+        int x = (int)l;
         output[index * Count + 0] = BitOperations.IsPow2(x) ? 1 : 0;
         output[index * Count + 1] = BitOperations.IsPow2(l) ? 1 : 0;
-        output[index * Count + 2] = BitOperations.IsPow2((nint)x) ? 1 : 0;
+        output[index * Count + 2] = BitOperations.IsPow2((nint)l) ? 1 : 0;
         output[index * Count + 3] = int.IsPow2(x) ? 1 : 0;
         output[index * Count + 4] = long.IsPow2(l) ? 1 : 0;
         output[index * Count + 5] = short.IsPow2((short)x) ? 1 : 0;
@@ -47,16 +49,20 @@ static class Kernels
 
 static class Program
 {
-    static int[] Expected(int x) =>
-    [
-        BitOperations.IsPow2(x) ? 1 : 0,
-        BitOperations.IsPow2((long)x) ? 1 : 0,
-        BitOperations.IsPow2((nint)x) ? 1 : 0,
-        int.IsPow2(x) ? 1 : 0,
-        long.IsPow2(x) ? 1 : 0,
-        short.IsPow2((short)x) ? 1 : 0,
-        sbyte.IsPow2((sbyte)x) ? 1 : 0,
-    ];
+    static int[] Expected(long l)
+    {
+        int x = (int)l;
+        return
+        [
+            BitOperations.IsPow2(x) ? 1 : 0,
+            BitOperations.IsPow2(l) ? 1 : 0,
+            BitOperations.IsPow2((nint)l) ? 1 : 0,
+            int.IsPow2(x) ? 1 : 0,
+            long.IsPow2(l) ? 1 : 0,
+            short.IsPow2((short)x) ? 1 : 0,
+            sbyte.IsPow2((sbyte)x) ? 1 : 0,
+        ];
+    }
 
     static void Main()
     {
@@ -65,7 +71,11 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        int[] inputs = [0, 1, 4, 6, -1, -4, -64, 64, int.MinValue];
+        long[] inputs =
+        [
+            0, 1, 4, 6, -1, -4, -64, 64, int.MinValue,
+            1L << 40, -(1L << 40), long.MinValue,
+        ];
         using var data = stream.Allocate1D(inputs);
         using var output = stream.Allocate1D<int>(inputs.Length * Kernels.Count);
         stream.Launch(

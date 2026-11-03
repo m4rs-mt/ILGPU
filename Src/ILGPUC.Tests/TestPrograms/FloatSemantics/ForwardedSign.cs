@@ -18,7 +18,9 @@
 // MathF.Round. Each line holds MathF.Sign, float.Sign, INumber<float>.Sign,
 // Math.Sign, float.IsOddInteger and the bits of float.Truncate and float.Round
 // of one input; the last line counts the values that differ from .NET. There
-// are no subnormal inputs, as Metal flushes them to zero.
+// are no subnormal inputs, as Metal flushes them to zero, and no NaN input, as
+// Math.Sign throws an ArithmeticException for NaN on the host, while the kernels
+// return 0 (XMath.Sign).
 // Expected output: see FloatSemanticsExecutionTests.ForwardedSign_ProducesCorrectOutput.
 
 using System;

@@ -809,6 +809,13 @@ sealed class ILFrontend
     /// library body of the method would be compiled instead.
     /// </summary>
     /// <param name="method">The method to map.</param>
+    /// <remarks>
+    /// Two paths therefore decide the compiled body of a remapped method: the
+    /// eager mapping of <see cref="DisassembleMethods"/> for the methods it walks,
+    /// and this lazy lookup during code generation for the methods that library
+    /// code calls. Both resolve a remapping exactly once: a remapping of a
+    /// remapping is not followed, and chained remappings are not supported.
+    /// </remarks>
     private void MapToRemappedBody(MethodBase method)
     {
         if (GetDisassembledMethod(method) is not null)

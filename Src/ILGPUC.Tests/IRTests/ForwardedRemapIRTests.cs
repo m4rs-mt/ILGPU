@@ -58,9 +58,12 @@ public sealed class ForwardedRemapIRTests
 {
     /// <summary>
     /// Compiles the given kernel and returns the external methods that it calls
-    /// (directly or through other methods), which have no body in kernels.
+    /// (directly or through other methods), which have no body in kernels, and the
+    /// number of methods that each compiled method of the given type and name
+    /// calls.
     /// </summary>
-    private static List<MethodBase?> CompileExternalCallees(string kernelName)
+    private static (List<MethodBase?> Externals, List<int> CallCounts)
+        CompileCallees(string kernelName, Type type, string name)
     {
         var kernel = typeof(ForwardedRemapKernels).GetMethod(kernelName)!;
 
@@ -77,24 +80,49 @@ public sealed class ForwardedRemapIRTests
 
         // External methods are not module methods, only callees
         var externals = new List<MethodBase?>();
+        var callCounts = new List<int>();
         foreach (var method in module.Methods)
         {
+            int count = 0;
             foreach (var called in method.CalledMethods)
             {
+                ++count;
                 if (called.IsExternal)
                     externals.Add(called.Source);
             }
+            if (method.Source is { } source &&
+                source.DeclaringType == type &&
+                source.Name == name)
+            {
+                callCounts.Add(count);
+            }
         }
-        return externals;
+        return (externals, callCounts);
+    }
+
+    /// <summary>
+    /// MathF.Sign and double.Sign call Math.Sign, whose library body throws for NaN
+    /// on the host (the remapping XMath.Sign returns 0 for NaN): the compiled
+    /// Math.Sign methods must be the select of the remapping, which calls no
+    /// method, instead of the library body that calls the throw helper.
+    /// </summary>
+    [Fact]
+    public void ForwardedSign_CompilesRemapping()
+    {
+        var (externals, callCounts) = CompileCallees(
+            nameof(ForwardedRemapKernels.ForwardedSignKernel),
+            typeof(Math),
+            nameof(Math.Sign));
+
+        Assert.Empty(externals);
+        Assert.Equal(2, callCounts.Count);
+        Assert.All(callCounts, count => Assert.Equal(0, count));
     }
 
     [Fact]
-    public void ForwardedSign_CompilesRemapping() =>
-        Assert.Empty(CompileExternalCallees(
-            nameof(ForwardedRemapKernels.ForwardedSignKernel)));
-
-    [Fact]
     public void ForwardedTruncateCbrt_CompilesRemapping() =>
-        Assert.Empty(CompileExternalCallees(
-            nameof(ForwardedRemapKernels.ForwardedTruncateCbrtKernel)));
+        Assert.Empty(CompileCallees(
+            nameof(ForwardedRemapKernels.ForwardedTruncateCbrtKernel),
+            typeof(Math),
+            nameof(Math.Cbrt)).Externals);
 }
