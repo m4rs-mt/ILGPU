@@ -20,7 +20,8 @@
 // all other values within the accuracy of the device's math library: on the
 // CPU exactly (cbrt) and within 1 ulp (sin, cos), elsewhere within 2 ulp
 // (cbrt) and 4 ulp (sin, cos), where subnormal operands may also be flushed
-// to zero.
+// to zero. CUDA's cbrt is accurate to 1 ulp only, so the cube roots of the
+// special values are compared within 1 ulp there, and the others within 4 ulp.
 // Mismatches are printed before the number of mismatches of each group; the
 // largest ulp errors are printed to stderr.
 // Expected output: rounding: mismatches 0, cbrt special: mismatches 0,
@@ -112,7 +113,12 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
         bool exact = accelerator.AcceleratorType == AcceleratorType.CPU;
-        long cbrtUlps = exact ? 0 : 2;
+        // The CUDA C++ Programming Guide lists a maximum error of 1 ulp for cbrt
+        // and cbrtf, which the cube roots of the special values (subnormals) may
+        // reach; the reference of the host adds its own error to the others
+        bool cuda = accelerator.AcceleratorType == AcceleratorType.Cuda;
+        long cbrtSpecialUlps = cuda ? 1 : 0;
+        long cbrtUlps = exact ? 0 : cuda ? 4 : 2;
         // The vectorized sine and cosine of the CPU accelerator
         // (TensorPrimitives) differ from those of .NET by up to 1 ulp
         long sinCosUlps = exact ? 1 : 4;
@@ -226,9 +232,9 @@ static class Program
                     // Sine and cosine of subnormals and of the extreme values
                     // are compared in ulp as well: their arguments are finite
                     bool exactValue = special &&
-                        (cbrt || !double.IsFinite(xs[i]) || xs[i] == 0.0);
+                        (cbrt && !cuda || !double.IsFinite(xs[i]) || xs[i] == 0.0);
                     long ulps = Ulps(expected[k], actual);
-                    if (exactValue ? Same(expected[k], actual) : ulps <= (cbrt ? cbrtUlps : sinCosUlps))
+                    if (exactValue ? Same(expected[k], actual) : ulps <= (cbrt ? (special ? cbrtSpecialUlps : cbrtUlps) : sinCosUlps))
                     {
                         if (cbrt)
                             cbrtMax = Math.Max(cbrtMax, ulps);
