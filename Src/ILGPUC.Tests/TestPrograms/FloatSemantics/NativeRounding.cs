@@ -112,7 +112,10 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
         bool exact = accelerator.AcceleratorType == AcceleratorType.CPU;
-        long cbrtUlps = exact ? 0 : 2;
+        // The cube root of Metal (ilgpu_cbrt) is within 1 ulp; other devices
+        // use their own native cube roots, which may differ by 2 ulp
+        long cbrtUlps = exact ? 0 :
+            accelerator.AcceleratorType == AcceleratorType.Metal ? 1 : 2;
         // The vectorized sine and cosine of the CPU accelerator
         // (TensorPrimitives) differ from those of .NET by up to 1 ulp
         long sinCosUlps = exact ? 1 : 4;
@@ -188,6 +191,14 @@ static class Program
         for (int i = 0; i < 2000; ++i)
         {
             int exponent = Random.Next(-60, 61) + 127;
+            int sign = Random.Next(2) << 31;
+            others.Add(Bits(sign | exponent << 23 | Random.Next(0, 1 << 23)));
+        }
+        // Normal magnitudes from 2^-126 to below 2^-100, which take the scaled
+        // path of the Metal cube root
+        for (int i = 0; i < 400; ++i)
+        {
+            int exponent = Random.Next(-126, -100) + 127;
             int sign = Random.Next(2) << 31;
             others.Add(Bits(sign | exponent << 23 | Random.Next(0, 1 << 23)));
         }

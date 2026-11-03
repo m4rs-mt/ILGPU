@@ -9,13 +9,58 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
+using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
+using System;
 using System.Text.RegularExpressions;
 using Xunit;
 
 namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Kernels for the pairing of sine and cosine in <see cref="XMathNativeSourceTests"/>.
+/// Declared outside the <c>ILGPUC.Tests.Kernels</c> namespace so that
+/// <see cref="KernelRegistry"/> does not add them to the shared backend corpus.
+/// </summary>
+static class SinCosPairKernels
+{
+    public static void CosBeforeSinKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        ArrayView1D<float, Stride1D.Dense> output)
+    {
+        float x = data[index];
+        float cos = MathF.Cos(x);
+        float sin = MathF.Sin(x);
+        output[index * 2] = cos;
+        output[index * 2 + 1] = sin;
+    }
+
+    public static void SinCosInBranchesKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        ArrayView1D<float, Stride1D.Dense> output)
+    {
+        float x = data[index];
+        if (x > 0.0f)
+            output[index * 2] = MathF.Sin(x);
+        else
+            output[index * 2 + 1] = MathF.Cos(x);
+    }
+
+    public static void SinCosOfDifferentValuesKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        ArrayView1D<float, Stride1D.Dense> output)
+    {
+        float x = data[index];
+        output[index * 2] = MathF.Sin(x);
+        output[index * 2 + 1] = MathF.Cos(x + 1.0f);
+    }
+}
 
 /// <summary>
 /// Checks that cube roots, truncation, rounding and the sine and cosine of
@@ -25,9 +70,12 @@ namespace ILGPUC.Tests.BackendTests;
 /// </summary>
 public sealed class XMathNativeSourceTests
 {
-    private static string Generate(BackendType backend, string kernelName)
+    private static string Generate(BackendType backend, string kernelName) =>
+        Generate(typeof(XMathNativeKernels), backend, kernelName);
+
+    private static string Generate(Type type, BackendType backend, string kernelName)
     {
-        var kernel = typeof(XMathNativeKernels).GetMethod(kernelName)!;
+        var kernel = type.GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
         return AssertionRecorder.Run(
             () => helper.GenerateBackendCode(kernel, backend)).SourceCode;
@@ -136,5 +184,40 @@ public sealed class XMathNativeSourceTests
         var source = Generate(backend, nameof(XMathNativeKernels.HalfNativeMathKernel));
         AssertCalls(source, functions.Split(','));
         AssertNoCalls(source, softwareFunctions.Split(','));
+    }
+
+    /// <summary>
+    /// Sine and cosine of the same value are computed by one sincos call, whether
+    /// the cosine comes first or the two are used in different branches (the
+    /// pure values are placed together before the branch); they stay apart if they
+    /// compute different values.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "sincosf", "sinf,cosf")]
+    [InlineData(BackendType.ROCm, "sincosf", "sinf,cosf")]
+    [InlineData(BackendType.OpenCL, "sincos", "sin,cos")]
+    [InlineData(BackendType.Metal, "metal::sincos", "metal::sin,metal::cos")]
+    public void SinCosPairs_AreFusedForTheSameValueOnly(
+        BackendType backend,
+        string pair,
+        string separate)
+    {
+        foreach (var name in new[]
+        {
+            nameof(SinCosPairKernels.CosBeforeSinKernel),
+            nameof(SinCosPairKernels.SinCosInBranchesKernel),
+        })
+        {
+            var fused = Generate(typeof(SinCosPairKernels), backend, name);
+            AssertCalls(fused, pair);
+            AssertNoCalls(fused, separate.Split(','));
+        }
+
+        var apart = Generate(
+            typeof(SinCosPairKernels),
+            backend,
+            nameof(SinCosPairKernels.SinCosOfDifferentValuesKernel));
+        AssertCalls(apart, separate.Split(','));
+        AssertNoCalls(apart, pair);
     }
 }

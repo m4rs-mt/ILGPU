@@ -148,7 +148,9 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
         yield return "}";
 
         // Cube root, which the Metal standard library lacks: the cube root of
-        // the magnitude by pow, refined by one Newton step to within 1 ulp,
+        // the magnitude by pow, refined by one Newton step to within 1 ulp
+        // (measured on an Apple GPU on random values with exponents from -126
+        // to -101 and from -60 to 60),
         // with the sign of the value. Magnitudes below 2^-100 are scaled by
         // 2^102 (the cube of 2^34), so that the cube of the root does not
         // underflow in the Newton step.
