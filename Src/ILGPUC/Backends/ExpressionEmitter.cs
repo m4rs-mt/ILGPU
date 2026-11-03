@@ -1331,7 +1331,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var right = Emit(compare.Right);
 
         if (compare.Left.BasicValueType.IsFloat())
+        {
+            // Use the half comparison functions where the half operators of
+            // the language are not the IEEE comparisons
+            if (compare.Left.BasicValueType == BasicValueType.Float16 &&
+                IntrinsicEmitter.EmitHalfCompare(
+                    compare.Kind,
+                    compare.IsUnsignedOrUnordered,
+                    left.Text,
+                    right.Text) is string halfCompare)
+            {
+                return new Emitted(halfCompare, Prec.Postfix);
+            }
             return EmitFloatCompare(compare, left, right);
+        }
 
         var op = GetCompareOperator(compare.Kind);
         var prec = GetOperatorPrecedence(op);

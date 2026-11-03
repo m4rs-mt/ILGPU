@@ -196,6 +196,24 @@ abstract class IntrinsicEmitter
     public virtual bool MinMaxOrdersSignedZeros => true;
 
     /// <summary>
+    /// Emits a half comparison as function calls, or returns null if the
+    /// comparison operators of the half type of the language are the IEEE
+    /// comparisons, which the operators then express.
+    /// </summary>
+    /// <param name="kind">The comparison kind.</param>
+    /// <param name="unordered">
+    /// True if the comparison is true for NaN operands (the unordered form), and
+    /// false if it is false for them (the ordered form).
+    /// </param>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    public virtual string? EmitHalfCompare(
+        CompareKind kind,
+        bool unordered,
+        string left,
+        string right) => null;
+
+    /// <summary>
     /// Emits a floor function call (round down).
     /// </summary>
     public abstract string EmitFloor(string arg, ArithmeticBasicValueType type);
