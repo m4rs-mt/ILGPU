@@ -582,7 +582,8 @@ public static class CPUVectorIntrinsics
     }
 
     /// <summary>
-    /// Masked all-reduce minimum across SIMD lanes.
+    /// Masked all-reduce minimum across SIMD lanes, which orders -0 below +0
+    /// and propagates NaN like .NET.
     /// Inactive lanes are excluded; when no lane is active the first
     /// element is returned (caller won't consume inactive output).
     /// </summary>
@@ -590,14 +591,15 @@ public static class CPUVectorIntrinsics
     public static T[] WarpReduceMin<T>(
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask)
-        where T : IComparisonOperators<T, T, bool>
+        where T : INumber<T>
     {
         T acc = default!;
         bool seen = false;
         for (int i = 0; i < values.Length; i++)
         {
             if (!mask[i]) continue;
-            if (!seen || values[i] < acc) { acc = values[i]; seen = true; }
+            acc = seen ? T.Min(acc, values[i]) : values[i];
+            seen = true;
         }
         var result = new T[values.Length];
         Array.Fill(result, acc);
@@ -605,20 +607,22 @@ public static class CPUVectorIntrinsics
     }
 
     /// <summary>
-    /// Masked all-reduce maximum across SIMD lanes.
+    /// Masked all-reduce maximum across SIMD lanes, which orders -0 below +0
+    /// and propagates NaN like .NET.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] WarpReduceMax<T>(
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask)
-        where T : IComparisonOperators<T, T, bool>
+        where T : INumber<T>
     {
         T acc = default!;
         bool seen = false;
         for (int i = 0; i < values.Length; i++)
         {
             if (!mask[i]) continue;
-            if (!seen || values[i] > acc) { acc = values[i]; seen = true; }
+            acc = seen ? T.Max(acc, values[i]) : values[i];
+            seen = true;
         }
         var result = new T[values.Length];
         Array.Fill(result, acc);
@@ -793,7 +797,7 @@ public static class CPUVectorIntrinsics
     public static T[] WarpScanInclusiveMin<T>(
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask)
-        where T : IComparisonOperators<T, T, bool> =>
+        where T : INumber<T> =>
         ScanInclusive<T, MinOperation<T>>(values, mask);
 
     /// <summary>Masked exclusive prefix minimum from the identity.</summary>
@@ -802,7 +806,7 @@ public static class CPUVectorIntrinsics
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask,
         T identity)
-        where T : IComparisonOperators<T, T, bool> =>
+        where T : INumber<T> =>
         ScanExclusive<T, MinOperation<T>>(values, mask, identity);
 
     /// <summary>Masked inclusive prefix maximum.</summary>
@@ -810,7 +814,7 @@ public static class CPUVectorIntrinsics
     public static T[] WarpScanInclusiveMax<T>(
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask)
-        where T : IComparisonOperators<T, T, bool> =>
+        where T : INumber<T> =>
         ScanInclusive<T, MaxOperation<T>>(values, mask);
 
     /// <summary>Masked exclusive prefix maximum from the identity.</summary>
@@ -819,7 +823,7 @@ public static class CPUVectorIntrinsics
         ReadOnlySpan<T> values,
         ReadOnlySpan<bool> mask,
         T identity)
-        where T : IComparisonOperators<T, T, bool> =>
+        where T : INumber<T> =>
         ScanExclusive<T, MaxOperation<T>>(values, mask, identity);
 
     /// <summary>Masked inclusive prefix bitwise-AND.</summary>
@@ -894,15 +898,15 @@ public static class CPUVectorIntrinsics
     }
 
     private readonly struct MinOperation<T> : IScanOperation<T>
-        where T : IComparisonOperators<T, T, bool>
+        where T : INumber<T>
     {
-        public static T Combine(T left, T right) => right < left ? right : left;
+        public static T Combine(T left, T right) => T.Min(left, right);
     }
 
     private readonly struct MaxOperation<T> : IScanOperation<T>
-        where T : IComparisonOperators<T, T, bool>
+        where T : INumber<T>
     {
-        public static T Combine(T left, T right) => right > left ? right : left;
+        public static T Combine(T left, T right) => T.Max(left, right);
     }
 
     private readonly struct AndOperation<T> : IScanOperation<T>
