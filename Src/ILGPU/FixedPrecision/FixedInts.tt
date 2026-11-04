@@ -338,9 +338,9 @@ namespace ILGPU.FixedPrecision
 <#          foreach (var otherConfig in FixedPrecisionIntTypes) { #>
 <#              foreach (int otherVariant in otherConfig.Variants) { #>
 <#                  string otherName = otherConfig.GetName(otherVariant); #>
-            if (typeof(TOther) == typeof(<#= otherConfig.TypeName #>))
+            if (typeof(TOther) == typeof(<#= otherName #>))
             {
-                result = (<#= name #>)Unsafe.As<TOther, <#= otherConfig.TypeName #>>(ref value);
+                result = (<#= name #>)Unsafe.As<TOther, <#= otherName #>>(ref value);
                 return true;
             }
 <#              } #>

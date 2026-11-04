@@ -70,4 +70,22 @@ public abstract class FixedPrecisionExecutionTests : ExecutionTestBase
                 "21000000000", "240000", "2400", "100", "21"
             ]);
     }
+
+    /// <summary>
+    /// The TryConvertFrom methods convert from the other fixed-point types and from
+    /// the own type instead of failing.
+    /// </summary>
+    [SkippableFact]
+    public async Task FixedTryConvertFrom_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FixedPrecision/FixedTryConvertFrom.cs",
+            ["Kernels.FixedTryConvertFromKernel"],
+            [
+                "-370", "-303000000", "-21", "-300",
+                "0", "0", "0", "0",
+                "864", "707000000", "49", "700",
+                "2592", "2121000000", "147", "2100"
+            ]);
+    }
 }
