@@ -66,6 +66,7 @@
             <Remap Name="Pow" Target="XMath.Pow" ReflectParamType="2" />
 
             <!-- Ternary -->
+            <Remap Name="Clamp" Target="XMath.Clamp" ReflectParamType="3" />
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
             <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
@@ -96,6 +97,7 @@
             <Remap Name="Pow" Target="XMath.Pow" ReflectParamType="2" />
 
             <!-- Ternary -->
+            <Remap Name="Clamp" Target="XMath.Clamp" ReflectParamType="3" />
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
             <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
