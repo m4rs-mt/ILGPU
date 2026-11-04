@@ -67,6 +67,7 @@
 
             <!-- Ternary -->
             <Remap Name="Clamp" Target="XMath.Clamp" ReflectParamType="3" />
+            <Remap Name="ClampNative" Target="XMath.Clamp" ReflectParamType="3" />
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
             <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
@@ -98,6 +99,7 @@
 
             <!-- Ternary -->
             <Remap Name="Clamp" Target="XMath.Clamp" ReflectParamType="3" />
+            <Remap Name="ClampNative" Target="XMath.Clamp" ReflectParamType="3" />
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
             <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>

@@ -137,6 +137,20 @@ static class FloatArithmeticKernels
             double.Lerp(x, data[index + 1], uniform);
     }
 
+    public static void FloatClampNativeKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = float.ClampNative(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void DoubleClampNativeKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = double.ClampNative(data[index], data[index + 1], data[index + 2]);
+    }
+
     public static void FloatClampKernel(
         Index1D index,
         ArrayView1D<float, Stride1D.Dense> data)

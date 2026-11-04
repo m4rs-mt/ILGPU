@@ -154,6 +154,42 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// float.ClampNative, whose .NET body throws if min &gt; max, compiles to device
+    /// code on every backend with bounds that are not constants. .NET leaves NaN and
+    /// signed zeros to the platform; kernels give the results of float.Clamp, and
+    /// min &gt; max gives min.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampNative_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampNative.cs",
+            ["Kernels.FloatClampNativeKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
+                "2 2", "-inf -inf", "3 3", "3 3", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// double.ClampNative, with the inputs of
+    /// <see cref="FloatClampDouble_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampNativeDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampNativeDouble.cs",
+            ["Kernels.DoubleClampNativeKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "0 0", "0 0",
+                "-0 -0", "-0 -0", "-0 -0", "0 0", "3 3", "1 1", "2 2", "-inf -inf",
+                "3 3", "3 3", "0 0", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// float.Clamp and INumber&lt;float&gt;.Clamp order -0 before +0, as .NET does.
     /// </summary>
     [SkippableFact]
