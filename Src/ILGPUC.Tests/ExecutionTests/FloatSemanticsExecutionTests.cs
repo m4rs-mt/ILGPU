@@ -161,7 +161,7 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     {
         Skip.If(
             Backend == BackendType.OpenCL,
-            "OpenCL float min and max do not order signed zeros yet");
+            "OpenCL ordering of signed zeros is not verified on a device");
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/FloatClampSignedZeros.cs",
             ["Kernels.FloatClampSignedZerosKernel"],
@@ -170,24 +170,36 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// double.Clamp and INumber&lt;double&gt;.Clamp, with the inputs of
-    /// <see cref="FloatClamp_ProducesCorrectOutput"/> and
-    /// <see cref="FloatClampSignedZeros_ProducesCorrectOutput"/>.
+    /// <see cref="FloatClamp_ProducesCorrectOutput"/>.
     /// </summary>
     [SkippableFact]
     public async Task FloatClampDouble_ProducesCorrectOutput()
     {
         RequireCapability(Backend, BackendCapability.Float64);
-        Skip.If(
-            Backend == BackendType.OpenCL,
-            "OpenCL double min and max do not order signed zeros yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/FloatClampDouble.cs",
             ["Kernels.DoubleClampKernel"],
             [
-                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "0 0", "0 0",
-                "-0 -0", "-0 -0", "-0 -0", "0 0", "3 3", "1 1", "2 2", "-inf -inf",
-                "3 3", "3 3", "0 0", "mismatches 0",
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
+                "2 2", "-inf -inf", "3 3", "3 3", "mismatches 0",
             ]);
+    }
+
+    /// <summary>
+    /// double.Clamp and INumber&lt;double&gt;.Clamp of signed zeros, with the
+    /// inputs of <see cref="FloatClampSignedZeros_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampDoubleSignedZeros_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "OpenCL ordering of signed zeros is not verified on a device");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampDoubleSignedZeros.cs",
+            ["Kernels.DoubleClampSignedZerosKernel"],
+            ["0 0", "0 0", "-0 -0", "-0 -0", "-0 -0", "0 0", "0 0", "mismatches 0"]);
     }
 
     /// <summary>

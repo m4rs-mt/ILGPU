@@ -14,10 +14,9 @@
 // double.Clamp and INumber<double>.Clamp with per-lane bounds. Each line holds
 // double.Clamp and INumber<double>.Clamp of one (value, min, max) triple; the
 // last line counts the results that differ from .NET. A NaN value or bound
-// gives NaN, and -0 is less than +0, as in .NET. .NET throws if min > max;
-// kernels cannot throw and return min (NaN for a NaN value). The last three
-// triples have min > max, including min = +0 and max = -0, where .NET returns
-// -0.
+// gives NaN, as in .NET. .NET throws if min > max; kernels cannot throw and
+// return min (NaN for a NaN value). The last two triples have min > max.
+// FloatClampDoubleSignedZeros has the triples with signed zeros.
 // Expected output: see FloatSemanticsExecutionTests.
 // FloatClampDouble_ProducesCorrectOutput.
 
@@ -48,16 +47,12 @@ static class Kernels
 static class Program
 {
     static double Expected(double value, double min, double max) =>
-        min > max || BitConverter.DoubleToInt64Bits(min) == 0 &&
-            BitConverter.DoubleToInt64Bits(max) == long.MinValue
-            ? min
-            : double.Clamp(value, min, max);
+        min > max ? min : double.Clamp(value, min, max);
 
     static string Format(double value) =>
         double.IsNaN(value) ? "nan" :
         double.IsPositiveInfinity(value) ? "inf" :
         double.IsNegativeInfinity(value) ? "-inf" :
-        value == 0.0 && double.IsNegative(value) ? "-0" :
         value.ToString(CultureInfo.InvariantCulture);
 
     static void Main()
@@ -72,19 +67,12 @@ static class Program
             nan, 1, 3,
             2, nan, 3,
             2, 1, nan,
-            -0.0, 0, 1,
-            0, -0.0, 1,
-            0, -1, -0.0,
-            -0.0, -1, 0,
-            0, -0.0, -0.0,
-            -0.0, 0, 0,
             inf, 1, 3,
             -inf, 1, 3,
             2, -inf, inf,
             -inf, -inf, inf,
             2, 3, 1,
             -2, 3, 1,
-            0, 0, -0.0,
         ];
         int count = inputs.Length / 3;
 
