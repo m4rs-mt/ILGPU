@@ -172,8 +172,8 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// double.ClampNative, with the inputs of
-    /// <see cref="FloatClampDouble_ProducesCorrectOutput"/>.
+    /// double.ClampNative, with the inputs of the double.Clamp tests, including
+    /// their signed zeros.
     /// </summary>
     [SkippableFact]
     public async Task FloatClampNativeDouble_ProducesCorrectOutput()
@@ -181,7 +181,7 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
         RequireCapability(Backend, BackendCapability.Float64);
         Skip.If(
             Backend == BackendType.OpenCL,
-            "OpenCL double min and max do not order signed zeros yet");
+            "OpenCL ordering of signed zeros is not verified on a device");
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/FloatClampNativeDouble.cs",
             ["Kernels.DoubleClampNativeKernel"],
