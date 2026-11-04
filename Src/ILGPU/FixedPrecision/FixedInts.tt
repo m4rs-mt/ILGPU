@@ -498,44 +498,55 @@ namespace ILGPU.FixedPrecision
         public override string ToString() => ToString(null, null);
 
         /// <summary>
-        /// Returns the string representation of this value while taking the given separator into account.
-        /// </summary>
-        /// <param name="decimalSeparator">The decimal separator to use.</param>
-        private string ToString(string decimalSeparator) =>
-            $"{Mantissa}{decimalSeparator}{Remainder:<#= formatString #>}";
-
-        /// <summary>
         /// Helper function to get a number format provider instance.
         /// </summary>
         private static string GetDecimalSeparator(IFormatProvider? formatProvider) =>
             NumberFormatInfo.GetInstance(formatProvider).NumberDecimalSeparator;
 
+        /// <summary>
+        /// Returns the negative sign of the given number format if this value is
+        /// negative, and an empty string otherwise.
+        /// </summary>
+        /// <param name="formatInfo">The number format to use.</param>
+        private string GetSign(NumberFormatInfo formatInfo) =>
+            RawValue < 0 ? formatInfo.NegativeSign : string.Empty;
+
+        /// <summary>
+        /// Returns the mantissa without its sign. This cannot overflow, since the
+        /// mantissa is the raw value divided by the resolution.
+        /// </summary>
+        private <#= config.TypeName #> AbsMantissa => Math.Abs(Mantissa);
+
+        /// <summary>
+        /// Returns all decimal places of this number without their sign.
+        /// </summary>
+        private <#= config.TypeName #> AbsRemainder => Math.Abs(Remainder);
+
         /// <inheritdoc cref="IFormattable.ToString(string?,System.IFormatProvider?)"/>
-        public string ToString(string? format, IFormatProvider? formatProvider) =>
-            ToString(GetDecimalSeparator(formatProvider));
+        /// <remarks>
+        /// Writes the sign, the mantissa, the decimal separator and all decimal places,
+        /// padded with zeros. The sign and the separator are taken from the given
+        /// format provider, and the format string is ignored.
+        /// </remarks>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            var formatInfo = NumberFormatInfo.GetInstance(formatProvider);
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"{GetSign(formatInfo)}{AbsMantissa}{formatInfo.NumberDecimalSeparator}{AbsRemainder:<#= formatString #>}");
+        }
 
         /// <inheritdoc cref="ISpanFormattable.TryFormat(Span{char}, out int, ReadOnlySpan{char}, IFormatProvider?)"/>
+        /// <remarks>
+        /// Writes the same characters as <see cref="ToString(string?, IFormatProvider?)"/>.
+        /// </remarks>
         public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
         {
-            if (!Mantissa.TryFormat(destination, out charsWritten, format, provider))
-                return false;
-
-            var remainingTarget = destination[charsWritten..];
-            var separator = GetDecimalSeparator(provider);
-            if (separator.Length > remainingTarget.Length)
-                return false;
-
-            separator.CopyTo(remainingTarget);
-            charsWritten += separator.Length;
-
-            var decimalPlacesTarget = remainingTarget[separator.Length..];
-            bool result = Remainder.TryFormat(
-                decimalPlacesTarget,
-                out int remainderCharsWritten,
-                format,
-                provider);
-            charsWritten += remainderCharsWritten;
-            return result;
+            var formatInfo = NumberFormatInfo.GetInstance(provider);
+            return destination.TryWrite(
+                CultureInfo.InvariantCulture,
+                $"{GetSign(formatInfo)}{AbsMantissa}{formatInfo.NumberDecimalSeparator}{AbsRemainder:<#= formatString #>}",
+                out charsWritten);
         }
 
         #endregion
