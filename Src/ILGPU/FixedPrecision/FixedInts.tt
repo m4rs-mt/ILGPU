@@ -433,23 +433,35 @@ namespace ILGPU.FixedPrecision
         /// <inheritdoc cref="ISpanParsable{TSelf}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out TSelf)" />
         /// <remarks>
         /// Parses the number like <see cref="decimal"/> does with the given style, and
-        /// accepts it only if it is exactly representable: at most
-        /// <see cref="DecimalPlaces"/> significant decimal places, and within
-        /// <see cref="MinValue"/> and <see cref="MaxValue"/>.
+        /// rounds it to <see cref="DecimalPlaces"/> decimal places, a midpoint to the
+        /// even neighbour (<see cref="MidpointRounding.ToEven"/>), like
+        /// <see cref="decimal"/> rounds the digits it cannot hold. Returns false if the
+        /// rounded value is not within <see cref="MinValue"/> and
+        /// <see cref="MaxValue"/>.
         /// </remarks>
         public static bool TryParse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider, out <#= name #> result)
         {
             result = default;
-            if (!decimal.TryParse(s, style, provider, out decimal value) ||
-                Math.Abs(value) > <#= config.TypeName #>.MaxValue)
-            {
-                return false;
-            }
+            return decimal.TryParse(s, style, provider, out decimal value) &&
+                TryRoundParsedValue(value, out result);
+        }
 
-            // Cannot overflow, since the magnitude of value is at most MaxValue
-            decimal rawValue = value * Resolution;
-            if (rawValue != decimal.Truncate(rawValue) ||
-                rawValue < <#= config.TypeName #>.MinValue ||
+        /// <summary>
+        /// Rounds a parsed value to <see cref="DecimalPlaces"/> decimal places, a
+        /// midpoint to the even neighbour, and converts it if it is within
+        /// <see cref="MinValue"/> and <see cref="MaxValue"/>.
+        /// </summary>
+        private static bool TryRoundParsedValue(decimal value, out <#= name #> result)
+        {
+            result = default;
+            if (Math.Abs(value) > <#= config.TypeName #>.MaxValue)
+                return false;
+
+            // Exact, since the rounded value has at most DecimalPlaces decimal places
+            // and a magnitude of at most MaxValue
+            decimal rawValue =
+                Math.Round(value, DecimalPlaces, MidpointRounding.ToEven) * Resolution;
+            if (rawValue < <#= config.TypeName #>.MinValue ||
                 rawValue > <#= config.TypeName #>.MaxValue)
             {
                 return false;
@@ -472,10 +484,19 @@ namespace ILGPU.FixedPrecision
             Parse(s, DefaultParseStyle, provider);
 
         /// <inheritdoc cref="INumberBase{TSelf}.Parse(ReadOnlySpan{char}, NumberStyles, System.IFormatProvider?)"/>
+        /// <remarks>
+        /// Parses and rounds the number like the TryParse overload with a style does.
+        /// Throws a <see cref="FormatException"/> if the string is not a number in the
+        /// given style, and an <see cref="OverflowException"/> if the rounded value is
+        /// not within <see cref="MinValue"/> and <see cref="MaxValue"/>, like
+        /// <see cref="decimal"/>.
+        /// </remarks>
         public static <#= name #> Parse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider)
         {
-            if (!TryParse(s, style, provider, out var result))
-                throw new FormatException();
+            // Throws the FormatException and the OverflowException of decimal
+            decimal value = decimal.Parse(s, style, provider);
+            if (!TryRoundParsedValue(value, out var result))
+                throw new OverflowException();
             return result;
         }
 

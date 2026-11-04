@@ -20,8 +20,9 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Tests on the host that the fixed-point types parse the strings they format,
-/// negative values and leading zeros of the decimal places included, and that every
-/// Parse and TryParse overload rejects the same malformed strings.
+/// negative values and leading zeros of the decimal places included, that they round
+/// more decimal places than they have like decimal does, and that every Parse and
+/// TryParse overload rejects the same malformed and out-of-range strings.
 /// </summary>
 public sealed class FixedIntParseTests
 {
@@ -112,6 +113,78 @@ public sealed class FixedIntParseTests
     }
 
     /// <summary>
+    /// Asserts that every TryParse overload rejects the given string with a default
+    /// result, and that every Parse overload throws an OverflowException.
+    /// </summary>
+    private static void AssertOverflows<T>(string text, IFormatProvider? provider)
+        where T : INumber<T>
+    {
+        Assert.Throws<OverflowException>(() => T.Parse(text, provider));
+        Assert.Throws<OverflowException>(() => T.Parse(text.AsSpan(), provider));
+        Assert.Throws<OverflowException>(() => T.Parse(text, DefaultStyle, provider));
+        Assert.Throws<OverflowException>(
+            () => T.Parse(text.AsSpan(), DefaultStyle, provider));
+
+        Assert.False(T.TryParse(text, provider, out var result1));
+        Assert.Equal(T.Zero, result1);
+        Assert.False(T.TryParse(text.AsSpan(), provider, out var result2));
+        Assert.Equal(T.Zero, result2);
+        Assert.False(T.TryParse(text, DefaultStyle, provider, out var result3));
+        Assert.Equal(T.Zero, result3);
+        Assert.False(T.TryParse(text.AsSpan(), DefaultStyle, provider, out var result4));
+        Assert.Equal(T.Zero, result4);
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        Assert.Throws<OverflowException>(() => T.Parse(utf8, provider));
+        Assert.Throws<OverflowException>(() => T.Parse(utf8, DefaultStyle, provider));
+        Assert.False(T.TryParse(utf8, provider, out var result5));
+        Assert.Equal(T.Zero, result5);
+        Assert.False(T.TryParse(utf8, DefaultStyle, provider, out var result6));
+        Assert.Equal(T.Zero, result6);
+    }
+
+    /// <summary>
+    /// Returns the raw value that decimal rounds the given invariant string to with
+    /// the given number of decimal places, a midpoint to the even neighbour.
+    /// </summary>
+    private static decimal RoundLikeDecimal(string text, int decimalPlaces) =>
+        Math.Round(
+            decimal.Parse(text, DefaultStyle, Invariant),
+            decimalPlaces,
+            MidpointRounding.ToEven) * (decimal)Math.Pow(10, decimalPlaces);
+
+    /// <summary>
+    /// Asserts that decimal rounds the given invariant string to the expected raw
+    /// value, and that every overload parses the string into that value.
+    /// </summary>
+    private static void AssertRounds<T>(
+        string text,
+        int decimalPlaces,
+        long raw,
+        Func<long, T> create)
+        where T : INumber<T>
+    {
+        Assert.Equal(raw, RoundLikeDecimal(text, decimalPlaces));
+        AssertParses(text, Invariant, create(raw));
+    }
+
+    /// <summary>
+    /// Asserts that decimal rounds the given invariant string to a raw value beyond
+    /// the given boundaries, and that every overload rejects the string.
+    /// </summary>
+    private static void AssertRoundsOutOfRange<T>(
+        string text,
+        int decimalPlaces,
+        long minRaw,
+        long maxRaw)
+        where T : INumber<T>
+    {
+        decimal raw = RoundLikeDecimal(text, decimalPlaces);
+        Assert.True(raw < minRaw || raw > maxRaw);
+        AssertOverflows<T>(text, Invariant);
+    }
+
+    /// <summary>
     /// Asserts that each value parses from the string it formats to, in the
     /// invariant culture, in the custom culture and with the current culture.
     /// </summary>
@@ -138,26 +211,46 @@ public sealed class FixedIntParseTests
     }
 
     /// <summary>
-    /// Asserts that the values one step beyond both boundaries of a type are
-    /// rejected, as is a string with one decimal place more than the type has.
+    /// Asserts that a type rounds an extra decimal place to the even neighbour, at
+    /// zero and at both boundaries, and rejects the values that round beyond them.
+    /// The largest raw value is odd and the smallest even, so a midpoint above the
+    /// largest rounds beyond it and a midpoint below the smallest rounds to it.
     /// </summary>
-    private static void AssertRejectsOutOfRange<T>(
+    private static void AssertRoundsAtBoundaries<T>(
         long minRaw,
         long maxRaw,
-        int decimalPlaces)
+        int decimalPlaces,
+        Func<long, T> create)
         where T : INumber<T>
     {
         decimal resolution = (decimal)Math.Pow(10, decimalPlaces);
-        string format = "F" + decimalPlaces.ToString(Invariant);
-        string aboveMax = ((maxRaw + 1m) / resolution).ToString(format, Invariant);
-        string belowMin = ((minRaw - 1m) / resolution).ToString(format, Invariant);
-        AssertRejects<T>(aboveMax, Invariant);
-        AssertRejects<T>(belowMin, Invariant);
-        string tooPrecise = (1m / resolution / 10).ToString(
-            "F" + (decimalPlaces + 1).ToString(Invariant),
-            Invariant);
-        AssertRejects<T>(tooPrecise, Invariant);
-        AssertRejects<T>("-" + tooPrecise, Invariant);
+        string Format(decimal raw, int extraPlaces) =>
+            (raw / resolution).ToString(
+                "F" + (decimalPlaces + extraPlaces).ToString(Invariant),
+                Invariant);
+
+        AssertRoundsOutOfRange<T>(Format(maxRaw + 1m, 0), decimalPlaces, minRaw, maxRaw);
+        AssertRoundsOutOfRange<T>(Format(minRaw - 1m, 0), decimalPlaces, minRaw, maxRaw);
+        AssertRoundsOutOfRange<T>(
+            Format(maxRaw + 0.5m, 1),
+            decimalPlaces,
+            minRaw,
+            maxRaw);
+        AssertRoundsOutOfRange<T>(
+            Format(minRaw - 0.6m, 1),
+            decimalPlaces,
+            minRaw,
+            maxRaw);
+        AssertRounds(Format(maxRaw + 0.4m, 1), decimalPlaces, maxRaw, create);
+        AssertRounds(Format(minRaw - 0.5m, 1), decimalPlaces, minRaw, create);
+        AssertRounds(Format(maxRaw - 0.5m, 1), decimalPlaces, maxRaw - 1, create);
+
+        AssertRounds(Format(0.5m, 1), decimalPlaces, 0, create);
+        AssertRounds(Format(-0.5m, 1), decimalPlaces, 0, create);
+        AssertRounds(Format(0.51m, 2), decimalPlaces, 1, create);
+        AssertRounds(Format(1.5m, 1), decimalPlaces, 2, create);
+        AssertRounds(Format(-2.5m, 1), decimalPlaces, -2, create);
+        AssertRounds(Format(-0.4m, 1), decimalPlaces, 0, create);
     }
 
     /// <summary>
@@ -258,6 +351,8 @@ public sealed class FixedIntParseTests
     [InlineData("~1::50", -150)]
     [InlineData("~0::05", -5)]
     [InlineData("1::5", 150)]
+    [InlineData("~1::505", -150)]
+    [InlineData("~1::515", -152)]
     public void FixedInt2DP_ParsesCustomCulture(string text, int raw) =>
         AssertParses(text, Custom, new FixedInt2DP(raw));
 
@@ -278,14 +373,96 @@ public sealed class FixedIntParseTests
     [InlineData("1.50abc")]
     [InlineData("1e2")]
     [InlineData("0x10")]
-    [InlineData("1.505")]
-    [InlineData("0.001")]
-    [InlineData("-0.001")]
-    [InlineData("21474836.48")]
-    [InlineData("-21474836.49")]
-    [InlineData("99999999999999999999999999999999")]
+    [InlineData("1.50 5")]
+    [InlineData("1.505-")]
     public void FixedInt2DP_RejectsMalformed(string text) =>
         AssertRejects<FixedInt2DP>(text, Invariant);
+
+    /// <summary>
+    /// More decimal places than the type has are rounded to the nearest value, a
+    /// midpoint to the even neighbour, like decimal rounds.
+    /// </summary>
+    [Theory]
+    [InlineData("1.505", 150)]
+    [InlineData("1.515", 152)]
+    [InlineData("-1.505", -150)]
+    [InlineData("-1.515", -152)]
+    [InlineData("1.5050", 150)]
+    [InlineData("1.5050000001", 151)]
+    [InlineData("1.5049999999", 150)]
+    [InlineData("0.995", 100)]
+    [InlineData("-0.995", -100)]
+    [InlineData("9.995", 1000)]
+    [InlineData("99.995", 10000)]
+    [InlineData("0.005", 0)]
+    [InlineData("-0.005", 0)]
+    [InlineData("0.015", 2)]
+    [InlineData("0.025", 2)]
+    [InlineData("0.001", 0)]
+    [InlineData("-0.001", 0)]
+    [InlineData("21474836.474", int.MaxValue)]
+    [InlineData("21474836.465", int.MaxValue - 1)]
+    [InlineData("-21474836.485", int.MinValue)]
+    public void FixedInt2DP_Rounds(string text, int raw) =>
+        AssertRounds(text, 2, raw, r => new FixedInt2DP((int)r));
+
+    [Theory]
+    [InlineData("1.00005", 10_000)]
+    [InlineData("1.00015", 10_002)]
+    [InlineData("-0.99995", -10_000)]
+    [InlineData("214748.36465", int.MaxValue - 1)]
+    public void FixedInt4DP_Rounds(string text, int raw) =>
+        AssertRounds(text, 4, raw, r => new FixedInt4DP((int)r));
+
+    [Theory]
+    [InlineData("-92233720368547758.085", long.MinValue)]
+    [InlineData("0.125", 12L)]
+    public void FixedLong2DP_Rounds(string text, long raw) =>
+        AssertRounds(text, 2, raw, r => new FixedLong2DP(r));
+
+    [Theory]
+    [InlineData("0.000000005", 0L)]
+    [InlineData("0.000000015", 2L)]
+    [InlineData("92233720368.547758065", long.MaxValue - 1)]
+    public void FixedLong8DP_Rounds(string text, long raw) =>
+        AssertRounds(text, 8, raw, r => new FixedLong8DP(r));
+
+    /// <summary>
+    /// Values beyond the boundaries, before or after rounding, overflow like decimal.
+    /// </summary>
+    [Theory]
+    [InlineData("21474836.475")]
+    [InlineData("21474836.48")]
+    [InlineData("-21474836.49")]
+    [InlineData("-21474836.4851")]
+    public void FixedInt2DP_Overflows(string text) =>
+        AssertRoundsOutOfRange<FixedInt2DP>(text, 2, int.MinValue, int.MaxValue);
+
+    [Theory]
+    [InlineData("92233720368547758.075")]
+    [InlineData("-92233720368547758.09")]
+    public void FixedLong2DP_Overflows(string text) =>
+        AssertRoundsOutOfRange<FixedLong2DP>(text, 2, long.MinValue, long.MaxValue);
+
+    [Theory]
+    [InlineData("92233720368.547758075")]
+    public void FixedLong8DP_Overflows(string text) =>
+        AssertRoundsOutOfRange<FixedLong8DP>(text, 8, long.MinValue, long.MaxValue);
+
+    /// <summary>
+    /// Strings beyond the range of decimal overflow like decimal.
+    /// </summary>
+    [Fact]
+    public void FixedInt2DP_OverflowsBeyondDecimal()
+    {
+        const string Text = "99999999999999999999999999999999";
+        Assert.Throws<OverflowException>(() => decimal.Parse(Text, Invariant));
+        AssertOverflows<FixedInt2DP>(Text, Invariant);
+        Assert.Throws<OverflowException>(
+            () => FixedInt2DP.Parse("1e30", NumberStyles.Float, Invariant));
+        Assert.False(
+            FixedInt2DP.TryParse("1e30", NumberStyles.Float, Invariant, out _));
+    }
 
     [Theory]
     [InlineData("-1.50")]
@@ -314,11 +491,12 @@ public sealed class FixedIntParseTests
             NumberStyles.Integer,
             Invariant,
             out _));
-        Assert.False(FixedInt2DP.TryParse(
-            "1.25555e2",
-            NumberStyles.Float,
-            Invariant,
-            out _));
+        Assert.Equal(
+            new FixedInt2DP(12_556),
+            FixedInt2DP.Parse("1.25555e2", NumberStyles.Float, Invariant));
+        Assert.Equal(
+            new FixedInt2DP(12_552),
+            FixedInt2DP.Parse("1.25525e2", NumberStyles.Float, Invariant));
     }
 
     /// <summary>
@@ -337,18 +515,32 @@ public sealed class FixedIntParseTests
     }
 
     /// <summary>
-    /// Every fixed-point type rejects the values beyond its boundaries and decimal
-    /// places that it cannot represent.
+    /// Every fixed-point type rounds an extra decimal place to the even neighbour and
+    /// rejects the values that are or round beyond its boundaries.
     /// </summary>
     [Fact]
-    public void EveryFixedIntType_RejectsOutOfRange()
+    public void EveryFixedIntType_RoundsAtBoundaries()
     {
-        AssertRejectsOutOfRange<FixedInt2DP>(int.MinValue, int.MaxValue, 2);
-        AssertRejectsOutOfRange<FixedInt4DP>(int.MinValue, int.MaxValue, 4);
-        AssertRejectsOutOfRange<FixedInt6DP>(int.MinValue, int.MaxValue, 6);
-        AssertRejectsOutOfRange<FixedLong2DP>(long.MinValue, long.MaxValue, 2);
-        AssertRejectsOutOfRange<FixedLong4DP>(long.MinValue, long.MaxValue, 4);
-        AssertRejectsOutOfRange<FixedLong6DP>(long.MinValue, long.MaxValue, 6);
-        AssertRejectsOutOfRange<FixedLong8DP>(long.MinValue, long.MaxValue, 8);
+        AssertRoundsAtBoundaries(
+            int.MinValue, int.MaxValue, 2,
+            r => new FixedInt2DP((int)r));
+        AssertRoundsAtBoundaries(
+            int.MinValue, int.MaxValue, 4,
+            r => new FixedInt4DP((int)r));
+        AssertRoundsAtBoundaries(
+            int.MinValue, int.MaxValue, 6,
+            r => new FixedInt6DP((int)r));
+        AssertRoundsAtBoundaries(
+            long.MinValue, long.MaxValue, 2,
+            r => new FixedLong2DP(r));
+        AssertRoundsAtBoundaries(
+            long.MinValue, long.MaxValue, 4,
+            r => new FixedLong4DP(r));
+        AssertRoundsAtBoundaries(
+            long.MinValue, long.MaxValue, 6,
+            r => new FixedLong6DP(r));
+        AssertRoundsAtBoundaries(
+            long.MinValue, long.MaxValue, 8,
+            r => new FixedLong8DP(r));
     }
 }
