@@ -15,9 +15,9 @@
 // double.Clamp and INumber<double>.Clamp of one (value, min, max) triple; the
 // last line counts the results that differ from .NET. A NaN value or bound
 // gives NaN, and -0 is less than +0, as in .NET. .NET throws if min > max;
-// kernels cannot throw and return min, as Math.Clamp does in kernels. The
-// last three triples have min > max, including min = +0 and max = -0, where
-// .NET returns -0.
+// kernels cannot throw and return min (NaN for a NaN value). The last three
+// triples have min > max, including min = +0 and max = -0, where .NET returns
+// -0.
 // Expected output: see FloatSemanticsExecutionTests.
 // FloatClampDouble_ProducesCorrectOutput.
 
