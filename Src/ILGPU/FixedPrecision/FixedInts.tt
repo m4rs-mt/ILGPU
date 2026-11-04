@@ -401,6 +401,13 @@ namespace ILGPU.FixedPrecision
 
         #region Parse
 
+        /// <summary>
+        /// The style of the parse methods without a style: leading and trailing white
+        /// space, a leading sign and a decimal point.
+        /// </summary>
+        private const NumberStyles DefaultParseStyle =
+            NumberStyles.Integer | NumberStyles.AllowDecimalPoint;
+
         /// <inheritdoc cref="IParsable{TSelf}.TryParse(string?, IFormatProvider?, out TSelf)"/>
         public static bool TryParse(string? s, IFormatProvider? provider, out <#= name #> result)
         {
@@ -412,7 +419,7 @@ namespace ILGPU.FixedPrecision
 
         /// <inheritdoc cref="INumberBase{TSelf}.TryParse(ReadOnlySpan{char}, NumberStyles, IFormatProvider?, out TSelf)"/>
         public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out <#= name #> result) =>
-            TryParse(s, NumberStyles.Integer, provider, out result);
+            TryParse(s, DefaultParseStyle, provider, out result);
 
         /// <inheritdoc cref="INumberBase{TSelf}.TryParse(string?, NumberStyles, IFormatProvider? ,out TSelf)"/>
         public static bool TryParse(string? s, NumberStyles style, IFormatProvider? provider, out <#= name #> result)
@@ -424,31 +431,31 @@ namespace ILGPU.FixedPrecision
         }
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out TSelf)" />
+        /// <remarks>
+        /// Parses the number like <see cref="decimal"/> does with the given style, and
+        /// accepts it only if it is exactly representable: at most
+        /// <see cref="DecimalPlaces"/> significant decimal places, and within
+        /// <see cref="MinValue"/> and <see cref="MaxValue"/>.
+        /// </remarks>
         public static bool TryParse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider, out <#= name #> result)
         {
             result = default;
-
-            var separator = GetDecimalSeparator(provider);
-            int decimalSeparator = s.IndexOf(separator.AsSpan());
-            if (decimalSeparator < 0)
-            {
-                // Try parse mantissa part only
-                if (!<#= config.TypeName #>.TryParse(s, style, provider, out <#= config.TypeName #> mantissaOnly))
-                    return false;
-                result = new(mantissaOnly);
-                return true;
-            }
-
-            var mantissaPart = s[..decimalSeparator];
-            var remainderPart = s[decimalSeparator..];
-
-            if (!<#= config.TypeName #>.TryParse(mantissaPart, style, provider, out <#= config.TypeName #> mantissa) ||
-                !<#= config.TypeName #>.TryParse(remainderPart, style, provider, out <#= config.TypeName #> remainder))
+            if (!decimal.TryParse(s, style, provider, out decimal value) ||
+                Math.Abs(value) > <#= config.TypeName #>.MaxValue)
             {
                 return false;
             }
 
-            result = new(mantissa * Resolution + remainder);
+            // Cannot overflow, since the magnitude of value is at most MaxValue
+            decimal rawValue = value * Resolution;
+            if (rawValue != decimal.Truncate(rawValue) ||
+                rawValue < <#= config.TypeName #>.MinValue ||
+                rawValue > <#= config.TypeName #>.MaxValue)
+            {
+                return false;
+            }
+
+            result = new((<#= config.TypeName #>)rawValue);
             return true;
         }
 
@@ -462,7 +469,7 @@ namespace ILGPU.FixedPrecision
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.Parse(ReadOnlySpan{char}, IFormatProvider?)" />
         public static <#= name #> Parse(ReadOnlySpan<char> s, IFormatProvider? provider) =>
-            Parse(s, NumberStyles.Integer, provider);
+            Parse(s, DefaultParseStyle, provider);
 
         /// <inheritdoc cref="INumberBase{TSelf}.Parse(ReadOnlySpan{char}, NumberStyles, System.IFormatProvider?)"/>
         public static <#= name #> Parse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider)
@@ -496,12 +503,6 @@ namespace ILGPU.FixedPrecision
         /// Returns the default string representation of this fixed point value.
         /// </summary>
         public override string ToString() => ToString(null, null);
-
-        /// <summary>
-        /// Helper function to get a number format provider instance.
-        /// </summary>
-        private static string GetDecimalSeparator(IFormatProvider? formatProvider) =>
-            NumberFormatInfo.GetInstance(formatProvider).NumberDecimalSeparator;
 
         /// <summary>
         /// Returns the negative sign of the given number format if this value is
