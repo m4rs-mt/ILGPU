@@ -49,4 +49,25 @@ public abstract class FixedPrecisionExecutionTests : ExecutionTestBase
                 "525000000000", "210", "210000000000", "-210", "525000000000", "105"
             ]);
     }
+
+    /// <summary>
+    /// Every integer type converts to the fixed-point types as the same number, and
+    /// the conversion to the 64-bit types does not overflow in 32 bits.
+    /// </summary>
+    [SkippableFact]
+    public async Task IntegerToFixed_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FixedPrecision/IntegerToFixed.cs",
+            ["Kernels.IntegerToFixedKernel"],
+            [
+                "-300", "-300", "0", "-3000000", "0", "-300000000", "-3000000000", "0",
+                "0", "100", "-3",
+                "0", "0", "30000", "0", "300", "0", "0", "30000", "300", "100", "0",
+                "700", "700", "100000", "7000000", "1000", "700000000", "7000000000",
+                "100000", "1000", "100", "7",
+                "2100", "2100", "240000", "21000000", "2400", "2100000000",
+                "21000000000", "240000", "2400", "100", "21"
+            ]);
+    }
 }

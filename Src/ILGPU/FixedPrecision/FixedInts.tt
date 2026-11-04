@@ -708,77 +708,88 @@ namespace ILGPU.FixedPrecision
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(char value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(char value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(sbyte value) => new(value * Resolution);
+        public static explicit operator <#= name #>(sbyte value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(byte value) => new(value * Resolution);
+        public static explicit operator <#= name #>(byte value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(short value) => new(value * Resolution);
+        public static explicit operator <#= name #>(short value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(ushort value) => new(value * Resolution);
+        public static explicit operator <#= name #>(ushort value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(int value) => new(value);
+        public static explicit operator <#= name #>(int value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(uint value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(uint value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(long value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(long value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(Int128 value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(Int128 value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)(long)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(ulong value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(ulong value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(UInt128 value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(UInt128 value) =>
+            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)(ulong)value * Resolution));
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
