@@ -108,6 +108,34 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// float.MultiplyAddEstimate, which .NET implements as a call to itself
+    /// that the JIT replaces, and float.Lerp, which calls it, compile to device
+    /// code on every backend.
+    /// </summary>
+    [SkippableFact]
+    public async Task MultiplyAddEstimate_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MultiplyAddEstimate.cs",
+            ["Kernels.MultiplyAddEstimateKernel"],
+            ["10 6 10", "-1 -4 2.5", "-2.75 -0.625 -4.25", "5.5 3 3.5"]);
+    }
+
+    /// <summary>
+    /// double.MultiplyAddEstimate and double.Lerp, with the same inputs as
+    /// <see cref="MultiplyAddEstimate_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task MultiplyAddEstimateDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MultiplyAddEstimateDouble.cs",
+            ["Kernels.MultiplyAddEstimateDoubleKernel"],
+            ["10 6 10", "-1 -4 2.5", "-2.75 -0.625 -4.25", "5.5 3 3.5"]);
+    }
+
+    /// <summary>
     /// Float min, max and clamp propagate NaN operands.
     /// </summary>
     [SkippableFact]

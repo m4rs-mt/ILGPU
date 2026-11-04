@@ -116,6 +116,26 @@ static class FloatArithmeticKernels
             float.ReciprocalSqrtEstimate(uniform);
     }
 
+    public static void FloatMultiplyAddEstimateKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float uniform)
+    {
+        float x = data[index];
+        data[index] = float.MultiplyAddEstimate(x, uniform, data[index + 1]) +
+            float.Lerp(x, data[index + 1], uniform);
+    }
+
+    public static void DoubleMultiplyAddEstimateKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data,
+        double uniform)
+    {
+        double x = data[index];
+        data[index] = double.MultiplyAddEstimate(x, uniform, data[index + 1]) +
+            double.Lerp(x, data[index + 1], uniform);
+    }
+
     public static void HalfAbsIsNaNKernel(
         Index1D index,
         ArrayView1D<System.Half, Stride1D.Dense> data,

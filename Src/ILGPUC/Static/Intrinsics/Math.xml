@@ -67,6 +67,7 @@
 
             <!-- Ternary -->
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
+            <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
     </Type>
     <Type Name="double">
@@ -96,6 +97,7 @@
 
             <!-- Ternary -->
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
+            <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
     </Type>
     <Type Name="System.Numerics.BitOperations">
