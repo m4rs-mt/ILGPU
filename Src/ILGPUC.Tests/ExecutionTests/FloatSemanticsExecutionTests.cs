@@ -149,7 +149,7 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
             ["Kernels.FloatClampKernel"],
             [
                 "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
-                "2 2", "-inf -inf", "3 3", "3 3", "mismatches 0",
+                "2 2", "-inf -inf", "3 3", "3 3", "nan nan", "mismatches 0",
             ]);
     }
 
@@ -181,7 +181,7 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
             ["Kernels.DoubleClampKernel"],
             [
                 "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
-                "2 2", "-inf -inf", "3 3", "3 3", "mismatches 0",
+                "2 2", "-inf -inf", "3 3", "3 3", "nan nan", "mismatches 0",
             ]);
     }
 

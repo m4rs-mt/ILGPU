@@ -15,7 +15,7 @@
 // double.Clamp and INumber<double>.Clamp of one (value, min, max) triple; the
 // last line counts the results that differ from .NET. A NaN value or bound
 // gives NaN, as in .NET. .NET throws if min > max; kernels cannot throw and
-// return min (NaN for a NaN value). The last two triples have min > max.
+// return min (NaN for a NaN value). The last three triples have min > max.
 // FloatClampDoubleSignedZeros has the triples with signed zeros.
 // Expected output: see FloatSemanticsExecutionTests.
 // FloatClampDouble_ProducesCorrectOutput.
@@ -47,6 +47,7 @@ static class Kernels
 static class Program
 {
     static double Expected(double value, double min, double max) =>
+        double.IsNaN(value) ? value :
         min > max ? min : double.Clamp(value, min, max);
 
     static string Format(double value) =>
@@ -73,6 +74,7 @@ static class Program
             -inf, -inf, inf,
             2, 3, 1,
             -2, 3, 1,
+            nan, 3, 1,
         ];
         int count = inputs.Length / 3;
 

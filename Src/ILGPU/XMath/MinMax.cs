@@ -267,6 +267,10 @@ partial class XMath
     /// <param name="value">The value to clamp.</param>
     /// <param name="min">The first argument.</param>
     /// <param name="max">The second argument.</param>
+    /// <remarks>
+    /// A NaN value or bound gives NaN. If min is greater than max, the result is
+    /// min, and NaN for a NaN value; unlike Math.Clamp, this does not throw.
+    /// </remarks>
     /// <returns>The clamped value in the interval [min, max].</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Clamp(double value, double min, double max) =>
@@ -278,6 +282,10 @@ partial class XMath
     /// <param name="value">The value to clamp.</param>
     /// <param name="min">The first argument.</param>
     /// <param name="max">The second argument.</param>
+    /// <remarks>
+    /// A NaN value or bound gives NaN. If min is greater than max, the result is
+    /// min, and NaN for a NaN value; unlike Math.Clamp, this does not throw.
+    /// </remarks>
     /// <returns>The clamped value in the interval [min, max].</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Clamp(float value, float min, float max) =>
