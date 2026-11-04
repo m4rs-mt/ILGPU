@@ -170,6 +170,20 @@ static class FloatArithmeticKernels
     private static T Clamp<T>(T value, T min, T max) where T : INumber<T> =>
         T.Clamp(value, min, max);
 
+    public static void MathClampFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = System.Math.Clamp(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void MathClampDoubleKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = System.Math.Clamp(data[index], data[index + 1], data[index + 2]);
+    }
+
     public static void HalfAbsIsNaNKernel(
         Index1D index,
         ArrayView1D<System.Half, Stride1D.Dense> data,

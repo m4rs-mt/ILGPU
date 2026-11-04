@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Intrinsic;
+using ILGPU.Util;
 using System;
 using System.Runtime.CompilerServices;
 
@@ -290,6 +291,40 @@ partial class XMath
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Clamp(float value, float min, float max) =>
         Max(Min(value, max), min);
+
+    /// <summary>
+    /// Implements <see cref="Math.Clamp(double, double, double)"/> in kernels: value
+    /// is compared with min and max as in .NET, so a NaN bound is ignored and -0 and
+    /// +0 compare equal. .NET throws if min &gt; max; this returns min, like
+    /// <see cref="Clamp(double, double, double)"/>.
+    /// </summary>
+    /// <param name="value">The value to clamp.</param>
+    /// <param name="min">The lower bound.</param>
+    /// <param name="max">The upper bound.</param>
+    /// <returns>The clamped value.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double MathClamp(double value, double min, double max) =>
+        Utilities.Select(
+            min > max | value < min,
+            min,
+            Utilities.Select(value > max, max, value));
+
+    /// <summary>
+    /// Implements <see cref="Math.Clamp(float, float, float)"/> in kernels: value is
+    /// compared with min and max as in .NET, so a NaN bound is ignored and -0 and +0
+    /// compare equal. .NET throws if min &gt; max; this returns min, like
+    /// <see cref="Clamp(float, float, float)"/>.
+    /// </summary>
+    /// <param name="value">The value to clamp.</param>
+    /// <param name="min">The lower bound.</param>
+    /// <param name="max">The upper bound.</param>
+    /// <returns>The clamped value.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float MathClamp(float value, float min, float max) =>
+        Utilities.Select(
+            min > max | value < min,
+            min,
+            Utilities.Select(value > max, max, value));
 
     /// <summary>
     /// Computes clamp(value, min, max) = Max(Min(clamp, max), min).

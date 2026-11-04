@@ -242,6 +242,40 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Math.Clamp(float, float, float) compares the value with the bounds as in
+    /// .NET: a NaN bound is ignored and signed zeros are returned unchanged, unlike
+    /// float.Clamp. min &gt; max gives min.
+    /// </summary>
+    [SkippableFact]
+    public async Task MathClamp_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MathClamp.cs",
+            ["Kernels.MathClampKernel"],
+            MathClampOutput);
+    }
+
+    /// <summary>
+    /// Math.Clamp(double, double, double), with the inputs of
+    /// <see cref="MathClamp_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task MathClampDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MathClampDouble.cs",
+            ["Kernels.MathClampDoubleKernel"],
+            MathClampOutput);
+    }
+
+    private static readonly string[] MathClampOutput =
+    [
+        "3", "1", "2", "nan", "2", "2", "3", "1", "nan", "-0", "0", "0", "-0", "0",
+        "-0", "3", "1", "2", "3", "3", "3", "mismatches 0",
+    ];
+
+    /// <summary>
     /// Float min, max and clamp propagate NaN operands.
     /// </summary>
     [SkippableFact]

@@ -224,10 +224,14 @@
                 <Specialization Type="ushort,ushort,ushort" />
                 <Specialization Type="uint,uint,uint" />
                 <Specialization Type="ulong,ulong,ulong" />
-                <Specialization Type="float,float,float" />
-                <Specialization Type="double,double,double" />
                 <Specialization SourceType="IntPtr,IntPtr,IntPtr" TargetType="long,long,long" />
                 <Specialization SourceType="UIntPtr,UIntPtr,UIntPtr" TargetType="ulong,ulong,ulong" />
+            </Remap>
+            <!-- .NET compares value with the bounds: a NaN bound is ignored and -0 and +0
+                 compare equal, unlike float.Clamp and double.Clamp -->
+            <Remap Name="Clamp" Target="XMath.MathClamp">
+                <Specialization Type="float,float,float" />
+                <Specialization Type="double,double,double" />
             </Remap>
             <Remap Name="IEEERemainder" Target="XMath.IEEERemainder">
                 <Specialization Type="double,double" />
