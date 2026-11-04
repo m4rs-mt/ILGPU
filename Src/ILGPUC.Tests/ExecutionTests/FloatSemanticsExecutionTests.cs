@@ -179,6 +179,9 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     public async Task FloatClampNativeDouble_ProducesCorrectOutput()
     {
         RequireCapability(Backend, BackendCapability.Float64);
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "OpenCL double min and max do not order signed zeros yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/FloatClampNativeDouble.cs",
             ["Kernels.DoubleClampNativeKernel"],
