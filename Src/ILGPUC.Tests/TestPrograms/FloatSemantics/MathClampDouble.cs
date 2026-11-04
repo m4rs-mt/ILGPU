@@ -17,7 +17,8 @@
 // of one listed (value, min, max) triple. The kernel also clamps every triple
 // of a grid of special values; the last line counts the results of all triples
 // that differ from .NET. .NET throws if min > max; kernels cannot throw and
-// return min, as the other Clamp functions do in kernels. The last three listed
+// return min, also for a NaN value (XMath.Clamp and the other Clamp functions
+// return min only for a number and NaN for a NaN value). The last three listed
 // triples have min > max.
 // Expected output: see FloatSemanticsExecutionTests.
 // MathClampDouble_ProducesCorrectOutput.
