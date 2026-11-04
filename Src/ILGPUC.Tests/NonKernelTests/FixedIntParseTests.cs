@@ -515,6 +515,43 @@ public sealed class FixedIntParseTests
     }
 
     /// <summary>
+    /// Asserts that the Parse overloads of a type for strings throw an
+    /// ArgumentNullException for a null string, as the parsers of the numeric
+    /// types of .NET do, and that TryParse returns false. The overloads are passed
+    /// as delegates, as a call through the generic math interfaces of a type
+    /// parameter does not select the overloads for strings.
+    /// </summary>
+    private static void AssertRejectsNull<T>(
+        Func<string, IFormatProvider?, T> parse,
+        Func<string, NumberStyles, IFormatProvider?, T> parseWithStyle)
+        where T : INumber<T>
+    {
+        Assert.Throws<ArgumentNullException>(() => parse(null!, null));
+        Assert.Throws<ArgumentNullException>(
+            () => parseWithStyle(null!, DefaultStyle, null));
+        Assert.False(T.TryParse((string?)null, null, out var result1));
+        Assert.Equal(T.Zero, result1);
+        Assert.False(T.TryParse((string?)null, DefaultStyle, null, out var result2));
+        Assert.Equal(T.Zero, result2);
+    }
+
+    /// <summary>
+    /// Every fixed-point type throws an ArgumentNullException when parsing a null
+    /// string instead of a FormatException.
+    /// </summary>
+    [Fact]
+    public void EveryFixedIntType_ParseOfNullThrowsArgumentNullException()
+    {
+        AssertRejectsNull<FixedInt2DP>(FixedInt2DP.Parse, FixedInt2DP.Parse);
+        AssertRejectsNull<FixedInt4DP>(FixedInt4DP.Parse, FixedInt4DP.Parse);
+        AssertRejectsNull<FixedInt6DP>(FixedInt6DP.Parse, FixedInt6DP.Parse);
+        AssertRejectsNull<FixedLong2DP>(FixedLong2DP.Parse, FixedLong2DP.Parse);
+        AssertRejectsNull<FixedLong4DP>(FixedLong4DP.Parse, FixedLong4DP.Parse);
+        AssertRejectsNull<FixedLong6DP>(FixedLong6DP.Parse, FixedLong6DP.Parse);
+        AssertRejectsNull<FixedLong8DP>(FixedLong8DP.Parse, FixedLong8DP.Parse);
+    }
+
+    /// <summary>
     /// Every fixed-point type rounds an extra decimal place to the even neighbour and
     /// rejects the values that are or round beyond its boundaries.
     /// </summary>

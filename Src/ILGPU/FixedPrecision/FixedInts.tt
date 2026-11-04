@@ -472,12 +472,18 @@ namespace ILGPU.FixedPrecision
         }
 
         /// <inheritdoc cref="IParsable{TSelf}.Parse(string, IFormatProvider?)"/>
-        public static <#= name #> Parse(string s, IFormatProvider? provider) =>
-            Parse(s.AsSpan(), provider);
+        public static <#= name #> Parse(string s, IFormatProvider? provider)
+        {
+            ArgumentNullException.ThrowIfNull(s);
+            return Parse(s.AsSpan(), provider);
+        }
 
         /// <inheritdoc cref="INumberBase{TSelf}.Parse(string, NumberStyles, System.IFormatProvider?)"/>
-        public static <#= name #> Parse(string s, NumberStyles style, IFormatProvider? provider) =>
-            Parse(s.AsSpan(), style, provider);
+        public static <#= name #> Parse(string s, NumberStyles style, IFormatProvider? provider)
+        {
+            ArgumentNullException.ThrowIfNull(s);
+            return Parse(s.AsSpan(), style, provider);
+        }
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.Parse(ReadOnlySpan{char}, IFormatProvider?)" />
         public static <#= name #> Parse(ReadOnlySpan<char> s, IFormatProvider? provider) =>
