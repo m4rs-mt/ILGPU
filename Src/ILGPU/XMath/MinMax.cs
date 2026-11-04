@@ -295,8 +295,8 @@ partial class XMath
     /// <summary>
     /// Implements <see cref="Math.Clamp(double, double, double)"/> in kernels: value
     /// is compared with min and max as in .NET, so a NaN bound is ignored and -0 and
-    /// +0 compare equal. .NET throws if min &gt; max; this returns min, like
-    /// <see cref="Clamp(double, double, double)"/>.
+    /// +0 compare equal. .NET throws if min &gt; max; this returns min, also for a
+    /// NaN value, for which <see cref="Clamp(double, double, double)"/> returns NaN.
     /// </summary>
     /// <param name="value">The value to clamp.</param>
     /// <param name="min">The lower bound.</param>
@@ -312,8 +312,8 @@ partial class XMath
     /// <summary>
     /// Implements <see cref="Math.Clamp(float, float, float)"/> in kernels: value is
     /// compared with min and max as in .NET, so a NaN bound is ignored and -0 and +0
-    /// compare equal. .NET throws if min &gt; max; this returns min, like
-    /// <see cref="Clamp(float, float, float)"/>.
+    /// compare equal. .NET throws if min &gt; max; this returns min, also for a NaN
+    /// value, for which <see cref="Clamp(float, float, float)"/> returns NaN.
     /// </summary>
     /// <param name="value">The value to clamp.</param>
     /// <param name="min">The lower bound.</param>
