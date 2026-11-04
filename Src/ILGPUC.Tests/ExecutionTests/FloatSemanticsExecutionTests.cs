@@ -160,8 +160,8 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     public async Task FloatClampSignedZeros_ProducesCorrectOutput()
     {
         Skip.If(
-            Backend is BackendType.Metal or BackendType.OpenCL,
-            "Metal and OpenCL float min and max do not order signed zeros yet");
+            Backend == BackendType.OpenCL,
+            "OpenCL float min and max do not order signed zeros yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/FloatClampSignedZeros.cs",
             ["Kernels.FloatClampSignedZerosKernel"],
