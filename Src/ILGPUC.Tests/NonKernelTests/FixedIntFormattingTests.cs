@@ -52,7 +52,9 @@ public sealed class FixedIntFormattingTests
     /// <summary>
     /// Asserts that ToString, TryFormat and string interpolation write the expected
     /// invariant string, and the same string with the sign and the separator of
-    /// the custom culture.
+    /// the custom culture, with a destination that is larger than, exactly as large
+    /// as and smaller than the text, and with the number format of the culture as
+    /// the provider.
     /// </summary>
     private static void AssertFormats<T>(T value, string expected)
         where T : INumber<T>
@@ -74,6 +76,19 @@ public sealed class FixedIntFormattingTests
                 out _,
                 default,
                 culture));
+
+            // A destination of exactly the size of the text is enough
+            var exact = new char[text.Length];
+            Assert.True(value.TryFormat(exact, out written, default, culture));
+            Assert.Equal(text.Length, written);
+            Assert.Equal(text, new string(exact));
+
+            // A plain NumberFormatInfo as the provider takes the same sign and
+            // separator as the culture that it belongs to
+            var numberFormat = culture.NumberFormat;
+            Assert.Equal(text, value.ToString(null, numberFormat));
+            Assert.True(value.TryFormat(buffer, out written, default, numberFormat));
+            Assert.Equal(text, new string(buffer, 0, written));
         }
     }
 
