@@ -577,8 +577,10 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         Assert.DoesNotContain("GetLaunchThreadCount", wrapper, StringComparison.Ordinal);
         if (backend == BackendType.Metal)
         {
+            // All groups of the resolved launch configuration
             Assert.Contains(
-                "new Index3D((int)userExtent, 1, 1), " +
+                "new Index3D(" +
+                "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
                 "new Index3D(launchConfig.GroupSize, 1, 1));",
                 wrapper,
                 StringComparison.Ordinal);
