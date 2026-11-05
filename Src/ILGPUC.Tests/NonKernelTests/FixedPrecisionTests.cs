@@ -392,6 +392,15 @@ public sealed class FixedPrecisionTests
     }
 
     [Fact]
+    public void TryConvertFromChecked_FromSelfType_PreservesValue()
+    {
+        var src = new FixedInt2DP(150);
+        var ok = FixedInt2DP.TryConvertFromChecked<FixedInt2DP>(src, out var v);
+        Assert.True(ok);
+        Assert.Equal(src, v);
+    }
+
+    [Fact]
     public void TryConvertToChecked_ToInt_ReturnsMantissa()
     {
         var ok = FixedInt2DP.TryConvertToChecked<int>(new FixedInt2DP(250), out var v);
