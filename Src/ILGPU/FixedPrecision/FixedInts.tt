@@ -313,10 +313,12 @@ namespace ILGPU.FixedPrecision
         /// conversion operators do.
         /// </summary>
         /// <remarks>
-        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
         /// representable range wraps around like the arithmetic of the fixed-point
-        /// types and the explicit conversion operators do, because kernels cannot
-        /// throw. In particular, TryConvertFromChecked never throws an
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
         /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
         /// saturate.
         /// </remarks>
@@ -333,10 +335,12 @@ namespace ILGPU.FixedPrecision
         /// conversion operators do.
         /// </summary>
         /// <remarks>
-        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
         /// representable range wraps around like the arithmetic of the fixed-point
-        /// types and the explicit conversion operators do, because kernels cannot
-        /// throw. In particular, TryConvertFromChecked never throws an
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
         /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
         /// saturate.
         /// </remarks>
@@ -353,10 +357,12 @@ namespace ILGPU.FixedPrecision
         /// conversion operators do.
         /// </summary>
         /// <remarks>
-        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
         /// representable range wraps around like the arithmetic of the fixed-point
-        /// types and the explicit conversion operators do, because kernels cannot
-        /// throw. In particular, TryConvertFromChecked never throws an
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
         /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
         /// saturate.
         /// </remarks>
@@ -405,10 +411,10 @@ namespace ILGPU.FixedPrecision
         /// </summary>
         /// <remarks>
         /// All TryConvertTo methods behave the same way: a value outside of the
-        /// range of the target type wraps around like the explicit conversion
-        /// operators do, because kernels cannot throw. TryConvertToChecked never
-        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
-        /// not saturate.
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
         /// </remarks>
         /// <param name="value">The value to convert.</param>
         /// <param name="result">The converted value.</param>
@@ -423,10 +429,10 @@ namespace ILGPU.FixedPrecision
         /// </summary>
         /// <remarks>
         /// All TryConvertTo methods behave the same way: a value outside of the
-        /// range of the target type wraps around like the explicit conversion
-        /// operators do, because kernels cannot throw. TryConvertToChecked never
-        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
-        /// not saturate.
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
         /// </remarks>
         /// <param name="value">The value to convert.</param>
         /// <param name="result">The converted value.</param>
@@ -441,10 +447,10 @@ namespace ILGPU.FixedPrecision
         /// </summary>
         /// <remarks>
         /// All TryConvertTo methods behave the same way: a value outside of the
-        /// range of the target type wraps around like the explicit conversion
-        /// operators do, because kernels cannot throw. TryConvertToChecked never
-        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
-        /// not saturate.
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
         /// </remarks>
         /// <param name="value">The value to convert.</param>
         /// <param name="result">The converted value.</param>
