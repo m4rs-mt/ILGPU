@@ -143,7 +143,7 @@ public sealed class ImplicitIndexGuardSourceTests
         string guard)
     {
         var source = GenerateSource(backend, kernelName);
-        Assert.Contains(guard, source);
+        Assert.Contains(guard, source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -168,8 +168,8 @@ public sealed class ImplicitIndexGuardSourceTests
         var count = string.Join(
             " * ",
             Enumerable.Range(0, dimensions).Select(i => $"({wide})_ilgpuc_extent{i}"));
-        Assert.Contains($"{wide} _ilgpuc_i = ", source);
-        Assert.Contains($"{wide} _ilgpuc_n = {count};", source);
+        Assert.Contains($"{wide} _ilgpuc_i = ", source, StringComparison.Ordinal);
+        Assert.Contains($"{wide} _ilgpuc_n = {count};", source, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(source, @"if \(_ilgpuc_i >= _ilgpuc_n\) return;"));
         Assert.Empty(GuardPattern.Matches(source));
     }
@@ -294,7 +294,7 @@ public sealed class ImplicitIndexGuardSourceTests
     /// <summary>
     /// Matches the guard line of the kernel.
     /// </summary>
-    private static readonly Regex GuardPattern = new(
+    internal static readonly Regex GuardPattern = new(
         @"^\s*if \((?<conditions>.*_ilgpuc_extent.*)\) return;",
         RegexOptions.Multiline);
 

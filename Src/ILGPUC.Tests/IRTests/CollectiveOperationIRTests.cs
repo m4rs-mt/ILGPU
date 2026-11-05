@@ -16,6 +16,7 @@ using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Tests.BackendTests;
 using ILGPUC.Tests.Framework;
 using System;
 using System.IO;
@@ -281,14 +282,7 @@ public sealed class CollectiveOperationIRTests
         using var helper = new CompilationHelper(backend);
         var source = helper.GenerateBackendCode(GetKernel(kernelName), backend)
             .SourceCode;
-        var extent = EntryPointLaunch.GetExtentParameterName(0);
-        return string.Join(
-            '\n',
-            Array.FindAll(
-                source.Split('\n'),
-                line => !(line.TrimStart().StartsWith("if (", StringComparison.Ordinal)
-                    && line.Contains(extent, StringComparison.Ordinal)
-                    && line.TrimEnd().EndsWith("return;", StringComparison.Ordinal))));
+        return ImplicitIndexGuardSourceTests.GuardPattern.Replace(source, string.Empty);
     }
 
     /// <summary>
