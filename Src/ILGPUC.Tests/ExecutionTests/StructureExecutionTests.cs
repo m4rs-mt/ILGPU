@@ -221,6 +221,30 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// ==, != and Equals of KernelIndex, KernelSize and XMath.IntegerParts compare
+    /// their fields, also through IEquatable{T}, for negative values and for long
+    /// fields that differ only in their upper 32 bits. GetHashCode returns the hash
+    /// code a record generates.
+    /// </summary>
+    [SkippableFact]
+    public async Task RecordStructEquality_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/RecordStructEquality.cs",
+            ["Kernels.RecordStructEqualityKernel"],
+            [
+                "29", "29", "29", "-1521134293", "-1521134293", "-1521134295",
+                "2", "2", "29", "-1521134293", "-1521134293", "-1521134295",
+                "2", "2", "2", "-1521134293", "-1521134293", "-1521134295",
+                "2", "2", "2", "0", "0", "0",
+                "29", "29", "29", "-1", "-1", "1521134294",
+                "18", "18", "2", "0", "0", "-626349354",
+                "2", "2", "2", "984263124", "984263124", "984263117",
+                "18", "18", "2", "-268435580", "-268435580", "1252698707",
+            ]);
+    }
+
+    /// <summary>
     /// A struct whose only field is a pointer or reference has the IR type of that
     /// pointer, and a read of its field from a struct value gives the pointer itself
     /// instead of dereferencing the value as the address of the struct.

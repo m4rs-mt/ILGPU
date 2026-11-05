@@ -11,6 +11,7 @@
 
 using ILGPU.Util;
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace ILGPU;
@@ -36,6 +37,28 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// <param name="other">The other kernel size to compare to.</param>
     /// <returns>The comparison result.</returns>
     public int CompareTo(KernelSize other) => other.NumThreads.CompareTo(NumThreads);
+
+    /// <summary>
+    /// Returns true if the grid and group sizes of this kernel size equal the ones of
+    /// the given kernel size.
+    /// </summary>
+    /// <param name="other">The other kernel size.</param>
+    /// <returns>True, if both kernel sizes are equal.</returns>
+    /// <remarks>
+    /// The sizes are compared like the equality a record generates. The operators ==
+    /// and != of this record call this method, which also compiles in kernels.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Equals(KernelSize other) =>
+        Bitwise.And(GridSize == other.GridSize, GroupSize == other.GroupSize);
+
+    /// <summary>
+    /// Returns a hash code of the grid and group sizes, like the hash code a record
+    /// generates.
+    /// </summary>
+    /// <returns>The hash code of this kernel size.</returns>
+    public override int GetHashCode() =>
+        unchecked(GridSize.GetHashCode() * -1521134295 + GroupSize.GetHashCode());
 
     /// <summary>
     /// Returns true if the given kernel index is in bounds of this kernel size.
@@ -147,6 +170,28 @@ public readonly record struct KernelIndex(long GridIndex, int GroupIndex) :
             compare,
             GroupIndex.CompareTo(other.GroupIndex));
     }
+
+    /// <summary>
+    /// Returns true if the grid and group indices of this kernel index equal the ones
+    /// of the given kernel index.
+    /// </summary>
+    /// <param name="other">The other kernel index.</param>
+    /// <returns>True, if both kernel indices are equal.</returns>
+    /// <remarks>
+    /// The indices are compared like the equality a record generates. The operators
+    /// == and != of this record call this method, which also compiles in kernels.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Equals(KernelIndex other) =>
+        Bitwise.And(GridIndex == other.GridIndex, GroupIndex == other.GroupIndex);
+
+    /// <summary>
+    /// Returns a hash code of the grid and group indices, like the hash code a record
+    /// generates.
+    /// </summary>
+    /// <returns>The hash code of this kernel index.</returns>
+    public override int GetHashCode() =>
+        unchecked(GridIndex.GetHashCode() * -1521134295 + GroupIndex.GetHashCode());
 
     /// <summary>
     /// Returns a string representation of this kernel index instance.
