@@ -36,7 +36,7 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// </summary>
     /// <param name="other">The other kernel size to compare to.</param>
     /// <returns>The comparison result.</returns>
-    public int CompareTo(KernelSize other) => other.NumThreads.CompareTo(NumThreads);
+    public int CompareTo(KernelSize other) => NumThreads.CompareTo(other.NumThreads);
 
     /// <summary>
     /// Returns true if the grid and group sizes of this kernel size equal the ones of
