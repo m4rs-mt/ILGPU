@@ -55,6 +55,13 @@ namespace ILGPU.FixedPrecision
 <#          long approximationBits = (int)Math.Ceiling(Math.Log(resolution, 2.0)); #>
 <#          string formatString = string.Join(string.Empty, Enumerable.Repeat("0", variant)); #>
 <#          string name = config.GetName(variant); #>
+<#          // The low 32 bits of (long)value * Resolution are those of the unchecked
+            // 32-bit product, so FixedInt types do not need a 64-bit multiply, which
+            // is slow on GPUs, to convert an integer: the wrap-around is identical.
+            // FixedLong types multiply in 64 bits. #>
+<#          Func<string, string> Scale = value => config.TypeName == "int"
+                ? $"unchecked((int){value} * Resolution)"
+                : $"({config.TypeName})(({config.CalcTypeName}){value} * Resolution)"; #>
     /// <summary>
     /// A fixed precision integer with <#= config.Bits #>bits using <#= approximationBits #> bits
     /// to represent a number with <#= variant #> decimal places.
@@ -709,7 +716,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(char value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -717,7 +724,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(sbyte value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -725,7 +732,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(byte value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -733,7 +740,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(short value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -741,7 +748,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(ushort value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -749,7 +756,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(int value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -757,7 +764,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(uint value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -765,7 +772,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(long value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -773,7 +780,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(Int128 value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)(long)value * Resolution));
+            new(<#= Scale("(long)value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -781,7 +788,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(ulong value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)value * Resolution));
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
@@ -789,7 +796,7 @@ namespace ILGPU.FixedPrecision
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
         public static explicit operator <#= name #>(UInt128 value) =>
-            new((<#= config.TypeName #>)((<#= config.CalcTypeName #>)(ulong)value * Resolution));
+            new(<#= Scale("(ulong)value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.

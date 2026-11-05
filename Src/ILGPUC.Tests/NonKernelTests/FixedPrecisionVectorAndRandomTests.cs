@@ -81,7 +81,7 @@ public sealed class FixedPrecisionVectorAndRandomTests
     public void VectorToString_FormatsAllLanes()
     {
         var v = new FixedInt2DPx2(new FixedInt2DP(150), new FixedInt2DP(-50));
-        // X.ToString() invokes the scalar formatter we fixed; -50 must render as "-0.50".
+        // X.ToString() invokes the scalar formatter; -50 must render as "-0.50".
         Assert.Equal("1.50, -0.50", v.ToString());
     }
 
@@ -100,8 +100,8 @@ public sealed class FixedPrecisionVectorAndRandomTests
     //
     // The bounds are inclusive lower / exclusive upper, expressed as fixed-precision
     // values. Internally each call delegates to the long Next overload on raw values
-    // and re-wraps via the record-struct constructor — neither path goes through the
-    // buggy conversion operators we fixed.
+    // and re-wraps via the record-struct constructor, so neither path goes through
+    // the conversion operators.
     // -----------------------------------------------------------------------------------
 
     [Fact]

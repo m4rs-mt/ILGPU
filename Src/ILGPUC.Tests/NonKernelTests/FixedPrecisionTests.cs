@@ -22,12 +22,12 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// (FixedInt{2,4,6}DP and FixedLong{2,4,6,8}DP).
 ///
 /// These tests describe the expected semantics of a fixed-point type:
-///   - The semantic value is <see cref="RawValue"/> divided by 10^DecimalPlaces.
+///   - The semantic value is the raw value divided by 10^DecimalPlaces.
 ///   - Casts from integers preserve the semantic value (i.e. multiply by Resolution).
 ///   - Parse/ToString round-trip should hold for canonical decimal text.
 ///   - Cross-type conversions preserve the semantic value (with truncation).
-/// Failures indicate places where the generated FixedInts.cs deviates from those
-/// semantics.
+/// Casts of integers beyond the range of a FixedInt type wrap around like the low
+/// 32 bits of the 64-bit product with Resolution.
 /// </summary>
 public sealed class FixedPrecisionTests
 {
@@ -131,6 +131,55 @@ public sealed class FixedPrecisionTests
     {
         var v = (FixedInt2DP)(long)5;
         Assert.Equal(500, v.RawValue);
+    }
+
+    /// <summary>
+    /// The casts of the FixedInt types multiply in 32 bits: the raw value wraps
+    /// around exactly like the low 32 bits of the 64-bit product, also for the
+    /// boundaries of the integer types.
+    /// </summary>
+    [Fact]
+    public void CastFromIntegers_ToFixedInt_WrapsLikeThe64BitProduct()
+    {
+        foreach (int value in new[]
+        {
+            0, 1, -1, 21_474_836, 21_474_837, -21_474_836, -21_474_837,
+            int.MaxValue, int.MinValue, short.MaxValue, short.MinValue,
+        })
+        {
+            Assert.Equal(
+                unchecked((int)(value * 100L)),
+                ((FixedInt2DP)value).RawValue);
+            Assert.Equal(
+                unchecked((int)(value * 10_000L)),
+                ((FixedInt4DP)value).RawValue);
+            Assert.Equal(
+                unchecked((int)(value * 1_000_000L)),
+                ((FixedInt6DP)value).RawValue);
+            Assert.Equal(
+                unchecked((int)(value * 100L)),
+                ((FixedInt2DP)(long)value).RawValue);
+        }
+
+        Assert.Equal(
+            unchecked((int)(uint.MaxValue * 100L)),
+            ((FixedInt2DP)uint.MaxValue).RawValue);
+        Assert.Equal(
+            unchecked((int)(long.MaxValue * 100L)),
+            ((FixedInt2DP)long.MaxValue).RawValue);
+        Assert.Equal(
+            unchecked((int)(long.MinValue * 100L)),
+            ((FixedInt2DP)long.MinValue).RawValue);
+        Assert.Equal(
+            unchecked((int)((long)ulong.MaxValue * 100L)),
+            ((FixedInt2DP)ulong.MaxValue).RawValue);
+        Assert.Equal(unchecked((int)(200 * 100L)), ((FixedInt2DP)(byte)200).RawValue);
+        Assert.Equal(-10_000, ((FixedInt2DP)(sbyte)-100).RawValue);
+        Assert.Equal(
+            unchecked((int)(ushort.MaxValue * 1_000_000L)),
+            ((FixedInt6DP)ushort.MaxValue).RawValue);
+        Assert.Equal(-500, ((FixedInt2DP)(Int128)(-5)).RawValue);
+        Assert.Equal(500, ((FixedInt2DP)(UInt128)5).RawValue);
     }
 
     [Fact]
