@@ -153,7 +153,10 @@ public sealed class RecordStructEqualityTests
     /// KernelIndex, KernelSize and XMath.IntegerParts declare Equals(T) and
     /// GetHashCode themselves, so that none of them falls back to the generated
     /// equality, which uses EqualityComparer{T}.Default and does not compile in
-    /// kernels.
+    /// kernels. The test guards that the explicit members stay declared, as it
+    /// checks the declaration and not the result; the behavior of the members is
+    /// covered by the host tests above and by the RecordStructEquality execution
+    /// program, which runs them in kernels.
     /// </summary>
     [Theory]
     [InlineData(typeof(KernelIndex))]
