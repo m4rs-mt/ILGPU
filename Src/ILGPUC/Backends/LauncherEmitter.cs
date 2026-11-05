@@ -303,8 +303,8 @@ abstract class LauncherEmitter
 
     /// <summary>
     /// Returns the C# expressions for the hidden launch-extent arguments of
-    /// implicitly grouped launches, one per index dimension (empty for
-    /// grouped launches).
+    /// implicitly grouped launches, one per index dimension followed by the
+    /// division magics of 2D and 3D launches (empty for grouped launches).
     /// </summary>
     protected static string[] GetLaunchExtentExpressions(LauncherEmissionContext ctx)
     {
@@ -312,8 +312,17 @@ abstract class LauncherEmitter
             return [];
         return ctx.Launch.IndexDimensions switch
         {
-            3 => ["(long)_dimX", "(long)_dimY", "(long)_dimZ"],
-            2 => ["(long)_dimX", "(long)_dimY"],
+            3 =>
+            [
+                "(long)_dimX", "(long)_dimY", "(long)_dimZ",
+                "AcceleratorStream.GetLaunchDivisorMagic(_dimX)",
+                "AcceleratorStream.GetLaunchDivisorMagic(_dimY)",
+            ],
+            2 =>
+            [
+                "(long)_dimX", "(long)_dimY",
+                "AcceleratorStream.GetLaunchDivisorMagic(_dimX)",
+            ],
             _ => ["userExtent"],
         };
     }

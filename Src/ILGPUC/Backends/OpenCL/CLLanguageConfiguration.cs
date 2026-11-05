@@ -264,6 +264,10 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
     }
 
     /// <inheritdoc/>
+    protected override string EmitUnsignedMultiplyHigh(string left, string right) =>
+        $"mul_hi({left}, {right})";
+
+    /// <inheritdoc/>
     public override IEnumerable<string> GetPragmas(Module module)
     {
         // cl_khr_fp64 is required for any kernel that uses `double` —

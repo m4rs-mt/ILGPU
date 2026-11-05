@@ -11,6 +11,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using ILGPU.CodeGeneration;
 using ILGPU.Resources;
@@ -576,6 +577,26 @@ partial class AcceleratorStream
                     maxThreadCount));
         }
         return (long)threadCount;
+    }
+
+    /// <summary>
+    /// Returns the magic number <c>m</c> (low 32 bits) and shift <c>s</c> (high 32
+    /// bits) with which implicitly grouped 2D and 3D kernels divide a 32-bit
+    /// thread id <c>n</c> by an extent <c>d</c> of the launch:
+    /// <c>n / d = (mulhi(n, m) + n) &gt;&gt; s</c>, with the sum in 33 bits.
+    /// </summary>
+    /// <param name="divisor">The extent, at least 1.</param>
+    /// <returns>The packed magic number and shift.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public static long GetLaunchDivisorMagic(int divisor)
+    {
+        if (divisor <= 1)
+            return 1L;
+        int shift = 32 - BitOperations.LeadingZeroCount((uint)(divisor - 1));
+        ulong magic = ((1UL << 32) * ((1UL << shift) - (ulong)divisor)) /
+            (ulong)divisor + 1;
+        return (long)((ulong)shift << 32 | (uint)magic);
     }
 
     /// <summary>

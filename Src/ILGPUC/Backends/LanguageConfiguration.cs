@@ -401,7 +401,9 @@ abstract class LanguageConfiguration
     /// linear thread id <c>i = (z * dimY + y) * dimX + x</c> is turned back
     /// into <c>x = i % dimX</c>, <c>y = (i / dimX) % dimY</c> and
     /// <c>z = i / (dimX * dimY)</c>, with the extent taken from the hidden
-    /// launch-extent parameters.
+    /// launch-extent parameters. The 32-bit rebuild divides by multiplying with
+    /// the magic number of the extent the launcher passes after the extents
+    /// (see <see cref="EntryPointLaunch.GetDivisorMagicParameterName"/>).
     /// </summary>
     /// <param name="typeName">The target-language type name for the index.</param>
     /// <param name="paramName">The generated parameter name.</param>
@@ -436,6 +438,7 @@ abstract class LanguageConfiguration
         int dimensions = Math.Min(indexType.NumFields, 3);
         string Extent(int dimension) =>
             EntryPointLaunch.GetExtentParameterName(dimension);
+        var launch = EntryPointLaunch.Implicit(dimensions);
 
         var lines = new System.Text.StringBuilder();
         lines.AppendLine($"  {typeName} {paramName};");
@@ -456,6 +459,7 @@ abstract class LanguageConfiguration
 
         void EmitRebuild(string type, string indent)
         {
+            bool magic = type == narrowType;
             lines.AppendLine($"{indent}{type} _ilgpuc_q0 = ({type}){linear};");
             for (int i = 0; i < dimensions; ++i)
             {
@@ -472,7 +476,20 @@ abstract class LanguageConfiguration
                 var divisor = $"_ilgpuc_d{i}";
                 var next = $"_ilgpuc_q{i + 1}";
                 lines.AppendLine($"{indent}{type} {divisor} = ({type}){Extent(i)};");
-                lines.AppendLine($"{indent}{type} {next} = {quotient} / {divisor};");
+                if (magic)
+                {
+                    // q / d = (mulhi(q, m) + q) >> s in 33 bits (see
+                    // AcceleratorStream.GetLaunchDivisorMagic)
+                    var magicName = launch.GetDivisorMagicParameterName(i);
+                    var high = EmitUnsignedMultiplyHigh(quotient, $"({type}){magicName}");
+                    lines.AppendLine(
+                        $"{indent}{type} {next} = ({type})((({wideType}){high} + " +
+                        $"{quotient}) >> ({type})({magicName} >> 32));");
+                }
+                else
+                {
+                    lines.AppendLine($"{indent}{type} {next} = {quotient} / {divisor};");
+                }
                 lines.AppendLine(
                     $"{indent}{field} = ({fieldType})" +
                     $"({quotient} - {next} * {divisor});");
@@ -519,7 +536,7 @@ abstract class LanguageConfiguration
     /// <param name="launch">How the entry point is launched.</param>
     public virtual int GetNumLaunchExtents(EntryPointLaunch launch) =>
         LaunchExtentTypeName is not null && launch.IsImplicit
-            ? launch.IndexDimensions
+            ? launch.NumLaunchArguments
             : 0;
 
     /// <summary>
@@ -533,6 +550,13 @@ abstract class LanguageConfiguration
     /// </param>
     public virtual string EmitLaunchExtentParam(string paramName, int bufferIndex) =>
         $"{LaunchExtentTypeName} {paramName}";
+
+    /// <summary>
+    /// Returns the expression of the high 32 bits of the 64-bit product of two
+    /// unsigned 32-bit values.
+    /// </summary>
+    protected virtual string EmitUnsignedMultiplyHigh(string left, string right) =>
+        $"mulhi({left}, {right})";
 
     /// <summary>
     /// Returns true if struct literals should use C-style compound literal syntax:

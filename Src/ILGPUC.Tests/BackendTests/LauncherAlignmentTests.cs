@@ -217,7 +217,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             .ToList();
         var expectedExtents = backend == BackendType.Metal && dimensions < 2
             ? []
-            : Enumerable.Range(0, dimensions)
+            : Enumerable.Range(
+                    0,
+                    new EntryPointLaunch(dimensions, IsGrouped: false).NumLaunchArguments)
                 .Select(EntryPointLaunch.GetExtentParameterName)
                 .ToList();
         Assert.Equal(expectedExtents, extents);

@@ -326,6 +326,10 @@ class CudaLanguageConfiguration : LanguageConfiguration
     }
 
     /// <inheritdoc/>
+    protected override string EmitUnsignedMultiplyHigh(string left, string right) =>
+        $"__umulhi({left}, {right})";
+
+    /// <inheritdoc/>
     public override IntrinsicEmitter CreateIntrinsicEmitter() => new
         CudaIntrinsicEmitter();
 }

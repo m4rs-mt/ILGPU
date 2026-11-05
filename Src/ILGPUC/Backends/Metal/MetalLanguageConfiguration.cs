@@ -289,7 +289,7 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     /// </remarks>
     public override int GetNumLaunchExtents(EntryPointLaunch launch) =>
         launch.IsImplicit && launch.IndexDimensions >= 2
-            ? launch.IndexDimensions
+            ? launch.NumLaunchArguments
             : 0;
 
     /// <inheritdoc/>

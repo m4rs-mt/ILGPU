@@ -212,10 +212,13 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
             Assert.True(
                 wrapper.IndexOf("GetLaunchThreadCount", StringComparison.Ordinal) <
                 wrapper.IndexOf("CreateCommandBuffer", StringComparison.Ordinal));
-            foreach (var extent in extents)
+            foreach (var extent in extents.Concat(
+                Enumerable.Range(0, dimensions - 1).Select(i =>
+                    $@"AcceleratorStream\.GetLaunchDivisorMagic\({extents[i]}\)")))
             {
+                var value = extent.StartsWith('_') ? $@"\(long\){extent}" : extent;
                 Assert.Matches(
-                    $@"MetalAPI\.SetBytes\(encoder, \(long\){extent}, " +
+                    $@"MetalAPI\.SetBytes\(encoder, {value}, " +
                     @"sizeof\(long\), \d+\);",
                     wrapper);
             }
@@ -313,13 +316,32 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
             wide ? 1 : 0,
             lines.Count(line => line == "if ((_ilgpuc_n >> 32) == 0)"));
 
+        var mulHigh = backend switch
+        {
+            BackendType.Cuda or BackendType.ROCm => "__umulhi",
+            BackendType.OpenCL => "mul_hi",
+            _ => "mulhi",
+        };
+        var launch = EntryPointLaunch.Implicit(dimensions);
+        string Quotient(string type, int i)
+        {
+            // The 32-bit rebuild divides with the magic of the extent, the 64-bit
+            // one with a division
+            var q = $"_ilgpuc_q{i}";
+            var magic = launch.GetDivisorMagicParameterName(i);
+            return type == u32
+                ? $"{type} _ilgpuc_q{i + 1} = ({type})((({u64}){mulHigh}({q}, " +
+                    $"({type}){magic}) + {q}) >> ({type})({magic} >> 32));"
+                : $"{type} _ilgpuc_q{i + 1} = {q} / _ilgpuc_d{i};";
+        }
+
         var types = wide ? new[] { u32, u64 } : new[] { u32 };
         foreach (var type in types)
         {
             var linear = guarded ? "_ilgpuc_i" : linearId;
             Assert.Contains($"{type} _ilgpuc_q0 = ({type}){linear};", lines);
             Assert.Contains($"{type} _ilgpuc_d0 = ({type})_ilgpuc_extent0;", lines);
-            Assert.Contains($"{type} _ilgpuc_q1 = _ilgpuc_q0 / _ilgpuc_d0;", lines);
+            Assert.Contains(Quotient(type, 0), lines);
             Assert.Contains(
                 $"param_0_index.Field0 = ({fieldType})" +
                 "(_ilgpuc_q0 - _ilgpuc_q1 * _ilgpuc_d0);",
@@ -332,7 +354,7 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 continue;
             }
             Assert.Contains($"{type} _ilgpuc_d1 = ({type})_ilgpuc_extent1;", lines);
-            Assert.Contains($"{type} _ilgpuc_q2 = _ilgpuc_q1 / _ilgpuc_d1;", lines);
+            Assert.Contains(Quotient(type, 1), lines);
             Assert.Contains(
                 $"param_0_index.Field1 = ({fieldType})" +
                 "(_ilgpuc_q1 - _ilgpuc_q2 * _ilgpuc_d1);",
@@ -397,6 +419,59 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 backend));
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
+    }
+
+    /// <summary>
+    /// The magic numbers of the 32-bit rebuild divide every 32-bit thread id by
+    /// the extent exactly, as the kernels compute it:
+    /// <c>(mulhi(n, m) + n) &gt;&gt; s</c> with the sum in 64 bits.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(10)]
+    [InlineData(17)]
+    [InlineData(100)]
+    [InlineData(1024)]
+    [InlineData(1025)]
+    [InlineData(1920)]
+    [InlineData(4093)]
+    [InlineData(65535)]
+    [InlineData(65537)]
+    [InlineData(1 << 20 | 1)]
+    [InlineData(1 << 30)]
+    [InlineData(int.MaxValue - 1)]
+    [InlineData(int.MaxValue)]
+    public void GetLaunchDivisorMagic_DividesEveryThreadId(int divisor)
+    {
+        long packed = AcceleratorStream.GetLaunchDivisorMagic(divisor);
+        uint magic = (uint)packed;
+        int shift = (int)(packed >> 32);
+        uint Divide(uint n) =>
+            (uint)(((ulong)(uint)(((ulong)n * magic) >> 32) + n) >> shift);
+
+        var random = new Random(divisor);
+        for (int k = 0; k < 200_000; ++k)
+        {
+            uint n = k switch
+            {
+                < 70_000 => (uint)k,
+                < 140_000 => uint.MaxValue - (uint)(k - 70_000),
+                _ => (uint)random.NextInt64(0, 1L << 32),
+            };
+            Assert.Equal(n / (uint)divisor, Divide(n));
+        }
+        foreach (uint multiple in new[] { 1u, 2u, 3u, 1000u })
+        {
+            ulong n = (ulong)divisor * multiple;
+            if (n > uint.MaxValue)
+                continue;
+            Assert.Equal(multiple, Divide((uint)n));
+            if (n > 0)
+                Assert.Equal(multiple - 1, Divide((uint)(n - 1)));
+        }
     }
 
     /// <summary>

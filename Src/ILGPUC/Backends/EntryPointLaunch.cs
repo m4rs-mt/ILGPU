@@ -69,6 +69,27 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
         $"_ilgpuc_extent{dimension}";
 
     /// <summary>
+    /// The number of hidden launch arguments of implicitly grouped launches: the
+    /// extent of every index dimension, followed for 2D and 3D launches by the
+    /// division magic of every dimension but the last (see
+    /// <see cref="GetDivisorMagicParameterName"/>). 0 for grouped launches.
+    /// </summary>
+    public int NumLaunchArguments =>
+        IsGrouped ? 0
+        : IndexDimensions >= 2 ? 2 * IndexDimensions - 1
+        : IndexDimensions;
+
+    /// <summary>
+    /// Returns the name of the hidden argument that holds the division magic of
+    /// the extent of the given dimension. It is the hidden launch argument
+    /// following the extents, so that the arguments of all launch emitters stay
+    /// <see cref="GetExtentParameterName"/> of consecutive indices.
+    /// </summary>
+    /// <param name="dimension">The dimension of the divisor.</param>
+    public string GetDivisorMagicParameterName(int dimension) =>
+        GetExtentParameterName(IndexDimensions + dimension);
+
+    /// <summary>
     /// Returns the given launch, or derives one from the entry point's first
     /// parameter when none was provided (paths that compile a kernel without
     /// a Roslyn-analyzed launch site).
