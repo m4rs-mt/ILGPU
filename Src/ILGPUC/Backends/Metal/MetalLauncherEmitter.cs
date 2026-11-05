@@ -129,14 +129,26 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
 
         // Use DispatchThreads to dispatch exactly the user's extent,
         // avoiding extra threads that would cause incorrect results
-        // (e.g., atomics adding too many times).
+        // (e.g., atomics adding too many times). Grouped launches dispatch
+        // all groups of the launch configuration, whose group size
+        // PrepareKernelLaunch resolves when the accelerator chooses it.
         ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
         ctx.IncrementIndent();
-        ctx.WriteLine(
-            extents.Length > 0
-                ? "_ilgpuc_extent, launchConfig.GroupSize);"
-                : "new Index3D((int)userExtent, 1, 1), " +
-                    "new Index3D(launchConfig.GroupSize, 1, 1));");
+        if (ctx.Launch.IsGrouped)
+        {
+            ctx.WriteLine(
+                "new Index3D(" +
+                "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
+                "new Index3D(launchConfig.GroupSize, 1, 1));");
+        }
+        else
+        {
+            ctx.WriteLine(
+                extents.Length > 0
+                    ? "_ilgpuc_extent, launchConfig.GroupSize);"
+                    : "new Index3D((int)userExtent, 1, 1), " +
+                        "new Index3D(launchConfig.GroupSize, 1, 1));");
+        }
         ctx.DecrementIndent();
         ctx.WriteLine("");
         ctx.WriteLine("MetalAPI.EndEncoding(encoder);");
