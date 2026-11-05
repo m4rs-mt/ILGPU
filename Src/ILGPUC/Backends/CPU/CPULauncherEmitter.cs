@@ -94,6 +94,21 @@ sealed class CPULauncherEmitter : LauncherEmitter
             ctx.WriteLine(
                 "int maxGroupSize = Math.Min(simdWidth, " +
                 "stream.Accelerator?.MaxNumThreadsPerGroup ?? groupSize);");
+
+            // A configuration without a group size lets the accelerator choose
+            // it: the largest group the launcher can run, with the grid size of
+            // the configuration rounded up to whole groups of this size. Kernels
+            // synchronizing their group run a whole group in one SIMD call, so
+            // the automatic group size of these kernels is one SIMD call
+            ctx.WriteLine("if (config.NeedsAutomaticGrouping)");
+            ctx.OpenScope();
+            ctx.WriteLine(
+                $"if ({className}.{CPUCodeGenerator.SynchronizesGroupsName})");
+            ctx.WriteLine("    maxGroupSize = Math.Min(simdWidth, maxGroupSize);");
+            ctx.WriteLine("config = config.WithAutoGroupSize(maxGroupSize);");
+            ctx.WriteLine("gridSize = config.GridSize;");
+            ctx.WriteLine("groupSize = config.GroupSize;");
+            ctx.CloseScope();
             ctx.WriteLine("if (groupSize < 1 || groupSize > maxGroupSize)");
             ctx.WriteLine(
                 "    throw new System.InvalidOperationException(" +
