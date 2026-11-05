@@ -319,6 +319,15 @@ abstract class LauncherEmitter
     }
 
     /// <summary>
+    /// The C# expression of the largest number of threads an implicitly
+    /// grouped 2D or 3D launch may have. The default keeps the grid of the
+    /// launch within <see cref="int.MaxValue"/> groups of
+    /// <c>_ilgpuc_groupSize</c> threads.
+    /// </summary>
+    protected virtual string MaxImplicitThreadCount =>
+        "(long)int.MaxValue * _ilgpuc_groupSize";
+
+    /// <summary>
     /// Emits the statement that resolves the launch configuration of the given
     /// loaded kernel. Implicitly grouped launches use a group size chosen for the
     /// accelerator, which the runtime reduces to the maximum of the kernel.
@@ -337,12 +346,16 @@ abstract class LauncherEmitter
     /// Emits a small block of C# that derives explicit 3-D grid and block
     /// dimensions (<c>_ilgpuc_gX/Y/Z</c> / <c>_ilgpuc_bX/Y/Z</c>). Grouped
     /// launches use the user's <c>KernelConfig</c> as is. Implicitly grouped
-    /// launches distribute the auto group size (<c>launchConfig.GroupSize</c>)
-    /// across the dimensions of the user extent (<c>userExtent</c>, or
-    /// <c>_dimX</c>/<c>_dimY</c>/<c>_dimZ</c> for 2D/3D) and round the grid up
-    /// to whole groups; the kernel skips the extra threads.
+    /// launches of every dimensionality run a 1D grid over all threads of the
+    /// user extent (<c>userExtent</c>, or <c>_dimX * _dimY * _dimZ</c> for
+    /// 2D/3D, which the kernel turns back into its index): a single block of
+    /// exactly the extent when it fits, otherwise blocks of the auto group
+    /// size (<c>launchConfig.GroupSize</c>) with the grid rounded up to whole
+    /// groups; the kernel skips the extra threads. 2D/3D launches with more
+    /// than <see cref="MaxImplicitThreadCount"/> threads throw an
+    /// <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
-    protected static void EmitLaunchDimensions(LauncherEmissionContext ctx)
+    protected void EmitLaunchDimensions(LauncherEmissionContext ctx)
     {
         ctx.WriteLine(
             "int _ilgpuc_groupSize = launchConfig.GroupSize > 0 " +
@@ -357,60 +370,53 @@ abstract class LauncherEmitter
             return;
         }
 
-        switch (ctx.Launch.IndexDimensions)
+        if (ctx.Launch.IndexDimensions >= 2)
         {
-            case 3:
-                ctx.WriteLine(
-                    "_ilgpuc_bX = System.Math.Max(1, " +
-                    "System.Math.Min(_dimX, _ilgpuc_groupSize));");
-                ctx.WriteLine(
-                    "_ilgpuc_bY = System.Math.Max(1, System.Math.Min(_dimY, " +
-                    "_ilgpuc_groupSize / _ilgpuc_bX));");
-                ctx.WriteLine(
-                    "_ilgpuc_bZ = System.Math.Max(1, System.Math.Min(_dimZ, " +
-                    "_ilgpuc_groupSize / (_ilgpuc_bX * _ilgpuc_bY)));");
-                ctx.WriteLine(
-                    "_ilgpuc_gX = (_dimX + _ilgpuc_bX - 1) / _ilgpuc_bX;");
-                ctx.WriteLine(
-                    "_ilgpuc_gY = (_dimY + _ilgpuc_bY - 1) / _ilgpuc_bY;");
-                ctx.WriteLine(
-                    "_ilgpuc_gZ = (_dimZ + _ilgpuc_bZ - 1) / _ilgpuc_bZ;");
-                break;
-            case 2:
-                ctx.WriteLine(
-                    "_ilgpuc_bX = System.Math.Max(1, " +
-                    "System.Math.Min(_dimX, _ilgpuc_groupSize));");
-                ctx.WriteLine(
-                    "_ilgpuc_bY = System.Math.Max(1, System.Math.Min(_dimY, " +
-                    "_ilgpuc_groupSize / _ilgpuc_bX));");
-                ctx.WriteLine("_ilgpuc_bZ = 1;");
-                ctx.WriteLine(
-                    "_ilgpuc_gX = (_dimX + _ilgpuc_bX - 1) / _ilgpuc_bX;");
-                ctx.WriteLine(
-                    "_ilgpuc_gY = (_dimY + _ilgpuc_bY - 1) / _ilgpuc_bY;");
-                ctx.WriteLine("_ilgpuc_gZ = 1;");
-                break;
-            default:
-                // A single block of exactly userExtent threads when it fits,
-                // otherwise auto-sized blocks rounded up to cover the extent.
-                ctx.WriteLine(
-                    "long _ilgpuc_extent = userExtent > 0 ? userExtent " +
-                    ": (long)launchConfig.GridSize * _ilgpuc_groupSize;");
-                ctx.WriteLine(
-                    "int _ilgpuc_maxBlock = " +
-                    "stream.Accelerator?.MaxNumThreadsPerGroup ?? " +
-                    "_ilgpuc_groupSize;");
-                ctx.WriteLine(
-                    "_ilgpuc_bX = _ilgpuc_extent <= _ilgpuc_maxBlock " +
-                    "? (int)_ilgpuc_extent " +
-                    ": _ilgpuc_groupSize;");
-                ctx.WriteLine("if (_ilgpuc_bX < 1) _ilgpuc_bX = 1;");
-                ctx.WriteLine(
-                    "_ilgpuc_gX = (int)" +
-                    "((_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);");
-                ctx.WriteLine("if (_ilgpuc_gX < 1) _ilgpuc_gX = 1;");
-                ctx.WriteLine("_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;");
-                break;
+            EmitImplicitThreadCount(ctx, MaxImplicitThreadCount);
         }
+        else
+        {
+            ctx.WriteLine(
+                "long _ilgpuc_extent = userExtent > 0 ? userExtent " +
+                ": (long)launchConfig.GridSize * _ilgpuc_groupSize;");
+        }
+
+        // A single block of exactly the extent when it fits, otherwise
+        // auto-sized blocks rounded up to cover the extent.
+        ctx.WriteLine(
+            "int _ilgpuc_maxBlock = " +
+            "stream.Accelerator?.MaxNumThreadsPerGroup ?? " +
+            "_ilgpuc_groupSize;");
+        ctx.WriteLine(
+            "_ilgpuc_bX = _ilgpuc_extent <= _ilgpuc_maxBlock " +
+            "? (int)_ilgpuc_extent " +
+            ": _ilgpuc_groupSize;");
+        ctx.WriteLine("if (_ilgpuc_bX < 1) _ilgpuc_bX = 1;");
+        ctx.WriteLine(
+            "_ilgpuc_gX = (int)" +
+            "((_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);");
+        ctx.WriteLine("if (_ilgpuc_gX < 1) _ilgpuc_gX = 1;");
+        ctx.WriteLine("_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;");
+    }
+
+    /// <summary>
+    /// Emits the declaration of <c>_ilgpuc_extent</c>, the number of threads
+    /// of an implicitly grouped 2D or 3D launch, which runs as a 1D grid of
+    /// that many threads. Launches with more than
+    /// <paramref name="maxThreadCount"/> threads throw an
+    /// <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    /// <param name="ctx">The emission context.</param>
+    /// <param name="maxThreadCount">
+    /// The C# expression of the largest number of threads.
+    /// </param>
+    protected static void EmitImplicitThreadCount(
+        LauncherEmissionContext ctx,
+        string maxThreadCount)
+    {
+        var dimZ = ctx.Launch.IndexDimensions >= 3 ? "_dimZ" : "1";
+        ctx.WriteLine(
+            "long _ilgpuc_extent = AcceleratorStream.GetLaunchThreadCount(" +
+            $"new Index3D(_dimX, _dimY, {dimZ}), {maxThreadCount});");
     }
 }

@@ -193,8 +193,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// Implicitly grouped launches compute the index inside the kernel and pass the
     /// launch extents as hidden trailing parameters, one per dimension, on the
-    /// backends whose launch rounds the thread count up to whole groups (Metal
-    /// dispatches the exact thread count instead).
+    /// backends whose launch rounds the thread count up to whole groups. Metal
+    /// dispatches the exact thread count and only passes the extents of 2D and
+    /// 3D launches, which run as a 1D grid.
     /// </summary>
     [Theory]
     [MemberData(nameof(ImplicitKernels))]
@@ -214,7 +215,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             .Select(ExtractParamName)
             .Where(name => name.StartsWith("_ilgpuc_extent", StringComparison.Ordinal))
             .ToList();
-        var expectedExtents = backend == BackendType.Metal
+        var expectedExtents = backend == BackendType.Metal && dimensions < 2
             ? []
             : Enumerable.Range(0, dimensions)
                 .Select(EntryPointLaunch.GetExtentParameterName)

@@ -15,7 +15,6 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
-using System.Collections.Generic;
 
 namespace ILGPUC.Backends;
 
@@ -147,13 +146,15 @@ sealed partial class MethodEmitter(
         // launches (see LanguageConfiguration.LaunchExtentTypeName).
         if (UsesLaunchExtents(method))
         {
-            var extentType = context.LanguageConfig.LaunchExtentTypeName;
-            for (int i = 0; i < context.Launch.IndexDimensions; ++i)
+            int numExtents = context.LanguageConfig.GetNumLaunchExtents(
+                context.Launch);
+            for (int i = 0; i < numExtents; ++i)
             {
                 if (!first) context.Write(", ");
                 first = false;
-                context.Write(
-                    $"{extentType} {EntryPointLaunch.GetExtentParameterName(i)}");
+                context.Write(context.LanguageConfig.EmitLaunchExtentParam(
+                    EntryPointLaunch.GetExtentParameterName(i),
+                    bufferIndex++));
             }
         }
 
@@ -214,32 +215,19 @@ sealed partial class MethodEmitter(
     private bool UsesLaunchExtents(Method method) =>
         method == context.Module.EntryPoint
         && context.LanguageConfig.SkipsIndexParameter
-        && context.LanguageConfig.LaunchExtentTypeName is not null
-        && context.Launch.IsImplicit;
+        && context.LanguageConfig.GetNumLaunchExtents(context.Launch) > 0;
 
     /// <summary>
-    /// Emits the early return for threads outside the launch extent.
+    /// Emits the early return for threads outside the launch extent. 2D and 3D
+    /// indices are rebuilt from the linear thread id, which their computation
+    /// already compares with the extent.
     /// </summary>
     private void EmitExtentGuard(string indexName, TypeValue indexType)
     {
-        var conditions = new List<string>();
-        if (indexType is StructureType structType)
-        {
-            int dimensions = System.Math.Min(
-                structType.NumFields, context.Launch.IndexDimensions);
-            for (int i = 0; i < dimensions; ++i)
-            {
-                conditions.Add(
-                    $"{indexName}.{StructureType.GetFieldName(i)} >= " +
-                    EntryPointLaunch.GetExtentParameterName(i));
-            }
-        }
-        else
-        {
-            conditions.Add(
-                $"{indexName} >= {EntryPointLaunch.GetExtentParameterName(0)}");
-        }
-        context.WriteLine($"  if ({string.Join(" || ", conditions)}) return;");
+        if (indexType is StructureType)
+            return;
+        var extent = EntryPointLaunch.GetExtentParameterName(0);
+        context.WriteLine($"  if ({indexName} >= {extent}) return;");
     }
 
     /// <summary>

@@ -14,6 +14,7 @@ using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ILGPUC.Backends;
 
@@ -395,6 +396,110 @@ abstract class LanguageConfiguration
         null;
 
     /// <summary>
+    /// Returns the code that computes the index of an implicitly grouped 2D or
+    /// 3D launch, which runs as a 1D grid over all threads of the extent. The
+    /// linear thread id <c>i = (z * dimY + y) * dimX + x</c> is turned back
+    /// into <c>x = i % dimX</c>, <c>y = (i / dimX) % dimY</c> and
+    /// <c>z = i / (dimX * dimY)</c>, with the extent taken from the hidden
+    /// launch-extent parameters.
+    /// </summary>
+    /// <param name="typeName">The target-language type name for the index.</param>
+    /// <param name="paramName">The generated parameter name.</param>
+    /// <param name="indexType">The IR type of the index.</param>
+    /// <param name="linearIndex">
+    /// The linear thread id: 64-bit if <paramref name="guarded"/>, otherwise
+    /// 32-bit.
+    /// </param>
+    /// <param name="guarded">
+    /// True if the launch rounds the thread count up to whole groups: the
+    /// threads at or beyond the extent return before anything else runs. They
+    /// are a suffix of the last group.
+    /// </param>
+    /// <param name="wide">
+    /// True if the extent may have more than <see cref="uint.MaxValue"/>
+    /// threads: the division then runs in 64 bits for such extents, behind a
+    /// branch that is uniform for the whole launch, and in 32 bits otherwise.
+    /// </param>
+    /// <returns>The statements to emit.</returns>
+    protected string EmitLinearIndexRebuild(
+        string typeName,
+        string paramName,
+        StructureType indexType,
+        string linearIndex,
+        bool guarded,
+        bool wide)
+    {
+        if (wide && !guarded)
+            throw new ArgumentException("A wide rebuild needs the guard", nameof(wide));
+        var narrowType = GetPrimitiveTypeName(ArithmeticBasicValueType.UInt32);
+        var wideType = GetPrimitiveTypeName(ArithmeticBasicValueType.UInt64);
+        int dimensions = Math.Min(indexType.NumFields, 3);
+        string Extent(int dimension) =>
+            EntryPointLaunch.GetExtentParameterName(dimension);
+
+        var lines = new System.Text.StringBuilder();
+        lines.AppendLine($"  {typeName} {paramName};");
+        lines.AppendLine("  {");
+        string indent = "    ";
+        string linear = linearIndex;
+        if (guarded)
+        {
+            var count = string.Join(
+                " * ",
+                Enumerable.Range(0, dimensions).Select(i =>
+                    $"({wideType}){Extent(i)}"));
+            lines.AppendLine($"    {wideType} _ilgpuc_i = {linearIndex};");
+            lines.AppendLine($"    {wideType} _ilgpuc_n = {count};");
+            lines.AppendLine("    if (_ilgpuc_i >= _ilgpuc_n) return;");
+            linear = "_ilgpuc_i";
+        }
+
+        void EmitRebuild(string type, string indent)
+        {
+            lines.AppendLine($"{indent}{type} _ilgpuc_q0 = ({type}){linear};");
+            for (int i = 0; i < dimensions; ++i)
+            {
+                var field = $"{paramName}.{StructureType.GetFieldName(i)}";
+                var fieldType = indexType.Fields[i] is PrimitiveType primitive
+                    ? GetPrimitiveTypeName(primitive.BasicValueType)
+                    : GetPrimitiveTypeName(BasicValueType.Int32);
+                var quotient = $"_ilgpuc_q{i}";
+                if (i == dimensions - 1)
+                {
+                    lines.AppendLine($"{indent}{field} = ({fieldType}){quotient};");
+                    break;
+                }
+                var divisor = $"_ilgpuc_d{i}";
+                var next = $"_ilgpuc_q{i + 1}";
+                lines.AppendLine($"{indent}{type} {divisor} = ({type}){Extent(i)};");
+                lines.AppendLine($"{indent}{type} {next} = {quotient} / {divisor};");
+                lines.AppendLine(
+                    $"{indent}{field} = ({fieldType})" +
+                    $"({quotient} - {next} * {divisor});");
+            }
+        }
+
+        if (wide)
+        {
+            // Uniform for the whole launch: 32-bit math below 2^32 threads
+            lines.AppendLine("    if ((_ilgpuc_n >> 32) == 0)");
+            lines.AppendLine("    {");
+            EmitRebuild(narrowType, "      ");
+            lines.AppendLine("    }");
+            lines.AppendLine("    else");
+            lines.AppendLine("    {");
+            EmitRebuild(wideType, "      ");
+            lines.AppendLine("    }");
+        }
+        else
+        {
+            EmitRebuild(narrowType, indent);
+        }
+        lines.Append("  }");
+        return lines.ToString();
+    }
+
+    /// <summary>
     /// The target-language type of the hidden launch-extent parameters, or
     /// <see langword="null"/> if the backend launches exactly the requested
     /// number of threads. When set, the entry points of implicitly grouped
@@ -405,6 +510,29 @@ abstract class LanguageConfiguration
     /// extent is not a multiple of the group size.
     /// </summary>
     public virtual string? LaunchExtentTypeName => null;
+
+    /// <summary>
+    /// Returns the number of hidden launch-extent parameters of an entry point
+    /// with the given launch: one per index dimension of implicitly grouped
+    /// launches if <see cref="LaunchExtentTypeName"/> is set, otherwise none.
+    /// </summary>
+    /// <param name="launch">How the entry point is launched.</param>
+    public virtual int GetNumLaunchExtents(EntryPointLaunch launch) =>
+        LaunchExtentTypeName is not null && launch.IsImplicit
+            ? launch.IndexDimensions
+            : 0;
+
+    /// <summary>
+    /// Returns the declaration of a hidden launch-extent parameter of the
+    /// entry point.
+    /// </summary>
+    /// <param name="paramName">The name of the parameter.</param>
+    /// <param name="bufferIndex">
+    /// The argument index of the parameter on backends that bind kernel
+    /// arguments to explicit indices.
+    /// </param>
+    public virtual string EmitLaunchExtentParam(string paramName, int bufferIndex) =>
+        $"{LaunchExtentTypeName} {paramName}";
 
     /// <summary>
     /// Returns true if struct literals should use C-style compound literal syntax:

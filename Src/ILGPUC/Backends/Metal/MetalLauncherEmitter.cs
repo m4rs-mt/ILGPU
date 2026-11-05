@@ -29,6 +29,12 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         ctx.WriteLine(
             "launchConfig = metalKernel" +
             ".GetCombinedSharedMemoryConfig(launchConfig);");
+        if (UsesLinearGrid(ctx))
+        {
+            // thread_position_in_grid is a uint. Checked before any command
+            // is encoded.
+            EmitImplicitThreadCount(ctx, "uint.MaxValue");
+        }
         ctx.WriteLine("var commandBuffer = metalStream.CreateCommandBuffer();");
         ctx.WriteLine(
             "var encoder = MetalAPI.NewComputeCommandEncoder(commandBuffer);");
@@ -37,6 +43,13 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             "MetalAPI.SetComputePipelineState(encoder, metalKernel.PipelineState);");
         ctx.WriteLine("");
     }
+
+    /// <summary>
+    /// Returns true for implicitly grouped 2D and 3D launches, which dispatch
+    /// a 1D grid over all threads of the extent.
+    /// </summary>
+    private static bool UsesLinearGrid(LauncherEmissionContext ctx) =>
+        ctx.Launch.IsImplicit && ctx.Launch.IndexDimensions >= 2;
 
     protected override void EmitPrimitiveArg(
         LauncherEmissionContext ctx,
@@ -99,29 +112,31 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             $"(ulong)launchConfig.SharedMemoryBytes, {nextArgIndex});");
         ctx.CloseScope();
         ctx.WriteLine("");
+
+        // Implicitly grouped 2D/3D launches run as a 1D grid over all threads
+        // of the extent; the kernel turns its linear position back into the
+        // index with the extent it receives as hidden trailing arguments.
+        // Buffer indices and threadgroup memory indices are separate.
+        var extents = UsesLinearGrid(ctx) ? GetLaunchExtentExpressions(ctx) : [];
+        for (int i = 0; i < extents.Length; ++i)
+        {
+            ctx.WriteLine(
+                $"MetalAPI.SetBytes(encoder, {extents[i]}, sizeof(long), " +
+                $"{nextArgIndex + i});");
+        }
+        if (extents.Length > 0)
+            ctx.WriteLine("");
+
         // Use DispatchThreads to dispatch exactly the user's extent,
         // avoiding extra threads that would cause incorrect results
         // (e.g., atomics adding too many times).
         ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
         ctx.IncrementIndent();
-        if (ctx.IndexDimensions >= 3)
-        {
-            ctx.WriteLine(
-                "new Index3D(_dimX, _dimY, _dimZ), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));");
-        }
-        else if (ctx.IndexDimensions == 2)
-        {
-            ctx.WriteLine(
-                "new Index3D(_dimX, _dimY, 1), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));");
-        }
-        else
-        {
-            ctx.WriteLine(
-                "new Index3D((int)userExtent, 1, 1), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));");
-        }
+        ctx.WriteLine(
+            extents.Length > 0
+                ? "_ilgpuc_extent, launchConfig.GroupSize);"
+                : "new Index3D((int)userExtent, 1, 1), " +
+                    "new Index3D(launchConfig.GroupSize, 1, 1));");
         ctx.DecrementIndent();
         ctx.WriteLine("");
         ctx.WriteLine("MetalAPI.EndEncoding(encoder);");

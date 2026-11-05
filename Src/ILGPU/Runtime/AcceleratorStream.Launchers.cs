@@ -545,6 +545,40 @@ partial class AcceleratorStream
             RuntimeErrorMessages.KernelNotCompiledTypeArguments);
 
     /// <summary>
+    /// Returns the number of threads of an implicitly grouped 2D or 3D launch,
+    /// which the CUDA, ROCm, OpenCL and Metal launchers run as a 1D grid of
+    /// that many threads.
+    /// </summary>
+    /// <param name="extent">The launch extent (Z is 1 for 2D launches).</param>
+    /// <param name="maxThreadCount">
+    /// The largest number of threads of a launch on the accelerator.
+    /// </param>
+    /// <returns>The product of all dimensions.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A dimension is negative or the number of threads exceeds
+    /// <paramref name="maxThreadCount"/>.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public static long GetLaunchThreadCount(Index3D extent, long maxThreadCount)
+    {
+        var threadCount = (Int128)extent.X * extent.Y * extent.Z;
+        if (extent.X < 0 || extent.Y < 0 || extent.Z < 0 ||
+            threadCount > maxThreadCount)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(extent),
+                threadCount,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.InvalidKernelLaunchGridDimension,
+                    threadCount,
+                    maxThreadCount));
+        }
+        return (long)threadCount;
+    }
+
+    /// <summary>
     /// Throws the exception reporting that a kernel compiled for another accelerator
     /// type was launched on this stream.
     /// </summary>
