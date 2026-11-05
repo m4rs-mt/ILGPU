@@ -19,6 +19,12 @@ namespace ILGPU;
 /// <summary>
 /// A single kernel configuration for an explicitly grouped kernel in int32 space.
 /// </summary>
+/// <remarks>
+/// A group size of 0 lets the accelerator choose the group size: the grid size
+/// is then the number of threads to launch, rounded up to whole groups. Negative
+/// group sizes are invalid, and launches with them throw an
+/// <see cref="ArgumentOutOfRangeException"/>.
+/// </remarks>
 /// <param name="Dimension">The overall kernel dimension.</param>
 /// <param name="SharedMemoryBytes">
 /// The optional number of bytes to dynamically allocate in shared memory.
@@ -136,9 +142,10 @@ public readonly record struct KernelConfig(
     public int GroupSize => Dimension.GroupSize;
 
     /// <summary>
-    /// Returns true if the current configuration uses dynamic shared memory.
+    /// Returns true if the group size is 0, which lets the accelerator choose the
+    /// group size.
     /// </summary>
-    public bool NeedsAutomaticGrouping => GroupSize < 1;
+    public bool NeedsAutomaticGrouping => GroupSize == 0;
 
     /// <summary>
     /// Returns true if the current configuration uses dynamic shared memory.
@@ -146,7 +153,9 @@ public readonly record struct KernelConfig(
     public bool UsesSharedMemory => SharedMemoryBytes > 0;
 
     /// <summary>
-    /// Returns true if this configuration is a valid launch configuration.
+    /// Returns true if this configuration is a valid launch configuration: a
+    /// positive grid size and a group size that is positive, or 0 for automatic
+    /// grouping.
     /// </summary>
     public bool IsValid => Bitwise.And(GridSize > 0, GroupSize >= 0);
 
@@ -178,7 +187,9 @@ public readonly record struct KernelConfig(
         this with { Dimension = Dimension with { GroupSize = groupSize } };
 
     /// <summary>
-    /// Specializes launch dimensions.
+    /// Specializes launch dimensions: a configuration with group size 0 gets the
+    /// given group size, with its grid size rounded up to whole groups; other
+    /// configurations are returned unchanged.
     /// </summary>
     /// <param name="autoGroupSize">Automatic group size information.</param>
     /// <returns>Specialized launch dimensions for actual kernel dispatch.</returns>

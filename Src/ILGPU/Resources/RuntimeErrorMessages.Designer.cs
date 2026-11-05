@@ -254,6 +254,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Invalid group size {0}: group sizes must be positive, or 0 to let the accelerator choose the group size.
+        /// </summary>
+        internal static string InvalidKernelLaunchNegativeGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelLaunchNegativeGroupSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The given kernel specialization is not compatible with the defined group size..
         /// </summary>
         internal static string InvalidKernelSpecializationGroupSize

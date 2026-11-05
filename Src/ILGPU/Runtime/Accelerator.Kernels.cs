@@ -114,6 +114,9 @@ partial class Accelerator
     /// </summary>
     /// <param name="kernel">The kernel to prepare for launch.</param>
     /// <param name="kernelConfig">The kernel configuration.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case the specified group size is negative.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// In case the specified group launch dimension is incompatible with the current
     /// accelerator or the kernel.
@@ -124,6 +127,18 @@ partial class Accelerator
     [NotInsideKernel, MustNotBeCalledByClient]
     public KernelConfig PrepareKernelLaunch(Kernel kernel, in KernelConfig kernelConfig)
     {
+        // Reject negative group sizes; only 0 selects the automatic group size
+        if (kernelConfig.GroupSize < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(kernelConfig),
+                kernelConfig.GroupSize,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.InvalidKernelLaunchNegativeGroupSize,
+                    kernelConfig.GroupSize));
+        }
+
         // Adjust kernel launch dimensions and shared memory information
         var launchConfig = kernelConfig.WithAutoGroupSize(kernel.AutoGroupSize);
 

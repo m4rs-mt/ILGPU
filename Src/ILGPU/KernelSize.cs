@@ -88,6 +88,11 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// Validates this kernel dimension structure and throws an
     /// <see cref="ArgumentOutOfRangeException"/> in case of invalid launch dimensions.
     /// </summary>
+    /// <remarks>
+    /// A kernel size needs a positive grid size and a positive group size. Group size
+    /// 0, which <see cref="KernelConfig"/> uses to let the accelerator choose the group
+    /// size, is invalid here.
+    /// </remarks>
     public void Validate()
     {
         if (GridSize < 1)

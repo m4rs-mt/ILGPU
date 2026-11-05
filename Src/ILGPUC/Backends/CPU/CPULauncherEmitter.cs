@@ -94,6 +94,14 @@ sealed class CPULauncherEmitter : LauncherEmitter
             // Without an accelerator the limit is the SIMD width, so an automatic
             // group size (zero) never ends in the invalid group dimensions of a
             // zero limit
+            // Negative group sizes are invalid; only 0 selects the automatic
+            // group size below
+            ctx.WriteLine("if (groupSize < 0)");
+            ctx.WriteLine(
+                "    throw new System.ArgumentOutOfRangeException(" +
+                "nameof(config), groupSize, $\"Invalid group size {groupSize}: " +
+                "group sizes must be positive, or 0 to let the accelerator " +
+                "choose the group size\");");
             ctx.WriteLine(
                 "int maxGroupSize = Math.Min(simdWidth, " +
                 "stream.Accelerator?.MaxNumThreadsPerGroup ?? simdWidth);");
