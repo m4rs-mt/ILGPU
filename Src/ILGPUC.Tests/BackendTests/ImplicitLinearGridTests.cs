@@ -387,8 +387,11 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 StringComparison.Ordinal);
             return;
         }
+        // The int index of the thread is compared as unsigned (see
+        // ImplicitIndexGuardSourceTests)
+        var unsignedType = backend == BackendType.OpenCL ? "uint" : "unsigned int";
         Assert.Contains(
-            "if (param_0_index >= _ilgpuc_extent0) return;",
+            $"if (({unsignedType})param_0_index >= _ilgpuc_extent0) return;",
             source,
             StringComparison.Ordinal);
         Assert.Contains(

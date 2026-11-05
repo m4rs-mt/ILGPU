@@ -226,8 +226,29 @@ sealed partial class MethodEmitter(
     {
         if (indexType is StructureType)
             return;
+        context.WriteLine($"  if ({EmitExtentCondition(indexName, indexType)}) return;");
+    }
+
+    /// <summary>
+    /// Returns the condition that the given 1D index lies outside the launch
+    /// extent.
+    /// </summary>
+    /// <remarks>
+    /// A 32-bit index holds the thread id narrowed to int. The threads that
+    /// fill the last group of an extent close to <see cref="int.MaxValue"/> have
+    /// ids of 2^31 and more, which are negative in int and would pass a signed
+    /// comparison. The index is compared as unsigned instead: the thread ids of
+    /// these launches stay below 2^32, so this compares the thread id itself, with
+    /// a zero extension in place of the sign extension.
+    /// </remarks>
+    private string EmitExtentCondition(string index, TypeValue type)
+    {
         var extent = EntryPointLaunch.GetExtentParameterName(0);
-        context.WriteLine($"  if ({indexName} >= {extent}) return;");
+        if (type is not PrimitiveType { BasicValueType: BasicValueType.Int32 })
+            return $"{index} >= {extent}";
+        var unsignedType = context.LanguageConfig.GetPrimitiveTypeName(
+            ArithmeticBasicValueType.UInt32);
+        return $"({unsignedType}){index} >= {extent}";
     }
 
     /// <summary>
