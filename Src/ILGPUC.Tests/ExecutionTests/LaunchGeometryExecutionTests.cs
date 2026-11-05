@@ -202,4 +202,32 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "2D within the limit 1 1",
             ]);
     }
+
+    /// <summary>
+    /// Grouped launches whose configuration has no group size let the
+    /// accelerator choose it and run all requested threads in whole groups.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupedAutoGroupSize_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/GroupedAutoGroupSize.cs",
+            [
+                "Kernels.AutoKernelIndexKernel",
+                "Kernels.AutoNoIndexKernel",
+                "Kernels.AutoBarrierKernel",
+            ],
+            [
+                "kernelIndex 1D written 64/64 groups ok",
+                "kernelIndex 1D odd written 1001/1001 groups ok",
+                "noIndex 1D written 64/64 groups ok",
+                "noIndex 1D odd written 1001/1001 groups ok",
+                "barrier 1D odd written 1001/1001 groups ok",
+                "kernelIndex 2D written 117/117 groups ok",
+                "noIndex 2D written 117/117 groups ok",
+                "kernelIndex 3D written 210/210 groups ok",
+                "barrier 3D written 210/210 groups ok",
+                "noIndex long written 333/333 groups ok",
+            ]);
+    }
 }

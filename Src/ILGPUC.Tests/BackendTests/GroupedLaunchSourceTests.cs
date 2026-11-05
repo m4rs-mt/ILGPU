@@ -1,0 +1,132 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: GroupedLaunchSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.Runtime;
+using ILGPUC.Backends;
+using ILGPUC.Tests.Framework;
+using System;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks that the generated launchers of explicitly grouped launches take their
+/// launch geometry from the launch configuration after its automatic group size is
+/// resolved, and never from the user extent that the call site derives from the
+/// configuration as it was given.
+/// </summary>
+public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
+{
+    /// <summary>
+    /// Kernels launched with an explicit <c>KernelConfig</c>. Declared outside the
+    /// <c>ILGPUC.Tests.Kernels</c> namespace so that <c>KernelRegistry</c> does not
+    /// discover them as implicitly grouped kernels.
+    /// </summary>
+    private static class GroupedKernels
+    {
+        public static void NoIndexKernel(ArrayView1D<int, Stride1D.Dense> data)
+        {
+            long idx = Grid.GlobalThreadIndex;
+            if (idx < data.Length)
+                data[idx] = 1;
+        }
+
+        public static void KernelIndexKernel(
+            KernelIndex index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            long idx = index.GridIndex * ILGPU.Group.Dimension + index.GroupIndex;
+            if (idx < data.Length)
+                data[idx] = 1;
+        }
+    }
+
+    /// <summary>
+    /// Each backend with the generated code that resolves the automatic group size
+    /// of the launch configuration.
+    /// </summary>
+    public static TheoryData<BackendType, string> ResolvedConfigs => new()
+    {
+        { BackendType.CPU, "config = config.WithAutoGroupSize(maxGroupSize);" },
+        { BackendType.Cuda, "stream.PrepareKernelLaunch(typedKernel, config)" },
+        { BackendType.ROCm, "stream.PrepareKernelLaunch(typedKernel, config)" },
+        { BackendType.OpenCL, "stream.PrepareKernelLaunch(clKernel, config)" },
+        { BackendType.Metal, "stream.PrepareKernelLaunch(metalKernel, config)" },
+    };
+
+    /// <summary>
+    /// The user extent of a grouped launch is the product of the grid and group
+    /// sizes the call site passes, which is zero when the accelerator chooses the
+    /// group size. Grouped launchers resolve the group size and only read the
+    /// parameter list's user extent in the signature.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ResolvedConfigs))]
+    public void GroupedLaunch_UsesResolvedConfig(BackendType backend, string resolve)
+    {
+        foreach (var (kernel, hasKernelIndex) in new[]
+        {
+            (nameof(GroupedKernels.NoIndexKernel), false),
+            (nameof(GroupedKernels.KernelIndexKernel), true),
+        })
+        {
+            var wrapper = GenerateWrapper(backend, kernel, hasKernelIndex);
+            Assert.Contains(resolve, wrapper, StringComparison.Ordinal);
+            Assert.Single(UserExtent().Matches(wrapper));
+        }
+    }
+
+    /// <summary>
+    /// Metal dispatches all threads of the resolved grid and group sizes, so that
+    /// every group of a grouped launch is complete.
+    /// </summary>
+    [Fact]
+    public void MetalGroupedLaunch_DispatchesWholeGroups()
+    {
+        var wrapper = GenerateWrapper(
+            BackendType.Metal,
+            nameof(GroupedKernels.NoIndexKernel),
+            hasKernelIndex: false);
+        Assert.Contains(
+            "new Index3D((int)(launchConfig.GridSize * launchConfig.GroupSize), " +
+            "1, 1), new Index3D(launchConfig.GroupSize, 1, 1));",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Generates the launcher wrapper of a grouped kernel.
+    /// </summary>
+    private string GenerateWrapper(
+        BackendType backend,
+        string kernelName,
+        bool hasKernelIndex)
+    {
+        var kernel = typeof(GroupedKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(backend);
+        var (_, wrapper) = AssertionRecorder.Run(() => helper.GenerateLauncher(
+            kernel,
+            backend,
+            EntryPointLaunch.Grouped(hasKernelIndex)));
+        output.WriteLine($"// ----- {backend} {kernelName} -----");
+        output.WriteLine(wrapper);
+        return wrapper;
+    }
+
+    [GeneratedRegex(@"\buserExtent\b")]
+    private static partial Regex UserExtent();
+}
