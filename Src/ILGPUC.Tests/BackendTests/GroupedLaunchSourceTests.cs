@@ -67,10 +67,11 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
     };
 
     /// <summary>
-    /// The user extent of a grouped launch is the product of the grid and group
-    /// sizes the call site passes, which is zero when the accelerator chooses the
-    /// group size. Grouped launchers resolve the group size and only read the
-    /// parameter list's user extent in the signature.
+    /// The call site of a grouped launch passes 0 as the user extent, so that it
+    /// evaluates the KernelConfig expression only once. The launcher resolves the
+    /// grid and group sizes from the configuration, which lets the accelerator
+    /// choose the group size if the configuration has none, and never reads the
+    /// user extent, which only stays in the signature of the launcher.
     /// </summary>
     [Theory]
     [MemberData(nameof(ResolvedConfigs))]

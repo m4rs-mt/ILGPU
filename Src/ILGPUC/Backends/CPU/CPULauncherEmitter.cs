@@ -91,9 +91,12 @@ sealed class CPULauncherEmitter : LauncherEmitter
         var groupOffset = $"{className}.{CPUIntrinsicEmitter.GroupOffsetName}";
         if (ctx.Launch.IsGrouped)
         {
+            // Without an accelerator the limit is the SIMD width, so an automatic
+            // group size (zero) never ends in the invalid group dimensions of a
+            // zero limit
             ctx.WriteLine(
                 "int maxGroupSize = Math.Min(simdWidth, " +
-                "stream.Accelerator?.MaxNumThreadsPerGroup ?? groupSize);");
+                "stream.Accelerator?.MaxNumThreadsPerGroup ?? simdWidth);");
 
             // A configuration without a group size lets the accelerator choose
             // it: the largest group the launcher can run, with the grid size of
