@@ -237,13 +237,22 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     /// sizes from 1 to the maximum run as given. 2D and 3D groups with a
     /// negative component are rejected when the configuration is created, also
     /// when the product of their components is positive; groups with a
-    /// component of 0 are automatic.
+    /// component of 0 are automatic. Negative grid sizes of 1D configurations
+    /// are rejected as well, and the exceptions of all launches name the
+    /// parameter kernelConfig and carry the offending size, on the CPU as on the
+    /// other accelerators.
     /// </summary>
     [SkippableFact]
     public async Task GroupedNegativeGroupSize_IsRejected()
     {
         string Rejected(string label, string type = "ArgumentOutOfRangeException") =>
-            $"{label} rejected {type} names size True threads 0";
+            type == "ArgumentOutOfRangeException"
+                ? $"{label} rejected {type} names size True " +
+                    "param kernelConfig actual True threads 0"
+                : $"{label} rejected {type} names size True threads 0";
+        string GridRejected(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException names grid True " +
+            "param kernelConfig actual True threads 0";
         string Written(string label) => $"{label} written 1001/1001 group ok";
         string Created(string label) =>
             $"{label} rejected ArgumentOutOfRangeException param groupDim names dim True";
@@ -278,6 +287,9 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 Written("2D (0, 4)"),
                 Written("tuple 3D (0, 1, 1)"),
                 Written("2D (4, 2)"),
+                GridRejected("grid -1"),
+                GridRejected("grid -1 auto"),
+                GridRejected("grid min"),
                 Rejected("noIndex long -1"),
                 "implicit written 1001/1001",
                 Written("kernelIndex after"),

@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
@@ -126,8 +127,42 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
         Assert.True(check >= 0, "missing negative group size check");
         Assert.True(check < resolve, "negative check after automatic grouping");
         Assert.Contains(
-            "throw new System.ArgumentOutOfRangeException(nameof(config), groupSize, ",
+            "throw new System.ArgumentOutOfRangeException(" +
+            "\"kernelConfig\", groupSize, ",
             wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The CPU launcher throws the exceptions of <c>PrepareKernelLaunch</c> for
+    /// negative group and grid sizes: the parameter is named kernelConfig, the
+    /// actual value is the offending size, and the message is the text of the
+    /// resource string, with the size interpolated.
+    /// </summary>
+    [Theory]
+    [InlineData("groupSize", "InvalidKernelLaunchNegativeGroupSize")]
+    [InlineData("gridSize", "InvalidKernelLaunchNegativeGridSize")]
+    public void CPUGroupedLaunch_ThrowsTheExceptionOfPrepareKernelLaunch(
+        string size,
+        string resourceName)
+    {
+        var wrapper = GenerateWrapper(
+            BackendType.CPU,
+            nameof(GroupedKernels.NoIndexKernel),
+            hasKernelIndex: false);
+        var resource = (string)typeof(RuntimeErrorMessages)
+            .GetProperty(
+                resourceName,
+                BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetValue(null)!;
+        var message = resource.Replace("{0}", $"{{{size}}}", StringComparison.Ordinal);
+
+        // The indentation and line breaks of the launcher are not compared
+        var compact = Regex.Replace(wrapper, @"\s+", " ");
+        Assert.Contains(
+            $"if ({size} < 0) throw new System.ArgumentOutOfRangeException(" +
+            $"\"kernelConfig\", {size}, $\"{message}\");",
+            compact,
             StringComparison.Ordinal);
     }
 

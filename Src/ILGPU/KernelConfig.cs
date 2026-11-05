@@ -24,8 +24,9 @@ namespace ILGPU;
 /// <remarks>
 /// A group size of 0 lets the accelerator choose the group size: the grid size
 /// is then the number of threads to launch, rounded up to whole groups. Negative
-/// group sizes are invalid, and launches with them throw an
-/// <see cref="ArgumentOutOfRangeException"/>.
+/// group sizes and negative grid sizes are invalid, and launches with them throw
+/// an <see cref="ArgumentOutOfRangeException"/> for the parameter kernelConfig on
+/// every accelerator, whose actual value is the offending size.
 /// <para>
 /// The constructors taking 2D or 3D group dimensions store the group as its size.
 /// They throw an <see cref="ArgumentOutOfRangeException"/> if a group component is

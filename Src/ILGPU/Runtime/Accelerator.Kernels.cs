@@ -115,7 +115,8 @@ partial class Accelerator
     /// <param name="kernel">The kernel to prepare for launch.</param>
     /// <param name="kernelConfig">The kernel configuration.</param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// In case the specified group size is negative.
+    /// In case the specified group size or grid size is negative. The actual value of
+    /// the exception is the offending size.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// In case the specified group launch dimension is incompatible with the current
@@ -137,6 +138,19 @@ partial class Accelerator
                     CultureInfo.CurrentCulture,
                     RuntimeErrorMessages.InvalidKernelLaunchNegativeGroupSize,
                     kernelConfig.GroupSize));
+        }
+
+        // Reject negative grid sizes, which the 1D constructors of the
+        // configuration do not check
+        if (kernelConfig.GridSize < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(kernelConfig),
+                kernelConfig.GridSize,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.InvalidKernelLaunchNegativeGridSize,
+                    kernelConfig.GridSize));
         }
 
         // Adjust kernel launch dimensions and shared memory information

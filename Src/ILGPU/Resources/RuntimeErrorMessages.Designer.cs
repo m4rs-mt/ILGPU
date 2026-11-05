@@ -276,6 +276,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Invalid grid size {0}: grid sizes must not be negative.
+        /// </summary>
+        internal static string InvalidKernelLaunchNegativeGridSize
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelLaunchNegativeGridSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid group size {0}: group sizes must be positive, or 0 to let the accelerator choose the group size.
         /// </summary>
         internal static string InvalidKernelLaunchNegativeGroupSize

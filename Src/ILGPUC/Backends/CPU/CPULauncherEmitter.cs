@@ -91,17 +91,27 @@ sealed class CPULauncherEmitter : LauncherEmitter
         var groupOffset = $"{className}.{CPUIntrinsicEmitter.GroupOffsetName}";
         if (ctx.Launch.IsGrouped)
         {
-            // Without an accelerator the limit is the SIMD width, so an automatic
-            // group size (zero) never ends in the invalid group dimensions of a
-            // zero limit
-            // Negative group sizes are invalid; only 0 selects the automatic
-            // group size below
+            // Negative group and grid sizes are invalid; only a group size of 0
+            // selects the automatic group size below. The exceptions equal those
+            // of Accelerator.PrepareKernelLaunch, which the other launchers use:
+            // the parameter is named kernelConfig, although this launcher calls
+            // it config, the actual value is the offending size, and the message
+            // is the text of the resource string (generated code cannot refer to
+            // the internal resources).
             ctx.WriteLine("if (groupSize < 0)");
             ctx.WriteLine(
                 "    throw new System.ArgumentOutOfRangeException(" +
-                "nameof(config), groupSize, $\"Invalid group size {groupSize}: " +
+                "\"kernelConfig\", groupSize, $\"Invalid group size {groupSize}: " +
                 "group sizes must be positive, or 0 to let the accelerator " +
                 "choose the group size\");");
+            ctx.WriteLine("if (gridSize < 0)");
+            ctx.WriteLine(
+                "    throw new System.ArgumentOutOfRangeException(" +
+                "\"kernelConfig\", gridSize, $\"Invalid grid size {gridSize}: " +
+                "grid sizes must not be negative\");");
+            // Without an accelerator the limit is the SIMD width, so an automatic
+            // group size (zero) never ends in the invalid group dimensions of a
+            // zero limit
             ctx.WriteLine(
                 "int maxGroupSize = Math.Min(simdWidth, " +
                 "stream.Accelerator?.MaxNumThreadsPerGroup ?? simdWidth);");

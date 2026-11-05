@@ -325,6 +325,10 @@
     <value>The given extension is already registered</value>
     <comment/>
   </data>
+  <data name="InvalidKernelLaunchNegativeGridSize" xml:space="preserve">
+    <value>Invalid grid size {0}: grid sizes must not be negative</value>
+    <comment/>
+  </data>
   <data name="InvalidKernelLaunchNegativeGroupSize" xml:space="preserve">
     <value>Invalid group size {0}: group sizes must be positive, or 0 to let the accelerator choose the group size</value>
     <comment/>

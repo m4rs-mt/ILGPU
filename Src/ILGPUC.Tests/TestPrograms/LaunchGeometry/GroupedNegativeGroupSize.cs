@@ -10,17 +10,19 @@
 // ---------------------------------------------------------------------------------------
 
 // Test program: GroupedNegativeGroupSize
-// A grouped launch whose KernelConfig has a negative group size is invalid: the
-// launch throws an ArgumentOutOfRangeException that names the group size, and
-// runs no thread. Group size 0 lets the accelerator choose the group size, and
-// positive group sizes up to the maximum run as given; one more than the
-// maximum is rejected as before. Covers kernels taking a KernelIndex and
-// kernels taking no index, configurations built from 1D, 2D, 3D and long
-// grids, and implicitly grouped launches, which take no group size.
-// KernelConfig constructors taking 2D or 3D groups reject every group with a
-// negative component with an ArgumentOutOfRangeException for groupDim, also
-// when the product of the components is positive; a group with a component
-// of 0 has size 0 and lets the accelerator choose the group size.
+// A grouped launch whose KernelConfig has a negative group size is invalid: the launch
+// throws an ArgumentOutOfRangeException that names the group size, whose parameter is
+// kernelConfig and whose actual value is the group size, the same on the CPU and on
+// every other accelerator, and runs no thread. A negative grid size, which the 1D
+// constructors of the configuration accept, is rejected in the same way with the grid
+// size as its actual value. Group size 0 lets the accelerator choose the group size, and
+// positive group sizes up to the maximum run as given; one more than the maximum is
+// rejected as before. Covers kernels taking a KernelIndex and kernels taking no index,
+// configurations built from 1D, 2D, 3D and long grids, and implicitly grouped launches,
+// which take no group size. KernelConfig constructors taking 2D or 3D groups reject
+// every group with a negative component with an ArgumentOutOfRangeException for
+// groupDim, also when the product of the components is positive; a group with a
+// component of 0 has size 0 and lets the accelerator choose the group size.
 
 using System;
 using ILGPU;
@@ -89,9 +91,13 @@ static class Program
             bool namesSize = error.Message.Contains(
                 groupSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
+            string detail = error is ArgumentOutOfRangeException range
+                ? $" param {range.ParamName} " +
+                    $"actual {Equals(range.ActualValue, groupSize)}"
+                : string.Empty;
             Console.WriteLine(
                 $"{label} rejected {error.GetType().Name} " +
-                $"names size {namesSize} threads {info[0]}");
+                $"names size {namesSize}{detail} threads {info[0]}");
             return;
         }
         int groupDim = info[1];
@@ -149,6 +155,36 @@ static class Program
         Report(
             stream, label, config.GroupSize, error,
             data.GetAsArray1D(), info.GetAsArray1D());
+    }
+
+    // Launches a configuration with the given grid size and group size, which
+    // the 1D constructors accept, and prints how the launch was rejected
+    static void RunGrid(
+        AcceleratorStream stream,
+        string label,
+        long gridSize,
+        int groupSize)
+    {
+        using var data = stream.Allocate1D(new int[N]);
+        using var info = stream.Allocate1D(new int[2]);
+        var config = new KernelConfig(new LongIndex1D(gridSize), new Index1D(groupSize));
+        try
+        {
+            stream.Launch(in config, index =>
+                Kernels.NegativeKernelIndexKernel(index, data.View, info.View, N));
+            stream.Synchronize();
+            Console.WriteLine($"{label} accepted");
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            bool namesGrid = e.Message.Contains(
+                gridSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                StringComparison.Ordinal);
+            Console.WriteLine(
+                $"{label} rejected {e.GetType().Name} names grid {namesGrid} " +
+                $"param {e.ParamName} actual {Equals(e.ActualValue, gridSize)} " +
+                $"threads {info.GetAsArray1D()[0]}");
+        }
     }
 
     // Launches the configuration that create returns, or prints how creating it
@@ -233,6 +269,12 @@ static class Program
             (new Index3D(N, 1, 1), new Index1D(0)));
         RunCreated(stream, "2D (4, 2)", () =>
             new KernelConfig(new Index2D((N + 7) / 8, 1), new Index2D(4, 2)));
+
+        // Negative grid sizes are rejected too, with a group size of 4 and with
+        // the automatic group size
+        RunGrid(stream, "grid -1", -1, 4);
+        RunGrid(stream, "grid -1 auto", -1, 0);
+        RunGrid(stream, "grid min", long.MinValue, 4);
 
         RunNoIndex(
             stream, "noIndex long -1",
