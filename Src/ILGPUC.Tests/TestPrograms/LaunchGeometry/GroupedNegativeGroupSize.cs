@@ -17,6 +17,10 @@
 // maximum is rejected as before. Covers kernels taking a KernelIndex and
 // kernels taking no index, configurations built from 1D, 2D, 3D and long
 // grids, and implicitly grouped launches, which take no group size.
+// KernelConfig constructors taking 2D or 3D groups reject every group with a
+// negative component with an ArgumentOutOfRangeException for groupDim, also
+// when the product of the components is positive; a group with a component
+// of 0 has size 0 and lets the accelerator choose the group size.
 
 using System;
 using ILGPU;
@@ -147,6 +151,31 @@ static class Program
             data.GetAsArray1D(), info.GetAsArray1D());
     }
 
+    // Launches the configuration that create returns, or prints how creating it
+    // was rejected; the label ends with the group dimension, e.g. "2D (-1, 4)"
+    static void RunCreated(
+        AcceleratorStream stream,
+        string label,
+        Func<KernelConfig> create)
+    {
+        KernelConfig config;
+        try
+        {
+            config = create();
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            string dim = label.Substring(label.IndexOf('(', StringComparison.Ordinal));
+            bool namesDim = e.Message.Contains(dim, StringComparison.Ordinal) &&
+                dim.Equals(e.ActualValue?.ToString(), StringComparison.Ordinal);
+            Console.WriteLine(
+                $"{label} rejected {e.GetType().Name} param {e.ParamName} " +
+                $"names dim {namesDim}");
+            return;
+        }
+        RunKernelIndex(stream, label, config);
+    }
+
     // A configuration of whole groups for the N threads, or N threads in the
     // grid size for group sizes below one
     static KernelConfig Config(int groupSize) =>
@@ -177,13 +206,34 @@ static class Program
         foreach (var (name, size) in sizes)
             RunNoIndex(stream, $"noIndex {name}", Config(size));
 
-        // 2D, 3D and long configurations flatten their group to its size
-        RunKernelIndex(
-            stream, "kernelIndex 2D -1",
+        // 2D and 3D groups with a negative component are rejected when the
+        // configuration is created, whatever the product of the components
+        RunCreated(stream, "2D (-1, 4)", () =>
             new KernelConfig(new Index2D(N, 1), new Index2D(-1, 4)));
-        RunNoIndex(
-            stream, "noIndex 3D -1",
+        RunCreated(stream, "2D (-1, -1)", () =>
+            new KernelConfig(new Index2D(N, 1), new Index2D(-1, -1)));
+        RunCreated(stream, "3D (1, -1, 1)", () =>
             new KernelConfig(new Index3D(N, 1, 1), new Index3D(1, -1, 1)));
+        RunCreated(stream, "3D (-1, -1, 1)", () =>
+            new KernelConfig(new Index3D(N, 1, 1), new Index3D(-1, -1, 1)));
+        RunCreated(stream, "3D (-1, 2, -1)", () =>
+            new KernelConfig(new Index3D(N, 1, 1), new Index3D(-1, 2, -1)));
+        RunCreated(stream, "long 2D (-1, -1)", () =>
+            new KernelConfig(new LongIndex2D(N, 1), new Index2D(-1, -1)));
+        RunCreated(stream, "long 3D (1, -1, -1)", () =>
+            new KernelConfig(new LongIndex3D(N, 1, 1), new Index3D(1, -1, -1)));
+        RunCreated(stream, "tuple 2D (-1, -1)", () =>
+            (new Index2D(N, 1), new Index2D(-1, -1)));
+
+        // Groups with a component of 0 have size 0 and are automatic; positive
+        // groups run as their size
+        RunCreated(stream, "2D (0, 4)", () =>
+            new KernelConfig(new Index2D(N, 1), new Index2D(0, 4)));
+        RunCreated(stream, "tuple 3D (0, 1, 1)", () =>
+            (new Index3D(N, 1, 1), new Index1D(0)));
+        RunCreated(stream, "2D (4, 2)", () =>
+            new KernelConfig(new Index2D((N + 7) / 8, 1), new Index2D(4, 2)));
+
         RunNoIndex(
             stream, "noIndex long -1",
             new KernelConfig(new LongIndex1D(N), new Index1D(-1)));

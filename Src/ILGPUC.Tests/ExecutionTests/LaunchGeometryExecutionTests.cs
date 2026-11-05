@@ -234,7 +234,10 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     /// <summary>
     /// Grouped launches with a negative group size are rejected without running
     /// a thread, on every launch form; group size 0 stays automatic, and group
-    /// sizes from 1 to the maximum run as given.
+    /// sizes from 1 to the maximum run as given. 2D and 3D groups with a
+    /// negative component are rejected when the configuration is created, also
+    /// when the product of their components is positive; groups with a
+    /// component of 0 are automatic.
     /// </summary>
     [SkippableFact]
     public async Task GroupedNegativeGroupSize_IsRejected()
@@ -242,6 +245,8 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
         string Rejected(string label, string type = "ArgumentOutOfRangeException") =>
             $"{label} rejected {type} names size True threads 0";
         string Written(string label) => $"{label} written 1001/1001 group ok";
+        string Created(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException param groupDim names dim True";
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/GroupedNegativeGroupSize.cs",
             [
@@ -262,8 +267,17 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 Written("noIndex 1"),
                 Written("noIndex max"),
                 Rejected("noIndex max+1", "InvalidOperationException"),
-                Rejected("kernelIndex 2D -1"),
-                Rejected("noIndex 3D -1"),
+                Created("2D (-1, 4)"),
+                Created("2D (-1, -1)"),
+                Created("3D (1, -1, 1)"),
+                Created("3D (-1, -1, 1)"),
+                Created("3D (-1, 2, -1)"),
+                Created("long 2D (-1, -1)"),
+                Created("long 3D (1, -1, -1)"),
+                Created("tuple 2D (-1, -1)"),
+                Written("2D (0, 4)"),
+                Written("tuple 3D (0, 1, 1)"),
+                Written("2D (4, 2)"),
                 Rejected("noIndex long -1"),
                 "implicit written 1001/1001",
                 Written("kernelIndex after"),
