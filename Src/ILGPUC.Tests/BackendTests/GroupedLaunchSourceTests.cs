@@ -108,6 +108,30 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The CPU launcher rejects negative group sizes before it resolves group
+    /// size 0 to an automatic group size. The other launchers reject them in
+    /// <c>PrepareKernelLaunch</c>.
+    /// </summary>
+    [Fact]
+    public void CPUGroupedLaunch_RejectsNegativeGroupSizes()
+    {
+        var wrapper = GenerateWrapper(
+            BackendType.CPU,
+            nameof(GroupedKernels.KernelIndexKernel),
+            hasKernelIndex: true);
+        int check = wrapper.IndexOf(
+            "if (groupSize < 0)", StringComparison.Ordinal);
+        int resolve = wrapper.IndexOf(
+            "if (config.NeedsAutomaticGrouping)", StringComparison.Ordinal);
+        Assert.True(check >= 0, "missing negative group size check");
+        Assert.True(check < resolve, "negative check after automatic grouping");
+        Assert.Contains(
+            "throw new System.ArgumentOutOfRangeException(nameof(config), groupSize, ",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Generates the launcher wrapper of a grouped kernel.
     /// </summary>
     private string GenerateWrapper(

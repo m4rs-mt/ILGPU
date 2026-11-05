@@ -230,4 +230,43 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "noIndex long written 333/333 groups ok",
             ]);
     }
+
+    /// <summary>
+    /// Grouped launches with a negative group size are rejected without running
+    /// a thread, on every launch form; group size 0 stays automatic, and group
+    /// sizes from 1 to the maximum run as given.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupedNegativeGroupSize_IsRejected()
+    {
+        string Rejected(string label, string type = "ArgumentOutOfRangeException") =>
+            $"{label} rejected {type} names size True threads 0";
+        string Written(string label) => $"{label} written 1001/1001 group ok";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/GroupedNegativeGroupSize.cs",
+            [
+                "Kernels.NegativeKernelIndexKernel",
+                "Kernels.NegativeNoIndexKernel",
+                "Kernels.NegativeImplicitKernel",
+            ],
+            [
+                Rejected("kernelIndex min"),
+                Rejected("kernelIndex -1"),
+                Written("kernelIndex 0"),
+                Written("kernelIndex 1"),
+                Written("kernelIndex max"),
+                Rejected("kernelIndex max+1", "InvalidOperationException"),
+                Rejected("noIndex min"),
+                Rejected("noIndex -1"),
+                Written("noIndex 0"),
+                Written("noIndex 1"),
+                Written("noIndex max"),
+                Rejected("noIndex max+1", "InvalidOperationException"),
+                Rejected("kernelIndex 2D -1"),
+                Rejected("noIndex 3D -1"),
+                Rejected("noIndex long -1"),
+                "implicit written 1001/1001",
+                Written("kernelIndex after"),
+            ]);
+    }
 }
