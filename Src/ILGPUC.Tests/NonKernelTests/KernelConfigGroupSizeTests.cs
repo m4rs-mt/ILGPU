@@ -90,6 +90,93 @@ public sealed class KernelConfigGroupSizeTests
         Assert.Contains(groupDim, e.Message, StringComparison.Ordinal);
     }
 
+    public static TheoryData<string, Func<KernelConfig>> NegativeGridComponents => new()
+    {
+        // Positive products of negative components
+        {
+            "(-2, -3)",
+            () => new KernelConfig(new Index2D(-2, -3), new Index2D(4, 1))
+        },
+        {
+            "(-2, -3)",
+            () => new KernelConfig(new LongIndex2D(-2, -3), new Index2D(4, 1))
+        },
+        {
+            "(-1, -1, 8)",
+            () => new KernelConfig(new Index3D(-1, -1, 8), new Index3D(4, 1, 1))
+        },
+        {
+            "(-1, -1, 8)",
+            () => new KernelConfig(new LongIndex3D(-1, -1, 8), new Index3D(4, 1, 1))
+        },
+        {
+            "(-4294967296, -4294967296, 1)",
+            () => new KernelConfig(
+                new LongIndex3D(-(1L << 32), -(1L << 32), 1),
+                new Index3D(4, 1, 1))
+        },
+        // Negative and zero products
+        { "(-2, 3)", () => new KernelConfig(new Index2D(-2, 3), new Index2D(4, 1)) },
+        {
+            "(-1, 0, 4)",
+            () => new KernelConfig(new Index3D(-1, 0, 4), new Index3D(4, 1, 1))
+        },
+        // The grid is checked before the group
+        {
+            "(-1, -1)",
+            () => new KernelConfig(new Index2D(-1, -1), new Index2D(-1, -1))
+        },
+        { "(-2, -3)", () => (new Index2D(-2, -3), new Index2D(4, 1)) },
+        { "(-1, -1, 8)", () => (new Index3D(-1, -1, 8), new Index1D(4)) },
+        { "(-1, -1, 8)", () => (new LongIndex3D(-1, -1, 8), new Index2D(4, 1)) },
+        { "(-1, -1, 8)", () => (new Index3D(-1, -1, 8), new Index3D(4, 1, 1), 16) },
+    };
+
+    /// <summary>
+    /// 2D and 3D grids with a negative component are rejected when the
+    /// configuration is created, even if the product of their components, which
+    /// is the grid size, is positive.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NegativeGridComponents))]
+    public void Constructor_RejectsNegativeGridComponents(
+        string gridDim,
+        Func<KernelConfig> create)
+    {
+        var e = Assert.Throws<ArgumentOutOfRangeException>(() => create());
+        Assert.Equal("gridDim", e.ParamName);
+        Assert.Equal(gridDim, e.ActualValue?.ToString());
+        Assert.Contains(gridDim, e.Message, StringComparison.Ordinal);
+        Assert.Contains("grid dimension", e.Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<Func<KernelConfig>, long> NonNegativeGridDimensions => new()
+    {
+        { () => new KernelConfig(new Index2D(2, 3), new Index2D(4, 1)), 6 },
+        { () => new KernelConfig(new Index3D(2, 3, 4), new Index3D(4, 1, 1)), 24 },
+        {
+            () => new KernelConfig(
+                new LongIndex3D(1L << 20, 1L << 20, 4),
+                new Index3D(4, 1, 1)),
+            1L << 42
+        },
+        // Grids without threads are invalid, but not rejected here
+        { () => new KernelConfig(new Index2D(0, 5), new Index2D(4, 1)), 0 },
+        { () => (new LongIndex3D(4, 0, 4), new Index1D(4)), 0 },
+    };
+
+    /// <summary>
+    /// Grids without negative components are stored as their size.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NonNegativeGridDimensions))]
+    public void Constructor_StoresGridSize(Func<KernelConfig> create, long gridSize)
+    {
+        var config = create();
+        Assert.Equal(gridSize, config.GridSize);
+        Assert.Equal(gridSize > 0, config.IsValid);
+    }
+
     public static TheoryData<Func<KernelConfig>, int> ValidGroupDimensions => new()
     {
         { () => new KernelConfig(new Index2D(8, 1), new Index2D(4, 2)), 8 },

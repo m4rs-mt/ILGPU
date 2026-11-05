@@ -243,6 +243,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Invalid grid dimension {0}: grid dimensions must not have negative components.
+        /// </summary>
+        internal static string InvalidKernelConfigNegativeGridDimension
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelConfigNegativeGridDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid grid dimensions {0} (exceeds maximum {1}).
         /// </summary>
         internal static string InvalidKernelLaunchGridDimension
