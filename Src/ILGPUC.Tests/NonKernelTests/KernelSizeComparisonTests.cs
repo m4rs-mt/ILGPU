@@ -73,10 +73,10 @@ public sealed class KernelSizeComparisonTests
                 Assert.True(
                     sign == Math.Sign(left.CompareTo(right)),
                     $"CompareTo: {pair}");
-                Assert.True(sign > 0 == greater(left, right), $">: {pair}");
-                Assert.True(sign >= 0 == greaterEqual(left, right), $">=: {pair}");
-                Assert.True(sign < 0 == less(left, right), $"<: {pair}");
-                Assert.True(sign <= 0 == lessEqual(left, right), $"<=: {pair}");
+                Assert.True((sign > 0) == greater(left, right), $">: {pair}");
+                Assert.True((sign >= 0) == greaterEqual(left, right), $">=: {pair}");
+                Assert.True((sign < 0) == less(left, right), $"<: {pair}");
+                Assert.True((sign <= 0) == lessEqual(left, right), $"<=: {pair}");
             }
         }
     }
@@ -122,6 +122,24 @@ public sealed class KernelSizeComparisonTests
         Assert.True(wide >= tall);
         Assert.True(wide <= tall);
         Assert.NotEqual(wide, tall);
+    }
+
+    /// <summary>
+    /// The order by thread count is not consistent with equality: 4x32 and 8x16
+    /// compare as 0 and are neither greater nor less, but they are not equal.
+    /// </summary>
+    [Fact]
+    public void KernelSize_SameThreadCountComparesZeroButIsNotEqual()
+    {
+        var left = new KernelSize(4, 32);
+        var right = new KernelSize(8, 16);
+
+        Assert.Equal(0, left.CompareTo(right));
+        Assert.False(left.Equals(right));
+        Assert.True(left != right);
+        Assert.False(left == right);
+        Assert.False(left > right);
+        Assert.False(left < right);
     }
 
     [Fact]

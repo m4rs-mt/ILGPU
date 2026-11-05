@@ -36,6 +36,12 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// </summary>
     /// <param name="other">The other kernel size to compare to.</param>
     /// <returns>The comparison result.</returns>
+    /// <remarks>
+    /// Kernel sizes with the same number of threads, such as 4x32 and 8x16, compare
+    /// as equal here but are not equal in the sense of <see cref="Equals(KernelSize)"/>,
+    /// which also compares the grid and group sizes. The number of threads is an
+    /// unchecked product that wraps around for very large grids.
+    /// </remarks>
     public int CompareTo(KernelSize other) => NumThreads.CompareTo(other.NumThreads);
 
     /// <summary>
@@ -101,6 +107,10 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// <param name="left">The left kernel size to compare.</param>
     /// <param name="right">The right kernel size to compare.</param>
     /// <returns>True if the left size is greater than the right size.</returns>
+    /// <remarks>
+    /// Sizes with the same number of threads are neither greater nor less than each
+    /// other, although they are not equal (see <see cref="CompareTo(KernelSize)"/>).
+    /// </remarks>
     public static bool operator >(KernelSize left, KernelSize right) =>
         left.CompareTo(right) > 0;
 
@@ -110,6 +120,10 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// <param name="left">The left kernel size to compare.</param>
     /// <param name="right">The right kernel size to compare.</param>
     /// <returns>True if the left size is greater or equal to the right size.</returns>
+    /// <remarks>
+    /// Sizes with the same number of threads are neither greater nor less than each
+    /// other, although they are not equal (see <see cref="CompareTo(KernelSize)"/>).
+    /// </remarks>
     public static bool operator >=(KernelSize left, KernelSize right) =>
         left.CompareTo(right) >= 0;
 
@@ -119,6 +133,10 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// <param name="left">The left kernel size to compare.</param>
     /// <param name="right">The right kernel size to compare.</param>
     /// <returns>True if the left size is less than the right size.</returns>
+    /// <remarks>
+    /// Sizes with the same number of threads are neither greater nor less than each
+    /// other, although they are not equal (see <see cref="CompareTo(KernelSize)"/>).
+    /// </remarks>
     public static bool operator <(KernelSize left, KernelSize right) =>
         left.CompareTo(right) < 0;
 
@@ -128,6 +146,10 @@ public readonly record struct KernelSize(long GridSize, int GroupSize) :
     /// <param name="left">The left kernel size to compare.</param>
     /// <param name="right">The right kernel size to compare.</param>
     /// <returns>True if the left size is less or equal to the right size.</returns>
+    /// <remarks>
+    /// Sizes with the same number of threads are neither greater nor less than each
+    /// other, although they are not equal (see <see cref="CompareTo(KernelSize)"/>).
+    /// </remarks>
     public static bool operator <=(KernelSize left, KernelSize right) =>
         left.CompareTo(right) <= 0;
 }
