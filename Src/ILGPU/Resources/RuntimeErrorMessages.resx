@@ -329,4 +329,8 @@
     <value>Invalid group size {0}: group sizes must be positive, or 0 to let the accelerator choose the group size</value>
     <comment/>
   </data>
+  <data name="InvalidKernelConfigNegativeGroupDimension" xml:space="preserve">
+    <value>Invalid group dimension {0}: group dimensions must not have negative components</value>
+    <comment/>
+  </data>
 </root>
