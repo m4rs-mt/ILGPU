@@ -155,4 +155,51 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
             ["Kernels.Implicit2DBoundsKernel"],
             ["mismatches 0", "clobbered 0"]);
     }
+
+    /// <summary>
+    /// Implicitly grouped 2D and 3D launches run as a 1D grid: the groups, grid
+    /// and warps of the threads are those of a 1D launch of the same number of
+    /// threads, in row-major order (X fastest), and every thread gets its own
+    /// index.
+    /// </summary>
+    [SkippableFact]
+    public async Task ImplicitLinearGroups_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/ImplicitLinearGroups.cs",
+            [
+                "Kernels.Linear1DKernel",
+                "Kernels.Linear2DKernel",
+                "Kernels.Linear3DKernel",
+            ],
+            [
+                "10x7 linear groups",
+                "3x100 linear groups",
+                "17x17 linear groups",
+                "10x7x3 linear groups",
+                "100x30 linear groups",
+                "1025x1000 linear groups",
+                "5x7x40 linear groups",
+            ]);
+    }
+
+    /// <summary>
+    /// Implicitly grouped 2D and 3D Metal launches with more threads than a 1D
+    /// grid can hold (2^32 - 1) are rejected instead of running.
+    /// </summary>
+    [SkippableFact]
+    public async Task ImplicitLinearGridLimit_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend != BackendType.Metal,
+            "The other backends hold these extents in a 1D grid");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/ImplicitLinearGridLimit.cs",
+            ["Kernels.Mark2DKernel", "Kernels.Last2DKernel", "Kernels.Mark3DKernel"],
+            [
+                "2D rejected extent 4295032832",
+                "3D rejected extent 4299161600",
+                "2D within the limit 1 1",
+            ]);
+    }
 }
