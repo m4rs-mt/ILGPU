@@ -130,10 +130,10 @@ static class Kernels
         int index, ArrayView1D<int, Stride1D.Dense> output)
     {
         var v = new Int32x4(
-            (int)Integer(index, 0),
-            (int)Integer(index, 1),
-            (int)Integer(index, 2),
-            (int)Integer(index, 3));
+            Integer(index, 0),
+            Integer(index, 1),
+            Integer(index, 2),
+            Integer(index, 3));
         output[index * 6 + 4] = Mask(
             Int32x4.IsInteger(v),
             Int32x4.IsNormal(v),
