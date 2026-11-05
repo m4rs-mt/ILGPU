@@ -47,6 +47,13 @@ namespace ILGPUC.Tests.BackendTests;
 public sealed class LauncherAlignmentTests(ITestOutputHelper output)
 {
     /// <summary>
+    /// The expression of the launcher that passes a division magic of a 2D or 3D
+    /// launch to the kernel.
+    /// </summary>
+    private const string MagicExpressionPattern =
+        @"^AcceleratorStream\.GetLaunchDivisorMagic\(_dim[XYZ]\)$";
+
+    /// <summary>
     /// Kernels launched with an explicit <c>KernelConfig</c>. Declared outside the
     /// <c>ILGPUC.Tests.Kernels</c> namespace so that <see cref="KernelRegistry"/>
     /// does not discover them as implicitly grouped kernels.
@@ -540,6 +547,12 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             Assert.False(type.Contains('*'), context);
             Assert.EndsWith("_" + expression["param_".Length..], name);
         }
+        else if (Regex.IsMatch(expression, MagicExpressionPattern))
+        {
+            // The division magics of 2D and 3D launches follow the extents
+            Assert.Equal("long", type);
+            Assert.StartsWith("_ilgpuc_extent", name, StringComparison.Ordinal);
+        }
         else if (Regex.IsMatch(expression, @"^param_\w+\.Field\d+$"))
         {
             Assert.False(type.Contains('*'), context);
@@ -592,9 +605,19 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         }
 
         if (Regex.IsMatch(expression, @"^param_\w+$"))
+        {
             Assert.EndsWith("_" + expression["param_".Length..], name);
+        }
+        else if (Regex.IsMatch(expression, @"^\(long\)_dim[XYZ]$") ||
+            Regex.IsMatch(expression, MagicExpressionPattern))
+        {
+            // The launch extents and the division magics of 2D and 3D launches
+            Assert.StartsWith("_ilgpuc_extent", name, StringComparison.Ordinal);
+        }
         else
+        {
             Assert.Matches(@"^(param_\w+\.Field\d+|viewImpl_\d+\.Length)$", expression);
+        }
     }
 
     /// <summary>
