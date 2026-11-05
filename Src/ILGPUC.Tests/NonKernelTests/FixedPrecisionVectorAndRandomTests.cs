@@ -12,6 +12,7 @@
 using ILGPU.FixedPrecision;
 using ILGPU.Random;
 using ILGPU.Vectors;
+using System.Globalization;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -82,7 +83,9 @@ public sealed class FixedPrecisionVectorAndRandomTests
     {
         var v = new FixedInt2DPx2(new FixedInt2DP(150), new FixedInt2DP(-50));
         // X.ToString() invokes the scalar formatter; -50 must render as "-0.50".
-        Assert.Equal("1.50, -0.50", v.ToString());
+        Assert.Equal(
+            "1.50, -0.50",
+            v.ToString(null, CultureInfo.InvariantCulture));
     }
 
     [Fact]

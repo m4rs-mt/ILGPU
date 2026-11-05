@@ -308,19 +308,61 @@ namespace ILGPU.FixedPrecision
 
         #region TryConvert
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromChecked{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types and the explicit conversion operators do, because kernels cannot
+        /// throw. In particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromChecked<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
             TryConvertFrom(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromSaturating{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types and the explicit conversion operators do, because kernels cannot
+        /// throw. In particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromSaturating<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
             TryConvertFrom(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromTruncating{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types and the explicit conversion operators do, because kernels cannot
+        /// throw. In particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromTruncating<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
@@ -357,17 +399,56 @@ namespace ILGPU.FixedPrecision
             return false;
         }
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToChecked{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of the target type wraps around like the explicit conversion
+        /// operators do, because kernels cannot throw. TryConvertToChecked never
+        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
+        /// not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToChecked<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToSaturating{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of the target type wraps around like the explicit conversion
+        /// operators do, because kernels cannot throw. TryConvertToChecked never
+        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
+        /// not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToSaturating<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToTruncating{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of the target type wraps around like the explicit conversion
+        /// operators do, because kernels cannot throw. TryConvertToChecked never
+        /// throws an <see cref="OverflowException"/> and TryConvertToSaturating does
+        /// not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToTruncating<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);

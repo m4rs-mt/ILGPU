@@ -160,4 +160,27 @@ public sealed class FixedIntTryConvertTests
         Assert.True(FixedInt2DP.TryConvertFromChecked(21, out var fromInteger));
         Assert.Equal(2100, fromInteger.RawValue);
     }
+
+    /// <summary>
+    /// All TryConvertFrom methods wrap a value outside of the representable range
+    /// like the explicit conversion operator: TryConvertFromChecked does not throw
+    /// and TryConvertFromSaturating does not saturate.
+    /// </summary>
+    [Fact]
+    public void TryConvertFromWrapsOutOfRangeValues()
+    {
+        // 30 billion times 100 does not fit into the 32-bit raw value.
+        const long OutOfRange = 30_000_000_000L;
+        var expected = (FixedInt2DP)OutOfRange;
+        Assert.NotEqual(OutOfRange * 100L, expected.RawValue);
+
+        Assert.True(FixedInt2DP.TryConvertFromChecked(OutOfRange, out var checkedResult));
+        Assert.True(
+            FixedInt2DP.TryConvertFromSaturating(OutOfRange, out var saturatingResult));
+        Assert.True(
+            FixedInt2DP.TryConvertFromTruncating(OutOfRange, out var truncatingResult));
+        Assert.Equal(expected, checkedResult);
+        Assert.Equal(expected, saturatingResult);
+        Assert.Equal(expected, truncatingResult);
+    }
 }
