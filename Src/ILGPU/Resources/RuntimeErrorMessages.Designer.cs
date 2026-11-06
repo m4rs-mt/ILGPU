@@ -232,6 +232,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Invalid group dimension {0}: the product of its components exceeds {1}.
+        /// </summary>
+        internal static string InvalidKernelConfigGroupDimensionTooLarge
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelConfigGroupDimensionTooLarge", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid group dimension {0}: group dimensions must not have negative components.
         /// </summary>
         internal static string InvalidKernelConfigNegativeGroupDimension

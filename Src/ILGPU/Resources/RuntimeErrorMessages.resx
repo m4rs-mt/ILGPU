@@ -341,4 +341,8 @@
     <value>Invalid group dimension {0}: group dimensions must not have negative components</value>
     <comment/>
   </data>
+  <data name="InvalidKernelConfigGroupDimensionTooLarge" xml:space="preserve">
+    <value>Invalid group dimension {0}: the product of its components exceeds {1}</value>
+    <comment/>
+  </data>
 </root>

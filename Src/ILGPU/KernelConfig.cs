@@ -30,8 +30,9 @@ namespace ILGPU;
 /// <para>
 /// The constructors taking 2D or 3D group dimensions store the group as its size.
 /// They throw an <see cref="ArgumentOutOfRangeException"/> if a group component is
-/// negative. A group with a component of 0 has size 0, so it lets the accelerator
-/// choose the group size, and its other components are not used.
+/// negative, or if the group size (the product of the components) exceeds
+/// <see cref="int.MaxValue"/>. A group with a component of 0 has size 0, so it lets
+/// the accelerator choose the group size, and its other components are not used.
 /// </para>
 /// <para>
 /// The constructors taking 2D or 3D grid dimensions store the grid as its size.
@@ -76,7 +77,8 @@ public readonly record struct KernelConfig(
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
-    /// is negative.
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
     /// </exception>
     public KernelConfig(
         Index2D gridDim,
@@ -95,7 +97,8 @@ public readonly record struct KernelConfig(
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
-    /// is negative.
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
     /// </exception>
     public KernelConfig(
         Index3D gridDim,
@@ -129,7 +132,8 @@ public readonly record struct KernelConfig(
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
-    /// is negative.
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
     /// </exception>
     public KernelConfig(
         LongIndex2D gridDim,
@@ -148,7 +152,8 @@ public readonly record struct KernelConfig(
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
-    /// is negative.
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
     /// </exception>
     public KernelConfig(
         LongIndex3D gridDim,
@@ -208,13 +213,14 @@ public readonly record struct KernelConfig(
     /// <param name="groupDim">The group dimension.</param>
     /// <returns>The group size.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// In case a component of <paramref name="groupDim"/> is negative.
+    /// In case a component of <paramref name="groupDim"/> is negative, or the group
+    /// size exceeds <see cref="int.MaxValue"/>.
     /// </exception>
     private static int GetGroupSize(Index2D groupDim)
     {
         if (groupDim.X < 0 || groupDim.Y < 0)
             throw NegativeGroupDimension(groupDim);
-        return groupDim.Size;
+        return ToGroupSize((long)groupDim.X * groupDim.Y, groupDim);
     }
 
     /// <summary>
@@ -223,14 +229,31 @@ public readonly record struct KernelConfig(
     /// <param name="groupDim">The group dimension.</param>
     /// <returns>The group size.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// In case a component of <paramref name="groupDim"/> is negative.
+    /// In case a component of <paramref name="groupDim"/> is negative, or the group
+    /// size exceeds <see cref="int.MaxValue"/>.
     /// </exception>
     private static int GetGroupSize(Index3D groupDim)
     {
         if (groupDim.X < 0 || groupDim.Y < 0 || groupDim.Z < 0)
             throw NegativeGroupDimension(groupDim);
-        return groupDim.Size;
+        // X * Y fits into a long, but its product with Z may not
+        long size = (long)groupDim.X * groupDim.Y;
+        if (size > int.MaxValue && groupDim.Z > 0)
+            throw GroupDimensionTooLarge(groupDim);
+        return ToGroupSize(size * groupDim.Z, groupDim);
     }
+
+    /// <summary>
+    /// Returns the given size of a group dimension as a group size.
+    /// </summary>
+    /// <param name="size">The size of the group dimension.</param>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case <paramref name="size"/> exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
+    private static int ToGroupSize(long size, object groupDim) =>
+        size <= int.MaxValue ? (int)size : throw GroupDimensionTooLarge(groupDim);
 
     /// <summary>
     /// Creates the exception for a group dimension with a negative component.
@@ -246,6 +269,23 @@ public readonly record struct KernelConfig(
                 CultureInfo.CurrentCulture,
                 RuntimeErrorMessages.InvalidKernelConfigNegativeGroupDimension,
                 groupDim));
+
+    /// <summary>
+    /// Creates the exception for a group dimension whose size exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </summary>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The exception to throw.</returns>
+    private static ArgumentOutOfRangeException GroupDimensionTooLarge(
+        object groupDim) =>
+        new(
+            nameof(groupDim),
+            groupDim,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelConfigGroupDimensionTooLarge,
+                groupDim,
+                int.MaxValue));
 
     #endregion
 
