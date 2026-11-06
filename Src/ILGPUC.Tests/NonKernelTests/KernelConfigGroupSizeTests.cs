@@ -19,7 +19,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// Pins the group sizes of a <see cref="KernelConfig"/>: 0 lets the accelerator
 /// choose the group size, positive sizes are used as given and negative sizes
 /// are invalid and never resolved to an automatic group size. 2D and 3D groups
-/// with a negative component are rejected when the configuration is created.
+/// with a negative component, or with a size above int.MaxValue, are rejected
+/// when the configuration is created.
 /// </summary>
 public sealed class KernelConfigGroupSizeTests
 {
@@ -186,6 +187,28 @@ public sealed class KernelConfigGroupSizeTests
         { () => new KernelConfig(new Index3D(8, 1, 1), new Index3D(4, 0, 2)), 0 },
         { () => (new Index3D(8, 1, 1), new Index1D(0)), 0 },
         { () => (new LongIndex3D(8, 1, 1), new Index2D(0, 0)), 0 },
+        {
+            () => new KernelConfig(new Index2D(8, 1), new Index2D(int.MaxValue, 1)),
+            int.MaxValue
+        },
+        {
+            () => new KernelConfig(new Index2D(8, 1), new Index2D(46340, 46340)),
+            2147395600
+        },
+        {
+            () => new KernelConfig(new Index3D(8, 1, 1), new Index3D(1290, 1290, 1290)),
+            2146689000
+        },
+        {
+            () => new KernelConfig(new Index3D(8, 1, 1), new Index3D(65536, 65536, 0)),
+            0
+        },
+        {
+            () => new KernelConfig(
+                new Index3D(8, 1, 1),
+                new Index3D(int.MaxValue, int.MaxValue, 0)),
+            0
+        },
     };
 
     /// <summary>
@@ -201,5 +224,68 @@ public sealed class KernelConfigGroupSizeTests
         Assert.Equal(groupSize, config.GroupSize);
         Assert.Equal(groupSize == 0, config.NeedsAutomaticGrouping);
         Assert.True(config.IsValid);
+    }
+
+    public static TheoryData<string, Func<KernelConfig>> OversizedGroupDimensions => new()
+    {
+        // Wraps to 0 in int arithmetic, which would be automatic grouping
+        {
+            "(65536, 65536)",
+            () => new KernelConfig(new Index2D(8, 1), new Index2D(65536, 65536))
+        },
+        // Wraps to a negative group size
+        {
+            "(46341, 46341)",
+            () => new KernelConfig(new Index2D(8, 1), new Index2D(46341, 46341))
+        },
+        // One more than int.MaxValue
+        {
+            "(65536, 32768)",
+            () => new KernelConfig(new LongIndex2D(8, 1), new Index2D(65536, 32768))
+        },
+        {
+            "(2048, 2048, 1024)",
+            () => new KernelConfig(new Index3D(8, 1, 1), new Index3D(2048, 2048, 1024))
+        },
+        {
+            "(1291, 1291, 1291)",
+            () => new KernelConfig(
+                new LongIndex3D(8, 1, 1),
+                new Index3D(1291, 1291, 1291))
+        },
+        // The product of the components exceeds the long range
+        {
+            "(2147483647, 2147483647, 4)",
+            () => new KernelConfig(
+                new Index3D(8, 1, 1),
+                new Index3D(int.MaxValue, int.MaxValue, 4))
+        },
+        {
+            "(1, 65536, 65536)",
+            () => (new Index3D(8, 1, 1), new Index3D(1, 65536, 65536))
+        },
+        { "(65536, 65536)", () => (new Index2D(8, 1), new Index2D(65536, 65536)) },
+        {
+            "(65536, 65536, 1)",
+            () => (new LongIndex3D(8, 1, 1), new Index2D(65536, 65536))
+        },
+    };
+
+    /// <summary>
+    /// Groups whose size exceeds <see cref="int.MaxValue"/> are rejected when the
+    /// configuration is created, instead of wrapping to an automatic or negative
+    /// group size.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(OversizedGroupDimensions))]
+    public void Constructor_RejectsOversizedGroupDimensions(
+        string groupDim,
+        Func<KernelConfig> create)
+    {
+        var e = Assert.Throws<ArgumentOutOfRangeException>(() => create());
+        Assert.Equal("groupDim", e.ParamName);
+        Assert.Equal(groupDim, e.ActualValue?.ToString());
+        Assert.Contains(groupDim, e.Message, StringComparison.Ordinal);
+        Assert.Contains("2147483647", e.Message, StringComparison.Ordinal);
     }
 }

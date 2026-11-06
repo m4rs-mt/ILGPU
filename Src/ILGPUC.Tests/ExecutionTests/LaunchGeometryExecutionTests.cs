@@ -295,4 +295,30 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 Written("kernelIndex after"),
             ]);
     }
+
+    /// <summary>
+    /// 2D and 3D groups whose size exceeds int.MaxValue are rejected when the
+    /// configuration is created, instead of wrapping to an automatic or a
+    /// negative group size; groups up to int.MaxValue keep their size.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupedGroupSizeOverflow_IsRejected()
+    {
+        string Created(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException " +
+            "param groupDim names dim True names max True";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/GroupedGroupSizeOverflow.cs",
+            ["Kernels.OverflowKernelIndexKernel"],
+            [
+                Created("2D (65536, 65536)"),
+                Created("3D (2048, 2048, 1024)"),
+                Created("tuple 3D (65536, 65536, 1)"),
+                Created("2D (46341, 46341)"),
+                Created("long 3D (1291, 1291, 1291)"),
+                "2D (46340, 46340) launch rejected InvalidOperationException threads 0",
+                "2D (4, 2) written 1001/1001 group ok",
+                "3D (65536, 65536, 0) written 1001/1001 group ok",
+            ]);
+    }
 }
