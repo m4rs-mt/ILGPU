@@ -145,6 +145,8 @@ sealed class CPULauncherEmitter : LauncherEmitter
         }
         else
         {
+            // The lane indices of the vectorized kernel are 32-bit
+            ctx.WriteLine("stream.VerifyLaunchExtent(userExtent, int.MaxValue);");
             ctx.WriteLine(
                 $"{gridDimension} = " +
                 "(int)((userExtent + simdWidth - 1) / simdWidth);");

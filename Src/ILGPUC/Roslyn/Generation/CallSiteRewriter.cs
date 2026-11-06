@@ -470,6 +470,8 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// Adds per-dimension size arguments for multi-dimensional launch variants.
     /// For 2D: adds (int)(extent.X) and (int)(extent.Y).
     /// For 3D: adds X, Y, and Z.
+    /// Long variants convert each dimension with a range check, as the generated
+    /// launchers take the extent of every dimension as an <c>int</c>.
     /// </summary>
     private static void AddDimensionArguments(
         List<ArgumentSyntax> arguments,
@@ -478,16 +480,25 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     {
         switch (variant)
         {
-            case LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
-                or LaunchVariant.Auto2DStride or LaunchVariant.AutoLong2DStride:
+            case LaunchVariant.AutoLong2D or LaunchVariant.AutoLong2DStride:
+                arguments.Add(GetLaunchDimension(extentOrConfig, "X"));
+                arguments.Add(GetLaunchDimension(extentOrConfig, "Y"));
+                break;
+
+            case LaunchVariant.AutoLong3D or LaunchVariant.AutoLong3DStride:
+                arguments.Add(GetLaunchDimension(extentOrConfig, "X"));
+                arguments.Add(GetLaunchDimension(extentOrConfig, "Y"));
+                arguments.Add(GetLaunchDimension(extentOrConfig, "Z"));
+                break;
+
+            case LaunchVariant.Auto2D or LaunchVariant.Auto2DStride:
                 arguments.Add(SyntaxFactory.Argument(
                     CastToInt(MemberAccess(extentOrConfig, "X"))));
                 arguments.Add(SyntaxFactory.Argument(
                     CastToInt(MemberAccess(extentOrConfig, "Y"))));
                 break;
 
-            case LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
-                or LaunchVariant.Auto3DStride or LaunchVariant.AutoLong3DStride:
+            case LaunchVariant.Auto3D or LaunchVariant.Auto3DStride:
                 arguments.Add(SyntaxFactory.Argument(
                     CastToInt(MemberAccess(extentOrConfig, "X"))));
                 arguments.Add(SyntaxFactory.Argument(
@@ -496,6 +507,21 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
                     CastToInt(MemberAccess(extentOrConfig, "Z"))));
                 break;
         }
+    }
+
+    /// <summary>
+    /// Builds the argument <c>AcceleratorStream.GetLaunchDimension(extent.member)</c>,
+    /// which rejects extents beyond the range of <c>int</c>.
+    /// </summary>
+    private static ArgumentSyntax GetLaunchDimension(
+        ExpressionSyntax extent,
+        string member)
+    {
+        return SyntaxFactory.Argument(SyntaxFactory.InvocationExpression(
+            SyntaxFactory.ParseExpression(
+                "global::ILGPU.Runtime.AcceleratorStream.GetLaunchDimension"),
+            SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(
+                SyntaxFactory.Argument(MemberAccess(extent, member))))));
     }
 
     /// <summary>

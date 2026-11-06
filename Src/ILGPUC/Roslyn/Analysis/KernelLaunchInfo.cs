@@ -70,7 +70,8 @@ enum LaunchVariant
     Auto2DStride,
 
     /// <summary>
-    /// <c>Launch2D(LongIndex2D, kernel)</c> — 2-D auto-config using long indices.
+    /// <c>Launch(LongIndex2D, kernel)</c> or <c>Launch2D(LongIndex2D, kernel)</c> —
+    /// 2-D auto-config using long indices.
     /// </summary>
     AutoLong2D,
 
@@ -91,7 +92,8 @@ enum LaunchVariant
     Auto3DStride,
 
     /// <summary>
-    /// <c>Launch3D(LongIndex3D, kernel)</c> — 3-D auto-config using long indices.
+    /// <c>Launch(LongIndex3D, kernel)</c> or <c>Launch3D(LongIndex3D, kernel)</c> —
+    /// 3-D auto-config using long indices.
     /// </summary>
     AutoLong3D,
 

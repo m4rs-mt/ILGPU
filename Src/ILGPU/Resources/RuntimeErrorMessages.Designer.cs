@@ -692,5 +692,27 @@ namespace ILGPU.Resources
                 return ResourceManager.GetString("NotSupportedTemporaryAllocation", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 0 to {1} in each dimension..
+        /// </summary>
+        internal static string LaunchDimensionOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchDimensionOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators..
+        /// </summary>
+        internal static string LaunchExtentOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
+            }
+        }
     }
 }

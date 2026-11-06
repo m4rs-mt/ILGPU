@@ -341,6 +341,14 @@
     <value>Invalid group dimension {0}: group dimensions must not have negative components</value>
     <comment/>
   </data>
+  <data name="LaunchDimensionOutOfRange" xml:space="preserve">
+    <value>The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 0 to {1} in each dimension.</value>
+    <comment/>
+  </data>
+  <data name="LaunchExtentOutOfRange" xml:space="preserve">
+    <value>The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators.</value>
+    <comment/>
+  </data>
   <data name="InvalidKernelConfigGroupDimensionTooLarge" xml:space="preserve">
     <value>Invalid group dimension {0}: the product of its components exceeds {1}</value>
     <comment/>
