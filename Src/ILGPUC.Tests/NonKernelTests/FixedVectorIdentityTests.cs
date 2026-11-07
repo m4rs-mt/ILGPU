@@ -152,9 +152,9 @@ public sealed class FixedVectorIdentityTests
     }
 
     /// <summary>
-    /// One and MultiplicativeIdentity hold 1 (not the smallest step of the
-    /// element type) and are the identity of * and /; Zero and AdditiveIdentity
-    /// hold 0 and are the identity of +.
+    /// One and MultiplicativeIdentity hold 1 in every element (regression test
+    /// for the identities of the generated vector types) and are the identity
+    /// of * and /; Zero and AdditiveIdentity hold 0 and are the identity of +.
     /// </summary>
     [Theory]
     [MemberData(nameof(VectorNames))]

@@ -172,6 +172,8 @@ public readonly record struct <#= typeName #>(
     /// </summary>
     public static <#= typeName #> One =>
 <#          if (fixedPrecisionTypes.Contains(type)) { #>
+<#              // The One of the fixed-point type is independent of how its integer
+                // conversions interpret their argument (as a value to scale). #>
         FromScalar(<#= type.Type #>.One);
 <#          } else { #>
         FromScalar((<#= type.Type #>)<#= type.FormatNumber("1") #>);
