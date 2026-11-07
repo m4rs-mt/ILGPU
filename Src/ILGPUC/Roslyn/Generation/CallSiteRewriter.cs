@@ -67,12 +67,20 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// </summary>
     private const string ExtentLocal = "_ilgpuc_extent";
 
+    /// <summary>
+    /// Marks the block of a rewritten launch whose statements are moved into the
+    /// enclosing block, since expression variables of the launch are in scope
+    /// after it.
+    /// </summary>
+    private static readonly SyntaxAnnotation SpliceAnnotation = new("ILGPUC.Splice");
+
     private readonly Dictionary<SyntaxNode, KernelDescriptor> _launchSiteMap = [];
     private readonly Dictionary<SyntaxNode, List<KernelDescriptor>> _boundKernels =
         [];
     private readonly Dictionary<ArgumentSyntax, DelegateRegistration> _registrations;
     private readonly bool _emitLineDirectives;
     private readonly bool _liftInlineKernels;
+    private int _spliceCount;
 
     /// <summary>
     /// Initializes a new <see cref="CallSiteRewriter"/> that rewrites all launch
@@ -129,7 +137,14 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
                 if (_boundKernels.TryGetValue(invocation, out var bound))
                     statements.AddRange(bound.Select(k => k.LiftedKernel!));
             }
-            var launch = RewriteLaunchCall(node, kernel, statements);
+            var launchInfo = kernel.LaunchInfo;
+            string suffix = "";
+            if (DeclaresVariables(launchInfo.StreamExpression)
+                || DeclaresVariables(launchInfo.ExtentOrConfig))
+            {
+                suffix = (++_spliceCount).ToString();
+            }
+            var launch = RewriteLaunchCall(node, kernel, statements, suffix);
             if (_emitLineDirectives)
                 launch = PrependLineDirective(launch, node);
             return launch;
@@ -137,6 +152,74 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
         return base.VisitExpressionStatement(node);
     }
+
+    /// <summary>
+    /// Visits a block and moves the statements of rewritten launches that
+    /// declare expression variables into it, so that the variables stay in
+    /// scope after the launch like in the original statement.
+    /// </summary>
+    public override SyntaxNode? VisitBlock(BlockSyntax node)
+    {
+        var visited = (BlockSyntax)base.VisitBlock(node)!;
+        // Unchanged blocks stay as they are, so that the trees without a
+        // rewritten launch (such as generated sources) are not rewritten
+        return visited.Statements.Any(s => s.HasAnnotation(SpliceAnnotation))
+            ? visited.WithStatements(SyntaxFactory.List(Splice(visited.Statements)))
+            : visited;
+    }
+
+    /// <summary>
+    /// Visits a switch section like <see cref="VisitBlock(BlockSyntax)"/>.
+    /// </summary>
+    public override SyntaxNode? VisitSwitchSection(SwitchSectionSyntax node)
+    {
+        var visited = (SwitchSectionSyntax)base.VisitSwitchSection(node)!;
+        return visited.Statements.Any(s => s.HasAnnotation(SpliceAnnotation))
+            ? visited.WithStatements(SyntaxFactory.List(Splice(visited.Statements)))
+            : visited;
+    }
+
+    /// <summary>
+    /// Replaces each block marked by <see cref="SpliceAnnotation"/> by its
+    /// statements.
+    /// </summary>
+    private static IEnumerable<StatementSyntax> Splice(
+        SyntaxList<StatementSyntax> statements)
+    {
+        foreach (var statement in statements)
+        {
+            if (!statement.HasAnnotation(SpliceAnnotation)
+                || statement is not BlockSyntax block
+                || block.Statements.Count == 0)
+            {
+                yield return statement;
+                continue;
+            }
+
+            var inner = block.Statements;
+            yield return inner[0].WithLeadingTrivia(
+                block.GetLeadingTrivia().AddRange(inner[0].GetLeadingTrivia()));
+            for (int i = 1; i < inner.Count - 1; ++i)
+                yield return inner[i];
+            if (inner.Count > 1)
+            {
+                yield return inner[^1].WithTrailingTrivia(
+                    inner[^1].GetTrailingTrivia().AddRange(block.GetTrailingTrivia()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns true if the given expression declares an expression variable
+    /// (out variable, pattern variable or deconstruction), whose scope extends to
+    /// the enclosing block of the statement.
+    /// </summary>
+    private static bool DeclaresVariables(ExpressionSyntax expression) =>
+        expression.DescendantNodesAndSelf().Any(
+            n => n is DeclarationExpressionSyntax or DeclarationPatternSyntax
+                or RecursivePatternSyntax { Designation: not null }
+                or ListPatternSyntax { Designation: not null }
+                or VarPatternSyntax);
 
     /// <summary>
     /// Visits an argument and registers the delegate it passes under the keys
@@ -181,14 +264,27 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// Rewrites a single kernel launch call site to call the generated
     /// <c>*_CompiledKernel.Launch</c> static method. Implicitly grouped launches
     /// are preceded by the locals of their stream and extent, and are returned in
-    /// a block together with the given statements, if any.
+    /// a block together with the given statements, if any. A non-empty suffix
+    /// is appended to the names of the locals and marks the block to be spliced
+    /// into the enclosing block.
     /// </summary>
     private static StatementSyntax RewriteLaunchCall(
         ExpressionStatementSyntax originalStmt,
         KernelDescriptor kernel,
-        List<StatementSyntax> statements)
+        List<StatementSyntax> statements,
+        string suffix)
     {
         var launchInfo = kernel.LaunchInfo;
+        string streamLocal = StreamLocal + suffix;
+        string extentLocal = ExtentLocal + suffix;
+        var lifted = suffix.Length > 0 ? statements.ToList() : [];
+        if (lifted.Count > 0)
+        {
+            // Keep the lifted kernels in a block of their own, so that
+            // their names cannot clash in the enclosing block
+            statements.Clear();
+            statements.Add(SyntaxFactory.Block(lifted));
+        }
 
         // Build: KernelName_CompiledKernel.Launch[<T, ...>](stream, config, args...)
         SimpleNameSyntax launchName;
@@ -235,14 +331,14 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         {
             statements.Add(DeclareLocal(
                 launchInfo.LaunchMethod.ContainingType,
-                StreamLocal,
+                streamLocal,
                 streamExpr));
             statements.Add(DeclareLocal(
                 launchInfo.LaunchMethod.Parameters[0].Type,
-                ExtentLocal,
+                extentLocal,
                 extentOrConfig.WithoutTrivia()));
-            streamExpr = SyntaxFactory.IdentifierName(StreamLocal);
-            extentOrConfig = SyntaxFactory.IdentifierName(ExtentLocal);
+            streamExpr = SyntaxFactory.IdentifierName(streamLocal);
+            extentOrConfig = SyntaxFactory.IdentifierName(extentLocal);
             localCount = 2;
         }
         arguments.Add(SyntaxFactory.Argument(streamExpr));
@@ -291,12 +387,15 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         statements.Add(launch.WithoutTrivia());
         for (int i = statements.Count - localCount - 1; i < statements.Count; ++i)
             statements[i] = statements[i].WithLeadingTrivia(space);
-        return SyntaxFactory.Block(
+        var block = SyntaxFactory.Block(
                 SyntaxFactory.Token(SyntaxKind.OpenBraceToken),
                 SyntaxFactory.List(statements),
                 SyntaxFactory.Token(space, SyntaxKind.CloseBraceToken, default))
             .WithLeadingTrivia(originalStmt.GetLeadingTrivia())
             .WithTrailingTrivia(originalStmt.GetTrailingTrivia());
+        return suffix.Length > 0
+            ? block.WithAdditionalAnnotations(SpliceAnnotation)
+            : block;
     }
 
     /// <summary>

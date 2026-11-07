@@ -291,6 +291,64 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
+    /// Variables declared by the stream or extent expression of an implicitly
+    /// grouped launch (out variables and pattern variables) stay in scope after
+    /// the launch, like in the original statement: the locals of the launch are
+    /// not wrapped in a block, and several launches of a method get distinct
+    /// local names.
+    /// </summary>
+    [Fact]
+    public void ImplicitLaunches_KeepExpressionVariablesInScope()
+    {
+        var launches = RewriteAndCompile("""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static int Next(out int value)
+                {
+                    value = 5;
+                    return value;
+                }
+
+                static AcceleratorStream Pick(out int value)
+                {
+                    value = 3;
+                    return null!;
+                }
+
+                static void LaunchOut(
+                    AcceleratorStream stream,
+                    ArrayView<int> view,
+                    object boxed,
+                    int[] array)
+                {
+                    stream.Launch(Next(out var n), i => view[i] = 1);
+                    view[0] = n;
+                    stream.Launch(Next(out int m), i => view[i] = 2);
+                    view[1] = m;
+                    Pick(out var s).Launch(5, i => view[i] = 3);
+                    view[2] = s;
+                    stream.Launch(boxed is var p ? 5 : 1, i => view[i] = 4);
+                    view[3] = p.GetHashCode();
+                    stream.Launch(array is [..] items ? 5 : 1, i => view[i] = 5);
+                }
+
+                static void Main() { }
+            }
+            """);
+
+        var all = launches["LaunchOut"].ToList();
+        Assert.Equal(5, all.Count);
+        for (int i = 0; i < all.Count; ++i)
+        {
+            Assert.DoesNotContain("{", all[i], StringComparison.Ordinal);
+            Assert.Contains($"_ilgpuc_extent{i + 1}", all[i], StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// The extents of 2D and 3D launches may be value tuples, which convert to
     /// the index type of the launch parameter, and target-typed expressions.
     /// </summary>
