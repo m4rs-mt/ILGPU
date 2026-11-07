@@ -297,6 +297,68 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// The <c>Launch</c> overloads for <c>LongIndex2D</c> and <c>LongIndex3D</c>
+    /// extents give every thread its own index, also for <c>Index2D</c> and
+    /// <c>Index3D</c> extents widened for kernels taking long indices.
+    /// </summary>
+    [SkippableFact]
+    public async Task LongIndexLaunchOverloads_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LongIndexLaunchOverloads.cs",
+            ["Kernels.Long2DOverloadKernel", "Kernels.Long3DOverloadKernel"],
+            [
+                "long 2D mismatches 0 clobbered 0",
+                "long 2D widened mismatches 0 clobbered 0",
+                "long 3D mismatches 0 clobbered 0",
+                "long 3D widened mismatches 0 clobbered 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Long 2D and 3D launches reject an extent beyond <c>int.MaxValue</c> in one
+    /// dimension instead of truncating it. More threads than <c>int.MaxValue</c>
+    /// run on Metal and are rejected on the CPU, whose lane indices are 32-bit.
+    /// </summary>
+    [SkippableFact]
+    public async Task LongIndexLaunchRange_ProducesCorrectOutput()
+    {
+        string[] dimensions =
+        [
+            "2D X rejected extent",
+            "2D Y rejected extent",
+            "3D Z rejected extent",
+            "Launch2D X rejected extent",
+            "Launch3D Y rejected extent",
+            "rows 0",
+        ];
+        string[] large = Backend == BackendType.CPU
+            ?
+            [
+                "2D large rejected extent",
+                "2D large rows 0 mismatches 65536",
+                "3D large rejected extent",
+                "3D large rows 0 mismatches 1024",
+                "1D large rejected extent",
+            ]
+            :
+            [
+                "2D large launched",
+                "2D large rows 32769 mismatches 0",
+                "3D large launched",
+                "3D large rows 2049 mismatches 0",
+            ];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LongIndexLaunchRange.cs",
+            [
+                "Kernels.Range2DKernel",
+                "Kernels.Range3DKernel",
+                "Kernels.Range1DKernel",
+            ],
+            [.. dimensions, .. large]);
+    }
+
+    /// <summary>
     /// 2D and 3D groups whose size exceeds int.MaxValue are rejected when the
     /// configuration is created, instead of wrapping to an automatic or a
     /// negative group size; groups up to int.MaxValue keep their size.

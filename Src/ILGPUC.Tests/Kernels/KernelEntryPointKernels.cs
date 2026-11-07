@@ -48,4 +48,25 @@ static class KernelEntryPointKernels
         int linear = index.X + index.Y * width + index.Z * width * height;
         data[linear] = index.X + index.Y * 100 + index.Z * 10000;
     }
+
+    /// <summary>
+    /// Uses LongIndex2D entry point. Stores X + Y * 1000 into a flat array at X.
+    /// </summary>
+    public static void LongIndex2DKernel(
+        LongIndex2D index, ArrayView1D<long, Stride1D.Dense> data, long width)
+    {
+        long linear = index.X + index.Y * width;
+        data[linear] = index.X + index.Y * 1000;
+    }
+
+    /// <summary>
+    /// Uses LongIndex3D entry point. Stores X + Y * 100 + Z * 10000.
+    /// </summary>
+    public static void LongIndex3DKernel(
+        LongIndex3D index, ArrayView1D<long, Stride1D.Dense> data,
+        long width, long height)
+    {
+        long linear = index.X + index.Y * width + index.Z * width * height;
+        data[linear] = index.X + index.Y * 100 + index.Z * 10000;
+    }
 }
