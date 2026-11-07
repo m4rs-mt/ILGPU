@@ -26,6 +26,22 @@ public static partial class Warp
     /// <summary>
     /// Returns the warp size.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The warp size is the same in every warp of a group. The last warp of a group
+    /// whose size is not a multiple of the warp size is short: it has fewer lanes
+    /// than the warp size, and its lanes are the lanes [0, number of its threads - 1].
+    /// Index computations such as <c>Index * Dimension + LaneIndex</c> therefore
+    /// give the same results in a short last warp as in the other warps.
+    /// </para>
+    /// <para>
+    /// On the generic OpenCL target, whose sub-group size the device driver picks,
+    /// this is the maximum sub-group size of the kernel (<c>get_max_sub_group_size</c>),
+    /// not the size of the current sub-group, which is smaller in a short last
+    /// sub-group. The other accelerators and OpenCL targets know the warp size at
+    /// compile time.
+    /// </para>
+    /// </remarks>
     public static int Dimension
     {
         [WarpIntrinsic]
@@ -49,6 +65,10 @@ public static partial class Warp
     /// <summary>
     /// Returns true if the current lane is the last lane.
     /// </summary>
+    /// <remarks>
+    /// The last lane is the lane <see cref="Dimension"/> - 1, so a short last warp of
+    /// a group, which has fewer lanes than the warp size, has no last lane.
+    /// </remarks>
     public static bool IsLastLane => LaneIndex == Dimension - 1;
 
     /// <summary>

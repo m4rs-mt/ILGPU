@@ -602,8 +602,14 @@ sealed class CLIntrinsicEmitter(
         dimension == 0 ? SubGroupQuery("get_sub_group_id()") : "0";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The maximum sub-group size of the kernel is the same in every sub-group of a
+    /// group, whereas the size of the current sub-group is smaller in the last
+    /// sub-group of a group whose size is not a multiple of the maximum. Only the
+    /// generic target emits this call: the other targets fold their warp size.
+    /// </remarks>
     public override string EmitWarpDim(int dimension) =>
-        dimension == 0 ? SubGroupQuery("get_sub_group_size()") : "1";
+        dimension == 0 ? SubGroupQuery("get_max_sub_group_size()") : "1";
 
     /// <summary>
     /// Returns a sub-group built-in query, which requires sub-group support.
