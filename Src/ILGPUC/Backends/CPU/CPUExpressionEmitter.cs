@@ -865,6 +865,14 @@ sealed class CPUExpressionEmitter(
             {
                 if (isHalf)
                     expr = $"(System.Half)({expr})";
+                // C# promotes small integer operands to int: truncate the result
+                // back to the storage type, which predeclared variables have.
+                if (unary.BasicValueType is BasicValueType.Int8
+                    or BasicValueType.Int16)
+                {
+                    var storage = GetStorageType(unary.BasicValueType);
+                    expr = $"unchecked(({storage})({expr}))";
+                }
                 context.WriteLine($"{Declare(result)} = {expr};");
                 return;
             }
