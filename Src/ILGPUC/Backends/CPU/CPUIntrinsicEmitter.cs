@@ -131,8 +131,22 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
         Is64BitInteger(type) ? $"unchecked((ulong)({arg}))" : $"unchecked((uint)({arg}))";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Math.Abs throws for the minimum value of signed integers, while the GPU
+    /// backends wrap around.
+    /// </remarks>
     public override string EmitAbs(string arg, ArithmeticBasicValueType type) =>
-        $"Math.Abs({arg})";
+        type switch
+        {
+            // Int8 values are stored as bytes, which Abs must read as sbyte
+            ArithmeticBasicValueType.Int8 =>
+                $"unchecked((byte)CPUMathIntrinsics.WrappingAbs(" +
+                $"unchecked((sbyte)({arg}))))",
+            ArithmeticBasicValueType.Int16 or
+            ArithmeticBasicValueType.Int32 or
+            ArithmeticBasicValueType.Int64 => $"CPUMathIntrinsics.WrappingAbs({arg})",
+            _ => $"Math.Abs({arg})"
+        };
 
     /// <inheritdoc/>
     public override string EmitMin(string arg1, string arg2, ArithmeticBasicValueType type) =>

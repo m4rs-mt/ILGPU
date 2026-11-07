@@ -480,4 +480,40 @@ public sealed class CpuSourceTests
                 operand => operand.Groups["operand"].Value.Contains(" ? "));
         }
     }
+
+    /// <summary>
+    /// Math.Abs throws for the minimum value of signed integers on the host,
+    /// while the GPU backends wrap around: Abs of uniform integers uses
+    /// CPUMathIntrinsics.WrappingAbs, and per-lane Abs of Int8 values, which
+    /// are stored as bytes, is evaluated on sbyte lanes, since the absolute
+    /// value of bytes is the identity.
+    /// </summary>
+    [Fact]
+    public void IntegerAbs_WrapsAndReadsInt8AsSigned()
+    {
+        var perLane = GenerateSource(
+            nameof(UnaryIntOpKernels.AbsSignedResultKernel));
+        Assert.Contains("CPUMathIntrinsics.WrappingAbs<sbyte>(", perLane);
+        Assert.DoesNotContain("CPUMathIntrinsics.WrappingAbs<byte>(", perLane);
+        Assert.DoesNotContain(
+            "Math.Abs(",
+            perLane.Replace("CPUMathIntrinsics.WrappingAbs", ""));
+
+        var uniform = GenerateSource(nameof(UnaryIntOpKernels.AbsUniformKernel));
+        Assert.Contains("CPUMathIntrinsics.WrappingAbs(", uniform);
+        // Int8 uniforms are stored as bytes and read as sbyte
+        Assert.Matches(
+            @"unchecked\(\(byte\)\(?CPUMathIntrinsics\.WrappingAbs\(unchecked\(\(sbyte\)",
+            uniform);
+        Assert.DoesNotContain(
+            "Math.Abs(",
+            uniform.Replace("CPUMathIntrinsics.WrappingAbs", ""));
+    }
+
+    private static string GenerateSource(string kernelName)
+    {
+        var kernel = typeof(UnaryIntOpKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        return helper.GenerateBackendCode(kernel, BackendType.CPU).SourceCode;
+    }
 }
