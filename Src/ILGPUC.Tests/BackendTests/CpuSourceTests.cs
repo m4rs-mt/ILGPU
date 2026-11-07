@@ -45,7 +45,7 @@ public sealed class CpuSourceTests
         ExpectedConditionals = new()
         {
             [nameof(UnaryPrecedenceKernels.AbsSelectIntKernel)] =
-                @"Math\.Abs\(\(\w+ \? ",
+                @"CPUMathIntrinsics\.WrappingAbs\(\(\w+ \? ",
             [nameof(UnaryPrecedenceKernels.BinarySelectKernel)] =
                 @"\(int\)\(\(\w+ \? ",
             [nameof(UnaryPrecedenceKernels.ConvertSelectKernel)] =

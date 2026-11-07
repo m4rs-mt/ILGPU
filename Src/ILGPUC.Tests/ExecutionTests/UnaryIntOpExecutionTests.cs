@@ -207,4 +207,17 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
             ["Kernels.NotKernel"],
             ["-1", "-2", "-3", "-4"]);
     }
+
+    [SkippableFact]
+    public async Task SignedSmallIntegers_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/SignedSmallIntegers.cs",
+            [
+                "Kernels.LaneSByteKernel", "Kernels.UniformSByteKernel",
+                "Kernels.LaneShortKernel", "Kernels.UniformShortKernel",
+                "Kernels.LaneIntKernel", "Kernels.UniformIntKernel",
+            ],
+            ["mismatches 0"]);
+    }
 }
