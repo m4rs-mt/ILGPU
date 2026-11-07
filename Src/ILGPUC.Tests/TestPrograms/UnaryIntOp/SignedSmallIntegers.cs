@@ -14,7 +14,9 @@
 // on per-lane and on uniform values. Every operation of Ops.Eval runs on all
 // pairs of edge values, including MinValue, -1, 0 and MaxValue, and its result
 // is compared with the host's; results the host throws for are skipped. Abs of
-// a minimum value wraps around, like on the host for sbyte and short.
+// the minimum value of sbyte and short wraps around, like on the host. The
+// host throws for Math.Abs and XMath.Abs of int.MinValue, whose results the test
+// skips.
 // Expected output:
 //   mismatches 0
 
