@@ -602,6 +602,31 @@ namespace ILGPU.FixedPrecision
 
         #endregion
 
+        #region IEquatable
+
+        /// <summary>
+        /// Returns true if the raw value of this number equals the raw value of the
+        /// given number.
+        /// </summary>
+        /// <param name="other">The other number.</param>
+        /// <returns>True, if both numbers are equal.</returns>
+        /// <remarks>
+        /// The raw values are compared like the equality a record generates. The
+        /// operators == and != of this record call this method, which also compiles
+        /// in kernels.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Equals(<#= name #> other) => RawValue == other.RawValue;
+
+        /// <summary>
+        /// Returns the hash code of the raw value, like the hash code a record
+        /// generates.
+        /// </summary>
+        /// <returns>The hash code of this number.</returns>
+        public override int GetHashCode() => RawValue.GetHashCode();
+
+        #endregion
+
         #region IComparable
 
         /// <summary>
