@@ -24,7 +24,7 @@ namespace ILGPUC.Tests.BackendTests;
 /// backend. Launchers take the extent of each dimension of a 2D or 3D launch as an
 /// <c>int</c>, which the launch site checks. The CPU launcher also rejects launches
 /// of more threads than its 32-bit lane indices reach, while the GPU launchers
-/// dispatch them.
+/// dispatch them as a 1D grid of all their threads, up to the limit of the backend.
 /// </summary>
 public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
 {
@@ -32,15 +32,24 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
         "stream.VerifyLaunchExtent(userExtent, int.MaxValue);";
 
     /// <summary>
+    /// The GPU launchers run 2D and 3D launches as a 1D grid of all their threads.
+    /// </summary>
+    private const string ThreadCount2D =
+        "AcceleratorStream.GetLaunchThreadCount(new Index3D(_dimX, _dimY, 1), ";
+
+    private const string ThreadCount3D =
+        "AcceleratorStream.GetLaunchThreadCount(new Index3D(_dimX, _dimY, _dimZ), ";
+
+    /// <summary>
     /// Every backend with the dispatch of a 2D launch.
     /// </summary>
     public static TheoryData<BackendType, string> Dispatches2D => new()
     {
         { BackendType.CPU, "_dimX, _dimY);" },
-        { BackendType.Cuda, "_ilgpuc_gY = (_dimY + _ilgpuc_bY - 1) / _ilgpuc_bY;" },
-        { BackendType.ROCm, "_ilgpuc_gY = (_dimY + _ilgpuc_bY - 1) / _ilgpuc_bY;" },
-        { BackendType.OpenCL, "_ilgpuc_gY = (_dimY + _ilgpuc_bY - 1) / _ilgpuc_bY;" },
-        { BackendType.Metal, "new Index3D(_dimX, _dimY, 1)" },
+        { BackendType.Cuda, ThreadCount2D },
+        { BackendType.ROCm, ThreadCount2D },
+        { BackendType.OpenCL, ThreadCount2D },
+        { BackendType.Metal, ThreadCount2D },
     };
 
     /// <summary>
@@ -49,15 +58,16 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
     public static TheoryData<BackendType, string> Dispatches3D => new()
     {
         { BackendType.CPU, "_dimX, _dimY, _dimZ);" },
-        { BackendType.Cuda, "_ilgpuc_gZ = (_dimZ + _ilgpuc_bZ - 1) / _ilgpuc_bZ;" },
-        { BackendType.ROCm, "_ilgpuc_gZ = (_dimZ + _ilgpuc_bZ - 1) / _ilgpuc_bZ;" },
-        { BackendType.OpenCL, "_ilgpuc_gZ = (_dimZ + _ilgpuc_bZ - 1) / _ilgpuc_bZ;" },
-        { BackendType.Metal, "new Index3D(_dimX, _dimY, _dimZ)" },
+        { BackendType.Cuda, ThreadCount3D },
+        { BackendType.ROCm, ThreadCount3D },
+        { BackendType.OpenCL, ThreadCount3D },
+        { BackendType.Metal, ThreadCount3D },
     };
 
     /// <summary>
     /// 2D launches over long indices take both dimensions as an <c>int</c> and
-    /// dispatch them; only the CPU launcher limits the number of threads.
+    /// dispatch them; only the CPU launcher verifies the extent against its lane
+    /// indices.
     /// </summary>
     [Theory]
     [MemberData(nameof(Dispatches2D))]
@@ -77,7 +87,8 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
 
     /// <summary>
     /// 3D launches over long indices take all dimensions as an <c>int</c> and
-    /// dispatch them; only the CPU launcher limits the number of threads.
+    /// dispatch them; only the CPU launcher verifies the extent against its lane
+    /// indices.
     /// </summary>
     [Theory]
     [MemberData(nameof(Dispatches3D))]
@@ -111,7 +122,8 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Asserts that only the CPU launcher verifies the number of threads.
+    /// Asserts that only the CPU launcher verifies the extent against its lane
+    /// indices.
     /// </summary>
     private static void AssertVerifiesExtent(BackendType backend, string wrapper)
     {
