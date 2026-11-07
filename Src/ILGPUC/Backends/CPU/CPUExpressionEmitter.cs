@@ -762,6 +762,14 @@ sealed class CPUExpressionEmitter(
         var operand = ResolveOperand(unary.Value);
         var result = context.GetValueName(unary);
 
+        if (unary.Kind == UnaryArithmeticKind.Abs
+            && unary.BasicValueType is BasicValueType.Int8 or BasicValueType.Int16
+                or BasicValueType.Int32 or BasicValueType.Int64)
+        {
+            EmitIntegerAbs(unary, result, operand);
+            return;
+        }
+
         // Bit counting takes the operand's integer type and yields an int.
         var bitCountMethod = unary.Kind switch
         {
@@ -942,6 +950,36 @@ sealed class CPUExpressionEmitter(
         var exprEmitter = new ExpressionEmitter(context, typeEmitter);
         var expr2 = exprEmitter.EmitDefinition(unary);
         context.WriteLine($"{result} = {expr2};");
+    }
+
+    /// <summary>
+    /// Emits the absolute value of an integer. It reads the operand with its
+    /// signed type, as Int8 values are stored as byte, and wraps around for
+    /// minimum values like the GPU backends instead of throwing, which also
+    /// keeps inactive lanes holding minimum values from throwing.
+    /// </summary>
+    private void EmitIntegerAbs(
+        UnaryArithmeticValue unary,
+        string result,
+        string operand)
+    {
+        var storageType = GetStorageType(unary.BasicValueType);
+        var signedType = GetSemanticType(
+            unary.BasicValueType.GetArithmeticBasicValueType(false));
+        if (analysis.IsScalar(unary.Value))
+        {
+            var source = CastScalar(operand, storageType, signedType);
+            var abs = CastScalar(
+                $"CPUMathIntrinsics.WrappingAbs({source})",
+                signedType,
+                storageType);
+            context.WriteLine($"{Declare(result)} = {abs};");
+            return;
+        }
+        context.WriteLine(
+            $"CPUMathIntrinsics.WrappingAbs<{signedType}>(" +
+            $"{Reinterpret(result, storageType, signedType)}, " +
+            $"{Reinterpret(operand, storageType, signedType)});");
     }
 
     /// <summary>
