@@ -56,41 +56,33 @@ public sealed class OpenCLNonUniformWorkGroupTests
     #region Launcher
 
     /// <summary>
-    /// Implicitly grouped kernels per index dimension with the launch extents their
-    /// launchers pass, 1 for the unused dimensions.
+    /// Implicitly grouped kernels per index dimension. They all run as a 1D NDRange
+    /// over all threads of their extent, so their launchers pass the number of
+    /// threads of the launch in X and 1 in Y and Z, never the dimensions of a 2D or
+    /// 3D extent.
     /// </summary>
-    public static TheoryData<string, int, string> ImplicitLaunches => new()
+    public static TheoryData<string, int> ImplicitLaunches => new()
     {
-        { nameof(KernelEntryPointKernels.Index1DKernel), 1, "userExtent, 1L, 1L" },
-        {
-            nameof(KernelEntryPointKernels.Index2DKernel),
-            2,
-            "(long)_dimX, (long)_dimY, 1L"
-        },
-        {
-            nameof(KernelEntryPointKernels.Index3DKernel),
-            3,
-            "(long)_dimX, (long)_dimY, (long)_dimZ"
-        },
+        { nameof(KernelEntryPointKernels.Index1DKernel), 1 },
+        { nameof(KernelEntryPointKernels.Index2DKernel), 2 },
+        { nameof(KernelEntryPointKernels.Index3DKernel), 3 },
     };
 
     /// <summary>
-    /// Implicitly grouped launches pass the launch extents to the runtime, which
-    /// launches exactly them on devices with non-uniform work-groups.
+    /// Implicitly grouped launches pass the number of threads of their 1D NDRange to
+    /// the runtime, which launches exactly them on devices with non-uniform
+    /// work-groups.
     /// </summary>
     [Theory]
     [MemberData(nameof(ImplicitLaunches))]
-    public void ImplicitLaunch_PassesTheExtents(
-        string kernelName,
-        int dimensions,
-        string extents)
+    public void ImplicitLaunch_PassesTheExtents(string kernelName, int dimensions)
     {
         var launch = GetLaunchArguments(
             typeof(KernelEntryPointKernels).GetMethod(kernelName)!,
             EntryPointLaunch.Implicit(dimensions));
         Assert.Equal(
             "clStream, clKernel, _ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
-            "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ, " + extents,
+            "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ, _ilgpuc_extent, 1L, 1L",
             launch);
     }
 

@@ -625,7 +625,8 @@ sealed class CLIntrinsicEmitter(
     /// <inheritdoc/>
     /// <remarks>
     /// From OpenCL C 2.0 on, implicitly grouped launches may run non-uniform
-    /// work-groups, whose smaller last work-group reports its own size with
+    /// work-groups. They run a 1D NDRange for every index dimension, so only X has
+    /// a smaller last work-group, which reports its own size with
     /// <c>get_local_size</c>. <c>get_enqueued_local_size</c> reports the nominal
     /// size there and the same value in all other work-groups.
     /// </remarks>

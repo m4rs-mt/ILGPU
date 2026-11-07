@@ -118,7 +118,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
             // Where the device runs non-uniform work-groups, the launch covers
             // exactly the extent: there are no work-items to skip, and all
             // work-items of the smaller last work-group reach its barriers.
-            EmitExtentLaunch(ctx, extents);
+            EmitExtentLaunch(ctx);
             return;
         }
         ctx.WriteLine(
@@ -130,21 +130,18 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
     }
 
     /// <summary>
-    /// Emits the launch of an implicitly grouped kernel that passes the launch
-    /// extent of every dimension (1 for the unused ones).
+    /// Emits the launch of an implicitly grouped kernel that passes the number of
+    /// threads of its launch (<c>_ilgpuc_extent</c> of
+    /// <see cref="LauncherEmitter.EmitLaunchDimensions"/>) as the extent in X and
+    /// 1 in Y and Z: implicitly grouped launches of every dimensionality run as a
+    /// 1D NDRange over all threads of the extent.
     /// </summary>
-    private static void EmitExtentLaunch(
-        LauncherEmissionContext ctx,
-        string[] extents)
-    {
-        string GetExtent(int dimension) =>
-            dimension < extents.Length ? extents[dimension] : "1L";
+    private static void EmitExtentLaunch(LauncherEmissionContext ctx) =>
         ctx.WriteLine(
             "CLException.ThrowIfFailed(" +
             "CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(" +
             "clStream, clKernel, " +
             "_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
             "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ, " +
-            $"{GetExtent(0)}, {GetExtent(1)}, {GetExtent(2)}));");
-    }
+            "_ilgpuc_extent, 1L, 1L));");
 }
