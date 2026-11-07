@@ -171,4 +171,20 @@ public abstract class VectorStructuresExecutionTests : ExecutionTestBase
                 "2", "2", "2", "2", "29"
             ]);
     }
+
+    /// <summary>
+    /// GetHashCode of the vector types combines the hash codes of the elements,
+    /// which are the raw values for fixed-precision vectors, as on the host.
+    /// </summary>
+    [SkippableFact]
+    public async Task VectorHashCode_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/VectorStructures/VectorHashCode.cs",
+            ["Kernels.VectorHashCodeKernel"],
+            [
+                "0", "0", "-1521134293", "-1521134293", "1521134302", "1521134302",
+                "-1", "-1", "-6127537", "-6127537"
+            ]);
+    }
 }

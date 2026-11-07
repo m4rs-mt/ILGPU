@@ -613,13 +613,19 @@ public readonly record struct <#= typeName #>(
     /// Returns the hash code of this vector, which combines the hash codes of its
     /// elements like the hash code a record generates.
     /// </summary>
+    /// <remarks>
+    /// The elements of fixed-precision vectors are hashed by their raw values, which
+    /// equals the hash code of the record that wraps them and also compiles in
+    /// kernels.
+    /// </remarks>
     /// <returns>The hash code of this vector.</returns>
     public override int GetHashCode()
     {
-        int hashCode = <#= vectorItemNames[0] #>.GetHashCode();
+        int hashCode = <#= vectorItemNames[0] + propPostfix #>.GetHashCode();
 <#          for (int i = 1; i < vectorLength; ++i) { #>
         hashCode = unchecked(
-            hashCode * -1521134295 + <#= vectorItemNames[i] #>.GetHashCode());
+            hashCode * -1521134295 +
+                <#= vectorItemNames[i] + propPostfix #>.GetHashCode());
 <#          } #>
         return hashCode;
     }
