@@ -16,6 +16,7 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -184,7 +185,17 @@ public sealed class VectorEqualityTests
                 type.GetInterfaces().Any(i => i.IsGenericType &&
                     i.GetGenericTypeDefinition() == typeof(IVectorType<,>)))
             .ToArray();
-        Assert.Equal(54, vectorTypes.Length);
+
+        // The vector types are named <element type>x<lanes>: every such struct
+        // is found by the reflection above, whatever their number
+        var namedTypes = typeof(IVectorType<,>).Assembly.GetTypes()
+            .Where(type => type.IsValueType && type.Namespace == "ILGPU.Vectors" &&
+                Regex.IsMatch(type.Name, "x[248]$"))
+            .ToArray();
+        Assert.NotEmpty(vectorTypes);
+        Assert.Equal(
+            namedTypes.Select(type => type.FullName).Order(),
+            vectorTypes.Select(type => type.FullName).Order());
         foreach (var type in vectorTypes)
         {
             var equals = type.GetMethod(
