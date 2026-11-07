@@ -118,6 +118,10 @@ partial class AcceleratorStream
     /// </summary>
     /// <param name="extent">The extent of the thread grid to launch.</param>
     /// <param name="kernel">The kernel to launch</param>
+    /// <exception cref="KernelNotCompiledException">
+    /// This method cannot be called directly at runtime. The kernel provided must be
+    /// compiled with ILGPUC first.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The extent of a dimension is not positive or exceeds <see cref="int.MaxValue"/>.
     /// </exception>
@@ -132,6 +136,10 @@ partial class AcceleratorStream
     /// </summary>
     /// <param name="extent">The extent of the thread grid to launch.</param>
     /// <param name="kernel">The kernel to launch</param>
+    /// <exception cref="KernelNotCompiledException">
+    /// This method cannot be called directly at runtime. The kernel provided must be
+    /// compiled with ILGPUC first.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The extent of a dimension is not positive or exceeds <see cref="int.MaxValue"/>.
     /// </exception>
