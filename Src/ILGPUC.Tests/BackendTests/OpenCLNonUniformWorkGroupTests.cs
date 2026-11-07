@@ -159,7 +159,7 @@ public sealed class OpenCLNonUniformWorkGroupTests
         long expectedGlobalSize)
     {
         bool queried = false;
-        bool deviceSupport = HasNonUniformWorkGroups(
+        bool deviceSupport = CLDevice.HasNonUniformWorkGroups(
             new CLDeviceVersion(deviceMajor, deviceMinor),
             () =>
             {
@@ -172,12 +172,12 @@ public sealed class OpenCLNonUniformWorkGroupTests
         {
             NonUniformWorkGroups = deviceSupport,
         };
-        bool kernelSupport = SupportsNonUniformWorkGroups(
+        bool kernelSupport = CLKernel.SupportsNonUniformWorkGroups(
             capabilities,
             new CLCVersion(cMajor, cMinor));
         Assert.Equal(
             expectedGlobalSize,
-            GetGlobalWorkSize(kernelSupport, grid: 12, group: 512, extent: 6117L));
+            CLAPI.GetGlobalWorkSize(kernelSupport, grid: 12, group: 512, extent: 6117L));
     }
 
     /// <summary>
@@ -198,36 +198,143 @@ public sealed class OpenCLNonUniformWorkGroupTests
         int group,
         long extent,
         long expected) =>
-        Assert.Equal(expected, GetGlobalWorkSize(nonUniform, grid, group, extent));
+        Assert.Equal(expected, CLAPI.GetGlobalWorkSize(nonUniform, grid, group, extent));
 
-    private static bool HasNonUniformWorkGroups(
-        CLDeviceVersion version,
-        Func<bool> querySupport) =>
-        (bool)typeof(CLDevice)
-            .GetMethod(
-                "HasNonUniformWorkGroups",
-                BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [version, querySupport])!;
-
-    private static bool SupportsNonUniformWorkGroups(
-        CLAcceleratorCapabilities capabilities,
-        CLCVersion cVersion) =>
-        (bool)typeof(CLKernel)
-            .GetMethod(
-                "SupportsNonUniformWorkGroups",
-                BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [capabilities, cVersion])!;
-
-    private static long GetGlobalWorkSize(
+    /// <summary>
+    /// The three dimensions of a launch are rounded independently and in order.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 700L, 5L, 2L, 700L, 5L, 2L)]
+    [InlineData(false, 700L, 5L, 2L, 768L, 6L, 2L)]
+    [InlineData(true, 0L, 1L, 0L, 768L, 1L, 2L)]
+    public void GlobalWorkSizes_RoundEveryDimensionIndependently(
         bool nonUniform,
-        int grid,
-        int group,
-        long extent) =>
-        (long)typeof(CLAPI)
-            .GetMethod(
-                "GetGlobalWorkSize",
-                BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [nonUniform, grid, group, extent])!;
+        long extentX,
+        long extentY,
+        long extentZ,
+        long expectedX,
+        long expectedY,
+        long expectedZ)
+    {
+        var (x, y, z) = CLAPI.GetGlobalWorkSizes(
+            nonUniform,
+            gridX: 3, gridY: 3, gridZ: 2,
+            groupX: 256, groupY: 2, groupZ: 1,
+            extentX, extentY, extentZ);
+        Assert.Equal((expectedX, expectedY, expectedZ), (x, y, z));
+    }
+
+    #endregion
+
+    #region Real Devices
+
+    private const string ProbeKernelName = "probe_global_size";
+
+    private const string ProbeKernelSource =
+        "__kernel void " + ProbeKernelName + "(__global int* sizes)\n" +
+        "{\n" +
+        "    if (get_global_id(0) + get_global_id(1) + get_global_id(2) == 0)\n" +
+        "    {\n" +
+        "        sizes[0] = (int)get_global_size(0);\n" +
+        "        sizes[1] = (int)get_global_size(1);\n" +
+        "        sizes[2] = (int)get_global_size(2);\n" +
+        "    }\n" +
+        "}\n";
+
+    /// <summary>
+    /// Returns true if the device runs non-uniform work-groups, determined from the
+    /// OpenCL queries directly.
+    /// </summary>
+    private static bool QueryNonUniformWorkGroups(CLDevice device) =>
+        device.DeviceVersion.Major == 2 ||
+        (device.DeviceVersion.Major >= 3 &&
+        CLAPI.CurrentAPI.GetDeviceInfo(
+            device.DeviceId,
+            CLDeviceInfoType.CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT,
+            out int support) == CLError.CL_SUCCESS &&
+        support != 0);
+
+    /// <summary>
+    /// The capabilities of every real device report the support of non-uniform
+    /// work-groups of the device.
+    /// </summary>
+    [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
+    public void RealDevices_ReportNonUniformWorkGroups()
+    {
+        Skip.IfNot(
+            Availability.IsRuntimeAvailable(BackendType.OpenCL),
+            "No OpenCL device available");
+
+        foreach (CLDevice device in CLDevice.GetDevices(_ => true))
+        {
+            Assert.Equal(
+                QueryNonUniformWorkGroups(device),
+                device.Capabilities.NonUniformWorkGroups);
+        }
+    }
+
+    /// <summary>
+    /// Kernels loaded on real devices and launched implicitly run on the global
+    /// size of the device and the OpenCL C version of the kernel: exactly the extent
+    /// with non-uniform work-groups, and whole work-groups elsewhere.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(1, 2)]
+    [InlineData(2, 0)]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
+    public void RealDevices_LaunchTheSelectedGlobalSize(int cMajor, int cMinor)
+    {
+        Skip.IfNot(
+            Availability.IsRuntimeAvailable(BackendType.OpenCL),
+            "No OpenCL device available");
+
+        var cVersion = new CLCVersion(cMajor, cMinor);
+        using var context = Context.Create(builder => builder.OpenCL());
+        int launches = 0;
+        foreach (var device in context.GetDevices<CLDevice>())
+        {
+            if (cVersion > device.CLStdVersion)
+                continue;
+
+            using var accelerator = (CLAccelerator)device.CreateAccelerator(context);
+            var compiled = new CLCompiledKernel(
+                Guid.NewGuid(),
+                ProbeKernelName,
+                CompiledKernelType.Auto,
+                CompiledKernelSharedMemoryMode.Static,
+                cVersion,
+                ProbeKernelSource);
+            using var kernel = new CLKernel(accelerator, compiled);
+
+            bool expectNonUniform = QueryNonUniformWorkGroups(device) &&
+                cMajor >= 2;
+            Assert.Equal(expectNonUniform, kernel.NonUniformWorkGroups);
+
+            using var buffer = accelerator.DefaultStream.Allocate1D<int>(3);
+            CLException.ThrowIfFailed(
+                CLAPI.CurrentAPI.SetKernelArgument(
+                    kernel.KernelPtr,
+                    0,
+                    buffer.NativePtr));
+            CLException.ThrowIfFailed(
+                CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(
+                    (CLStream)accelerator.DefaultStream,
+                    kernel,
+                    12, 3, 2,
+                    16, 2, 1,
+                    181L, 5L, 2L));
+            accelerator.Synchronize();
+
+            // 12 x 3 x 2 work-groups of 16 x 2 x 1 work-items
+            int[] expected = expectNonUniform ? [181, 5, 2] : [192, 6, 2];
+            Assert.Equal(expected, buffer.GetAsArray1D());
+            launches++;
+        }
+        Skip.If(launches < 1, $"No OpenCL device supports OpenCL C {cVersion}");
+    }
 
     #endregion
 

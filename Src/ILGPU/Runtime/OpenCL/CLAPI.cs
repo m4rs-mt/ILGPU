@@ -800,14 +800,15 @@ unsafe partial class CLAPI
     {
         var binding = stream.BindScoped();
 
-        bool nonUniform = kernel.NonUniformWorkGroups;
+        var (globalX, globalY, globalZ) = GetGlobalWorkSizes(
+            kernel.NonUniformWorkGroups,
+            gridX, gridY, gridZ,
+            groupX, groupY, groupZ,
+            extentX, extentY, extentZ);
         IntPtr* globalWorkSizes = stackalloc IntPtr[3];
-        globalWorkSizes[0] = new IntPtr(
-            GetGlobalWorkSize(nonUniform, gridX, groupX, extentX));
-        globalWorkSizes[1] = new IntPtr(
-            GetGlobalWorkSize(nonUniform, gridY, groupY, extentY));
-        globalWorkSizes[2] = new IntPtr(
-            GetGlobalWorkSize(nonUniform, gridZ, groupZ, extentZ));
+        globalWorkSizes[0] = new IntPtr(globalX);
+        globalWorkSizes[1] = new IntPtr(globalY);
+        globalWorkSizes[2] = new IntPtr(globalZ);
 
         IntPtr* localWorkSizes = stackalloc IntPtr[3];
         localWorkSizes[0] = new IntPtr(groupX);
@@ -825,6 +826,34 @@ unsafe partial class CLAPI
         binding.Recover();
         return result;
     }
+
+    /// <summary>
+    /// Returns the global work sizes of all three dimensions of an implicitly grouped
+    /// launch (see <see cref="GetGlobalWorkSize"/>).
+    /// </summary>
+    /// <param name="nonUniformWorkGroups">
+    /// True if the kernel can be launched with non-uniform work-groups.
+    /// </param>
+    /// <param name="gridX">The number of work-groups in X.</param>
+    /// <param name="gridY">The number of work-groups in Y.</param>
+    /// <param name="gridZ">The number of work-groups in Z.</param>
+    /// <param name="groupX">The work-group size in X.</param>
+    /// <param name="groupY">The work-group size in Y.</param>
+    /// <param name="groupZ">The work-group size in Z.</param>
+    /// <param name="extentX">The launch extent in X.</param>
+    /// <param name="extentY">The launch extent in Y.</param>
+    /// <param name="extentZ">The launch extent in Z.</param>
+    /// <returns>The global work sizes in X, Y and Z.</returns>
+    internal static (long X, long Y, long Z) GetGlobalWorkSizes(
+        bool nonUniformWorkGroups,
+        int gridX, int gridY, int gridZ,
+        int groupX, int groupY, int groupZ,
+        long extentX, long extentY, long extentZ) =>
+        (
+            GetGlobalWorkSize(nonUniformWorkGroups, gridX, groupX, extentX),
+            GetGlobalWorkSize(nonUniformWorkGroups, gridY, groupY, extentY),
+            GetGlobalWorkSize(nonUniformWorkGroups, gridZ, groupZ, extentZ)
+        );
 
     /// <summary>
     /// Returns the global work size of one dimension of an implicitly grouped launch:
