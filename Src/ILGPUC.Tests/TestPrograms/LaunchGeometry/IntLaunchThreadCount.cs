@@ -16,7 +16,9 @@
 // CPU accelerator, whose lane indices are 32-bit. 65537 x 65537 threads are
 // 131073 modulo 2^32, so a thread count computed in int would run 131073 lanes
 // on the CPU. The kernels count the rows that ran and the threads that ran in
-// the last row.
+// the last row. The GPU accelerators run 2D and 3D launches as a 1D grid of all
+// their threads: 65537 x 65537 threads run on CUDA and OpenCL and are rejected on
+// ROCm and Metal, whose 1D grids hold at most 2^32 - 1 threads.
 
 using System;
 using ILGPU;
@@ -67,6 +69,12 @@ static class Program
         catch (ArgumentOutOfRangeException e)
         {
             Console.WriteLine($"{name} rejected {e.ParamName}");
+        }
+        catch (Exception e)
+        {
+            // Report other failures, such as launches the driver rejects, as a
+            // mismatching line instead of ending the program
+            Console.WriteLine($"{name} failed {e.GetType().Name}");
         }
     }
 
