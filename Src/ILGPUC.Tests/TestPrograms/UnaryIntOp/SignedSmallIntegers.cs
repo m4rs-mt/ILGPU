@@ -249,7 +249,7 @@ static class Program
     // Set on CUDA, see the header: the short Neg of short.MinValue is not checked
     static bool skipShortMinNeg;
 
-    const int NegIndex = 26;
+    static readonly int NegIndex = Array.IndexOf(Ops.Names, "Neg");
 
     static (T[] Left, T[] Right) Pairs<T>(T[] values)
     {
@@ -275,6 +275,7 @@ static class Program
         int count = Ops.Count;
         var wrong = new int[count];
         var skipped = new int[count];
+        int toolchainSkips = 0;
         for (int i = 0; i < n; ++i)
         {
             for (int j = 0; j < count; ++j)
@@ -283,6 +284,7 @@ static class Program
                     left[i] is short minValue && minValue == short.MinValue)
                 {
                     ++skipped[j];
+                    ++toolchainSkips;
                     continue;
                 }
                 long exp;
@@ -304,6 +306,13 @@ static class Program
                         $"exp={exp} act={act[i * count + j]}");
                 }
             }
+        }
+        if (toolchainSkips > 0)
+        {
+            // Not part of the checked output: records the skip, see the header
+            Console.Error.WriteLine(
+                $"SKIPPED {label} Neg of short.MinValue {toolchainSkips}x " +
+                "(ptxas of CUDA 13.0.88 drops the 16-bit wrap)");
         }
         for (int j = 0; j < count; ++j)
         {
