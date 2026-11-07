@@ -330,6 +330,8 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
             "3D Z rejected extent",
             "Launch2D X rejected extent",
             "Launch3D Y rejected extent",
+            "2D zero rejected numDataElements",
+            "3D negative rejected extent",
             "rows 0",
         ];
         string[] large = Backend == BackendType.CPU

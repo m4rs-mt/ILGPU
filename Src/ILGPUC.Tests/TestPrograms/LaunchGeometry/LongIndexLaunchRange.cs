@@ -139,6 +139,27 @@ static class Program
                     new LongIndex3D(1, Beyond, 1),
                     index => Kernels.Range3DKernel(index, view, rows, Beyond, 1));
             });
+        // Launches without threads are rejected by the kernel configuration of
+        // the launch, and negative dimensions with a positive product by the
+        // dimension check
+        Try(
+            "2D zero",
+            stream,
+            () =>
+            {
+                stream.Launch(
+                    new LongIndex2D(0, 5),
+                    index => Kernels.Range2DKernel(index, view, rows, 5));
+            });
+        Try(
+            "3D negative",
+            stream,
+            () =>
+            {
+                stream.Launch(
+                    new LongIndex3D(-1, -1, 4),
+                    index => Kernels.Range3DKernel(index, view, rows, -1, 4));
+            });
         Console.WriteLine($"rows {counter.GetAsArray1D()[0]}");
 
         // More threads than int.MaxValue with every dimension in range

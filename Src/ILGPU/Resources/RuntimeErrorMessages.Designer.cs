@@ -694,7 +694,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 0 to {1} in each dimension..
+        ///   Looks up a localized string similar to The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 1 to {1} in each dimension..
         /// </summary>
         internal static string LaunchDimensionOutOfRange
         {
