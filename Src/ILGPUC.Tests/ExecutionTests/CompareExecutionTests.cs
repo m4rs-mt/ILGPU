@@ -313,4 +313,18 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             ["Kernels.NotEqualKernel"],
             ["0", "1", "0", "1"]);
     }
+
+    [SkippableFact]
+    public async Task UnsignedTopBitConstant_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/UnsignedTopBitConstant.cs",
+            ["Kernels.UnsignedTopBitConstantKernel"],
+            [
+                "-1: 0 1 1 1",
+                "7: 1 0 0 0",
+                "-2147483648: 0 1 0 1",
+                "2147483647: 1 0 0 0",
+            ]);
+    }
 }

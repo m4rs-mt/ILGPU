@@ -493,10 +493,13 @@ sealed class CPUExpressionEmitter(
         from == to ? buffer : $"MemoryMarshal.Cast<{from}, {to}>({buffer}.AsSpan())";
 
     /// <summary>
-    /// Casts a scalar operand to another C# type unless it already has it.
+    /// Casts a scalar operand to another C# type unless it already has it. The
+    /// cast wraps around, as constant operands, such as an unsigned constant
+    /// with its top bit set that is stored as a negative int, would otherwise
+    /// be checked conversions that do not compile.
     /// </summary>
     private static string CastScalar(string operand, string from, string to) =>
-        from == to ? Parenthesize(operand) : $"(({to})({operand}))";
+        from == to ? Parenthesize(operand) : $"unchecked(({to})({operand}))";
 
     /// <summary>
     /// Wraps an inlined operand expression in parentheses unless it is a
