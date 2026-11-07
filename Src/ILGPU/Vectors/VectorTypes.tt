@@ -583,6 +583,48 @@ public readonly record struct <#= typeName #>(
             .Select(t => $"{{{t}.ToString(format, formatProvider)}}")) #>";
 
     /// <summary>
+    /// Returns true if every element of this vector equals the corresponding element
+    /// of the given vector.
+    /// </summary>
+    /// <param name="other">The other vector.</param>
+    /// <returns>True, if both vectors are equal.</returns>
+    /// <remarks>
+<#          if (fixedPrecisionTypes.Contains(type)) { #>
+    /// The elements are compared by their raw values, like the equality a record
+    /// generates.
+<#          } else if (type.IsFloat) { #>
+    /// The elements are compared with <#= type.Type #>.Equals, like the equality a
+    /// record generates: NaN equals NaN, and positive zero equals negative zero.
+<#          } else { #>
+    /// The elements are compared with <#= type.Type #>.Equals, like the equality a
+    /// record generates.
+<#          } #>
+    /// The operators == and != of this record call this method, which also
+    /// compiles in kernels.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Equals(<#= typeName #> other) =>
+<#          for (int i = 0; i < vectorLength; ++i) { #>
+<#              var element = vectorItemNames[i] + propPostfix; #>
+        <#= element #>.Equals(other.<#= element #>)<#= i + 1 < vectorLength ? " &" : ";" #>
+<#          } #>
+
+    /// <summary>
+    /// Returns the hash code of this vector, which combines the hash codes of its
+    /// elements like the hash code a record generates.
+    /// </summary>
+    /// <returns>The hash code of this vector.</returns>
+    public override int GetHashCode()
+    {
+        int hashCode = <#= vectorItemNames[0] #>.GetHashCode();
+<#          for (int i = 1; i < vectorLength; ++i) { #>
+        hashCode = unchecked(
+            hashCode * -1521134295 + <#= vectorItemNames[i] #>.GetHashCode());
+<#          } #>
+        return hashCode;
+    }
+
+    /// <summary>
     /// Returns true.
     /// </summary>
     public static bool IsCanonical(<#= typeName #> value) => true;

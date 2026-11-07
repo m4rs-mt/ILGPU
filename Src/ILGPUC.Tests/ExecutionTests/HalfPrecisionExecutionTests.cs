@@ -1018,4 +1018,18 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
                 "768000", "160000", "-256000"
             ]);
     }
+
+    /// <summary>
+    /// ==, != and Equals of the Float16 vector types compare their elements
+    /// with Half.Equals, so NaN equals NaN and +0 equals -0 as on the host.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfVectorEquality_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfVectorEquality.cs",
+            ["Kernels.HalfVectorEqualityKernel"],
+            ["29", "29", "2", "2", "29", "29", "29", "29", "2", "2", "2", "2"]);
+    }
 }

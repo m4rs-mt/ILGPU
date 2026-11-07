@@ -154,4 +154,21 @@ public abstract class VectorStructuresExecutionTests : ExecutionTestBase
                 "100000000", "125000000", "100000000", "200000000",
             ]);
     }
+
+    /// <summary>
+    /// ==, != and Equals of the vector types compare their elements with the
+    /// Equals of the element type, so NaN equals NaN and +0 equals -0 as on the
+    /// host.
+    /// </summary>
+    [SkippableFact]
+    public async Task VectorEquality_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/VectorStructures/VectorEquality.cs",
+            ["Kernels.VectorEqualityKernel"],
+            [
+                "29", "29", "29", "2", "2", "29", "29", "29", "2", "29", "2", "2", "2",
+                "2", "2", "2", "2", "29"
+            ]);
+    }
 }
