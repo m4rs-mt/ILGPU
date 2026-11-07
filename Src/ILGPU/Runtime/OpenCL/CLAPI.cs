@@ -761,6 +761,96 @@ unsafe partial class CLAPI
     }
 
     /// <summary>
+    /// Launches the given implicitly grouped kernel function on the 3-D NDRange of
+    /// <paramref name="gridX"/> x <paramref name="gridY"/> x <paramref name="gridZ"/>
+    /// work-groups of <paramref name="groupX"/> x <paramref name="groupY"/> x
+    /// <paramref name="groupZ"/> work-items that covers the given launch extent.
+    /// </summary>
+    /// <remarks>
+    /// Where the device and the kernel support non-uniform work-groups (see
+    /// <see cref="CLAcceleratorCapabilities.NonUniformWorkGroups"/>), the global size
+    /// is the extent itself, so the last work-group in a dimension may be smaller and
+    /// every work-item of it reaches the barriers and collectives of the kernel.
+    /// Elsewhere, such as on OpenCL 1.2 devices, the global size is rounded up to whole
+    /// work-groups, and the work-items past the extent return at the start of the
+    /// kernel, which makes group barriers and collectives in the last work-group
+    /// undefined behavior by the OpenCL specification.
+    /// </remarks>
+    /// <param name="stream">The current stream.</param>
+    /// <param name="kernel">The current kernel.</param>
+    /// <param name="gridX">The number of work-groups in X.</param>
+    /// <param name="gridY">The number of work-groups in Y.</param>
+    /// <param name="gridZ">The number of work-groups in Z.</param>
+    /// <param name="groupX">The work-group size in X.</param>
+    /// <param name="groupY">The work-group size in Y.</param>
+    /// <param name="groupZ">The work-group size in Z.</param>
+    /// <param name="extentX">The launch extent in X.</param>
+    /// <param name="extentY">The launch extent in Y.</param>
+    /// <param name="extentZ">The launch extent in Z.</param>
+    /// <returns>The error status.</returns>
+    [MethodImpl(
+        MethodImplOptions.AggressiveOptimization |
+        MethodImplOptions.AggressiveInlining)]
+    public unsafe CLError LaunchKernelWithStreamBinding3D(
+        CLStream stream,
+        CLKernel kernel,
+        int gridX, int gridY, int gridZ,
+        int groupX, int groupY, int groupZ,
+        long extentX, long extentY, long extentZ)
+    {
+        var binding = stream.BindScoped();
+
+        bool nonUniform = kernel.NonUniformWorkGroups;
+        IntPtr* globalWorkSizes = stackalloc IntPtr[3];
+        globalWorkSizes[0] = new IntPtr(
+            GetGlobalWorkSize(nonUniform, gridX, groupX, extentX));
+        globalWorkSizes[1] = new IntPtr(
+            GetGlobalWorkSize(nonUniform, gridY, groupY, extentY));
+        globalWorkSizes[2] = new IntPtr(
+            GetGlobalWorkSize(nonUniform, gridZ, groupZ, extentZ));
+
+        IntPtr* localWorkSizes = stackalloc IntPtr[3];
+        localWorkSizes[0] = new IntPtr(groupX);
+        localWorkSizes[1] = new IntPtr(groupY);
+        localWorkSizes[2] = new IntPtr(groupZ);
+
+        var result = LaunchKernelUnsafe(
+            stream.CommandQueue,
+            kernel.KernelPtr,
+            3,
+            null,
+            globalWorkSizes,
+            localWorkSizes);
+
+        binding.Recover();
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the global work size of one dimension of an implicitly grouped launch:
+    /// the extent with non-uniform work-groups, otherwise the extent rounded up to
+    /// whole work-groups. Extents the rounded size does not cover fall back to it.
+    /// </summary>
+    /// <param name="nonUniformWorkGroups">
+    /// True if the kernel can be launched with non-uniform work-groups.
+    /// </param>
+    /// <param name="grid">The number of work-groups.</param>
+    /// <param name="group">The work-group size.</param>
+    /// <param name="extent">The launch extent.</param>
+    /// <returns>The global work size.</returns>
+    internal static long GetGlobalWorkSize(
+        bool nonUniformWorkGroups,
+        int grid,
+        int group,
+        long extent)
+    {
+        long rounded = (long)grid * group;
+        return nonUniformWorkGroups && extent > 0 && extent < rounded
+            ? extent
+            : rounded;
+    }
+
+    /// <summary>
     /// Launches the given kernel function.
     /// </summary>
     /// <typeparam name="THandler">

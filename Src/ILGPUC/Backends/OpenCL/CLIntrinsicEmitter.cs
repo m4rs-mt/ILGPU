@@ -22,7 +22,11 @@ namespace ILGPUC.Backends.OpenCL;
 /// Intrinsic emitter for OpenCL C with type-specific function selection.
 /// OpenCL uses overloaded built-in functions that work for all float types.
 /// </summary>
-sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
+/// <param name="vendor">The OpenCL vendor.</param>
+/// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
+sealed class CLIntrinsicEmitter(
+    CLVendor vendor,
+    ILGPU.Runtime.OpenCL.CLCVersion cVersion) : IntrinsicEmitter
 {
     #region Mathematical Operations
 
@@ -619,8 +623,16 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         $"get_group_id({dimension})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// From OpenCL C 2.0 on, implicitly grouped launches may run non-uniform
+    /// work-groups, whose smaller last work-group reports its own size with
+    /// <c>get_local_size</c>. <c>get_enqueued_local_size</c> reports the nominal
+    /// size there and the same value in all other work-groups.
+    /// </remarks>
     public override string EmitBlockDim(int dimension) =>
-        $"get_local_size({dimension})";
+        cVersion >= ILGPU.Runtime.OpenCL.CLCVersion.CL20
+            ? $"get_enqueued_local_size({dimension})"
+            : $"get_local_size({dimension})";
 
     /// <inheritdoc/>
     public override string EmitGridDim(int dimension) =>

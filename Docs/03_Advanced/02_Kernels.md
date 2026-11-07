@@ -465,6 +465,14 @@ The details of the kernel invocation are hidden from the programmer and managed 
 There is no way to access or manipulate the low-level peculiarities from the user's point of view.
 Use explicitly grouped kernels for full control over GPU-kernel dispatching.
 
+On OpenCL, an implicitly grouped launch whose extent is no multiple of the group size launches exactly the extent, with
+a smaller last work-group, on devices with non-uniform work-groups (all OpenCL 2.x devices and OpenCL 3.0 devices that
+report `CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT`) for kernels compiled for OpenCL C 2.0 or newer (`--opencl-version`,
+2.0 by default). `Group.Dimension` is the nominal group size in that last work-group as well.
+Other OpenCL devices, such as the OpenCL 1.2 implementation of macOS, launch whole work-groups whose work-items past
+the extent return right away, so group barriers and group functions in the last work-group are undefined behavior by
+the OpenCL specification on them.
+
 ```c#
 class ...
 {

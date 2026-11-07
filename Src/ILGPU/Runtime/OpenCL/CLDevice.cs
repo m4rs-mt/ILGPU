@@ -432,9 +432,36 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         Extensions = _extensionSet.ToImmutableArray();
     }
 
+    /// <summary>
+    /// Returns true if a device of the given version runs non-uniform work-groups:
+    /// every OpenCL 2.x device does, OpenCL 3.0 devices may (and report it), earlier
+    /// devices do not.
+    /// </summary>
+    /// <param name="deviceVersion">The device version.</param>
+    /// <param name="querySupport">
+    /// Queries <c>CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT</c> of an OpenCL 3.0 device.
+    /// </param>
+    internal static bool HasNonUniformWorkGroups(
+        CLDeviceVersion deviceVersion,
+        Func<bool> querySupport) =>
+        deviceVersion >= CLDeviceVersion.CL20 &&
+        (deviceVersion < CLDeviceVersion.CL30 || querySupport());
+
+    /// <summary>
+    /// Queries <c>CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT</c>.
+    /// </summary>
+    private bool QueryNonUniformWorkGroupSupport() =>
+        CurrentAPI.GetDeviceInfo(
+            DeviceId,
+            CLDeviceInfoType.CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT,
+            out int support) == CLError.CL_SUCCESS && support != 0;
+
     private CLAcceleratorCapabilities BuildCapabilities() =>
         new()
         {
+            NonUniformWorkGroups = HasNonUniformWorkGroups(
+                DeviceVersion,
+                QueryNonUniformWorkGroupSupport),
             Float16 = HasAllExtensions(CLAcceleratorCapabilities.Float16Extensions),
             Float64 = HasAllExtensions(CLAcceleratorCapabilities.Float64Extensions),
             Int64Atomics = HasAllExtensions(
@@ -744,6 +771,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
 
         writer.Write("  Has Int64 atomics support:               ");
         writer.WriteLine(Capabilities.Int64Atomics);
+
+        writer.Write("  Has non-uniform work-group support:      ");
+        writer.WriteLine(Capabilities.NonUniformWorkGroups);
 
         writer.Write("  Has sub group support:                   ");
         writer.WriteLine(Capabilities.SubGroups);

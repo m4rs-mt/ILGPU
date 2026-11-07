@@ -31,7 +31,11 @@ enum CLVendor
 /// <summary>
 /// OpenCL-specific language configuration.
 /// </summary>
-sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
+/// <param name="vendor">The OpenCL vendor.</param>
+/// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
+sealed class CLLanguageConfiguration(
+    CLVendor vendor,
+    ILGPU.Runtime.OpenCL.CLCVersion cVersion)
     : LanguageConfiguration
 {
     /// <inheritdoc/>
@@ -362,7 +366,7 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
 
     /// <inheritdoc/>
     public override IntrinsicEmitter CreateIntrinsicEmitter() =>
-        new CLIntrinsicEmitter(vendor);
+        new CLIntrinsicEmitter(vendor, cVersion);
 
     // Default EmitFlattenedKernelField works for OpenCL: just "type name" (e.g.,
     // "__global float* param_Field0", "long param_Field1") — no attributes needed.

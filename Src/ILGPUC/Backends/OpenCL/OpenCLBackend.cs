@@ -34,7 +34,7 @@ class OpenCLBackend(
     /// Returns the underlying language configuration.
     /// </summary>
     public override LanguageConfiguration LanguageConfiguration { get; } =
-        new CLLanguageConfiguration(vendor);
+        new CLLanguageConfiguration(vendor, new CLCVersion(clcMajor, clcMinor));
 
     /// <inheritdoc/>
     public override LauncherEmitter CreateLauncherEmitter() =>
