@@ -25,7 +25,9 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// <summary>
 /// Tests the extents that rewritten launch sites pass to the generated launchers:
 /// the per-dimension extents of 2D and 3D launches over long indices go through a
-/// range check, and grouped launches pass no user extent.
+/// range check, grouped launches pass no user extent, implicitly grouped launches
+/// evaluate their stream and extent once into locals of the launch parameter
+/// types, and the number of threads of 2D and 3D launches is computed in 64 bits.
 /// </summary>
 public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDisposable
 {
@@ -48,7 +50,8 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
     /// <summary>
     /// Rewrites the given program to disk, compiles the rewritten source together
     /// with the generated sources, and returns the rewritten launch of each
-    /// method of the program by method name.
+    /// method of the program by method name: the launch statement, or the block
+    /// of its locals and the launch statement.
     /// </summary>
     private ILookup<string, string> RewriteAndCompile(string program)
     {
@@ -83,8 +86,8 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
             .OfType<MethodDeclarationSyntax>()
             .Where(m => m.Body is not null)
             .SelectMany(m => m.Body!.Statements
-                .OfType<ExpressionStatementSyntax>()
-                .Select(s => (m.Identifier.ValueText, s.Expression.ToString())))
+                .Where(s => s is ExpressionStatementSyntax or BlockSyntax)
+                .Select(s => (m.Identifier.ValueText, s.ToString())))
             .Where(l => l.Item2.Contains("_CompiledKernel", StringComparison.Ordinal))
             .ToLookup(l => l.ValueText, l => l.Item2);
         foreach (var launch in launches.SelectMany(l => l.Select(s => (l.Key, s))))
@@ -147,15 +150,16 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
         var launch2D = Assert.Single(launches["Launch2D"]);
         Assert.Equal(2, Count(launch2D, LaunchDimension));
         Assert.Contains(
-            LaunchDimension + "new LongIndex2D(5, 3).X), " +
-                LaunchDimension + "new LongIndex2D(5, 3).Y)",
+            LaunchDimension + "_ilgpuc_extent.X), " +
+                LaunchDimension + "_ilgpuc_extent.Y)",
             launch2D,
             StringComparison.Ordinal);
 
         var launch3D = Assert.Single(launches["Launch3D"]);
         Assert.Contains(
-            LaunchDimension + "extent.X), " + LaunchDimension + "extent.Y), " +
-                LaunchDimension + "extent.Z)",
+            LaunchDimension + "_ilgpuc_extent.X), " +
+                LaunchDimension + "_ilgpuc_extent.Y), " +
+                LaunchDimension + "_ilgpuc_extent.Z)",
             launch3D,
             StringComparison.Ordinal);
 
@@ -165,7 +169,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
         var launchInt2D = Assert.Single(launches["LaunchInt2D"]);
         Assert.DoesNotContain(LaunchDimension, launchInt2D, StringComparison.Ordinal);
         Assert.Contains(
-            "(int)(new Index2D(5, 3).X), (int)(new Index2D(5, 3).Y)",
+            "(int)(_ilgpuc_extent.X), (int)(_ilgpuc_extent.Y)",
             launchInt2D,
             StringComparison.Ordinal);
     }
@@ -200,5 +204,198 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
         var grouped = Assert.Single(launches["LaunchGrouped"]);
         Assert.Contains("(stream, NextConfig(), 0L, ", grouped, StringComparison.Ordinal);
         Assert.Equal(1, Count(grouped, "NextConfig()"));
+    }
+
+    /// <summary>
+    /// Implicitly grouped launches bind their stream and extent to locals, the
+    /// extent with the type of the launch parameter, so that the launch site
+    /// evaluates both once and in their original order.
+    /// </summary>
+    [Fact]
+    public void ImplicitLaunches_EvaluateStreamAndExtentOnce()
+    {
+        var launches = RewriteAndCompile("""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static AcceleratorStream NextStream() => null!;
+                static int NextSize() => 5;
+                static Index2D NextExtent2D() => new Index2D(5, 3);
+                static Index3D NextExtent3D() => new Index3D(5, 3, 2);
+                static LongIndex2D NextLongExtent2D() => new LongIndex2D(5, 3);
+                static LongIndex3D NextLongExtent3D() => new LongIndex3D(5, 3, 2);
+
+                static void Launch1D(ArrayView<int> view)
+                {
+                    NextStream().Launch(NextSize(), i => view[i] = 1);
+                }
+
+                static void Launch2D(ArrayView<int> view)
+                {
+                    NextStream().Launch(
+                        NextExtent2D(),
+                        (Index2D i) => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void Launch3D(ArrayView<int> view)
+                {
+                    NextStream().Launch(
+                        NextExtent3D(),
+                        (Index3D i) => view[i.Z * 15 + i.Y * 5 + i.X] = 1);
+                }
+
+                static void LaunchLong2D(ArrayView<long> view)
+                {
+                    NextStream().Launch(
+                        NextLongExtent2D(),
+                        (LongIndex2D i) => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void LaunchLong3D(ArrayView<long> view)
+                {
+                    NextStream().Launch3D<Stride3D.DenseXY>(
+                        NextLongExtent3D(),
+                        i => view[i.Z * 15 + i.Y * 5 + i.X] = 1);
+                }
+
+                static void Main() { }
+            }
+            """);
+
+        foreach (var (name, extent, type) in new[]
+        {
+            ("Launch1D", "NextSize()", "global::ILGPU.Index1D"),
+            ("Launch2D", "NextExtent2D()", "global::ILGPU.Index2D"),
+            ("Launch3D", "NextExtent3D()", "global::ILGPU.Index3D"),
+            ("LaunchLong2D", "NextLongExtent2D()", "global::ILGPU.LongIndex2D"),
+            ("LaunchLong3D", "NextLongExtent3D()", "global::ILGPU.LongIndex3D"),
+        })
+        {
+            var launch = Assert.Single(launches[name]);
+            Assert.Equal(1, Count(launch, "NextStream()"));
+            Assert.Equal(1, Count(launch, extent));
+            Assert.StartsWith(
+                "{ global::ILGPU.Runtime.AcceleratorStream _ilgpuc_stream = " +
+                    "NextStream(); " +
+                    type + " _ilgpuc_extent = " + extent + "; ",
+                launch,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "_CompiledKernel.Launch(_ilgpuc_stream, " +
+                    "_ilgpuc_stream.ComputeKernelConfig(",
+                launch,
+                StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The extents of 2D and 3D launches may be value tuples, which convert to
+    /// the index type of the launch parameter, and target-typed expressions.
+    /// </summary>
+    [Fact]
+    public void TupleExtents_ConvertToLaunchIndex()
+    {
+        var launches = RewriteAndCompile("""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static void Launch2D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch((5, 3), (Index2D i) => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void Launch3D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch3D(
+                        (5, 3, 2),
+                        (Index3D i) => view[i.Z * 15 + i.Y * 5 + i.X] = 1);
+                }
+
+                static void LaunchLong2D(
+                    AcceleratorStream stream, ArrayView<long> view, long width)
+                {
+                    var extent = (Width: width, Height: 3L);
+                    stream.Launch(extent, (LongIndex2D i) => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void LaunchStride2D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch2D<Stride2D.DenseY>(
+                        (5, 3),
+                        i => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void LaunchNew2D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch(new(5, 3), (Index2D i) => view[i.Y * 5 + i.X] = 1);
+                }
+
+                static void Main() { }
+            }
+            """);
+
+        foreach (var (name, declaration) in new[]
+        {
+            ("Launch2D", "global::ILGPU.Index2D _ilgpuc_extent = (5, 3);"),
+            ("Launch3D", "global::ILGPU.Index3D _ilgpuc_extent = (5, 3, 2);"),
+            ("LaunchLong2D", "global::ILGPU.LongIndex2D _ilgpuc_extent = extent;"),
+            ("LaunchStride2D", "global::ILGPU.Index2D _ilgpuc_extent = (5, 3);"),
+            ("LaunchNew2D", "global::ILGPU.Index2D _ilgpuc_extent = new(5, 3);"),
+        })
+        {
+            var launch = Assert.Single(launches[name]);
+            Assert.Contains(declaration, launch, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The number of threads of 2D and 3D launches is widened to <c>long</c>
+    /// before multiplying the dimensions: 65537 x 65537 threads of an Index2D
+    /// launch are 2^32 + 131073 threads, not 131073.
+    /// </summary>
+    [Fact]
+    public void IntLaunches_ComputeThreadCountInLong()
+    {
+        var launches = RewriteAndCompile("""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static void Launch2D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch(
+                        new Index2D(65537, 65537),
+                        (Index2D i) => view[i.X] = 1);
+                }
+
+                static void Launch3D(AcceleratorStream stream, ArrayView<int> view)
+                {
+                    stream.Launch3D(
+                        new Index3D(65537, 1, 65537),
+                        (Index3D i) => view[i.X] = 1);
+                }
+
+                static void Main() { }
+            }
+            """);
+
+        const string Count2D = "(long)(_ilgpuc_extent.X) * _ilgpuc_extent.Y";
+        var launch2D = Assert.Single(launches["Launch2D"]);
+        Assert.Contains(
+            "ComputeKernelConfig(" + Count2D + "), " + Count2D + ", ",
+            launch2D,
+            StringComparison.Ordinal);
+
+        const string Count3D = Count2D + " * _ilgpuc_extent.Z";
+        var launch3D = Assert.Single(launches["Launch3D"]);
+        Assert.Contains(
+            "ComputeKernelConfig(" + Count3D + "), " + Count3D + ", ",
+            launch3D,
+            StringComparison.Ordinal);
     }
 }
