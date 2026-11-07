@@ -124,4 +124,34 @@ public abstract class VectorStructuresExecutionTests : ExecutionTestBase
                 "510"
             ]);
     }
+
+    /// <summary>
+    /// One and MultiplicativeIdentity of the fixed-point vector types hold 1 in every
+    /// element: they are the identity of * and /, and ++ adds 1.
+    /// </summary>
+    [SkippableFact]
+    public async Task FixedVectorOne_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/VectorStructures/FixedVectorOne.cs",
+            ["Kernels.FixedVectorOneKernel"],
+            [
+                // Lane 0: R, -R/2, -3R/4 and R/4 per element type
+                "100", "-50", "-75", "25",
+                "10000", "-5000", "-7500", "2500",
+                "1000000", "-500000", "-750000", "250000",
+                "100", "-50", "-75", "25",
+                "10000", "-5000", "-7500", "2500",
+                "1000000", "-500000", "-750000", "250000",
+                "100000000", "-50000000", "-75000000", "25000000",
+                // Lane 1: R, 5R/4, R and 2R per element type
+                "100", "125", "100", "200",
+                "10000", "12500", "10000", "20000",
+                "1000000", "1250000", "1000000", "2000000",
+                "100", "125", "100", "200",
+                "10000", "12500", "10000", "20000",
+                "1000000", "1250000", "1000000", "2000000",
+                "100000000", "125000000", "100000000", "200000000",
+            ]);
+    }
 }

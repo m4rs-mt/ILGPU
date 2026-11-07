@@ -171,7 +171,11 @@ public readonly record struct <#= typeName #>(
     /// Returns the value one.
     /// </summary>
     public static <#= typeName #> One =>
+<#          if (fixedPrecisionTypes.Contains(type)) { #>
+        FromScalar(<#= type.Type #>.One);
+<#          } else { #>
         FromScalar((<#= type.Type #>)<#= type.FormatNumber("1") #>);
+<#          } #>
 
     /// <summary>
     /// Returns the value zero.
