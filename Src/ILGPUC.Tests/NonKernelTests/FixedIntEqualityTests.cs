@@ -148,7 +148,8 @@ public sealed class FixedIntEqualityTests
     /// <summary>
     /// Every fixed-point type declares Equals(T) and GetHashCode itself, so that no
     /// fixed-point type falls back to the generated equality, which uses
-    /// EqualityComparer{T}.Default and does not compile in kernels.
+    /// EqualityComparer{T}.Default and does not compile in kernels. Both members
+    /// are marked for aggressive inlining.
     /// </summary>
     [Fact]
     public void EveryFixedIntType_DeclaresEquality()
@@ -169,12 +170,16 @@ public sealed class FixedIntEqualityTests
                 [type]);
             Assert.NotNull(equals);
             Assert.Null(equals.GetCustomAttribute<CompilerGeneratedAttribute>());
+            Assert.True(equals.GetMethodImplementationFlags().HasFlag(
+                MethodImplAttributes.AggressiveInlining));
             var hashCode = type.GetMethod(
                 nameof(GetHashCode),
                 BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly,
                 Type.EmptyTypes);
             Assert.NotNull(hashCode);
             Assert.Null(hashCode.GetCustomAttribute<CompilerGeneratedAttribute>());
+            Assert.True(hashCode.GetMethodImplementationFlags().HasFlag(
+                MethodImplAttributes.AggressiveInlining));
         }
     }
 }

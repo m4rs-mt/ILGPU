@@ -623,6 +623,7 @@ namespace ILGPU.FixedPrecision
         /// generates.
         /// </summary>
         /// <returns>The hash code of this number.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override int GetHashCode() => RawValue.GetHashCode();
 
         #endregion
