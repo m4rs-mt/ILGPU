@@ -150,8 +150,11 @@ limits throws a `NotSupportedException`. The limits only count type arguments
 that reach a kernel launch. The build passes the project's `DefineConstants` and
 `LangVersion` on, so `#if` blocks select the same launch sites as the C# build, and
 its `Optimize` setting, so kernels are compiled at the optimization level of the
-project's build. Other `csc` options, such as `CheckForOverflowUnderflow`, are not
-passed on.
+project's build. It also passes `NoWarn`, `WarningsAsErrors` and
+`WarningsNotAsErrors` on, so code that uses an `[Experimental]` API builds when the
+project suppresses its diagnostic. ILGPU's own warnings are build warnings that
+these settings suppress or turn into errors like any other. Other `csc` options, such as
+`CheckForOverflowUnderflow`, are not passed on.
 
 Inline lambda kernels and local functions used as kernels in generic methods and
 classes are compiled the same way, once for each instantiation of the code that

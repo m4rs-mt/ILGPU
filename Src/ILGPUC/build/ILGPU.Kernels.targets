@@ -122,6 +122,14 @@
       <_ILGPUCompilerServiceItem Include="$(ILGPUCompilerServices)" />
     </ItemGroup>
 
+    <!-- Split the warning settings into their IDs, without the whitespace of
+         properties that span several lines -->
+    <ItemGroup>
+      <_ILGPUNoWarnItem Include="$(NoWarn)" />
+      <_ILGPUWarningsAsErrorsItem Include="$(WarningsAsErrors)" />
+      <_ILGPUWarningsNotAsErrorsItem Include="$(WarningsNotAsErrors)" />
+    </ItemGroup>
+
     <!-- Write response file -->
     <ItemGroup>
       <_ILGPURspLines Include="build" />
@@ -154,6 +162,17 @@
                       Condition="'$(LangVersion)' != ''" />
       <!-- Kernels are compiled from the IL of the project's configuration -->
       <_ILGPURspLines Include="--optimize" Condition="'$(Optimize)' == 'true'" />
+      <!-- Its warning settings, so that the sources have the same errors as in
+           the C# build, such as uses of experimental APIs -->
+      <_ILGPURspLines Include="--no-warn"
+                      Condition="'@(_ILGPUNoWarnItem)' != ''" />
+      <_ILGPURspLines Include="@(_ILGPUNoWarnItem)" />
+      <_ILGPURspLines Include="--warnings-as-errors"
+                      Condition="'@(_ILGPUWarningsAsErrorsItem)' != ''" />
+      <_ILGPURspLines Include="@(_ILGPUWarningsAsErrorsItem)" />
+      <_ILGPURspLines Include="--warnings-not-as-errors"
+                      Condition="'@(_ILGPUWarningsNotAsErrorsItem)' != ''" />
+      <_ILGPURspLines Include="@(_ILGPUWarningsNotAsErrorsItem)" />
       <_ILGPURspLines Include="--max-generic-type-depth"
                       Condition="'$(ILGPUMaxGenericTypeDepth)' != ''" />
       <_ILGPURspLines Include="$(ILGPUMaxGenericTypeDepth)"

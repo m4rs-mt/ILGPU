@@ -207,6 +207,39 @@ sealed partial class Program
         };
 
         /// <summary>
+        /// Diagnostics the project suppresses, as in its <c>NoWarn</c> property.
+        /// </summary>
+        readonly Option<string[]> _noWarnOption = new("--no-warn")
+        {
+            Description = "Diagnostic IDs the project suppresses (its NoWarn)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+
+        /// <summary>
+        /// Warnings the project reports as errors, as in its <c>WarningsAsErrors</c>
+        /// property.
+        /// </summary>
+        readonly Option<string[]> _warningsAsErrorsOption = new("--warnings-as-errors")
+        {
+            Description =
+                "Warning IDs the project reports as errors (its WarningsAsErrors)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+
+        /// <summary>
+        /// Warnings the project reports as warnings, as in its
+        /// <c>WarningsNotAsErrors</c> property.
+        /// </summary>
+        readonly Option<string[]> _warningsNotAsErrorsOption =
+            new("--warnings-not-as-errors")
+        {
+            Description =
+                "Warning IDs the project reports as warnings, including errors by " +
+                "default such as experimental APIs (its WarningsNotAsErrors)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+
+        /// <summary>
         /// The name of the assembly being built, which identifies its dispatch code
         /// for the builds of other assemblies.
         /// </summary>
@@ -342,6 +375,9 @@ sealed partial class Program
                 _defineConstantsOption,
                 _langVersionOption,
                 _optimizeOption,
+                _noWarnOption,
+                _warningsAsErrorsOption,
+                _warningsNotAsErrorsOption,
                 _maxGenericTypeDepthOption,
                 _maxGenericInstantiationsPerDefinitionOption,
                 _maxGenericInstantiationsOption,
@@ -368,18 +404,24 @@ sealed partial class Program
         /// Creates the Roslyn compilation options of the project's sources. With
         /// <c>--optimize</c>, the sources are compiled at the Release optimization
         /// level, like the project's optimized builds, and at the Debug level
-        /// otherwise. Other options of the project's compiler are not passed on.
+        /// otherwise. The warning settings of the project are applied, so that the
+        /// compilation has the same errors as the C# build. Other options of the
+        /// project's compiler are not passed on.
         /// </summary>
         /// <param name="parseResult">The command-line parse result.</param>
         /// <returns>The compilation options to use.</returns>
         internal CSharpCompilationOptions CreateCompilationOptions(
             ParseResult parseResult) =>
-            new(
+            new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: parseResult.GetValue(_optimizeOption)
                     ? RoslynOptimizationLevel.Release
                     : RoslynOptimizationLevel.Debug,
-                allowUnsafe: true);
+                allowUnsafe: true,
+                specificDiagnosticOptions: GetSpecificDiagnosticOptions(
+                    parseResult.GetValue(_noWarnOption) ?? [],
+                    parseResult.GetValue(_warningsAsErrorsOption) ?? [],
+                    parseResult.GetValue(_warningsNotAsErrorsOption) ?? []));
 
         /// <summary>
         /// Parses source files, analyzes kernel launch sites, compiles kernels via
@@ -677,6 +719,44 @@ sealed partial class Program
                 $"output -> {outputDir}");
 
             return 0;
+        }
+
+        /// <summary>
+        /// Returns the diagnostic options of the given warning settings. They are
+        /// passed to the C# command-line parser as the switches the C# build passes
+        /// to csc, so that numeric IDs, the <c>nullable</c> group and the precedence
+        /// of the settings are the same.
+        /// </summary>
+        /// <param name="noWarn">The suppressed diagnostic IDs.</param>
+        /// <param name="warningsAsErrors">The warning IDs reported as errors.</param>
+        /// <param name="warningsNotAsErrors">
+        /// The warning IDs reported as warnings.
+        /// </param>
+        /// <returns>The severity of each diagnostic ID.</returns>
+        internal static IEnumerable<KeyValuePair<string, ReportDiagnostic>>
+            GetSpecificDiagnosticOptions(
+                IEnumerable<string> noWarn,
+                IEnumerable<string> warningsAsErrors,
+                IEnumerable<string> warningsNotAsErrors)
+        {
+            var arguments = new List<string>();
+            void AddSwitch(string name, IEnumerable<string> ids)
+            {
+                var value = string.Join(",", ids);
+                if (!string.IsNullOrWhiteSpace(value))
+                    arguments.Add(name + value);
+            }
+            AddSwitch("/warnaserror+:", warningsAsErrors);
+            AddSwitch("/warnaserror-:", warningsNotAsErrors);
+            AddSwitch("/nowarn:", noWarn);
+            if (arguments.Count == 0)
+                return [];
+
+            var parsed = CSharpCommandLineParser.Default.Parse(
+                arguments,
+                Environment.CurrentDirectory,
+                sdkDirectory: null);
+            return parsed.CompilationOptions.SpecificDiagnosticOptions;
         }
 
         /// <summary>
