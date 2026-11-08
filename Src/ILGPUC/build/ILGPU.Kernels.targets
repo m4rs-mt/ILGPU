@@ -106,6 +106,8 @@
       Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1015;'))">$(_ILGPUWarningsAsErrors);ILGPU1015</_ILGPUWarningsAsErrors>
     <_ILGPUWarningsAsErrors
       Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1210;'))">$(_ILGPUWarningsAsErrors);ILGPU1210</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1221;'))">$(_ILGPUWarningsAsErrors);ILGPU1221</_ILGPUWarningsAsErrors>
     <!-- The SDK copies WarningsAsErrors into an empty MSBuildWarningsAsErrors -->
     <MSBuildWarningsAsErrors
       Condition="'$(MSBuildWarningsAsErrors)' == ''">$(WarningsAsErrors)</MSBuildWarningsAsErrors>

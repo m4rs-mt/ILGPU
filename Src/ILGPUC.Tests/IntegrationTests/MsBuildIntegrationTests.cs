@@ -1223,7 +1223,7 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
-    // Test 22: TreatWarningsAsErrors — the project's TreatWarningsAsErrors turns
+    // Test 23: TreatWarningsAsErrors — the project's TreatWarningsAsErrors turns
     // ILGPU's warnings into errors, on every build until the cause is fixed.
     // NoWarn and WarningsNotAsErrors still apply to them, and an explicit
     // MSBuildTreatWarningsAsErrors=false keeps them as warnings. The C# compiler's
