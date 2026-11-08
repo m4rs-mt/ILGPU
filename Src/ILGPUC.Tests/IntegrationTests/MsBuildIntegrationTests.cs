@@ -1183,7 +1183,9 @@ public static class MsBuildIntegrationTests
         /// WarningsAsErrors=nullable fails the build only on warnings that csc
         /// reports. ILGPUC's compilation has no nullable context, so it reports the
         /// nullable annotations in the sources (CS8632, of the nullable group) and
-        /// must not make them errors.
+        /// must not make them errors. NoWarn is set as well, so that the build
+        /// also fails when ILGPUC ignores the warning settings of the project,
+        /// as it did before they were passed to it.
         /// </summary>
         [SkippableFact]
         public async Task Build_WarningsAsErrorsNullable_CompilesNullableAnnotations()
@@ -1197,6 +1199,7 @@ public static class MsBuildIntegrationTests
                 var build = await project.BuildAsync(
                     new Dictionary<string, string>
                     {
+                        ["NoWarn"] = "EXP0001",
                         ["WarningsAsErrors"] = "nullable",
                     });
                 var combined = build.FullStdOut + "\n" + build.StdErr;

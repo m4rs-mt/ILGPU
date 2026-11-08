@@ -722,11 +722,17 @@ sealed partial class Program
         /// <param name="warningsNotAsErrors">
         /// The warning IDs reported as warnings.
         /// </param>
+        /// <param name="reportParseDiagnostic">
+        /// Receives the errors and warnings that the parser reports for the
+        /// settings, such as an invalid warning number. They are written to the
+        /// standard error output if not specified.
+        /// </param>
         /// <returns>The severity of each diagnostic ID.</returns>
         internal static IEnumerable<KeyValuePair<string, ReportDiagnostic>>
             GetSpecificDiagnosticOptions(
                 IEnumerable<string> noWarn,
-                IEnumerable<string> warningsNotAsErrors)
+                IEnumerable<string> warningsNotAsErrors,
+                Action<string>? reportParseDiagnostic = null)
         {
             var arguments = new List<string>();
             void AddSwitch(string name, IEnumerable<string> ids)
@@ -744,6 +750,16 @@ sealed partial class Program
                 arguments,
                 Environment.CurrentDirectory,
                 sdkDirectory: null);
+            reportParseDiagnostic ??= message => Console.Error.WriteLine(message);
+            foreach (var diagnostic in parsed.Errors)
+            {
+                // The parse has no source files and output name on purpose
+                if (diagnostic.Id is "CS2008" or "CS1562")
+                    continue;
+                reportParseDiagnostic(
+                    "ILGPU build: warning: Invalid diagnostic setting " +
+                    $"{diagnostic.Id}: {diagnostic.GetMessage()}");
+            }
             return parsed.CompilationOptions.SpecificDiagnosticOptions;
         }
 

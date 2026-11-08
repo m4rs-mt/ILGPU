@@ -14,6 +14,7 @@ using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.IO;
 using System.Linq;
@@ -143,6 +144,40 @@ public sealed class BuildWarningSettingsTests
                     "--warnings-not-as-errors", "EXP0001",
                     "--no-warn", "EXP0001"),
                 "EXP0001"));
+
+    /// <summary>
+    /// The parser of the C# command line accepts every identifier as a diagnostic
+    /// ID and reports nothing for them, and the missing source files and output
+    /// name of the parse are not reported either, so that only a diagnostic that
+    /// the parser reports for the settings is written.
+    /// </summary>
+    [Theory]
+    [InlineData("1.5")]
+    [InlineData("a-b")]
+    [InlineData("$")]
+    public void UnusualIds_AreAppliedWithoutReports(string id)
+    {
+        var messages = new List<string>();
+        var options = Program.BuildCommand.GetSpecificDiagnosticOptions(
+            [id, "EXP0001"],
+            [],
+            messages.Add);
+
+        Assert.Contains(options, option => option.Key == id);
+        Assert.Contains(options, option => option.Key == "EXP0001");
+        Assert.True(messages.Count == 0, string.Join("|", messages));
+    }
+
+    [Fact]
+    public void ValidWarningNumbers_ReportNothing()
+    {
+        var messages = new List<string>();
+        _ = Program.BuildCommand.GetSpecificDiagnosticOptions(
+            ["1701", "CS1702", "EXP0001"],
+            ["CS8600"],
+            messages.Add);
+        Assert.Empty(messages);
+    }
 
     [Fact]
     public void WarningsAsErrors_IsNotAnOption()
