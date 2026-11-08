@@ -56,21 +56,60 @@
          kernel. Meant for libraries; off by default. -->
     <ILGPUWarnOnOpenPublicEntryPoints Condition="'$(ILGPUWarnOnOpenPublicEntryPoints)' == ''">false</ILGPUWarnOnOpenPublicEntryPoints>
 
-    <!-- ILGPU's warnings are build warnings that ILGPUC prints. TreatWarningsAsErrors
-         only applies to the C# compiler, and MSBuild turns the warnings of other
-         tasks into errors only with MSBuildTreatWarningsAsErrors, which the SDK does
-         not derive from it. Default it to TreatWarningsAsErrors, so that ILGPU's
-         warnings fail such builds too; NoWarn and WarningsNotAsErrors still apply.
-         MSBuild reads this property once per project, so it also applies to the
-         warnings of the project's other tasks. Set it to false to keep them as
-         warnings. -->
-    <MSBuildTreatWarningsAsErrors
-      Condition="'$(MSBuildTreatWarningsAsErrors)' == ''">$(TreatWarningsAsErrors)</MSBuildTreatWarningsAsErrors>
-
     <!-- Tool path. When unset (default), auto-resolve against the package's
          tools/ layout below. Override for local dev builds, e.g.:
            <ILGPUCompilerTool>dotnet "$(ILGPU_REPO)/Bin/Debug/net10.0/ILGPUC.dll" </ILGPUCompilerTool>
     -->
+  </PropertyGroup>
+
+  <!-- ILGPU's warnings are build warnings that ILGPUC prints. TreatWarningsAsErrors
+       only applies to the C# compiler, and MSBuild turns the warnings of other
+       tasks into errors only if MSBuildWarningsAsErrors lists them. With
+       TreatWarningsAsErrors, list ILGPU's warnings there, except the ones in
+       WarningsNotAsErrors, so that they fail such builds too. NoWarn still
+       suppresses them, and MSBuildTreatWarningsAsErrors=false keeps them as
+       warnings. MSBuildTreatWarningsAsErrors=true is not used: it would also turn
+       the C# compiler's warnings that WarningsNotAsErrors keeps as warnings into
+       errors, since MSBuild cannot match the nullable group or a numeric ID
+       against them, and the warnings of all other tasks.
+       MSBuild reads the property when it has evaluated the project, so
+       TreatWarningsAsErrors must be set before these targets are imported: in the
+       project file, a Directory.Build.props or on the command line, not in a
+       Directory.Build.targets. The list holds every warning that ILGPUC reports
+       (WarningsAsErrorsTargetsTests checks it). -->
+  <PropertyGroup
+    Condition="'$(TreatWarningsAsErrors)' == 'true' and '$(MSBuildTreatWarningsAsErrors)' != 'false'">
+    <_ILGPUWarningsNotAsErrors>$([System.Text.RegularExpressions.Regex]::Replace('$(WarningsNotAsErrors)', '[\s,;]+', ';'))</_ILGPUWarningsNotAsErrors>
+    <_ILGPUWarningsNotAsErrors>;$(_ILGPUWarningsNotAsErrors.ToUpperInvariant());</_ILGPUWarningsNotAsErrors>
+    <_ILGPUWarningsAsErrors />
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1001;'))">$(_ILGPUWarningsAsErrors);ILGPU1001</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1002;'))">$(_ILGPUWarningsAsErrors);ILGPU1002</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1003;'))">$(_ILGPUWarningsAsErrors);ILGPU1003</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1004;'))">$(_ILGPUWarningsAsErrors);ILGPU1004</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1005;'))">$(_ILGPUWarningsAsErrors);ILGPU1005</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1006;'))">$(_ILGPUWarningsAsErrors);ILGPU1006</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1008;'))">$(_ILGPUWarningsAsErrors);ILGPU1008</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1009;'))">$(_ILGPUWarningsAsErrors);ILGPU1009</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1010;'))">$(_ILGPUWarningsAsErrors);ILGPU1010</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1014;'))">$(_ILGPUWarningsAsErrors);ILGPU1014</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1015;'))">$(_ILGPUWarningsAsErrors);ILGPU1015</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1210;'))">$(_ILGPUWarningsAsErrors);ILGPU1210</_ILGPUWarningsAsErrors>
+    <!-- The SDK copies WarningsAsErrors into an empty MSBuildWarningsAsErrors -->
+    <MSBuildWarningsAsErrors
+      Condition="'$(MSBuildWarningsAsErrors)' == ''">$(WarningsAsErrors)</MSBuildWarningsAsErrors>
+    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors)$(_ILGPUWarningsAsErrors)</MSBuildWarningsAsErrors>
   </PropertyGroup>
 
   <!-- =================================================================

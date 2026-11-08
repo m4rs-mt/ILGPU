@@ -1226,7 +1226,8 @@ public static class MsBuildIntegrationTests
     // Test 22: TreatWarningsAsErrors — the project's TreatWarningsAsErrors turns
     // ILGPU's warnings into errors, on every build until the cause is fixed.
     // NoWarn and WarningsNotAsErrors still apply to them, and an explicit
-    // MSBuildTreatWarningsAsErrors=false keeps them as warnings.
+    // MSBuildTreatWarningsAsErrors=false keeps them as warnings. The C# compiler's
+    // warnings in WarningsNotAsErrors stay warnings.
     // -----------------------------------------------------------------------
 
     public sealed class TreatWarningsAsErrors(ITestOutputHelper output)
@@ -1294,6 +1295,103 @@ public static class MsBuildIntegrationTests
                 Assert.Equal(
                     warns,
                     combined.Contains(OpenSiteWarning, StringComparison.Ordinal));
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// MSBuild reads TreatWarningsAsErrors when it evaluates the project, so
+        /// it applies to ILGPU's warnings when it is set in a Directory.Build.props.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrorsInDirectoryBuildProps_Fails()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "Directory.Build.props"),
+                    """
+                    <Project>
+                      <PropertyGroup>
+                        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Build with TreatWarningsAsErrors in Directory.Build.props " +
+                    "succeeded.");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.Contains(OpenSiteError, combined, StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// The C# compiler keeps the warnings in WarningsNotAsErrors as warnings,
+        /// also when they are named by the nullable group or by a number, which
+        /// MSBuild cannot match against the compiler's IDs. A project without
+        /// ILGPU warnings must therefore build as it does without ILGPU.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrors_KeepsCompilerWarningsNotAsErrors()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "Directory.Build.props"),
+                    """
+                    <Project>
+                      <PropertyGroup>
+                        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                        <WarningsNotAsErrors>nullable;618</WarningsNotAsErrors>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                // Warnings CS8600, CS8602 and CS0618
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "CompilerWarnings.cs"),
+                    """
+                    namespace HelloKernel;
+
+                    static class CompilerWarnings
+                    {
+                        [System.Obsolete("Old")]
+                        static void Old() { }
+
+                        public static int Length()
+                        {
+                            string s = null;
+                            Old();
+                            return s.Length;
+                        }
+                    }
+                    """);
+                var build = await project.BuildAsync();
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("error CS", combined, StringComparison.Ordinal);
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+                Assert.Contains("warning CS8600", combined, StringComparison.Ordinal);
+                Assert.Contains("warning CS8602", combined, StringComparison.Ordinal);
+                Assert.Contains("warning CS0618", combined, StringComparison.Ordinal);
             }
             catch
             {
