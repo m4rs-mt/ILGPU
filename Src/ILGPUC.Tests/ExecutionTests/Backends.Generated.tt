@@ -82,6 +82,7 @@ var testClasses = new[]
     "PointerLoopExecutionTests",
     "PointerFieldExecutionTests",
     "FixedPrecisionExecutionTests",
+    "CudaLibDeviceExecutionTests",
 };
 
 var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };

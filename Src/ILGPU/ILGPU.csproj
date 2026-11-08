@@ -63,8 +63,6 @@
                        Template="Runtime\Cuda\CudaInstructionSet.Generated.tt" />
     <TextTemplateInput Include="Static\CudaLibDevice.xml"
                        Template="Runtime\Cuda\CudaLibDevice.tt" />
-    <TextTemplateInput Include="Static\CudaLibDevice.xml"
-                       Template="Runtime\Cuda\Libraries\NvvmLibDeviceMethods.tt" />
     <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTAPI.xml"
                        Template="Runtime\Cuda\Libraries\API\CuFFTNativeMethods.tt" />
     <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTWAPI.xml"
