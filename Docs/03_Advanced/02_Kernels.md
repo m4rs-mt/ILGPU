@@ -35,6 +35,12 @@ Kernels and the functions they call must also be able to return: a function in w
 a `while (true)` loop without a `return` or `break`, is rejected with the error "'X' never returns".
 Such a kernel could only be stopped by resetting the device.
 Loops like `while (true)` that are left through a `return` or `break` are supported.
+Assertions (`Debug.Assert`, `Debug.Fail` and `Trace.Assert`) are not checked in kernels on any backend, including the
+CPU accelerator: a failing assertion neither stops the kernel nor reports an error.
+When kernels are compiled with assertions enabled (the `--debug` or `--assertions` option of `ilgpuc`), the build
+reports each kernel whose code contains assertions with warning `ILGPU1217`, once per kernel and at its first
+assertion; the index checks of ILGPU's own views are not reported.
+Check the results of a kernel on the host instead.
 
 Arrays created in kernels, such as `new int[4]`, can be `null` (e.g. `c ? new int[4] : null` or `a ?? b`) and can be
 tested for `null` like in .NET.

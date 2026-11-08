@@ -6,10 +6,9 @@ However, we are currently extending the debugging capabilities to also emulate d
 algorithms with "virtual GPU devices" without needing to have direct access to the actual GPU devices (more information
 about this feature can be found [here](https://github.com/m4rs-mt/ILGPU/pull/402).
 
-Assertions on GPU hardware devices can be enabled using the `Assertions()` method of `Context.Builder` (disabled by
-default when a `Debugger` is not attached to the application).
-Note that enabling assertions using this flag will cause them to be enabled in `Release` builds as well.
-Be sure to disable this flag if you want to get the best runtime performance.
+Assertions (`Debug.Assert`, `Debug.Fail` and `Trace.Assert`) are not checked in kernels on any backend, including the
+CPU accelerator, and kernels compiled with assertions enabled are reported with warning `ILGPU1217` (see
+[Kernels](02_Kernels.md#general-information)).
 
 Source-line based debugging information can be turned on via the `DebugSymbols()` method of `Context.Builder` (disabled
 by default).

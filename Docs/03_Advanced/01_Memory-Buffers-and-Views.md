@@ -42,9 +42,9 @@ They can be passed to kernels and simplify index computations.
 Similar to memory buffers, there are specialized views for 1D, 2D and 3D scenarios.
 However, it is also possible to use the generic structure `ArrayView<Type, IndexType>` to create views to nD-regions.
 
-Accesses on `ArrayViews` are bounds-checked via `Debug` assertions.
-Hence, these checks are not performed in `Release` mode, which benefits performance.
-You can even enable bounds checks in `Release` builds by specifying the context flag `ContextFlags.EnableAssertions`.
+Accesses on `ArrayViews` in host code are bounds-checked via `Trace` assertions.
+In kernels, these checks are not performed on any backend, so accessing an element outside of a view is undefined
+behavior (see [Kernels](02_Kernels.md#general-information)).
 
 ```c#
 class ...
