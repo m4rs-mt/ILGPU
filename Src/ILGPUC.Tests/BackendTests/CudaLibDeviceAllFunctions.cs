@@ -318,7 +318,7 @@ static class CudaLibDeviceAllFunctions
         f += CudaLibDevice.Round(x); // roundf
         d += CudaLibDevice.Rsqrt(y); // rsqrt
         f += CudaLibDevice.Rsqrt(x); // rsqrtf
-        n += CudaLibDevice.Sad(k, k, k); // __sad
+        u += CudaLibDevice.Sad(k, k, v); // __sad
         f += CudaLibDevice.Saturate(x); // __saturatef
         d += CudaLibDevice.Scalbn(y, k); // scalbn
         f += CudaLibDevice.Scalbn(x, k); // scalbnf

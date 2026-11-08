@@ -1689,10 +1689,10 @@
     <Function Name="__nv_sad"
         CudaName="__sad"
         DisplayName="Sad"
-        ReturnType="int">
+        ReturnType="uint">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
-        <Parameter Name="z" Type="int" />
+        <Parameter Name="z" Type="uint" />
     </Function>
     <Function Name="__nv_saturatef"
         CudaName="__saturatef"

@@ -105,9 +105,9 @@ static class CudaLibDeviceKernels
             CudaLibDevice.BytePerm(k, 7, 0x3210) +
             CudaLibDevice.PopCount(k) + CudaLibDevice.CountLeadingZero(k) +
             CudaLibDevice.FindFirstSet(m) + CudaLibDevice.MulHi(k, k) +
-            CudaLibDevice.Hadd(k, 1) + CudaLibDevice.Sad(k, 1, 2);
+            CudaLibDevice.Hadd(k, 1);
         uints[index] = CudaLibDevice.Max(v, 3u) + CudaLibDevice.Mul24(v, v) +
-            CudaLibDevice.Rhadd(v, 1u);
+            CudaLibDevice.Rhadd(v, 1u) + CudaLibDevice.Sad(k, 1, v);
         longs[index] = CudaLibDevice.BitReverse(m) + CudaLibDevice.Abs(m) +
             CudaLibDevice.Mul64Hi(m, m);
     }

@@ -72,6 +72,17 @@ public sealed class CudaLibDeviceSourceTests
         {
             data[index] = CudaLibDevice.Pow(data[index], index.X); // Pow
         }
+
+        public static void SadKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> ints,
+            ArrayView1D<uint, Stride1D.Dense> uints,
+            ArrayView1D<long, Stride1D.Dense> longs)
+        {
+            if (!CudaLibDevice.IsSupported)
+                return;
+            longs[index] = CudaLibDevice.Sad(ints[index], index.X, uints[index]);
+        }
     }
 
     private static MethodInfo GetKernel(string name) =>
@@ -283,6 +294,25 @@ public sealed class CudaLibDeviceSourceTests
         Assert.DoesNotContain("powi", source);
     }
 
+    /// <summary>
+    /// <c>__sad</c> returns an unsigned result, as <c>|x - y| + z</c> with an
+    /// unsigned <c>z</c> may not fit into an <c>int</c>: widening it to a
+    /// <c>long</c> zero-extends it.
+    /// </summary>
+    [Fact]
+    public void Cuda_Sad_ReturnsUnsigned()
+    {
+        var source = GenerateSource(
+            GetKernel(nameof(Kernels.SadKernel)),
+            BackendType.Cuda);
+
+        var call = Regex.Match(source, @"(\w+) = __sad\(\w+, param_0_index, \w+\);");
+        Assert.True(call.Success, "'__sad' is not called");
+        Assert.Contains(
+            $"= (unsigned long long)(unsigned int){call.Groups[1].Value};",
+            source);
+    }
+
     public static TheoryData<string, Type, Type[], string> FunctionsNamedLikeCuda =>
         new()
         {
@@ -326,6 +356,7 @@ public sealed class CudaLibDeviceSourceTests
             { "CountLeadingZero", typeof(int), [typeof(long)], "__clzll" },
             { "IsFinite", typeof(int), [typeof(float)], "__finitef" },
             { "IsFinite", typeof(int), [typeof(double)], "__finite" },
+            { "Sad", typeof(uint), [typeof(int), typeof(int), typeof(uint)], "__sad" },
         };
 
     /// <summary>
