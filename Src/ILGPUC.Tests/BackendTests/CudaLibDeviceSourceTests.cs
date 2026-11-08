@@ -108,7 +108,14 @@ public sealed class CudaLibDeviceSourceTests
     /// (such as <c>__sinf</c> for <c>sinf</c>).
     /// </summary>
     private static bool Calls(string source, string name) =>
-        Regex.IsMatch(source, $@"(?<![\w]){Regex.Escape(name)}\(");
+        CountCalls(source, name) > 0;
+
+    /// <summary>
+    /// Returns the number of calls of the function <paramref name="name"/> in
+    /// <paramref name="source"/>, like <see cref="Calls"/>.
+    /// </summary>
+    private static int CountCalls(string source, string name) =>
+        Regex.Count(source, $@"(?<![\w]){Regex.Escape(name)}\(");
 
     private static void AssertLocation(
         Location location,
@@ -230,6 +237,26 @@ public sealed class CudaLibDeviceSourceTests
     }
 
     /// <summary>
+    /// The functions that return a <c>long long</c> are named after their CUDA
+    /// functions (<c>LLRint</c> for <c>llrint</c>), not after the functions of
+    /// the same name that return a <c>long</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("llrint", "LLRint")]
+    [InlineData("llrintf", "LLRint")]
+    [InlineData("llround", "LLRound")]
+    [InlineData("llroundf", "LLRound")]
+    public void LongLongFunctions_FollowTheCudaNames(string cudaName, string name)
+    {
+        var method = Assert.Single(
+            typeof(CudaLibDevice)
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(m => m.GetCustomAttribute<ExternalAttribute>()?.Name ==
+                    cudaName));
+        Assert.Equal(name, method.Name);
+    }
+
+    /// <summary>
     /// The kernel calling every function calls the CUDA function of every
     /// <see cref="CudaLibDevice"/> function.
     /// </summary>
@@ -250,7 +277,14 @@ public sealed class CudaLibDeviceSourceTests
         // Pow(double, double) and Pow(float, float).
         Assert.Equal(317, names.Length);
         Assert.Equal(315, names.Distinct().Count());
-        Assert.All(names, name => Assert.True(Calls(source, name), name));
+        // pow and powf are called by two members each: the kernel must call such
+        // a CUDA function once for each of its members
+        Assert.All(
+            names.GroupBy(name => name),
+            group => Assert.True(
+                CountCalls(source, group.Key) >= group.Count(),
+                $"'{group.Key}' is called {CountCalls(source, group.Key)} times " +
+                $"for {group.Count()} members"));
         Assert.DoesNotContain("__nv_", source);
     }
 

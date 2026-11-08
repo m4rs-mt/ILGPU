@@ -265,10 +265,10 @@ static class CudaLibDeviceAllFunctions
         l += CudaLibDevice.Abs(m); // llabs
         l += CudaLibDevice.Max(m, m); // llmax
         l += CudaLibDevice.Min(m, m); // llmin
-        l += CudaLibDevice.LRint(y); // llrint
-        l += CudaLibDevice.LRint(x); // llrintf
-        l += CudaLibDevice.LRound(y); // llround
-        l += CudaLibDevice.LRound(x); // llroundf
+        l += CudaLibDevice.LLRint(y); // llrint
+        l += CudaLibDevice.LLRint(x); // llrintf
+        l += CudaLibDevice.LLRound(y); // llround
+        l += CudaLibDevice.LLRound(x); // llroundf
         d += CudaLibDevice.Log(y); // log
         d += CudaLibDevice.Log10(y); // log10
         f += CudaLibDevice.Log10(x); // log10f

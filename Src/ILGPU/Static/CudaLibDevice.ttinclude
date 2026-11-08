@@ -52,6 +52,13 @@ public class LibDeviceFunction
     [XmlAttribute]
     public string DisplayName { get; set; }
 
+    /// <summary>
+    /// An optional remark on the semantics of the function, emitted as the
+    /// remarks of its documentation.
+    /// </summary>
+    [XmlAttribute]
+    public string Remarks { get; set; }
+
     [XmlAttribute]
     public string ReturnType { get; set; }
 

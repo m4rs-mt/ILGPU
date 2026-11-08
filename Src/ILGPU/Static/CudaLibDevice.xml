@@ -1358,25 +1358,25 @@
     </Function>
     <Function Name="__nv_llrint"
         CudaName="llrint"
-        DisplayName="LRint"
+        DisplayName="LLRint"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_llrintf"
         CudaName="llrintf"
-        DisplayName="LRint"
+        DisplayName="LLRint"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_llround"
         CudaName="llround"
-        DisplayName="LRound"
+        DisplayName="LLRound"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_llroundf"
         CudaName="llroundf"
-        DisplayName="LRound"
+        DisplayName="LLRound"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
@@ -1583,20 +1583,18 @@
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
-    <!-- The CUDA math API has no powi function: Pow calls pow, which converts
-         the exponent to double. -->
     <Function Name="__nv_powi"
         CudaName="pow"
         DisplayName="Pow"
+        Remarks="The CUDA math API has no powi function: this function calls pow, which converts the exponent to double."
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" />
     </Function>
-    <!-- The CUDA math API has no powif function: Pow calls powf, which converts
-         the exponent to float. -->
     <Function Name="__nv_powif"
         CudaName="powf"
         DisplayName="Pow"
+        Remarks="The CUDA math API has no powif function: this function calls powf, which converts the exponent to float."
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="int" />
