@@ -84,8 +84,11 @@ partial class PureValueBuilder
                 CreatePrimitiveValue(location, (long)value),
             ArithmeticBasicValueType.UInt8 =>
                 CreatePrimitiveValue(location, (byte)value),
+            // A boxed char cannot be unboxed as ushort
             ArithmeticBasicValueType.UInt16 =>
-                CreatePrimitiveValue(location, (ushort)value),
+                CreatePrimitiveValue(
+                    location,
+                    value is char charValue ? charValue : (ushort)value),
             ArithmeticBasicValueType.UInt32 =>
                 CreatePrimitiveValue(location, (uint)value),
             ArithmeticBasicValueType.UInt64 =>
