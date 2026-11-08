@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Backends.CPU;
@@ -19,8 +20,11 @@ using ILGPUC.Frontend;
 using ILGPUC.Frontend.DebugInformation;
 using ILGPUC.Frontend.Intrinsic;
 using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues.Construction;
 using ILGPUC.IR.Transformations;
+using ILGPUC.Roslyn.Analysis;
+using ILGPUC.Util;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -331,6 +335,10 @@ sealed class KernelCompiler
         // Calls to helpers whose code generation failed must have been removed
         FailedMethodVerifier.Verify(finalModule, frontend.FailedMethods);
 
+        // No backend checks assertions, so warn about those the kernel code contains
+        if (_properties.EnableAssertions && warnings is not null)
+            AddUncheckedAssertionWarning(method, finalModule, warnings);
+
         // Dump: backend-agnostic passes complete
         if (dump.HasPoint(IRDumpPoint.AfterGlobalOpt) && dump.Directory is not null)
         {
@@ -352,6 +360,43 @@ sealed class KernelCompiler
         }
 
         return finalModule;
+    }
+
+    /// <summary>
+    /// Adds a warning if the given kernel module contains assertions of the kernel
+    /// code, which are not checked in kernels. The warning is reported once per
+    /// kernel, at the first assertion, while the checks of the ILGPU library are
+    /// not reported.
+    /// </summary>
+    /// <param name="method">The kernel entry-point method.</param>
+    /// <param name="module">The optimized module of the kernel.</param>
+    /// <param name="warnings">Receives the warning.</param>
+    private static void AddUncheckedAssertionWarning(
+        MethodInfo method,
+        IR.ModuleValues.Module module,
+        List<KernelCompilationWarning> warnings)
+    {
+        foreach (var irMethod in module.Methods)
+        {
+            foreach (var block in irMethod.Blocks)
+            {
+                foreach (var entry in block)
+                {
+                    if (entry.Value is not DebugAssertOperation assertion ||
+                        assertion.IsLibraryCheck)
+                    {
+                        continue;
+                    }
+                    warnings.Add(new KernelCompilationWarning(
+                        KernelDiagnostic.UncheckedAssertionId,
+                        string.Format(
+                            ErrorMessages.KernelDiagnosticUncheckedAssertion,
+                            method.GetDisplayName()),
+                        assertion.Location));
+                    return;
+                }
+            }
+        }
     }
 
     /// <summary>

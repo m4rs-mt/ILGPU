@@ -1609,6 +1609,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; contains assertions, which are not checked in kernels: a failing Debug.Assert, Trace.Assert or Debug.Fail neither stops the kernel nor reports an error. Check the results of the kernel on the host instead..
+        /// </summary>
+        internal static string KernelDiagnosticUncheckedAssertion {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUncheckedAssertion", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Delegates bound with KernelDelegates.Bind can only be used in kernels compiled by ILGPUC.
         /// </summary>
         internal static string NotSupportedKernelDelegateBind {
