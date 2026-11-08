@@ -1,0 +1,44 @@
+// ExperimentalKernels: a kernel that calls an experimental API, which the project
+// suppresses with NoWarn.
+// Expected output: 2 4 6
+
+using System;
+using System.Diagnostics.CodeAnalysis;
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace ExperimentalKernels;
+
+static class Api
+{
+    [Experimental("EXP0001")]
+    public static int Twice(int value) => 2 * value;
+}
+
+static class Kernels
+{
+    public static void TwiceKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        data[index] = Api.Twice(data[index]);
+    }
+}
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var data = stream.Allocate1D(new[] { 1, 2, 3 });
+        stream.Launch((Index1D)3, index => Kernels.TwiceKernel(index, data.View));
+        stream.Synchronize();
+
+        foreach (var v in data.GetAsArray1D())
+            Console.WriteLine(v);
+    }
+}

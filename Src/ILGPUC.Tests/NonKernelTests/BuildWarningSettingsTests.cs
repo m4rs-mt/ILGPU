@@ -1,0 +1,263 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: BuildWarningSettingsTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPUC.Roslyn.Generation;
+using ILGPUC.Tests.Framework;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using System;
+using System.CommandLine;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace ILGPUC.Tests.NonKernelTests;
+
+/// <summary>
+/// Tests that the build command compiles the project's sources with the project's
+/// NoWarn, WarningsAsErrors and WarningsNotAsErrors settings, which
+/// ILGPU.Kernels.targets writes to the response file, so that the sources have the
+/// same errors as in the C# build.
+/// </summary>
+public sealed class BuildWarningSettingsTests
+{
+    /// <summary>
+    /// Calls an experimental API, which is an error by default, and declares an
+    /// unused variable (warning CS0168).
+    /// </summary>
+    private const string Source = """
+        using System.Diagnostics.CodeAnalysis;
+
+        public static class Api
+        {
+            [Experimental("EXP0001")]
+            public static int Twice(int value) => 2 * value;
+        }
+
+        public static class Kernels
+        {
+            public static int Run(int value)
+            {
+                int unused;
+                return Api.Twice(value);
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Returns the compilation options of the build command for the given
+    /// arguments after the required ones.
+    /// </summary>
+    private static CSharpCompilationOptions GetOptions(params string[] arguments)
+    {
+        var root = new RootCommand();
+        var command = new Program.BuildCommand(root);
+        var parseResult = root.Parse(
+            ["build", "--output-dir", "out", "-b", "CPU", .. arguments]);
+        Assert.Empty(parseResult.Errors);
+        return command.CreateCompilationOptions(parseResult);
+    }
+
+    /// <summary>
+    /// Returns the severity of the given diagnostic in the options, or null if
+    /// the options do not set it.
+    /// </summary>
+    private static ReportDiagnostic? GetSeverity(
+        CSharpCompilationOptions options,
+        string id) =>
+        options.SpecificDiagnosticOptions.TryGetValue(id, out var severity)
+            ? severity
+            : null;
+
+    /// <summary>
+    /// Emits <see cref="Source"/> with the given options, as the build does to
+    /// find the kernels, and returns the IDs of its errors.
+    /// </summary>
+    private static string[] EmitErrors(CSharpCompilationOptions options)
+    {
+        var compilation = RoslynCompiler.CreateCompilation(
+            [Source],
+            "BuildWarningSettingsTest",
+            OutputKind.DynamicallyLinkedLibrary)
+            .WithOptions(options);
+        var result = CompilationEmitter.EmitToMemory(compilation, out _, out _);
+        return
+        [
+            .. result.Diagnostics
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Select(d => d.Id)
+        ];
+    }
+
+    #region Options
+
+    [Fact]
+    public void NoSettings_SetNoDiagnosticOptions() =>
+        Assert.Empty(GetOptions().SpecificDiagnosticOptions);
+
+    [Fact]
+    public void NoWarn_SuppressesDiagnostics()
+    {
+        var options = GetOptions("--no-warn", "1701", "CS1702,EXP0001");
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1701"));
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1702"));
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "EXP0001"));
+    }
+
+    [Fact]
+    public void WarningsAsErrors_ReportsWarningsAsErrors()
+    {
+        var options = GetOptions("--warnings-as-errors", "0168", "nullable");
+        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0168"));
+        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS8602"));
+    }
+
+    [Fact]
+    public void WarningsNotAsErrors_ReportsWarningsWithTheirDefaultSeverity() =>
+        Assert.Equal(
+            ReportDiagnostic.Default,
+            GetSeverity(GetOptions("--warnings-not-as-errors", "EXP0001"), "EXP0001"));
+
+    [Fact]
+    public void NoWarn_TakesPrecedenceOverWarningsAsErrors() =>
+        Assert.Equal(
+            ReportDiagnostic.Suppress,
+            GetSeverity(
+                GetOptions(
+                    "--warnings-as-errors", "CS0168",
+                    "--no-warn", "CS0168"),
+                "CS0168"));
+
+    [Fact]
+    public void WarningsNotAsErrors_TakesPrecedenceOverWarningsAsErrors() =>
+        Assert.Equal(
+            ReportDiagnostic.Default,
+            GetSeverity(
+                GetOptions(
+                    "--warnings-not-as-errors", "CS0168",
+                    "--warnings-as-errors", "CS0168"),
+                "CS0168"));
+
+    [Fact]
+    public void Optimize_IsKeptWithWarningSettings()
+    {
+        var options = GetOptions("--optimize", "--no-warn", "EXP0001");
+        Assert.Equal(Microsoft.CodeAnalysis.OptimizationLevel.Release,
+            options.OptimizationLevel);
+        Assert.True(options.AllowUnsafe);
+    }
+
+    #endregion
+
+    #region Compilation
+
+    [Fact]
+    public void ExperimentalApi_IsAnErrorWithoutSettings() =>
+        Assert.Equal<string>(["EXP0001"], EmitErrors(GetOptions()));
+
+    [Fact]
+    public void ExperimentalApi_CompilesWhenSuppressed() =>
+        Assert.Empty(EmitErrors(GetOptions("--no-warn", "EXP0001")));
+
+    [Fact]
+    public void ExperimentalApi_CompilesWhenNotReportedAsError() =>
+        Assert.Empty(EmitErrors(GetOptions("--warnings-not-as-errors", "EXP0001")));
+
+    [Fact]
+    public void WarningsAsErrors_FailsTheCompilation() =>
+        Assert.Equal<string>(
+            ["CS0168"],
+            EmitErrors(
+                GetOptions(
+                    "--no-warn", "EXP0001",
+                    "--warnings-as-errors", "CS0168")));
+
+    #endregion
+
+    #region Response file
+
+    /// <summary>
+    /// Writes the response file of a project with the given properties through
+    /// ILGPU.Kernels.targets and returns the compilation options that the build
+    /// command reads from it.
+    /// </summary>
+    private static async Task<CSharpCompilationOptions> GetResponseFileOptionsAsync(
+        string properties)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), $"ilgpuc_rsp_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var targets = Path.Combine(
+                IntegrationProjectFixture.RepoRoot,
+                "Src", "ILGPUC", "build", "ILGPU.Kernels.targets");
+            var project = Path.Combine(directory, "Project.proj");
+            await File.WriteAllTextAsync(project, $"""
+                <Project>
+                  <PropertyGroup>
+                    <IntermediateOutputPath>obj/</IntermediateOutputPath>
+                    <AssemblyName>Project</AssemblyName>
+                    {properties}
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <Compile Include="Program.cs" />
+                    <ReferencePath Include="Reference.dll" />
+                  </ItemGroup>
+                  <Target Name="ResolveAssemblyReferences" />
+                  <Import Project="{targets}" />
+                </Project>
+                """);
+            var result = await MsBuildRunner.RunTargetAsync(
+                project, "_ILGPUWriteResponseFile");
+            Assert.True(result.Succeeded, result.FullStdOut + result.StdErr);
+
+            var responseFile = Path.Combine(directory, "obj", "ilgpu", "args.rsp");
+            var root = new RootCommand();
+            var command = new Program.BuildCommand(root);
+            var parseResult = root.Parse([$"@{responseFile}"]);
+            Assert.Empty(parseResult.Errors);
+            return command.CreateCompilationOptions(parseResult);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ResponseFile_WithoutSettings_SetsNoDiagnosticOptions() =>
+        Assert.Empty(
+            (await GetResponseFileOptionsAsync("")).SpecificDiagnosticOptions);
+
+    [Fact]
+    public async Task ResponseFile_PassesTheWarningSettings()
+    {
+        // Properties that span several lines, as in many project files
+        var options = await GetResponseFileOptionsAsync("""
+            <NoWarn>1701;1702;
+                  EXP0001
+                </NoWarn>
+                <WarningsAsErrors>CS0168,CS0219</WarningsAsErrors>
+                <WarningsNotAsErrors>EXP0002;</WarningsNotAsErrors>
+            """);
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1701"));
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1702"));
+        Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "EXP0001"));
+        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0168"));
+        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0219"));
+        Assert.Equal(ReportDiagnostic.Default, GetSeverity(options, "EXP0002"));
+        Assert.Equal(6, options.SpecificDiagnosticOptions.Count);
+    }
+
+    #endregion
+}

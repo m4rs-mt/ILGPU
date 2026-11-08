@@ -1136,6 +1136,49 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 22: ExperimentalKernels — a kernel calls an experimental API, which
+    // is an error by default. The project suppresses it with NoWarn, which the
+    // response file passes on, so ILGPU compiles the project as csc does.
+    // -----------------------------------------------------------------------
+
+    public sealed class ExperimentalKernels(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        [InlineData(BackendType.Metal)]
+        public async Task Build_NoWarn_CompilesKernelsThatUseExperimentalApis(
+            BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            using var project = new IntegrationProjectFixture(
+                "ExperimentalKernels", backend, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("EXP0001:", combined, StringComparison.Ordinal);
+                var responseFile = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains("--no-warn\n", responseFile, StringComparison.Ordinal);
+                Assert.Contains("\nEXP0001\n", responseFile, StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(run.StdOutLines, expected: ["2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 

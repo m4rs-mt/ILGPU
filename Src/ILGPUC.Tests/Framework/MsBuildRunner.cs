@@ -155,6 +155,28 @@ static class MsBuildRunner
         return RunDotnetAsync(args, projectPath, timeout, ct);
     }
 
+    /// <summary>
+    /// Runs <c>dotnet msbuild</c> with the given target on a project, which need
+    /// not be restored when it does not use an SDK.
+    /// </summary>
+    public static Task<MsBuildResult> RunTargetAsync(
+        string projectPath,
+        string target,
+        IDictionary<string, string>? properties = null,
+        TimeSpan timeout = default,
+        CancellationToken ct = default)
+    {
+        var args = new List<string>
+        {
+            "msbuild",
+            $"\"{projectPath}\"",
+            $"-t:{target}",
+            "-nologo",
+        };
+        AppendProperties(args, properties);
+        return RunDotnetAsync(args, projectPath, timeout, ct);
+    }
+
     private static void AppendProperties(
         List<string> args, IDictionary<string, string>? properties)
     {
