@@ -471,10 +471,6 @@
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>CudaAsm.Generated.cs</LastGenOutput>
     </None>
-    <None Update="Runtime\Cuda\LibDevice.tt">
-      <Generator>TextTemplatingFileGenerator</Generator>
-      <LastGenOutput>LibDevice.cs</LastGenOutput>
-    </None>
     <None Update="Runtime\ExchangeBufferExtensions.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>ExchangeBufferExtensions.cs</LastGenOutput>

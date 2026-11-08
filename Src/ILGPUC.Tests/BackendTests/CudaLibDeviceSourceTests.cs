@@ -163,6 +163,14 @@ public sealed class CudaLibDeviceSourceTests
             nameof(CudaLibDeviceKernels.HalfKernel),
             ["__float2half_rn", "__half2float"]
         },
+        {
+            nameof(CudaLibDeviceKernels.NamedLikeCudaKernel),
+            [
+                "atan2f", "ldexpf", "lgammaf", "__uint2float_rd", "atan2", "frexp",
+                "__ull2double_rn", "__uint2double_rn", "__ffs", "__clzll",
+                "__finitef", "__uhadd",
+            ]
+        },
     };
 
     [Theory]
@@ -273,6 +281,121 @@ public sealed class CudaLibDeviceSourceTests
             Assert.Contains($"int {call.Groups[2].Value};", source);
         }
         Assert.DoesNotContain("powi", source);
+    }
+
+    public static TheoryData<string, Type, Type[], string> FunctionsNamedLikeCuda =>
+        new()
+        {
+            { "Atan2", typeof(double), [typeof(double), typeof(double)], "atan2" },
+            { "Atan2", typeof(float), [typeof(float), typeof(float)], "atan2f" },
+            { "Ldexp", typeof(double), [typeof(double), typeof(int)], "ldexp" },
+            { "Ldexp", typeof(float), [typeof(float), typeof(int)], "ldexpf" },
+            { "Lgamma", typeof(double), [typeof(double)], "lgamma" },
+            { "Lgamma", typeof(float), [typeof(float)], "lgammaf" },
+            {
+                "Frexp",
+                typeof(double),
+                [typeof(double), typeof(int).MakeByRefType()],
+                "frexp"
+            },
+            {
+                "Frexp",
+                typeof(float),
+                [typeof(float), typeof(int).MakeByRefType()],
+                "frexpf"
+            },
+            { "FindFirstSet", typeof(int), [typeof(int)], "__ffs" },
+            { "FindFirstSet", typeof(int), [typeof(long)], "__ffsll" },
+            {
+                "ULongToDoubleRoundEven",
+                typeof(double),
+                [typeof(ulong)],
+                "__ull2double_rn"
+            },
+            {
+                "UIntToDoubleRoundEven",
+                typeof(double),
+                [typeof(uint)],
+                "__uint2double_rn"
+            },
+            { "UIntToFloatRoundDown", typeof(float), [typeof(uint)], "__uint2float_rd" },
+            { "UIntToFloatRoundEven", typeof(float), [typeof(uint)], "__uint2float_rn" },
+            { "UIntToFloatRoundUp", typeof(float), [typeof(uint)], "__uint2float_ru" },
+            { "UIntToFloatRoundZero", typeof(float), [typeof(uint)], "__uint2float_rz" },
+            { "Hadd", typeof(uint), [typeof(uint), typeof(uint)], "__uhadd" },
+            { "CountLeadingZero", typeof(int), [typeof(long)], "__clzll" },
+            { "IsFinite", typeof(int), [typeof(float)], "__finitef" },
+            { "IsFinite", typeof(int), [typeof(double)], "__finite" },
+        };
+
+    /// <summary>
+    /// The functions are named after the CUDA functions they call and take and
+    /// return the types of the CUDA functions.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(FunctionsNamedLikeCuda))]
+    public void Functions_AreNamedLikeTheCudaFunctions(
+        string name,
+        Type returnType,
+        Type[] parameterTypes,
+        string cudaFunction)
+    {
+        var method = typeof(CudaLibDevice)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .SingleOrDefault(m =>
+                m.Name == name &&
+                m.GetParameters().Select(p => p.ParameterType)
+                    .SequenceEqual(parameterTypes));
+
+        Assert.NotNull(method);
+        Assert.Equal(returnType, method.ReturnType);
+        Assert.Equal(
+            cudaFunction,
+            method.GetCustomAttribute<ExternalAttribute>()?.Name);
+    }
+
+    /// <summary>
+    /// <c>atan2</c> takes y first, so <c>Atan2</c> names its parameters
+    /// accordingly.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(double))]
+    [InlineData(typeof(float))]
+    public void Atan2_TakesYFirst(Type type)
+    {
+        var method = typeof(CudaLibDevice).GetMethod(
+            nameof(CudaLibDevice.Atan2),
+            [type, type]);
+
+        Assert.NotNull(method);
+        Assert.Equal(["y", "x"], method.GetParameters().Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// The names that did not follow the CUDA functions are gone, and the
+    /// remaining overloads of <c>Atan</c>, <c>Exp</c> and
+    /// <c>LongToDoubleRoundEven</c> are those of <c>atan</c>, <c>exp</c> and
+    /// <c>__ll2double_rn</c>.
+    /// </summary>
+    [Fact]
+    public void Functions_NotNamedLikeTheCudaFunctions_AreGone()
+    {
+        var methods = typeof(CudaLibDevice)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static);
+        string[] removed =
+        [
+            "Gamma", "Rexp", "FindFirstSignificant", "Uhadd", "Finite", "NaNF",
+        ];
+
+        Assert.All(removed, name =>
+            Assert.DoesNotContain(methods, m => m.Name == name));
+        Assert.All(
+            methods.Where(m => m.Name is "Atan" or "Exp"),
+            m => Assert.Single(m.GetParameters()));
+        Assert.Equal(
+            [typeof(long)],
+            methods.Where(m => m.Name == "LongToDoubleRoundEven")
+                .Select(m => m.GetParameters().Single().ParameterType));
     }
 
     [Fact]
