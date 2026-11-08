@@ -1,0 +1,348 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: CudaLibDeviceSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.CodeGeneration;
+using ILGPU.Runtime;
+using ILGPU.Runtime.Cuda;
+using ILGPUC.Backends;
+using ILGPUC.IR;
+using ILGPUC.Roslyn.Generation;
+using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks that <see cref="CudaLibDevice"/> functions call the functions of the CUDA
+/// math API by their names on the CUDA backend, with the values themselves as
+/// arguments, and that the other backends reject calls that remain after
+/// <see cref="CudaLibDevice.IsSupported"/> checks with ILGPU1200.
+/// </summary>
+public sealed class CudaLibDeviceSourceTests
+{
+    #region Kernels
+
+    // Kernels defined here (not in Kernels/) to avoid auto-discovery by
+    // KernelRegistry, as they fail to compile for backends other than CUDA. Every
+    // reported line is marked with a comment naming it.
+    private static class Kernels
+    {
+        public static void SinKernel(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data)
+        {
+            data[index] = CudaLibDevice.Sin(data[index]); // Sin
+        }
+
+        public static void SinCosKernel(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data)
+        {
+            CudaLibDevice.SinCos(data[index], out var sin, out var cos); // SinCos
+            data[index] = sin + cos;
+        }
+
+        public static void BitReverseKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = CudaLibDevice.BitReverse(data[index]); // BitReverse
+        }
+    }
+
+    private static MethodInfo GetKernel(string name) =>
+        typeof(Kernels).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
+
+    private static MethodInfo GetRegisteredKernel(string name) =>
+        typeof(CudaLibDeviceKernels).GetMethod(name)!;
+
+    #endregion
+
+    #region Helpers
+
+    private static string GenerateSource(MethodInfo kernel, BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        return AssertionRecorder.Run(() =>
+            helper.GenerateBackendCode(kernel, backend).SourceCode);
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="source"/> calls the function
+    /// <paramref name="name"/>, and not just a function whose name ends with it
+    /// (such as <c>__sinf</c> for <c>sinf</c>).
+    /// </summary>
+    private static bool Calls(string source, string name) =>
+        Regex.IsMatch(source, $@"(?<![\w]){Regex.Escape(name)}\(");
+
+    private static void AssertLocation(
+        Location location,
+        string marker,
+        [CallerFilePath] string sourcePath = "")
+    {
+        var fileLocation = Assert.IsAssignableFrom<FileLocation>(location);
+        Assert.Equal(
+            Path.GetFileName(sourcePath),
+            Path.GetFileName(fileLocation.FileName));
+        var lines = File.ReadAllLines(sourcePath);
+        int line = Array.FindIndex(
+            lines,
+            l => l.EndsWith("// " + marker, StringComparison.Ordinal)) + 1;
+        Assert.True(line > 0, $"Marker '{marker}' not found");
+        Assert.Equal(line, fileLocation.StartLine);
+    }
+
+    #endregion
+
+    public static TheoryData<string, string[]> CategoryKernels => new()
+    {
+        {
+            nameof(CudaLibDeviceKernels.MathFunctionKernel),
+            [
+                "sinf", "erfinvf", "sinpif", "copysignf", "ynf",
+                "sin", "tgamma", "rcbrt", "nextafter", "normcdf",
+            ]
+        },
+        {
+            nameof(CudaLibDeviceKernels.RoundingModeKernel),
+            [
+                "__fadd_rd", "__fdiv_ru", "__fmaf_rz", "__fsqrt_rn",
+                "__double2float_rz", "__int2float_rd", "__dmul_ru", "__drcp_rd",
+                "__ull2double_ru", "__double2ll_ru", "__float2int_rn",
+            ]
+        },
+        {
+            nameof(CudaLibDeviceKernels.FastMathKernel),
+            ["__sincosf", "__sinf", "__expf", "__fdividef", "__powf"]
+        },
+        {
+            nameof(CudaLibDeviceKernels.IntegerKernel),
+            [
+                "__brev", "__byte_perm", "__popc", "__clz", "__ffsll", "__mulhi",
+                "__hadd", "__sad", "umax", "__umul24", "__urhadd", "__brevll",
+                "llabs", "__mul64hi",
+            ]
+        },
+        {
+            nameof(CudaLibDeviceKernels.ReinterpretKernel),
+            [
+                "__float_as_int", "__double2hiint", "__isnan", "__finite",
+                "__signbit", "__finitef", "__isinff", "__hiloint2double",
+                "__int_as_float",
+            ]
+        },
+        {
+            nameof(CudaLibDeviceKernels.OutParameterKernel),
+            ["sincosf", "sincospi", "frexp", "modff", "remquof"]
+        },
+        {
+            nameof(CudaLibDeviceKernels.HalfKernel),
+            ["__float2half_rn", "__half2float"]
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(CategoryKernels))]
+    public void Cuda_CallsTheCudaMathFunctions(string kernel, string[] functions)
+    {
+        var source = GenerateSource(GetRegisteredKernel(kernel), BackendType.Cuda);
+
+        foreach (var function in functions)
+            Assert.True(Calls(source, function), $"'{function}' is not called");
+        Assert.DoesNotContain("__nv_", source);
+    }
+
+    /// <summary>
+    /// The functions receive and return the values themselves, instead of their
+    /// bits as integers that LibDevice functions in PTX used.
+    /// </summary>
+    [Fact]
+    public void Cuda_PassesValuesWithoutBitCasts()
+    {
+        var source = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.MathFunctionKernel)),
+            BackendType.Cuda);
+
+        Assert.DoesNotContain("__float_as_int", source);
+        Assert.DoesNotContain("__int_as_float", source);
+        Assert.DoesNotContain("__double_as_longlong", source);
+        Assert.DoesNotContain("__longlong_as_double", source);
+    }
+
+    /// <summary>
+    /// Out parameters are passed as pointers to local variables, which are read
+    /// after the call.
+    /// </summary>
+    [Fact]
+    public void Cuda_PassesPointersForOutParameters()
+    {
+        var source = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.FastMathKernel)),
+            BackendType.Cuda);
+
+        var call = Regex.Match(source, @"__sincosf\((\w+), (\w+), (\w+)\);");
+        Assert.True(call.Success, "__sincosf is not called as a statement");
+        Assert.Contains($"float* {call.Groups[2].Value}", source);
+        Assert.Contains($"float* {call.Groups[3].Value}", source);
+    }
+
+    /// <summary>
+    /// The kernel calling every function calls the CUDA function of every
+    /// <see cref="CudaLibDevice"/> function.
+    /// </summary>
+    [Fact]
+    public void Cuda_AllFunctionsKernel_CallsEveryFunction()
+    {
+        var names = typeof(CudaLibDevice)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Select(method => method.GetCustomAttribute<ExternalAttribute>()?.Name)
+            .OfType<string>()
+            .ToArray();
+        var source = GenerateSource(
+            typeof(CudaLibDeviceAllFunctions).GetMethod(
+                nameof(CudaLibDeviceAllFunctions.AllFunctionsKernel))!,
+            BackendType.Cuda);
+
+        Assert.Equal(315, names.Length);
+        Assert.Equal(names.Length, names.Distinct().Count());
+        Assert.All(names, name => Assert.True(Calls(source, name), name));
+        Assert.DoesNotContain("__nv_", source);
+    }
+
+    [Fact]
+    public void Cuda_IsSupported_SelectsTheCudaFunction()
+    {
+        var source = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.FallbackKernel)),
+            BackendType.Cuda);
+
+        Assert.True(Calls(source, "__sinf"));
+        Assert.False(Calls(source, "sinf"));
+    }
+
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.ROCm)]
+    public void OtherBackends_IsSupported_RemovesTheCalls(BackendType backend)
+    {
+        var fallback = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.FallbackKernel)),
+            backend);
+        var integers = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.IntegerKernel)),
+            backend);
+
+        Assert.DoesNotContain("__sinf", fallback);
+        Assert.DoesNotContain("__brev", integers);
+        Assert.DoesNotContain("__byte_perm", integers);
+    }
+
+    [Theory]
+    [InlineData(BackendType.CPU, nameof(Kernels.SinKernel), "Sin", "sinf")]
+    [InlineData(BackendType.Metal, nameof(Kernels.SinKernel), "Sin", "sinf")]
+    [InlineData(BackendType.OpenCL, nameof(Kernels.SinKernel), "Sin", "sinf")]
+    [InlineData(BackendType.ROCm, nameof(Kernels.SinKernel), "Sin", "sinf")]
+    [InlineData(BackendType.CPU, nameof(Kernels.SinCosKernel), "SinCos", "sincosf")]
+    [InlineData(BackendType.Metal, nameof(Kernels.SinCosKernel), "SinCos", "sincosf")]
+    [InlineData(BackendType.OpenCL, nameof(Kernels.SinCosKernel), "SinCos", "sincosf")]
+    [InlineData(BackendType.ROCm, nameof(Kernels.SinCosKernel), "SinCos", "sincosf")]
+    [InlineData(
+        BackendType.Metal,
+        nameof(Kernels.BitReverseKernel),
+        "BitReverse",
+        "__brev")]
+    public void OtherBackends_RejectCalls(
+        BackendType backend,
+        string kernel,
+        string function,
+        string cudaFunction)
+    {
+        using var helper = new CompilationHelper(backend);
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            AssertionRecorder.Run(() =>
+                helper.GenerateBackendCode(GetKernel(kernel), backend)));
+
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Equal(
+            $"'CudaLibDevice.{function}' calls the CUDA function '{cudaFunction}', " +
+            $"which only the CUDA backend provides, not {backend}. Call it only if " +
+            "CudaLibDevice.IsSupported is true, and use XMath functions otherwise.",
+            exception.Message);
+        AssertLocation(exception.Location, function);
+    }
+
+    /// <summary>
+    /// A program launching a kernel that calls a CUDA function without checking
+    /// <see cref="CudaLibDevice.IsSupported"/>.
+    /// </summary>
+    private const string BuildSource = """
+        using ILGPU;
+        using ILGPU.Runtime;
+        using ILGPU.Runtime.Cuda;
+
+        static class K
+        {
+            public static void Kernel(Index1D index, ArrayView<float> view) =>
+                view[index] = CudaLibDevice.Sin(view[index]);
+        }
+
+        static class Program
+        {
+            static void Main()
+            {
+                using var context = Context.Create(b => b.Default());
+                using var accelerator = context.GetPreferredDevice(preferCPU: true)
+                    .CreateAccelerator(context);
+                var stream = accelerator.DefaultStream;
+                using var buffer = stream.Allocate1D<float>(4);
+                var view = buffer.View;
+                stream.Launch((Index1D)4, index => K.Kernel(index, view));
+                stream.Synchronize();
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Build_ForMetal_ReportsTheCudaFunction()
+    {
+        var compilation = RoslynCompiler.CreateCompilation(
+            [BuildSource],
+            "CudaLibDeviceTest");
+        var analysis = CompilationRewriter.Analyze(compilation);
+        Assert.Empty(analysis.Diagnostics);
+
+        var exception = await Assert.ThrowsAsync<KernelDiagnosticException>(() =>
+            MainKernelProvider.CreateAsync(
+                compilation,
+                analysis,
+                [CompilationHelper.CreateBackend(BackendType.Metal)],
+                new KernelCompiler()));
+
+        var diagnostic = exception.Diagnostic.ToString();
+        Assert.StartsWith("source0.cs(8,", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): error ILGPU1200: 'CudaLibDevice.Sin' calls the CUDA function 'sinf', " +
+            "which only the CUDA backend provides, not Metal.",
+            diagnostic,
+            StringComparison.Ordinal);
+    }
+}
