@@ -35,7 +35,7 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Tests that kernels containing assertions are reported once per kernel with a
-/// warning (ILGPU1217) when assertions are enabled, as no backend checks them, and
+/// warning (ILGPU1221) when assertions are enabled, as no backend checks them, and
 /// that the checks of the ILGPU library are not reported.
 /// </summary>
 public sealed class UncheckedAssertionTests
@@ -148,7 +148,7 @@ public sealed class UncheckedAssertionTests
         var warning = Assert.Single(
             await GetWarningsAsync(nameof(Kernels.ManyAssertionsKernel)));
 
-        Assert.Equal("ILGPU1217", warning.Id);
+        Assert.Equal("ILGPU1221", warning.Id);
         Assert.Equal(
             "Kernel 'ManyAssertionsKernel' contains assertions, which are not " +
             "checked in kernels: a failing Debug.Assert, Trace.Assert or Debug.Fail " +
@@ -352,7 +352,7 @@ public sealed class UncheckedAssertionTests
 
         Assert.Equal(2, diagnostics.Length);
         Assert.All(diagnostics, diagnostic => Assert.Contains(
-            "): warning ILGPU1217: Kernel '",
+            "): warning ILGPU1221: Kernel '",
             diagnostic,
             StringComparison.Ordinal));
         Assert.Single(diagnostics, diagnostic =>

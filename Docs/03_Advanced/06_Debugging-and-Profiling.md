@@ -7,7 +7,7 @@ algorithms with "virtual GPU devices" without needing to have direct access to t
 about this feature can be found [here](https://github.com/m4rs-mt/ILGPU/pull/402).
 
 Assertions (`Debug.Assert`, `Debug.Fail` and `Trace.Assert`) are not checked in kernels on any backend, including the
-CPU accelerator, and kernels compiled with assertions enabled are reported with warning `ILGPU1217` (see
+CPU accelerator, and kernels compiled with assertions enabled are reported with warning `ILGPU1221` (see
 [Kernels](02_Kernels.md#general-information)).
 
 Source-line based debugging information can be turned on via the `DebugSymbols()` method of `Context.Builder` (disabled

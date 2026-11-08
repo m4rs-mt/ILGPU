@@ -211,7 +211,7 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     /// A kernel contains assertions, which are not checked in kernels (a warning
     /// reported when assertions are enabled).
     /// </summary>
-    public const string UncheckedAssertionId = "ILGPU1217";
+    public const string UncheckedAssertionId = "ILGPU1221";
 
     /// <summary>
     /// On a backend without generic pointers, a pointer or reference can point
