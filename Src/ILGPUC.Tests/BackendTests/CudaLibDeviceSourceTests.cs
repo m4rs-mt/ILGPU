@@ -65,6 +65,13 @@ public sealed class CudaLibDeviceSourceTests
         {
             data[index] = CudaLibDevice.BitReverse(data[index]); // BitReverse
         }
+
+        public static void PowIntKernel(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data)
+        {
+            data[index] = CudaLibDevice.Pow(data[index], index.X); // Pow
+        }
     }
 
     private static MethodInfo GetKernel(string name) =>
@@ -220,10 +227,52 @@ public sealed class CudaLibDeviceSourceTests
                 nameof(CudaLibDeviceAllFunctions.AllFunctionsKernel))!,
             BackendType.Cuda);
 
-        Assert.Equal(315, names.Length);
-        Assert.Equal(names.Length, names.Distinct().Count());
+        // Pow(double, int) and Pow(float, int) call pow and powf, like
+        // Pow(double, double) and Pow(float, float).
+        Assert.Equal(317, names.Length);
+        Assert.Equal(315, names.Distinct().Count());
         Assert.All(names, name => Assert.True(Calls(source, name), name));
         Assert.DoesNotContain("__nv_", source);
+    }
+
+    /// <summary>
+    /// The CUDA math API has no <c>powi</c>: <c>Pow</c> with an integer exponent
+    /// calls <c>pow</c> or <c>powf</c>, which convert the exponent to the type of
+    /// the base.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(double), "pow")]
+    [InlineData(typeof(float), "powf")]
+    public void PowWithIntExponent_CallsPow(Type type, string cudaFunction)
+    {
+        var method = typeof(CudaLibDevice).GetMethod(
+            nameof(CudaLibDevice.Pow),
+            [type, typeof(int)]);
+
+        Assert.NotNull(method);
+        Assert.Equal(
+            [type, typeof(int)],
+            method.GetParameters().Select(p => p.ParameterType));
+        Assert.Equal(type, method.ReturnType);
+        Assert.Equal(
+            cudaFunction,
+            method.GetCustomAttribute<ExternalAttribute>()?.Name);
+    }
+
+    [Fact]
+    public void Cuda_PowWithIntExponent_PassesTheIntExponent()
+    {
+        var source = GenerateSource(
+            GetRegisteredKernel(nameof(CudaLibDeviceKernels.PowIntKernel)),
+            BackendType.Cuda);
+
+        foreach (var function in new[] { "pow", "powf" })
+        {
+            var call = Regex.Match(source, $@"(?<![\w]){function}\((\w+), (\w+)\)");
+            Assert.True(call.Success, $"'{function}' is not called");
+            Assert.Contains($"int {call.Groups[2].Value};", source);
+        }
+        Assert.DoesNotContain("powi", source);
     }
 
     [Fact]
@@ -270,6 +319,8 @@ public sealed class CudaLibDeviceSourceTests
         nameof(Kernels.BitReverseKernel),
         "BitReverse",
         "__brev")]
+    [InlineData(BackendType.Metal, nameof(Kernels.PowIntKernel), "Pow", "powf")]
+    [InlineData(BackendType.CPU, nameof(Kernels.PowIntKernel), "Pow", "powf")]
     public void OtherBackends_RejectCalls(
         BackendType backend,
         string kernel,

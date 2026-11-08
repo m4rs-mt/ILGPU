@@ -173,6 +173,23 @@ static class CudaLibDeviceKernels
     }
 
     /// <summary>
+    /// Powers with an integer exponent, which call <c>pow</c> and <c>powf</c> with
+    /// the exponent converted to the type of the base.
+    /// </summary>
+    public static void PowIntKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> floats,
+        ArrayView1D<double, Stride1D.Dense> doubles,
+        ArrayView1D<int, Stride1D.Dense> ints)
+    {
+        if (!CudaLibDevice.IsSupported)
+            return;
+        int n = ints[index];
+        floats[index] = CudaLibDevice.Pow(floats[index], n);
+        doubles[index] = CudaLibDevice.Pow(doubles[index], n);
+    }
+
+    /// <summary>
     /// Uses a CUDA function on Cuda accelerators and the XMath function otherwise.
     /// </summary>
     public static void FallbackKernel(

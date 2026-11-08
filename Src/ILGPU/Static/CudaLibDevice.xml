@@ -1583,17 +1583,19 @@
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
-    <!-- No CudaName: the CUDA math API has no powi function; pow(double, int)
-         converts the exponent and calls pow(double, double). -->
+    <!-- The CUDA math API has no powi function: Pow calls pow, which converts
+         the exponent to double. -->
     <Function Name="__nv_powi"
+        CudaName="pow"
         DisplayName="Pow"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" />
     </Function>
-    <!-- No CudaName: the CUDA math API has no powif function; pow(float, int)
-         converts both arguments and calls pow(double, double). -->
+    <!-- The CUDA math API has no powif function: Pow calls powf, which converts
+         the exponent to float. -->
     <Function Name="__nv_powif"
+        CudaName="powf"
         DisplayName="Pow"
         ReturnType="float">
         <Parameter Name="x" Type="float" />

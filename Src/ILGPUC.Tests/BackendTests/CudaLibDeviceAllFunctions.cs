@@ -301,6 +301,8 @@ static class CudaLibDeviceAllFunctions
         n += CudaLibDevice.PopCount(m); // __popcll
         d += CudaLibDevice.Pow(y, y); // pow
         f += CudaLibDevice.Pow(x, x); // powf
+        d += CudaLibDevice.Pow(y, k); // pow
+        f += CudaLibDevice.Pow(x, k); // powf
         d += CudaLibDevice.Rcbrt(y); // rcbrt
         f += CudaLibDevice.Rcbrt(x); // rcbrtf
         d += CudaLibDevice.Remainder(y, y); // remainder
