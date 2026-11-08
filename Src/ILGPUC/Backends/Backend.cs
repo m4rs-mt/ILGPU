@@ -12,6 +12,7 @@
 using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Compilers;
+using ILGPUC.Frontend;
 using ILGPUC.IR;
 using ILGPUC.IR.Analyses;
 using ILGPUC.IR.BasicBlockValues;
@@ -207,6 +208,8 @@ abstract class Backend(
                 $"opt: {properties.OptimizationLevel}");
         }
 
+        if (!LanguageConfiguration.SupportsFeature(LanguageFeature.ExternalFunctions))
+            VerifyNoExternalFunctions(finalModule);
         if (!LanguageConfiguration.SupportsFeature(LanguageFeature.GenericAddressSpace))
             VerifyNoGenericAddressSpaces(finalModule);
         if (!LanguageConfiguration.SupportsFeature(LanguageFeature.Recursion))
@@ -214,6 +217,37 @@ abstract class Backend(
         ArrayBufferVerifier.Verify(finalModule);
 
         return GenerateCode(finalModule, EntryPointLaunch.Resolve(module, launch));
+    }
+
+    /// <summary>
+    /// Rejects calls to external methods with an <c>[External]</c> name, such as the
+    /// <c>CudaLibDevice</c> functions, which call functions of the CUDA math API
+    /// that this backend does not provide. Calls in code that checks
+    /// <c>CudaLibDevice.IsSupported</c> are removed before this check.
+    /// </summary>
+    /// <param name="module">The final module after all transformations.</param>
+    private void VerifyNoExternalFunctions(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+            method.ForEachValue<MethodCall>(call =>
+            {
+                if (call.Target.ExternalName is not { } name)
+                    return;
+                throw new KernelCompilationException(
+                    KernelDiagnostic.UnsupportedConstructId,
+                    string.Format(
+                        ErrorMessages.KernelDiagnosticExternalFunction,
+                        call.Target.Source is { } source
+                            ? FrontendDisplay.Format(source)
+                            : call.Target.Name,
+                        name,
+                        BackendType),
+                    call.Location);
+            });
+        }
     }
 
     /// <summary>

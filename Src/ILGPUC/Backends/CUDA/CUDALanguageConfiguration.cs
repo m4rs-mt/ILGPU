@@ -183,6 +183,7 @@ class CudaLanguageConfiguration : LanguageConfiguration
             LanguageFeature.Barriers => true,
             LanguageFeature.InlineFunctions => true,
             LanguageFeature.Recursion => true,
+            LanguageFeature.ExternalFunctions => true,
             _ => false
         };
 

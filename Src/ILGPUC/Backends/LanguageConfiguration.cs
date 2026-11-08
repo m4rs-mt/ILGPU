@@ -638,4 +638,11 @@ enum LanguageFeature
     /// Support for recursive function calls.
     /// </summary>
     Recursion,
+
+    /// <summary>
+    /// Support for calls to functions of the CUDA math API by their names, which
+    /// external methods with an <c>[External]</c> name, such as the
+    /// <c>CudaLibDevice</c> functions, call.
+    /// </summary>
+    ExternalFunctions,
 }

@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.CodeGeneration;
 using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.MethodValues;
@@ -159,10 +160,12 @@ sealed partial class GenerationContext(
         };
 
     /// <summary>
-    /// Generates a name for a value based on its type.
+    /// Generates a name for a value based on its type. External methods with an
+    /// <see cref="ExternalAttribute"/> are functions of the target language, such
+    /// as the CUDA math functions of <c>CudaLibDevice</c>, and keep their name.
     /// </summary>
     public static string GetMethodName(Method method) =>
-        GetIdentifier($"method_{method.Name}_{method.Id}");
+        method.ExternalName ?? GetIdentifier($"method_{method.Name}_{method.Id}");
 
     /// <summary>
     /// Generates a class name from a method (without the "method_" prefix).

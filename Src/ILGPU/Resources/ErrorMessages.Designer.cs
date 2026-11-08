@@ -1618,6 +1618,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to &apos;{0}&apos; calls the CUDA function &apos;{1}&apos;, which only the CUDA backend provides, not {2}. Call it only if CudaLibDevice.IsSupported is true, and use XMath functions otherwise..
+        /// </summary>
+        internal static string KernelDiagnosticExternalFunction {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticExternalFunction", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Delegates bound with KernelDelegates.Bind can only be used in kernels compiled by ILGPUC.
         /// </summary>
         internal static string NotSupportedKernelDelegateBind {

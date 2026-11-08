@@ -263,6 +263,13 @@ sealed partial class Method : ModuleValue,
     public bool IsExternal => HasFlags(MethodFlags.External);
 
     /// <summary>
+    /// Returns the name of the function of the target language that this external
+    /// method calls, given by its <see cref="ExternalAttribute"/> (may be null).
+    /// </summary>
+    public string? ExternalName =>
+        IsExternal ? Source?.GetCustomAttribute<ExternalAttribute>()?.Name : null;
+
+    /// <summary>
     /// Returns true if this method is an intrinsic method requiring
     /// a backend-specific implementation.
     /// </summary>

@@ -285,7 +285,6 @@ Src/ILGPU/Runtime/Cuda/Libraries/CuBlasMethodsLevel3.cs
 Src/ILGPU/Runtime/Cuda/Libraries/CuFFTPlan.Generated.cs
 Src/ILGPU/Runtime/Cuda/Libraries/CuFFTW.Generated.cs
 Src/ILGPU/Runtime/Cuda/Libraries/CuFFTWPlan.cs
-Src/ILGPU/Runtime/Cuda/Libraries/NvvmLibDeviceMethods.cs
 Src/ILGPU/Runtime/MemoryBuffers.cs
 Src/ILGPU/Runtime/PageLockedArrays.Generated.cs
 Src/ILGPU/ScanReduce/ScanReduceOperations.cs
