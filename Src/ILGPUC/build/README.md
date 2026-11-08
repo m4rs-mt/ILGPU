@@ -155,8 +155,12 @@ code that uses an `[Experimental]` API builds when the project suppresses its
 diagnostic. It does not pass `WarningsAsErrors` on, since the C# compiler reports
 those errors itself. ILGPU's own warnings, such as `ILGPU1001`, are build warnings
 that `NoWarn` suppresses. `WarningsAsErrors` turns them into errors in a build that
-runs `ilgpuc`. Other `csc` options, such as `CheckForOverflowUnderflow`, are not
-passed on.
+runs `ilgpuc`. A build that skips `ilgpuc` because none of its inputs changed does not
+report the warnings of the earlier build again. Changing how ILGPU
+warnings are promoted to errors, through `TreatWarningsAsErrors`, `WarningsAsErrors`,
+`MSBuildWarningsAsErrors` or `MSBuildTreatWarningsAsErrors`, does count as a changed
+input, so such a build runs `ilgpuc` again. Other `csc` options, such as
+`CheckForOverflowUnderflow`, are not passed on.
 
 Inline lambda kernels and local functions used as kernels in generic methods and
 classes are compiled the same way, once for each instantiation of the code that

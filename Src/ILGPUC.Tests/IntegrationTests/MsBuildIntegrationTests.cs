@@ -1267,6 +1267,65 @@ public static class MsBuildIntegrationTests
             }
         }
 
+        /// <summary>
+        /// ILGPU's warnings are only reported when ILGPUC runs. After a build that
+        /// succeeded with the warning, a build that promotes it to an error, through
+        /// TreatWarningsAsErrors, WarningsAsErrors or MSBuildWarningsAsErrors on the
+        /// command line, must therefore run ILGPUC again instead of skipping it, and
+        /// so must the build that follows when the setting is dropped again.
+        /// </summary>
+        [SkippableTheory]
+        [InlineData("TreatWarningsAsErrors", "true")]
+        [InlineData("WarningsAsErrors", "ILGPU1001")]
+        [InlineData("MSBuildWarningsAsErrors", "ILGPU1001")]
+        public async Task Build_PromotionAfterSuccessfulBuild_RunsIlgpucAgain(
+            string property,
+            string value)
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var first = await project.BuildAsync();
+                Assert.True(first.Succeeded,
+                    $"dotnet build failed (exit {first.ExitCode}). " +
+                    $"Stderr: {first.StdErr}");
+                Assert.Contains(
+                    OpenSiteWarning,
+                    first.FullStdOut + "\n" + first.StdErr,
+                    StringComparison.Ordinal);
+
+                var strict = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        [property] = value,
+                    });
+                Assert.False(strict.Succeeded,
+                    $"Build with {property}={value} after a build that " +
+                    "succeeded with the warning succeeded.");
+                Assert.Contains(
+                    OpenSiteError,
+                    strict.FullStdOut + "\n" + strict.StdErr,
+                    StringComparison.Ordinal);
+
+                var relaxed = await project.BuildAsync();
+                Assert.True(relaxed.Succeeded,
+                    $"dotnet build failed (exit {relaxed.ExitCode}). " +
+                    $"Stderr: {relaxed.StdErr}");
+                Assert.Contains(
+                    OpenSiteWarning,
+                    relaxed.FullStdOut + "\n" + relaxed.StdErr,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
         [SkippableTheory]
         [InlineData("WarningsNotAsErrors", "ILGPU1001", true)]
         [InlineData("NoWarn", "ILGPU1001", false)]

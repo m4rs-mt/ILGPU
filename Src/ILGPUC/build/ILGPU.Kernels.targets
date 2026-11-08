@@ -18,6 +18,7 @@
     <ILGPUOutputDir>$(IntermediateOutputPath)ilgpu/</ILGPUOutputDir>
     <ILGPUManifest>$(ILGPUOutputDir)manifest.txt</ILGPUManifest>
     <ILGPUResponseFile>$(ILGPUOutputDir)args.rsp</ILGPUResponseFile>
+    <ILGPUWarningsAsErrorsFile>$(ILGPUOutputDir)warnings-as-errors.txt</ILGPUWarningsAsErrorsFile>
 
     <!-- User-configurable: which backend to compile for -->
     <ILGPUBackend Condition="'$(ILGPUBackend)' == ''">CPU</ILGPUBackend>
@@ -262,6 +263,21 @@
       Overwrite="true"
       WriteOnlyWhenDifferent="true" />
 
+    <!-- How MSBuild promotes warnings to errors is not in the response file,
+         since ILGPUC does not read it, but its warnings are only reported when
+         it runs. The effective state is an input of ILGPUKernelCompile, so that
+         a build with a different state, such as TreatWarningsAsErrors,
+         WarningsAsErrors or MSBuildWarningsAsErrors set on the command line
+         after a successful build, runs ILGPUC again. The target reads the
+         properties after the SDK copied WarningsAsErrors into
+         MSBuildWarningsAsErrors and after the targets above added ILGPU's
+         warnings to it. -->
+    <WriteLinesToFile
+      File="$(ILGPUWarningsAsErrorsFile)"
+      Lines="warnings-as-errors:$(MSBuildWarningsAsErrors)|$(MSBuildTreatWarningsAsErrors)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true" />
+
     <!-- The tool itself, when it was resolved from the package layout -->
     <ItemGroup>
       <_ILGPUToolFile Include="$(_ILGPUNativeExe)"
@@ -280,7 +296,7 @@
   <Target Name="ILGPUKernelCompile"
           BeforeTargets="CoreCompile"
           DependsOnTargets="_ILGPUWriteResponseFile"
-          Inputs="@(Compile);@(ReferencePath);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);$(ILGPUResponseFile);$(MSBuildAllProjects);@(_ILGPUToolFile)"
+          Inputs="@(Compile);@(ReferencePath);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);$(ILGPUResponseFile);$(ILGPUWarningsAsErrorsFile);$(MSBuildAllProjects);@(_ILGPUToolFile)"
           Outputs="$(ILGPUManifest)">
 
     <!-- Run the ILGPUC build command -->
