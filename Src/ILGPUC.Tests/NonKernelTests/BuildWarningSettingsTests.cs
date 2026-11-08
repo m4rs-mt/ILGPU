@@ -24,15 +24,14 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Tests that the build command compiles the project's sources with the project's
-/// NoWarn, WarningsAsErrors and WarningsNotAsErrors settings, which
-/// ILGPU.Kernels.targets writes to the response file, so that the sources have the
-/// same errors as in the C# build.
+/// NoWarn and WarningsNotAsErrors settings, which ILGPU.Kernels.targets writes to
+/// the response file, so that the sources have no errors that the C# build does not
+/// have. WarningsAsErrors is not passed on: csc reports those errors itself.
 /// </summary>
 public sealed class BuildWarningSettingsTests
 {
     /// <summary>
-    /// Calls an experimental API, which is an error by default, and declares an
-    /// unused variable (warning CS0168).
+    /// Calls an experimental API, which is an error by default.
     /// </summary>
     private const string Source = """
         using System.Diagnostics.CodeAnalysis;
@@ -45,11 +44,18 @@ public sealed class BuildWarningSettingsTests
 
         public static class Kernels
         {
-            public static int Run(int value)
-            {
-                int unused;
-                return Api.Twice(value);
-            }
+            public static int Run(int value) => Api.Twice(value);
+        }
+        """;
+
+    /// <summary>
+    /// Declares a nullable reference type, which a compilation without a nullable
+    /// context reports as warning CS8632 of the nullable group.
+    /// </summary>
+    private const string NullableSource = """
+        public static class Names
+        {
+            public static string? Name => null;
         }
         """;
 
@@ -82,10 +88,19 @@ public sealed class BuildWarningSettingsTests
     /// Emits <see cref="Source"/> with the given options, as the build does to
     /// find the kernels, and returns the IDs of its errors.
     /// </summary>
-    private static string[] EmitErrors(CSharpCompilationOptions options)
+    private static string[] EmitErrors(CSharpCompilationOptions options) =>
+        EmitErrors(Source, options);
+
+    /// <summary>
+    /// Emits the given source with the given options, as the build does to find
+    /// the kernels, and returns the IDs of its errors.
+    /// </summary>
+    private static string[] EmitErrors(
+        string source,
+        CSharpCompilationOptions options)
     {
         var compilation = RoslynCompiler.CreateCompilation(
-            [Source],
+            [source],
             "BuildWarningSettingsTest",
             OutputKind.DynamicallyLinkedLibrary)
             .WithOptions(options);
@@ -114,38 +129,33 @@ public sealed class BuildWarningSettingsTests
     }
 
     [Fact]
-    public void WarningsAsErrors_ReportsWarningsAsErrors()
-    {
-        var options = GetOptions("--warnings-as-errors", "0168", "nullable");
-        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0168"));
-        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS8602"));
-    }
-
-    [Fact]
     public void WarningsNotAsErrors_ReportsWarningsWithTheirDefaultSeverity() =>
         Assert.Equal(
             ReportDiagnostic.Default,
             GetSeverity(GetOptions("--warnings-not-as-errors", "EXP0001"), "EXP0001"));
 
     [Fact]
-    public void NoWarn_TakesPrecedenceOverWarningsAsErrors() =>
+    public void NoWarn_TakesPrecedenceOverWarningsNotAsErrors() =>
         Assert.Equal(
             ReportDiagnostic.Suppress,
             GetSeverity(
                 GetOptions(
-                    "--warnings-as-errors", "CS0168",
-                    "--no-warn", "CS0168"),
-                "CS0168"));
+                    "--warnings-not-as-errors", "EXP0001",
+                    "--no-warn", "EXP0001"),
+                "EXP0001"));
 
     [Fact]
-    public void WarningsNotAsErrors_TakesPrecedenceOverWarningsAsErrors() =>
-        Assert.Equal(
-            ReportDiagnostic.Default,
-            GetSeverity(
-                GetOptions(
-                    "--warnings-not-as-errors", "CS0168",
-                    "--warnings-as-errors", "CS0168"),
-                "CS0168"));
+    public void WarningsAsErrors_IsNotAnOption()
+    {
+        var root = new RootCommand();
+        _ = new Program.BuildCommand(root);
+        Assert.NotEmpty(
+            root.Parse(
+                [
+                    "build", "--output-dir", "out", "-b", "CPU",
+                    "--warnings-as-errors", "CS0168",
+                ]).Errors);
+    }
 
     [Fact]
     public void Optimize_IsKeptWithWarningSettings()
@@ -171,15 +181,6 @@ public sealed class BuildWarningSettingsTests
     [Fact]
     public void ExperimentalApi_CompilesWhenNotReportedAsError() =>
         Assert.Empty(EmitErrors(GetOptions("--warnings-not-as-errors", "EXP0001")));
-
-    [Fact]
-    public void WarningsAsErrors_FailsTheCompilation() =>
-        Assert.Equal<string>(
-            ["CS0168"],
-            EmitErrors(
-                GetOptions(
-                    "--no-warn", "EXP0001",
-                    "--warnings-as-errors", "CS0168")));
 
     #endregion
 
@@ -253,11 +254,24 @@ public sealed class BuildWarningSettingsTests
         Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1701"));
         Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "CS1702"));
         Assert.Equal(ReportDiagnostic.Suppress, GetSeverity(options, "EXP0001"));
-        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0168"));
-        Assert.Equal(ReportDiagnostic.Error, GetSeverity(options, "CS0219"));
         Assert.Equal(ReportDiagnostic.Default, GetSeverity(options, "EXP0002"));
-        Assert.Equal(6, options.SpecificDiagnosticOptions.Count);
+        Assert.Equal(4, options.SpecificDiagnosticOptions.Count);
     }
+
+    [Fact]
+    public async Task ResponseFile_DoesNotPassWarningsAsErrors() =>
+        Assert.Empty(
+            (await GetResponseFileOptionsAsync(
+                "<WarningsAsErrors>nullable;CS0168</WarningsAsErrors>"))
+            .SpecificDiagnosticOptions);
+
+    [Fact]
+    public async Task ResponseFile_WarningsAsErrorsNullable_CompilesAnnotations() =>
+        Assert.Empty(
+            EmitErrors(
+                NullableSource,
+                await GetResponseFileOptionsAsync(
+                    "<WarningsAsErrors>nullable</WarningsAsErrors>")));
 
     #endregion
 }

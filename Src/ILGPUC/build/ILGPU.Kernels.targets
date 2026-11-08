@@ -126,7 +126,6 @@
          properties that span several lines -->
     <ItemGroup>
       <_ILGPUNoWarnItem Include="$(NoWarn)" />
-      <_ILGPUWarningsAsErrorsItem Include="$(WarningsAsErrors)" />
       <_ILGPUWarningsNotAsErrorsItem Include="$(WarningsNotAsErrors)" />
     </ItemGroup>
 
@@ -162,14 +161,14 @@
                       Condition="'$(LangVersion)' != ''" />
       <!-- Kernels are compiled from the IL of the project's configuration -->
       <_ILGPURspLines Include="--optimize" Condition="'$(Optimize)' == 'true'" />
-      <!-- Its warning settings, so that the sources have the same errors as in
-           the C# build, such as uses of experimental APIs -->
+      <!-- Its warning settings that suppress diagnostics or keep them as
+           warnings, so that the sources have no errors that the C# build does
+           not have, such as uses of suppressed experimental APIs. Not
+           WarningsAsErrors: csc reports those errors itself, and ILGPUC's
+           compilation has warnings that csc does not have. -->
       <_ILGPURspLines Include="--no-warn"
                       Condition="'@(_ILGPUNoWarnItem)' != ''" />
       <_ILGPURspLines Include="@(_ILGPUNoWarnItem)" />
-      <_ILGPURspLines Include="--warnings-as-errors"
-                      Condition="'@(_ILGPUWarningsAsErrorsItem)' != ''" />
-      <_ILGPURspLines Include="@(_ILGPUWarningsAsErrorsItem)" />
       <_ILGPURspLines Include="--warnings-not-as-errors"
                       Condition="'@(_ILGPUWarningsNotAsErrorsItem)' != ''" />
       <_ILGPURspLines Include="@(_ILGPUWarningsNotAsErrorsItem)" />

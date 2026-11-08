@@ -1139,6 +1139,8 @@ public static class MsBuildIntegrationTests
     // Test 22: ExperimentalKernels — a kernel calls an experimental API, which
     // is an error by default. The project suppresses it with NoWarn, which the
     // response file passes on, so ILGPU compiles the project as csc does.
+    // WarningsAsErrors is not passed on, so nullable annotations, which ILGPU's
+    // compilation reports as warnings, do not fail it.
     // -----------------------------------------------------------------------
 
     public sealed class ExperimentalKernels(ITestOutputHelper output)
@@ -1164,6 +1166,45 @@ public static class MsBuildIntegrationTests
                 var responseFile = project.ReadResponseFile().ReplaceLineEndings("\n");
                 Assert.Contains("--no-warn\n", responseFile, StringComparison.Ordinal);
                 Assert.Contains("\nEXP0001\n", responseFile, StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(run.StdOutLines, expected: ["2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// WarningsAsErrors=nullable fails the build only on warnings that csc
+        /// reports. ILGPUC's compilation has no nullable context, so it reports the
+        /// nullable annotations in the sources (CS8632, of the nullable group) and
+        /// must not make them errors.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_WarningsAsErrorsNullable_CompilesNullableAnnotations()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "ExperimentalKernels", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["WarningsAsErrors"] = "nullable",
+                    });
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("ILGPU1007", combined, StringComparison.Ordinal);
+                Assert.DoesNotContain("CS8632", combined, StringComparison.Ordinal);
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
 
                 var run = await project.RunAsync();
                 Assert.False(run.TimedOut, "Binary timed out");

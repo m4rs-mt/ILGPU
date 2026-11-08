@@ -1,5 +1,5 @@
 // ExperimentalKernels: a kernel that calls an experimental API, which the project
-// suppresses with NoWarn.
+// suppresses with NoWarn, in a project with nullable reference types.
 // Expected output: 2 4 6
 
 using System;
@@ -27,6 +27,10 @@ static class Kernels
 
 static class Program
 {
+    // A nullable annotation, which is an error with WarningsAsErrors=nullable in a
+    // compilation without a nullable context
+    static string? Name => null;
+
     static void Main()
     {
         using var context = Context.Create(b => b.Default());
@@ -40,5 +44,7 @@ static class Program
 
         foreach (var v in data.GetAsArray1D())
             Console.WriteLine(v);
+        if (Name is not null)
+            Console.WriteLine(Name);
     }
 }

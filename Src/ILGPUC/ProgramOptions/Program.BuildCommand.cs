@@ -216,17 +216,6 @@ sealed partial class Program
         };
 
         /// <summary>
-        /// Warnings the project reports as errors, as in its <c>WarningsAsErrors</c>
-        /// property.
-        /// </summary>
-        readonly Option<string[]> _warningsAsErrorsOption = new("--warnings-as-errors")
-        {
-            Description =
-                "Warning IDs the project reports as errors (its WarningsAsErrors)",
-            AllowMultipleArgumentsPerToken = true,
-        };
-
-        /// <summary>
         /// Warnings the project reports as warnings, as in its
         /// <c>WarningsNotAsErrors</c> property.
         /// </summary>
@@ -376,7 +365,6 @@ sealed partial class Program
                 _langVersionOption,
                 _optimizeOption,
                 _noWarnOption,
-                _warningsAsErrorsOption,
                 _warningsNotAsErrorsOption,
                 _maxGenericTypeDepthOption,
                 _maxGenericInstantiationsPerDefinitionOption,
@@ -404,8 +392,12 @@ sealed partial class Program
         /// Creates the Roslyn compilation options of the project's sources. With
         /// <c>--optimize</c>, the sources are compiled at the Release optimization
         /// level, like the project's optimized builds, and at the Debug level
-        /// otherwise. The warning settings of the project are applied, so that the
-        /// compilation has the same errors as the C# build. Other options of the
+        /// otherwise. The warning settings that turn errors into warnings or
+        /// suppress them are applied, so that the compilation has no errors that the
+        /// C# build does not have. WarningsAsErrors is not applied: csc reports the
+        /// warnings it turns into errors itself, and this compilation reports
+        /// warnings that csc does not, for example nullable annotations outside a
+        /// nullable context (CS8632, of the nullable group). Other options of the
         /// project's compiler are not passed on.
         /// </summary>
         /// <param name="parseResult">The command-line parse result.</param>
@@ -420,7 +412,6 @@ sealed partial class Program
                 allowUnsafe: true,
                 specificDiagnosticOptions: GetSpecificDiagnosticOptions(
                     parseResult.GetValue(_noWarnOption) ?? [],
-                    parseResult.GetValue(_warningsAsErrorsOption) ?? [],
                     parseResult.GetValue(_warningsNotAsErrorsOption) ?? []));
 
         /// <summary>
@@ -728,7 +719,6 @@ sealed partial class Program
         /// of the settings are the same.
         /// </summary>
         /// <param name="noWarn">The suppressed diagnostic IDs.</param>
-        /// <param name="warningsAsErrors">The warning IDs reported as errors.</param>
         /// <param name="warningsNotAsErrors">
         /// The warning IDs reported as warnings.
         /// </param>
@@ -736,7 +726,6 @@ sealed partial class Program
         internal static IEnumerable<KeyValuePair<string, ReportDiagnostic>>
             GetSpecificDiagnosticOptions(
                 IEnumerable<string> noWarn,
-                IEnumerable<string> warningsAsErrors,
                 IEnumerable<string> warningsNotAsErrors)
         {
             var arguments = new List<string>();
@@ -746,7 +735,6 @@ sealed partial class Program
                 if (!string.IsNullOrWhiteSpace(value))
                     arguments.Add(name + value);
             }
-            AddSwitch("/warnaserror+:", warningsAsErrors);
             AddSwitch("/warnaserror-:", warningsNotAsErrors);
             AddSwitch("/nowarn:", noWarn);
             if (arguments.Count == 0)
