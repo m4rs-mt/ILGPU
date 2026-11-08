@@ -56,6 +56,17 @@
          kernel. Meant for libraries; off by default. -->
     <ILGPUWarnOnOpenPublicEntryPoints Condition="'$(ILGPUWarnOnOpenPublicEntryPoints)' == ''">false</ILGPUWarnOnOpenPublicEntryPoints>
 
+    <!-- ILGPU's warnings are build warnings that ILGPUC prints. TreatWarningsAsErrors
+         only applies to the C# compiler, and MSBuild turns the warnings of other
+         tasks into errors only with MSBuildTreatWarningsAsErrors, which the SDK does
+         not derive from it. Default it to TreatWarningsAsErrors, so that ILGPU's
+         warnings fail such builds too; NoWarn and WarningsNotAsErrors still apply.
+         MSBuild reads this property once per project, so it also applies to the
+         warnings of the project's other tasks. Set it to false to keep them as
+         warnings. -->
+    <MSBuildTreatWarningsAsErrors
+      Condition="'$(MSBuildTreatWarningsAsErrors)' == ''">$(TreatWarningsAsErrors)</MSBuildTreatWarningsAsErrors>
+
     <!-- Tool path. When unset (default), auto-resolve against the package's
          tools/ layout below. Override for local dev builds, e.g.:
            <ILGPUCompilerTool>dotnet "$(ILGPU_REPO)/Bin/Debug/net10.0/ILGPUC.dll" </ILGPUCompilerTool>
@@ -235,6 +246,15 @@
     <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot; $(ILGPUBackendOptions) $(ILGPUCompilationOptions)"
           ConsoleToMsBuild="true" />
 
+    <!-- ILGPUC writes the manifest even when MSBuild turns one of its warnings
+         into an error. Delete it then, so that the next build runs ILGPUC again
+         and fails the same way instead of skipping this target. -->
+    <OnError ExecuteTargets="_ILGPUDeleteManifest" />
+
+  </Target>
+
+  <Target Name="_ILGPUDeleteManifest">
+    <Delete Files="$(ILGPUManifest)" />
   </Target>
 
   <!-- =================================================================
