@@ -1223,6 +1223,87 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 22: TreatWarningsAsErrors — the project's TreatWarningsAsErrors turns
+    // ILGPU's warnings into errors, on every build until the cause is fixed.
+    // NoWarn and WarningsNotAsErrors still apply to them, and an explicit
+    // MSBuildTreatWarningsAsErrors=false keeps them as warnings.
+    // -----------------------------------------------------------------------
+
+    public sealed class TreatWarningsAsErrors(ITestOutputHelper output)
+    {
+        private const string OpenSiteWarning = "Program.cs(60,9): warning ILGPU1001";
+        private const string OpenSiteError = "Program.cs(60,9): error ILGPU1001";
+
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrors_FailsOnIlgpuWarningsAgain()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var properties = new Dictionary<string, string>
+                {
+                    ["TreatWarningsAsErrors"] = "true",
+                };
+                // The second build must not skip ILGPUC after the failed one
+                for (int i = 0; i < 2; ++i)
+                {
+                    var build = await project.BuildAsync(properties);
+                    Assert.False(build.Succeeded,
+                        $"Build {i + 1} with TreatWarningsAsErrors succeeded.");
+                    var combined = build.FullStdOut + "\n" + build.StdErr;
+                    Assert.Contains(OpenSiteError, combined, StringComparison.Ordinal);
+                    Assert.DoesNotContain(
+                        OpenSiteWarning, combined, StringComparison.Ordinal);
+                }
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableTheory]
+        [InlineData("WarningsNotAsErrors", "ILGPU1001", true)]
+        [InlineData("NoWarn", "ILGPU1001", false)]
+        [InlineData("MSBuildTreatWarningsAsErrors", "false", true)]
+        public async Task Build_TreatWarningsAsErrors_HonoursWarningSettings(
+            string property, string value, bool warns)
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["TreatWarningsAsErrors"] = "true",
+                        [property] = value,
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain(OpenSiteError, combined, StringComparison.Ordinal);
+                Assert.Equal(
+                    warns,
+                    combined.Contains(OpenSiteWarning, StringComparison.Ordinal));
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
