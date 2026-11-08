@@ -46,7 +46,8 @@ sealed partial class Program
         {
             Description =
                 "Keeps assertions in the kernel IR (not checked in kernels on any " +
-                "backend yet)",
+                "backend yet; kernels with assertions are reported with warning " +
+                "ILGPU1221)",
             DefaultValueFactory = static _ => false
         };
 
