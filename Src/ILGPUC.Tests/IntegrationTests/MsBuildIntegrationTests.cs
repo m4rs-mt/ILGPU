@@ -1507,7 +1507,7 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
-    // Test 23: CrossAssemblyUnsupportedTypeError — an application calls a
+    // Test 25: CrossAssemblyUnsupportedTypeError — an application calls a
     // library's public generic method that launches a kernel with its T value,
     // with a delegate type and with a struct holding a delegate. The
     // application's build compiles those instantiations and fails with error
