@@ -751,4 +751,283 @@ public sealed class KernelParameterDiagnosticTests
                 "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
                 "<int?> has the nullable type 'int?'"));
     }
+
+    private const string UnsupportedKernels = """
+        class Box { public int X; }
+
+        struct WithOp { public Func<int, int> Op; public int B; }
+
+        static class Kernels
+        {
+            public static void GenericKernel<T>(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value) =>
+                output[0] = 1;
+
+            public static void GenericHolderKernel<T>(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                Generic<T> g) =>
+                output[0] = g.B;
+        }
+
+        struct Generic<T> { public T Value; public int B; }
+
+        static class Host
+        {
+            static void Run<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, value));
+            }
+
+            static void RunInline<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                stream.Launch((Index1D)1, i => view[0] = value is null ? 0 : 1);
+            }
+
+            static void RunGeneric<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                var g = new Generic<T> { Value = value, B = 1 };
+                stream.Launch((Index1D)1, i => Kernels.GenericHolderKernel(i, view, g));
+            }
+
+            static void RunGenericInline<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                var g = new Generic<T> { Value = value, B = 1 };
+                stream.Launch((Index1D)1, i => view[0] = g.B);
+            }
+
+            static void Forward<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                Run(stream, view, value);
+            }
+
+            static void Caller(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view)
+            {
+                {{CALLS}}
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Calls of every generic host method of <see cref="UnsupportedKernels"/>
+    /// with supported type arguments.
+    /// </summary>
+    private const string SupportedCalls = """
+        Run(stream, view, 1);
+        RunInline(stream, view, 2f);
+        RunGeneric(stream, view, 3L);
+        RunGenericInline(stream, view, (byte)4);
+        Forward(stream, view, 5.0);
+        """;
+
+    /// <summary>
+    /// Analyzes the generic host methods of <see cref="UnsupportedKernels"/>,
+    /// called with the given statements and with supported type arguments, so
+    /// that every launch site has a closed instantiation.
+    /// </summary>
+    private static AnalysisResult AnalyzeUnsupported(
+        string calls,
+        RoslynOptimizationLevel level) =>
+        AnalyzeSource(
+            $"""
+            using System;
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            {UnsupportedKernels.Replace("{{CALLS}}", calls + SupportedCalls)}
+            """,
+            level);
+
+    private const string InlineLaunch =
+        "stream.Launch((Index1D)1, i => view[0] = value is null ? 0 : 1)";
+
+    private const string GenericInlineLaunch =
+        "stream.Launch((Index1D)1, i => view[0] = g.B)";
+
+    private const string DelegateAdvice =
+        "which cannot be passed to a kernel. Pass a lambda expression or a static " +
+        "method directly at the call inside the kernel, or use a generic struct " +
+        "implementing an interface instead.";
+
+    private const string DelegateFieldAdvice =
+        "Delegates cannot be kernel arguments; pass the other fields separately " +
+        "and the delegate as a delegate parameter of the kernel method.";
+
+    /// <summary>
+    /// A delegate type as the type argument of a generic method launching a
+    /// kernel method or an inline kernel with its T value, which the launch site
+    /// only shows as T, is reported at the argument and at the launch.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericDelegate_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            Run<Func<int, int>>(stream, view, x => x + 1);
+            RunInline<Func<int, int>>(stream, view, x => x + 1);
+            """,
+            level);
+
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            ("value",
+                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
+                "<System.Func<int, int>> has the delegate type " +
+                "'System.Func<int, int>', " + DelegateAdvice),
+            (InlineLaunch,
+                "Inline kernel with type arguments <System.Func<int, int>> " +
+                "captures 'value' of delegate type 'System.Func<int, int>', " +
+                DelegateAdvice));
+    }
+
+    /// <summary>
+    /// Classes, strings, arrays and buffers as type arguments of a generic
+    /// method whose inline kernel captures its T value are reported at the
+    /// launch: buffers are only passed as their views if the launch site shows
+    /// their type.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericReferenceCapture_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            RunInline(stream, view, new Box());
+            RunInline(stream, view, "text");
+            RunInline(stream, view, new int[1]);
+            using var buffer = stream.Allocate1D<int>(1);
+            RunInline(stream, view, buffer);
+            """,
+            level);
+
+        const string Advice =
+            "which cannot be passed to a kernel. Capture a view or a value type " +
+            "instead.";
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            (InlineLaunch,
+                "Inline kernel with type arguments <Box> captures 'value' of " +
+                "reference type 'Box', " + Advice),
+            (InlineLaunch,
+                "Inline kernel with type arguments <string> captures 'value' of " +
+                "reference type 'string', " + Advice),
+            (InlineLaunch,
+                "Inline kernel with type arguments <int[]> captures 'value' of " +
+                "reference type 'int[]', " + Advice),
+            (InlineLaunch,
+                "Inline kernel with type arguments " +
+                "<ILGPU.Runtime.MemoryBuffer1D<int, ILGPU.Stride1D.Dense>> captures " +
+                "'value' of reference type " +
+                "'ILGPU.Runtime.MemoryBuffer1D<int, ILGPU.Stride1D.Dense>', " +
+                Advice));
+    }
+
+    /// <summary>
+    /// Structs with a delegate field, a struct declaring one passed as T and a
+    /// generic struct whose field has the type parameter instantiated with a
+    /// delegate type, are reported at the argument of a kernel method and at
+    /// the launch of an inline kernel.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericDelegateField_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            var op = new WithOp { Op = x => x + 1, B = 2 };
+            Run(stream, view, op);
+            RunInline(stream, view, op);
+            RunGeneric<Func<int, int>>(stream, view, x => x + 1);
+            RunGenericInline<Func<int, int>>(stream, view, x => x + 1);
+            """,
+            level);
+
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            ("value",
+                "Kernel argument 'value' of 'GenericKernel' with type arguments " +
+                "<WithOp> has the type 'WithOp' with the delegate field 'Op'. " +
+                DelegateFieldAdvice),
+            (InlineLaunch,
+                "Inline kernel with type arguments <WithOp> captures 'value' of " +
+                "type 'WithOp', whose field 'Op' is a delegate."),
+            ("g",
+                "Kernel argument 'g' of 'GenericHolderKernel' with type arguments " +
+                "<System.Func<int, int>> has the type " +
+                "'Generic<System.Func<int, int>>' with the delegate field 'Value'. " +
+                DelegateFieldAdvice),
+            (GenericInlineLaunch,
+                "Inline kernel with type arguments <System.Func<int, int>> captures " +
+                "'g' of type 'Generic<System.Func<int, int>>', whose field 'Value' " +
+                "is a delegate."));
+    }
+
+    /// <summary>
+    /// Each unsupported instantiation is reported once, also through a generic
+    /// method forwarding its type argument, next to accepted instantiations of
+    /// the same launch sites.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericUnsupported_ReportsEachInstantiationOnce(
+        RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            Run<Func<int, int>>(stream, view, x => x);
+            Run<Func<int, int>>(stream, view, x => x + 1);
+            Forward<Func<int, long>>(stream, view, x => x);
+            Forward<Func<int, int>>(stream, view, x => x);
+            """,
+            level);
+
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            ("value", "with type arguments <System.Func<int, int>> has the delegate"),
+            ("value", "with type arguments <System.Func<int, long>> has the delegate"));
+    }
+
+    /// <summary>
+    /// The same types at launch sites that show them keep the diagnostics of
+    /// the extractor, which are not reported again after instantiation.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ClosedUnsupported_ReportedOnceByExtractor(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            var op = new WithOp { Op = x => x + 1, B = 2 };
+            stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, op));
+            var box = new Box();
+            stream.Launch((Index1D)1, i => view[0] = box.X);
+            var g = new Generic<Func<int, int>>();
+            stream.Launch((Index1D)1, i => view[0] = g.B);
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("op",
+                "Kernel argument 'op' of type 'WithOp' has the delegate field 'Op'. " +
+                DelegateFieldAdvice),
+            ("box",
+                "Inline kernel captures 'box' of reference type 'Box?', which " +
+                "cannot be passed to a kernel."),
+            ("g",
+                "Inline kernel captures 'g' of type 'Generic<System.Func<int, int>>', " +
+                "whose field 'Value' is a delegate."));
+    }
 }

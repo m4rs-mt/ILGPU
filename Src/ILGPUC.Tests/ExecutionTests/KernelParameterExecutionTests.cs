@@ -24,8 +24,10 @@ namespace ILGPUC.Tests.ExecutionTests;
 /// <summary>
 /// Kernel parameters that launchers cannot pass, nullable value types, also
 /// through type arguments, structs with nullable fields and parameters passed
-/// by reference, fail the build of a program with ILGPU1103 instead of
-/// producing a launcher that does not compile or that passes a wrong value.
+/// by reference, and delegates, classes and structs with delegate fields that
+/// only type arguments make kernel arguments, fail the build of a program with
+/// ILGPU1103 instead of producing a launcher that does not compile, that passes
+/// a wrong value, or an internal compiler error.
 /// </summary>
 public abstract class KernelParameterExecutionTests : ExecutionTestBase
 {
@@ -136,5 +138,22 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
             "TestPrograms/KernelParameters/NullableField.cs",
             3,
             "whose field 'Value' has the nullable type 'int?'",
+            optimization);
+
+    /// <summary>
+    /// Generic methods launching a kernel method, an inline kernel and a kernel
+    /// method with a generic struct with their T value, called with a delegate
+    /// type, a class and a struct with a delegate field, which failed with an
+    /// internal compiler error or an error in the kernel code instead.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task GenericUnsupportedWrapper_FailsBuild(
+        RoslynOptimizationLevel optimization) =>
+        AssertRejectedAsync(
+            "TestPrograms/KernelParameters/GenericUnsupportedWrapper.cs",
+            5,
+            " with type arguments <",
             optimization);
 }

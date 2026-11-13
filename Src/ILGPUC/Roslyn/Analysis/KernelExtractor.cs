@@ -486,14 +486,11 @@ sealed class KernelExtractor(
                     return null;
             }
 
-            if (FindDelegateField(type) is { } delegateField)
+            if (FindDelegateFieldArgument($"{sourceExpression}", type) is { } message)
             {
                 diagnostics.Add(new KernelDiagnostic(
                     KernelDiagnostic.UnsupportedArgumentId,
-                    $"Kernel argument '{sourceExpression}' of type '{type}' has the " +
-                    $"delegate field '{delegateField}'. Delegates cannot be kernel " +
-                    $"arguments; pass the other fields separately and the " +
-                    $"delegate as a delegate parameter of the kernel method.",
+                    message,
                     sourceExpression.GetLocation()));
             }
 
@@ -632,6 +629,82 @@ sealed class KernelExtractor(
                 $"'{field.Path}' has the nullable type '{field.Type}', which cannot " +
                 $"be passed to a kernel. Store the value and a separate flag that " +
                 $"tells whether it is set instead.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the message for an argument of type <paramref name="type"/> passed
+    /// to a kernel method by a launch lambda that is a struct with a delegate
+    /// field, also in nested structs, or null if it has none.
+    /// </summary>
+    /// <param name="argument">The argument at the launch site.</param>
+    /// <param name="type">The type of the argument.</param>
+    /// <param name="kernel">
+    /// Names the kernel and its type arguments if the launch site does not show
+    /// them, e.g. <c>" of 'Kernel' with type arguments &lt;Func&lt;int&gt;&gt;"</c>.
+    /// </param>
+    internal static string? FindDelegateFieldArgument(
+        string argument,
+        ITypeSymbol type,
+        string kernel = "")
+    {
+        if (FindDelegateField(type) is not { } field)
+            return null;
+        var name = kernel.Length > 0
+            ? $"Kernel argument '{argument}'{kernel} has the type '{type}' with"
+            : $"Kernel argument '{argument}' of type '{type}' has";
+        return $"{name} the delegate field '{field}'. Delegates cannot be kernel " +
+            $"arguments; pass the other fields separately and the delegate as a " +
+            $"delegate parameter of the kernel method.";
+    }
+
+    /// <summary>
+    /// Returns the message for a variable of type <paramref name="type"/>
+    /// captured by an inline kernel that cannot be passed to a kernel, other
+    /// than a delegate: a ref struct, a reference type (except buffers, which
+    /// are passed as their views, if <paramref name="lowersBuffers"/> is set), a
+    /// <see cref="Nullable{T}"/> or a struct with a nullable or a delegate
+    /// field. Returns null if it can be passed.
+    /// </summary>
+    /// <param name="capture">The name of the captured variable.</param>
+    /// <param name="type">The type of the captured variable.</param>
+    /// <param name="instantiation">
+    /// Names the type arguments of the kernel if the launch site does not show
+    /// them, e.g. <c>" with type arguments &lt;string&gt;"</c>.
+    /// </param>
+    /// <param name="lowersBuffers">
+    /// True if a captured buffer is passed as its view, which needs the buffer
+    /// type at the launch site.
+    /// </param>
+    internal static string? FindUnsupportedCapture(
+        string capture,
+        ITypeSymbol type,
+        string instantiation = "",
+        bool lowersBuffers = true)
+    {
+        var kernel = $"Inline kernel{instantiation}";
+        if (type.IsRefLikeType)
+        {
+            return $"{kernel} captures '{capture}' of ref struct type '{type}', " +
+                $"which cannot be passed to a kernel.";
+        }
+        if (type.TypeKind != TypeKind.Delegate
+            && type.IsReferenceType
+            && !(lowersBuffers && TryGetBufferViewType(type, out _)))
+        {
+            return $"{kernel} captures '{capture}' of reference type '{type}', " +
+                $"which cannot be passed to a kernel. Capture a view or a value " +
+                $"type instead.";
+        }
+        if (FindNullableCapture(capture, type, instantiation) is { } nullable)
+            return nullable;
+        if (FindDelegateField(type) is { } delegateField)
+        {
+            return $"{kernel} captures '{capture}' of type '{type}', whose field " +
+                $"'{delegateField}' is a delegate. Delegates cannot be kernel " +
+                $"arguments; capture the other fields separately and pass the " +
+                $"delegate as a parameter of the launching method.";
         }
         return null;
     }
@@ -1140,12 +1213,11 @@ sealed class KernelExtractor(
 
         string? message = null;
         string id = KernelDiagnostic.UnsupportedArgumentId;
-        if (isByRef || type.IsRefLikeType)
+        if (isByRef)
         {
             message =
-                $"Inline kernel captures '{captured.Name}' " +
-                (isByRef ? "by reference" : $"of ref struct type '{type}'") +
-                ", which cannot be passed to a kernel.";
+                $"Inline kernel captures '{captured.Name}' by reference, which " +
+                $"cannot be passed to a kernel.";
         }
         else if (type.TypeKind == TypeKind.Delegate
             && !DelegateTargetDiscoverer.IsBindableParameter(compilation, captured))
@@ -1158,26 +1230,9 @@ sealed class KernelExtractor(
                 $"inside the kernel, or use a generic struct implementing an " +
                 $"interface instead.";
         }
-        else if (type.TypeKind != TypeKind.Delegate
-            && type.IsReferenceType
-            && !TryGetBufferViewType(type, out _))
+        else if (FindUnsupportedCapture(captured.Name, type) is { } unsupported)
         {
-            message =
-                $"Inline kernel captures '{captured.Name}' of reference type " +
-                $"'{type}', which cannot be passed to a kernel. Capture a view " +
-                $"or a value type instead.";
-        }
-        else if (FindNullableCapture(captured.Name, type) is { } nullable)
-        {
-            message = nullable;
-        }
-        else if (FindDelegateField(type) is { } delegateField)
-        {
-            message =
-                $"Inline kernel captures '{captured.Name}' of type '{type}', whose " +
-                $"field '{delegateField}' is a delegate. Delegates cannot be " +
-                $"kernel arguments; capture the other fields separately and pass " +
-                $"the delegate as a parameter of the launching method.";
+            message = unsupported;
         }
         else if (written.Contains(captured))
         {

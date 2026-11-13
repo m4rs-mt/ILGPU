@@ -84,6 +84,9 @@ Nullable value types such as `int?`, structs with nullable fields and parameters
 launch lambda and as variables captured by an inline kernel, also when only the type arguments of a generic method
 that launches the kernel make them nullable (`Run<int?>(...)` launching a kernel with a `T` parameter); pass the value
 and a separate `bool` flag instead of a nullable value.
+Delegates and structs with delegate fields (see below), and classes, strings, arrays and buffers captured by an inline
+kernel, are reported in the same way when only the type arguments of a generic launching method make them kernel
+arguments, for example `Run<Func<int, int>>(...)`; the error names the type arguments.
 
 Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
 alignment and the size of every structure rounded up to its alignment.
