@@ -1461,7 +1461,7 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
-    // Test 22: CrossAssemblyNullableError — an application calls a library's
+    // Test 24: CrossAssemblyNullableError — an application calls a library's
     // public generic method that launches a kernel with its T value, with
     // int?. The application's build compiles that instantiation and fails with
     // error ILGPU1103 at the call, since launchers cannot pass Nullable<T>.
