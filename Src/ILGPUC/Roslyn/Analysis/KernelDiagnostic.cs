@@ -33,10 +33,10 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string AssignsCaptureId = "ILGPU1102";
 
     /// <summary>
-    /// An inline kernel captures a value that cannot be a kernel argument, or a
-    /// launch lambda passes one to a kernel method parameter.
+    /// A value that cannot be a kernel argument: an inline kernel captures it, or
+    /// a launch lambda passes it to a parameter of a kernel method.
     /// </summary>
-    public const string UnsupportedCaptureId = "ILGPU1103";
+    public const string UnsupportedArgumentId = "ILGPU1103";
 
     /// <summary>
     /// A lambda or method passed for a delegate parameter captured by an inline

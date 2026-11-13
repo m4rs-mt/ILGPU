@@ -20,7 +20,7 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Kernel arguments that launchers cannot pass are reported at the launch
-/// site as <see cref="KernelDiagnostic.UnsupportedCaptureId"/>: nullable
+/// site as <see cref="KernelDiagnostic.UnsupportedArgumentId"/>: nullable
 /// value types, as parameters of kernel methods called by launch lambdas and
 /// as captures of inline kernels, and kernel method parameters passed by
 /// reference.
@@ -78,7 +78,7 @@ public sealed class KernelParameterDiagnosticTests
         foreach (var (diagnostic, (source, message)) in
             analysis.Diagnostics.Zip(expected))
         {
-            Assert.Equal(KernelDiagnostic.UnsupportedCaptureId, diagnostic.Code);
+            Assert.Equal(KernelDiagnostic.UnsupportedArgumentId, diagnostic.Code);
             Assert.True(diagnostic.IsError);
             Assert.Contains(message, diagnostic.Message);
             var location = diagnostic.Location!;

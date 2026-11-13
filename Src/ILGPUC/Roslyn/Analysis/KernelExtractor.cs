@@ -450,7 +450,7 @@ sealed class KernelExtractor(
                         ? indexSyntax.Expression
                         : argument.Syntax;
                     diagnostics.Add(new KernelDiagnostic(
-                        KernelDiagnostic.UnsupportedCaptureId,
+                        KernelDiagnostic.UnsupportedArgumentId,
                         unsupportedIndex,
                         indexExpression.GetLocation()));
                 }
@@ -489,7 +489,7 @@ sealed class KernelExtractor(
             if (FindDelegateField(type) is { } delegateField)
             {
                 diagnostics.Add(new KernelDiagnostic(
-                    KernelDiagnostic.UnsupportedCaptureId,
+                    KernelDiagnostic.UnsupportedArgumentId,
                     $"Kernel argument '{sourceExpression}' of type '{type}' has the " +
                     $"delegate field '{delegateField}'. Delegates cannot be kernel " +
                     $"arguments; pass the other fields separately and the " +
@@ -503,7 +503,7 @@ sealed class KernelExtractor(
                     ? sourceExpression.GetLocation()
                     : invocation.GetLocation();
                 diagnostics.Add(new KernelDiagnostic(
-                    KernelDiagnostic.UnsupportedCaptureId,
+                    KernelDiagnostic.UnsupportedArgumentId,
                     unsupported,
                     unsupportedLocation));
             }
@@ -1048,7 +1048,7 @@ sealed class KernelExtractor(
         };
 
         string? message = null;
-        string id = KernelDiagnostic.UnsupportedCaptureId;
+        string id = KernelDiagnostic.UnsupportedArgumentId;
         if (isByRef || type.IsRefLikeType)
         {
             message =

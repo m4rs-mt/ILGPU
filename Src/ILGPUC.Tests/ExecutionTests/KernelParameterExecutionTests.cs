@@ -93,10 +93,18 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public Task ByRefParameters_FailBuild(RoslynOptimizationLevel optimization) =>
-        AssertRejectedAsync(
+    public Task ByRefParameters_FailBuild(RoslynOptimizationLevel optimization)
+    {
+        // The analysis rejects the program before any backend is involved
+        // (KernelParameterDiagnosticTests covers it per launch), so the build
+        // of the program is checked once, on the CPU
+        Skip.If(
+            Backend != BackendType.CPU,
+            "The rejection does not depend on the backend: checked on the CPU");
+        return AssertRejectedAsync(
             "TestPrograms/KernelParameters/ByRefParameters.cs",
             4,
             "kernel arguments are copied by value",
             optimization);
+    }
 }
