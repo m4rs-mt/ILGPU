@@ -14,7 +14,8 @@
 // underlying integer type and of a structure with char fields, which the
 // compiler turns into constants, and compares them with the values .NET reads.
 // The char fields are read directly, through their address, inside a
-// structure and in a comparison.
+// structure and in a comparison, and chars of U+8000 and above in a comparison,
+// a division and a shift, which read them zero-extended.
 // Expected output:
 //   mismatches 0
 
@@ -47,6 +48,8 @@ static class Constants
     public static readonly char CharValue = '\u00e9';
     public static readonly char Letter = 'Z';
     public static readonly char Nul = '\0';
+    public static readonly char High = '\uffff';
+    public static readonly char Mid = '\u8000';
     public static readonly int IntValue = -123456789;
     public static readonly uint UIntValue = 3000000000u;
     public static readonly long LongValue = -9876543210L;
@@ -72,7 +75,7 @@ static class Constants
 
 static class Kernels
 {
-    public const int IntPaths = 26;
+    public const int IntPaths = 29;
     public const int FloatPaths = 2;
 
     static long ReadChar(in char value) => value;
@@ -110,6 +113,9 @@ static class Kernels
         ints[o + 24] = (long)Constants.UIntEnumValue;
         ints[o + 25] = (long)Constants.LongEnumValue +
             (long)Constants.ULongEnumValue;
+        ints[o + 26] = Constants.High > 100 ? 1 : 0;
+        ints[o + 27] = Constants.High / 3;
+        ints[o + 28] = Constants.Mid >> 1;
 
         int f = index * FloatPaths;
         floats[f] = (float)Constants.HalfValue;
@@ -170,6 +176,9 @@ static class Program
                 (long)Constants.IntEnumValue,
                 (long)Constants.UIntEnumValue,
                 (long)Constants.LongEnumValue + (long)Constants.ULongEnumValue,
+                1,
+                Constants.High / 3,
+                Constants.Mid >> 1,
             ];
             for (int p = 0; p < Kernels.IntPaths; ++p)
             {
