@@ -260,6 +260,44 @@ public sealed class KernelParameterDiagnosticTests
     }
 
     /// <summary>
+    /// An index parameter declared in or ref is rejected at the lambda's index
+    /// argument, although the runtime supplies the index.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ByRefIndexParameter_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            """
+            static class Kernels
+            {
+                public static void InIndexKernel(
+                    in Index1D i, ArrayView1D<int, Stride1D.Dense> output) =>
+                    output[i] = i;
+
+                public static void RefIndexKernel(
+                    ref Index1D i, ArrayView1D<int, Stride1D.Dense> output) =>
+                    output[i] = i;
+            }
+            """,
+            """
+            stream.Launch((Index1D)1, i => Kernels.InIndexKernel(i, view));
+            stream.Launch((Index1D)1, i => Kernels.RefIndexKernel(ref i, view));
+            """,
+            level);
+
+        static string Message(string kernel, string modifier) =>
+            $"Kernel parameter 'i' of '{kernel}' is declared '{modifier}', " +
+            $"which cannot be passed to a kernel: kernel arguments are copied by " +
+            $"value. Declare it without '{modifier}', and write results to a view.";
+        AssertDiagnostics(
+            analysis,
+            ("i", Message("InIndexKernel", "in")),
+            ("i", Message("RefIndexKernel", "ref")));
+    }
+
+    /// <summary>
     /// The value and a flag that tells whether it is set, the replacement the
     /// diagnostics suggest, and generic kernels instantiated with non-nullable
     /// types are accepted.

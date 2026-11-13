@@ -438,11 +438,22 @@ sealed class KernelExtractor(
                 return null;
             }
 
-            // The lambda's own index parameter is supplied by the runtime
+            // The lambda's own index parameter is supplied by the runtime, but it
+            // cannot be passed by reference either
             if (parameter.Ordinal == 0 &&
                 argument.ArgumentKind == ArgumentKind.Explicit &&
                 IsLambdaParameterReference(argument.Value, launchInfo))
             {
+                if (FindUnsupportedParameter(method, parameter) is { } unsupportedIndex)
+                {
+                    var indexExpression = argument.Syntax is ArgumentSyntax indexSyntax
+                        ? indexSyntax.Expression
+                        : argument.Syntax;
+                    diagnostics.Add(new KernelDiagnostic(
+                        KernelDiagnostic.UnsupportedCaptureId,
+                        unsupportedIndex,
+                        indexExpression.GetLocation()));
+                }
                 continue;
             }
 
