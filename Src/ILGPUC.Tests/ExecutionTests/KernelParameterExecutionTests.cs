@@ -23,9 +23,9 @@ namespace ILGPUC.Tests.ExecutionTests;
 
 /// <summary>
 /// Kernel parameters that launchers cannot pass, nullable value types, also
-/// through type arguments, and parameters passed by reference, fail the build
-/// of a program with ILGPU1103 instead of producing a launcher that does not
-/// compile or that passes a wrong value.
+/// through type arguments, structs with nullable fields and parameters passed
+/// by reference, fail the build of a program with ILGPU1103 instead of
+/// producing a launcher that does not compile or that passes a wrong value.
 /// </summary>
 public abstract class KernelParameterExecutionTests : ExecutionTestBase
 {
@@ -109,9 +109,9 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Generic methods launching a kernel method and an inline kernel with their
-    /// T value, called with int?, which the CPU launcher could not access and
-    /// Metal and OpenCL could not pass.
+    /// Generic methods launching a kernel method, an inline kernel and a kernel
+    /// method with a generic struct with their T value, called with int?, which
+    /// the CPU launcher could not access and Metal and OpenCL could not pass.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
@@ -120,7 +120,21 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
         RoslynOptimizationLevel optimization) =>
         AssertRejectedAsync(
             "TestPrograms/KernelParameters/NullableGenericWrapper.cs",
-            2,
+            3,
             "with type arguments <int?>",
+            optimization);
+
+    /// <summary>
+    /// Structs with an int? field as kernel method parameters and as a capture
+    /// of an inline kernel, which the CPU launcher could not access.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task NullableField_FailsBuild(RoslynOptimizationLevel optimization) =>
+        AssertRejectedAsync(
+            "TestPrograms/KernelParameters/NullableField.cs",
+            3,
+            "whose field 'Value' has the nullable type 'int?'",
             optimization);
 }

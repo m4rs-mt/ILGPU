@@ -23,10 +23,10 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// <summary>
 /// Kernel arguments that launchers cannot pass are reported at the launch
 /// site as <see cref="KernelDiagnostic.UnsupportedArgumentId"/>: nullable
-/// value types, as parameters of kernel methods called by launch lambdas and
-/// as captures of inline kernels, also when only the type arguments of a
-/// generic launching method make them nullable, and kernel method parameters
-/// passed by reference.
+/// value types and structs with nullable fields, as parameters of kernel
+/// methods called by launch lambdas and as captures of inline kernels, also
+/// when only the type arguments of a generic launching method make them
+/// nullable, and kernel method parameters passed by reference.
 /// </summary>
 public sealed class KernelParameterDiagnosticTests
 {
@@ -390,6 +390,131 @@ public sealed class KernelParameterDiagnosticTests
         }
         """;
 
+    private const string FieldKernels = """
+        struct Holder { public int? Value; public int B; }
+
+        struct Outer { public Holder Inner; public float X; }
+
+        static class FieldKernels
+        {
+            public static void HolderKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Holder h) =>
+                output[0] = h.B;
+
+            public static void OuterKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Outer o) =>
+                output[0] = o.Inner.B;
+
+            public static void TupleKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                (int? A, int B) t) =>
+                output[0] = t.B;
+
+            public static void ClosedKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                Generic<int?> g) =>
+                output[0] = g.B;
+
+            public static void ViewKernel(
+                Index1D index,
+                ArrayView1D<Holder, Stride1D.Dense> input,
+                ArrayView1D<int, Stride1D.Dense> output) =>
+                output[index] = input[index].B;
+        }
+        """;
+
+    private const string FieldAdvice =
+        "which cannot be passed to a kernel. Store the value and a separate flag " +
+        "that tells whether it is set instead.";
+
+    /// <summary>
+    /// Structs with a nullable field, also in a nested struct, a tuple and a
+    /// generic struct instantiated with int?, are rejected at their arguments.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableField_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            GenericKernels + FieldKernels,
+            """
+            var h = new Holder { Value = 3, B = 1 };
+            var o = new Outer { Inner = h };
+            (int? A, int B) t = (3, 1);
+            var g = new Generic<int?> { Value = 3, B = 1 };
+            stream.Launch((Index1D)1, i => FieldKernels.HolderKernel(i, view, h));
+            stream.Launch((Index1D)1, i => FieldKernels.OuterKernel(i, view, o));
+            stream.Launch((Index1D)1, i => FieldKernels.TupleKernel(i, view, t));
+            stream.Launch((Index1D)1, i => FieldKernels.ClosedKernel(i, view, g));
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("h",
+                "Kernel parameter 'h' of 'HolderKernel' has the type 'Holder', " +
+                "whose field 'Value' has the nullable type 'int?', " + FieldAdvice),
+            ("o",
+                "Kernel parameter 'o' of 'OuterKernel' has the type 'Outer', " +
+                "whose field 'Inner.Value' has the nullable type 'int?', " +
+                FieldAdvice),
+            ("t",
+                "Kernel parameter 't' of 'TupleKernel' has the type " +
+                "'(int? A, int B)', whose field '"),
+            ("g",
+                "Kernel parameter 'g' of 'ClosedKernel' has the type " +
+                "'Generic<int?>', whose field 'Value' has the nullable type " +
+                "'int?', " + FieldAdvice));
+    }
+
+    /// <summary>
+    /// An inline kernel capturing a struct with a nullable field is rejected at
+    /// the capture.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableFieldCapture_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            GenericKernels + FieldKernels,
+            """
+            var h = new Holder { Value = 3, B = 1 };
+            stream.Launch((Index1D)1, i => view[0] = h.B);
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("h",
+                "Inline kernel captures 'h' of type 'Holder', whose field " +
+                "'Value' has the nullable type 'int?', " + FieldAdvice));
+    }
+
+    /// <summary>
+    /// Views of structs with nullable fields pass the elements in memory, not
+    /// through launchers, and are accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableFieldView_NoDiagnostics(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            GenericKernels + FieldKernels,
+            """
+            using var buffer = stream.Allocate1D<Holder>(1);
+            var input = buffer.View;
+            stream.Launch((Index1D)1, i => FieldKernels.ViewKernel(i, input, view));
+            """,
+            level);
+
+        Assert.Empty(analysis.Diagnostics);
+    }
+
     /// <summary>
     /// The host methods of the generic wrapper tests: generic methods that
     /// launch kernels with their type parameter, and a generic method that
@@ -512,6 +637,29 @@ public sealed class KernelParameterDiagnosticTests
                 "nullable type 'int?', which cannot be passed to a kernel. Capture " +
                 "the value and a separate flag that tells whether it is set " +
                 "instead."));
+    }
+
+    /// <summary>
+    /// A generic struct whose field has the type parameter of the launching
+    /// method is reported at the argument for int?.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericStructField_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeGeneric(
+            """
+            RunGeneric<int?>(stream, view, 3);
+            """ + NonNullableCalls,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("g",
+                "Kernel parameter 'g' of 'GenericHolderKernel' with type arguments " +
+                "<int?> has the type 'Generic<int?>', whose field 'Value' has the " +
+                "nullable type 'int?', " + FieldAdvice));
     }
 
     /// <summary>

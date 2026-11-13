@@ -630,11 +630,11 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
 
     /// <summary>
     /// Reports the parameters of the specializations of a dispatch stub that are
-    /// <see cref="Nullable{T}"/>, which launchers cannot pass, at each launch
-    /// site instantiated with them. The extractor already reports such
-    /// parameters at launch sites that show their types, but not those that only
-    /// type arguments make nullable (<c>T value</c> launched by a generic method
-    /// that is called with <c>int?</c>).
+    /// <see cref="Nullable{T}"/> or have such fields, which launchers cannot
+    /// pass, at each launch site instantiated with them. The extractor already
+    /// reports such parameters at launch sites that show their types, but not
+    /// those that only type arguments make nullable (<c>T value</c> launched by
+    /// a generic method that is called with <c>int?</c>).
     /// </summary>
     private static void ReportNullableParameters(
         DispatchStub stub,
@@ -663,9 +663,9 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
 
     /// <summary>
     /// Reports the parameters of <paramref name="kernel"/>, a kernel instantiated
-    /// with closed type arguments, that are <see cref="Nullable{T}"/>, as errors
-    /// at its arguments or captures in <paramref name="launchSite"/>, or at the
-    /// launch.
+    /// with closed type arguments, that are <see cref="Nullable{T}"/> or have
+    /// such fields, as errors at its arguments or captures in
+    /// <paramref name="launchSite"/>, or at the launch.
     /// </summary>
     private static void ReportNullableParameters(
         KernelDescriptor kernel,
