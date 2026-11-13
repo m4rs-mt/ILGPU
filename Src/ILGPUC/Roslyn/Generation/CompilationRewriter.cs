@@ -258,6 +258,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 renamed[sites[i]] = stub.LaunchSites[i];
                 stubsBySite[sites[i]] = stub;
             }
+            ReportNullableParameters(stub, sites, closure.Instantiations, diagnostics);
         }
 
         // Kernels of referenced assemblies that this compilation instantiates are
@@ -274,6 +275,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 kernel,
                 kernel.Parameters.Select(p => p.Type).Concat(external.TypeArguments),
                 diagnostics);
+            ReportNullableParameters(kernel, kernel, diagnostics);
         }
 
         foreach (var kernel in kernels)
@@ -623,6 +625,85 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 $"generated kernel launcher cannot access it; make it internal or " +
                 $"public."));
             return;
+        }
+    }
+
+    /// <summary>
+    /// Reports the parameters of the specializations of a dispatch stub that are
+    /// <see cref="Nullable{T}"/>, which launchers cannot pass, at each launch
+    /// site instantiated with them. The extractor already reports such
+    /// parameters at launch sites that show their types, but not those that only
+    /// type arguments make nullable (<c>T value</c> launched by a generic method
+    /// that is called with <c>int?</c>).
+    /// </summary>
+    private static void ReportNullableParameters(
+        DispatchStub stub,
+        List<KernelDescriptor> sites,
+        IReadOnlyDictionary<KernelDescriptor, IReadOnlyList<ImmutableArray<ITypeSymbol>>>
+            instantiations,
+        List<BuildDiagnostic> diagnostics)
+    {
+        var specializations = stub.Specializations.ToDictionary(
+            s => GenericContext.GetKey(s.ConcreteTypeArgs!.Value));
+        foreach (var site in sites)
+        {
+            if (!instantiations.TryGetValue(site, out var list))
+                continue;
+            foreach (var arguments in list)
+            {
+                if (specializations.TryGetValue(
+                    GenericContext.GetKey(arguments),
+                    out var specialization))
+                {
+                    ReportNullableParameters(specialization, site, diagnostics);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reports the parameters of <paramref name="kernel"/>, a kernel instantiated
+    /// with closed type arguments, that are <see cref="Nullable{T}"/>, as errors
+    /// at its arguments or captures in <paramref name="launchSite"/>, or at the
+    /// launch.
+    /// </summary>
+    private static void ReportNullableParameters(
+        KernelDescriptor kernel,
+        KernelDescriptor launchSite,
+        List<BuildDiagnostic> diagnostics)
+    {
+        var instantiation = kernel.ConcreteTypeArgs is { } arguments
+            ? $" with type arguments <{string.Join(", ",
+                arguments.Select(a => a.ToDisplayString()))}>"
+            : "";
+        var invocation = launchSite.LaunchInfo.Invocation;
+        foreach (var parameter in kernel.Parameters)
+        {
+            var message = kernel.KernelMethod is { } method
+                ? KernelExtractor.FindNullableParameter(
+                    method.Name,
+                    parameter.Name,
+                    parameter.Type,
+                    instantiation)
+                : KernelExtractor.FindNullableCapture(
+                    parameter.Name,
+                    parameter.Type,
+                    instantiation);
+            if (message is null)
+                continue;
+
+            // The argument passed to the parameter, if the launch site has one
+            var argument = launchSite.Parameters
+                .FirstOrDefault(p => p.Name == parameter.Name)?
+                .SourceExpression;
+            var location = argument is not null &&
+                argument.SyntaxTree == invocation.SyntaxTree
+                ? argument.GetLocation()
+                : invocation.GetLocation();
+            diagnostics.Add(BuildDiagnostic.Error(
+                KernelDiagnostic.UnsupportedArgumentId,
+                location,
+                message));
         }
     }
 

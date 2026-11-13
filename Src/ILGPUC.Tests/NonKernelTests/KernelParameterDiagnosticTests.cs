@@ -12,6 +12,8 @@
 using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
+using Microsoft.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using Xunit;
 using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
@@ -22,8 +24,9 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// Kernel arguments that launchers cannot pass are reported at the launch
 /// site as <see cref="KernelDiagnostic.UnsupportedArgumentId"/>: nullable
 /// value types, as parameters of kernel methods called by launch lambdas and
-/// as captures of inline kernels, and kernel method parameters passed by
-/// reference.
+/// as captures of inline kernels, also when only the type arguments of a
+/// generic launching method make them nullable, and kernel method parameters
+/// passed by reference.
 /// </summary>
 public sealed class KernelParameterDiagnosticTests
 {
@@ -59,6 +62,16 @@ public sealed class KernelParameterDiagnosticTests
                 }
             }
             """;
+        return AnalyzeSource(source, optimizationLevel);
+    }
+
+    /// <summary>
+    /// Analyzes the given program compiled with the given optimization level.
+    /// </summary>
+    private static AnalysisResult AnalyzeSource(
+        string source,
+        RoslynOptimizationLevel optimizationLevel)
+    {
         var compilation = RoslynCompiler.CreateCompilation(
             [source],
             "KernelParameterDiagnosticTest",
@@ -335,5 +348,259 @@ public sealed class KernelParameterDiagnosticTests
 
         Assert.Empty(analysis.Diagnostics);
         Assert.Equal(2, analysis.UniqueKernels.Count);
+    }
+
+    /// <summary>
+    /// Asserts that exactly the given ILGPU1103 errors were reported, in any
+    /// order, at the given source texts.
+    /// </summary>
+    private static void AssertDiagnosticsInAnyOrder(
+        AnalysisResult analysis,
+        params (string Source, string Message)[] expected)
+    {
+        Assert.Equal(expected.Length, analysis.Diagnostics.Count);
+        var remaining = expected.ToList();
+        foreach (var diagnostic in analysis.Diagnostics)
+        {
+            Assert.Equal(KernelDiagnostic.UnsupportedArgumentId, diagnostic.Code);
+            Assert.True(diagnostic.IsError);
+            var location = diagnostic.Location!;
+            var text = location.SourceTree!.GetText().ToString(location.SourceSpan);
+            int index = remaining.FindIndex(e =>
+                e.Source == text && diagnostic.Message.Contains(e.Message));
+            Assert.True(index >= 0, $"Unexpected diagnostic at '{text}': {diagnostic}");
+            remaining.RemoveAt(index);
+        }
+    }
+
+    private const string GenericKernels = """
+        struct Generic<T> { public T Value; public int B; }
+
+        static class Kernels
+        {
+            public static void GenericKernel<T>(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value) =>
+                output[0] = 1;
+
+            public static void GenericHolderKernel<T>(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                Generic<T> g) =>
+                output[0] = g.B;
+        }
+        """;
+
+    /// <summary>
+    /// The host methods of the generic wrapper tests: generic methods that
+    /// launch kernels with their type parameter, and a generic method that
+    /// forwards to one of them.
+    /// </summary>
+    private const string GenericHost = """
+        static class Host
+        {
+            static void Run<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, value));
+            }
+
+            static void Forward<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                Run(stream, view, value);
+            }
+
+            static void RunInline<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                stream.Launch((Index1D)1, i => view[0] = value is null ? 0 : 1);
+            }
+
+            static void RunGeneric<T>(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view, T value)
+            {
+                var g = new Generic<T> { Value = value, B = 1 };
+                stream.Launch((Index1D)1, i => Kernels.GenericHolderKernel(i, view, g));
+            }
+
+            static void Caller(
+                AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view)
+            {
+                {{CALLS}}
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Analyzes the generic host methods, called with the given statements and
+    /// with non-nullable type arguments, so that every launch site has a closed
+    /// instantiation.
+    /// </summary>
+    private static AnalysisResult AnalyzeGeneric(
+        string calls,
+        RoslynOptimizationLevel level) =>
+        AnalyzeSource(
+            $"""
+            using System;
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            {GenericKernels}
+
+            {GenericHost.Replace("{{CALLS}}", calls)}
+            """,
+            level);
+
+    /// <summary>
+    /// Calls of every generic host method with non-nullable type arguments.
+    /// </summary>
+    private const string NonNullableCalls = """
+        Run(stream, view, 4);
+        RunInline(stream, view, 6);
+        RunGeneric(stream, view, 7f);
+        """;
+
+    /// <summary>
+    /// A generic method launching a kernel method with its T value, which the
+    /// launch site cannot reject, is reported at the argument for the type
+    /// arguments that make the parameter nullable: int? directly and long?
+    /// through a generic method that forwards its type argument.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericWrapper_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeGeneric(
+            """
+            Run<int?>(stream, view, 3);
+            Forward<long?>(stream, view, null);
+            """ + NonNullableCalls,
+            level);
+
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            ("value",
+                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
+                "<int?> has the nullable type 'int?', which cannot be passed to a " +
+                "kernel. Pass the value and a separate flag that tells whether it " +
+                "is set instead."),
+            ("value",
+                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
+                "<long?> has the nullable type 'long?'"));
+    }
+
+    /// <summary>
+    /// An inline kernel in a generic method capturing its T value is reported
+    /// at the launch for int?.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericInlineKernel_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeGeneric(
+            """
+            RunInline<int?>(stream, view, 3);
+            """ + NonNullableCalls,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("stream.Launch((Index1D)1, i => view[0] = value is null ? 0 : 1)",
+                "Inline kernel with type arguments <int?> captures 'value' of " +
+                "nullable type 'int?', which cannot be passed to a kernel. Capture " +
+                "the value and a separate flag that tells whether it is set " +
+                "instead."));
+    }
+
+    /// <summary>
+    /// Generic methods called with non-nullable type arguments are accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericWrapperNonNullable_NoDiagnostics(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeGeneric(
+            """
+            Forward(stream, view, 5L);
+            """ + NonNullableCalls,
+            level);
+
+        Assert.Empty(analysis.Diagnostics);
+    }
+
+    /// <summary>
+    /// An application calling a public generic method of a library with int?,
+    /// which instantiates the library's kernel in the application's build, is
+    /// reported at the call.
+    /// </summary>
+    [Fact]
+    public void ExternalInstantiation_Reports1103()
+    {
+        var library = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            namespace TestLib;
+
+            public static class Kernels
+            {
+                public static void GenericKernel<T>(
+                    Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value) =>
+                    output[0] = 1;
+            }
+
+            public static class Library
+            {
+                public static void Run<T>(
+                    AcceleratorStream stream,
+                    ArrayView1D<int, Stride1D.Dense> view,
+                    T value)
+                {
+                    stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, value));
+                }
+            }
+            """],
+            "TestLib",
+            OutputKind.DynamicallyLinkedLibrary);
+        var libraryAnalysis = CompilationRewriter.Analyze(
+            library,
+            new AnalysisOptions(AssemblyName: "TestLib"));
+        Assert.Empty(libraryAnalysis.Diagnostics);
+        var rewritten = new CompilationRewriter().Rewrite(library, libraryAnalysis);
+        using var stream = new MemoryStream();
+        var emit = rewritten.Compilation.Emit(stream);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+
+        var application = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            public static class App
+            {
+                public static void Main(
+                    AcceleratorStream stream, ArrayView1D<int, Stride1D.Dense> view)
+                {
+                    TestLib.Library.Run<int?>(stream, view, 3);
+                    TestLib.Library.Run(stream, view, 4);
+                }
+            }
+            """],
+            "TestApp",
+            OutputKind.DynamicallyLinkedLibrary,
+            [MetadataReference.CreateFromImage(stream.ToArray())]);
+        var analysis = CompilationRewriter.Analyze(
+            application,
+            new AnalysisOptions(AssemblyName: "TestApp"));
+
+        AssertDiagnostics(
+            analysis,
+            ("TestLib.Library.Run<int?>(stream, view, 3)",
+                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
+                "<int?> has the nullable type 'int?'"));
     }
 }

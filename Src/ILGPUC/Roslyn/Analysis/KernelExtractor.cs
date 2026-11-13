@@ -564,11 +564,59 @@ sealed class KernelExtractor(
                 $"kernel: kernel arguments are copied by value. Declare it without " +
                 $"'{modifier}', and write results to a view.";
         }
-        if (IsNullableType(parameter.Type))
+        return FindNullableParameter(method.Name, parameter.Name, parameter.Type);
+    }
+
+    /// <summary>
+    /// Returns the message for a parameter of a kernel method of type
+    /// <paramref name="type"/> that is a <see cref="Nullable{T}"/>, whose fields
+    /// launchers cannot access, or null if it is not.
+    /// </summary>
+    /// <param name="kernel">The name of the kernel method.</param>
+    /// <param name="parameter">The name of the parameter.</param>
+    /// <param name="type">The type of the parameter.</param>
+    /// <param name="instantiation">
+    /// Names the type arguments of the kernel if the launch site does not show
+    /// them, e.g. <c>" with type arguments &lt;int?&gt;"</c>.
+    /// </param>
+    internal static string? FindNullableParameter(
+        string kernel,
+        string parameter,
+        ITypeSymbol type,
+        string instantiation = "")
+    {
+        var name = $"Kernel parameter '{parameter}' of '{kernel}'{instantiation}";
+        if (IsNullableType(type))
         {
-            return $"{name} has the nullable type '{parameter.Type}', which cannot " +
+            return $"{name} has the nullable type '{type}', which cannot " +
                 $"be passed to a kernel. Pass the value and a separate flag that " +
                 $"tells whether it is set instead.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the message for a variable of type <paramref name="type"/>
+    /// captured by an inline kernel that is a <see cref="Nullable{T}"/>, or null
+    /// if it is not.
+    /// </summary>
+    /// <param name="capture">The name of the captured variable.</param>
+    /// <param name="type">The type of the captured variable.</param>
+    /// <param name="instantiation">
+    /// Names the type arguments of the kernel if the launch site does not show
+    /// them, e.g. <c>" with type arguments &lt;int?&gt;"</c>.
+    /// </param>
+    internal static string? FindNullableCapture(
+        string capture,
+        ITypeSymbol type,
+        string instantiation = "")
+    {
+        var kernel = $"Inline kernel{instantiation}";
+        if (IsNullableType(type))
+        {
+            return $"{kernel} captures '{capture}' of nullable type '{type}', " +
+                $"which cannot be passed to a kernel. Capture the value and a " +
+                $"separate flag that tells whether it is set instead.";
         }
         return null;
     }
@@ -1076,12 +1124,9 @@ sealed class KernelExtractor(
                 $"'{type}', which cannot be passed to a kernel. Capture a view " +
                 $"or a value type instead.";
         }
-        else if (IsNullableType(type))
+        else if (FindNullableCapture(captured.Name, type) is { } nullable)
         {
-            message =
-                $"Inline kernel captures '{captured.Name}' of nullable type " +
-                $"'{type}', which cannot be passed to a kernel. Capture the value " +
-                $"and a separate flag that tells whether it is set instead.";
+            message = nullable;
         }
         else if (FindDelegateField(type) is { } delegateField)
         {

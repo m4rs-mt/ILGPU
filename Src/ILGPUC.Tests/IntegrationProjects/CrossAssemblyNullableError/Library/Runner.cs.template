@@ -1,0 +1,30 @@
+// NullableLibrary: launches a generic kernel from a public generic method with
+// its T value. Applications instantiate the kernel for their own type
+// arguments, so the library's build cannot tell that one of them is int?.
+
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace NullableLibrary;
+
+public static class Kernels
+{
+    public static void Store<T>(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output,
+        T value)
+    {
+        output[index] = value is null ? 0 : 1;
+    }
+}
+
+public static class Runner
+{
+    public static void Run<T>(
+        AcceleratorStream stream,
+        ArrayView1D<int, Stride1D.Dense> output,
+        T value)
+    {
+        stream.Launch((Index1D)1, i => Kernels.Store(i, output, value));
+    }
+}

@@ -1461,6 +1461,50 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 22: CrossAssemblyNullableError — an application calls a library's
+    // public generic method that launches a kernel with its T value, with
+    // int?. The application's build compiles that instantiation and fails with
+    // error ILGPU1103 at the call, since launchers cannot pass Nullable<T>.
+    // -----------------------------------------------------------------------
+
+    public sealed class CrossAssemblyNullableError(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_CrossAssemblyNullableError_FailsWithDiagnostic()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "CrossAssemblyNullableError", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the int? instantiation of " +
+                    "the library's kernel.");
+                Assert.NotEqual(0, build.ExitCode);
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.True(
+                    combined.Contains(
+                        "Program.cs(21,9): error ILGPU1103", StringComparison.Ordinal),
+                    $"Expected an ILGPU1103 error at Program.cs(21,9), " +
+                    $"got:\n{combined}");
+                Assert.Contains(
+                    "Kernel parameter 'value' of 'Store' with type arguments <int?> " +
+                    "has the nullable type 'int?'",
+                    combined,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
