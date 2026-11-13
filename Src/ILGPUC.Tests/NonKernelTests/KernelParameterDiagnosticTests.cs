@@ -1,0 +1,301 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: KernelParameterDiagnosticTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPUC.Roslyn.Analysis;
+using ILGPUC.Roslyn.Generation;
+using ILGPUC.Tests.Framework;
+using System.Linq;
+using Xunit;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
+
+namespace ILGPUC.Tests.NonKernelTests;
+
+/// <summary>
+/// Kernel arguments that launchers cannot pass are reported at the launch
+/// site as <see cref="KernelDiagnostic.UnsupportedCaptureId"/>: nullable
+/// value types, as parameters of kernel methods called by launch lambdas and
+/// as captures of inline kernels, and kernel method parameters passed by
+/// reference.
+/// </summary>
+public sealed class KernelParameterDiagnosticTests
+{
+    private const string NullableMessage =
+        "Kernel parameter 'value' of 'NullableKernel' has the nullable type " +
+        "'int?', which cannot be passed to a kernel. Pass the value and a " +
+        "separate flag that tells whether it is set instead.";
+
+    /// <summary>
+    /// Analyzes the given statements in a method that can use <c>stream</c>
+    /// and <c>view</c>, next to the given kernel class, compiled with the
+    /// given optimization level.
+    /// </summary>
+    private static AnalysisResult Analyze(
+        string kernels,
+        string statements,
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var source = $$"""
+            using System;
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            {{kernels}}
+
+            static class Host
+            {
+                static void Run(
+                    AcceleratorStream stream,
+                    ArrayView1D<int, Stride1D.Dense> view)
+                {
+                    {{statements}}
+                }
+            }
+            """;
+        var compilation = RoslynCompiler.CreateCompilation(
+            [source],
+            "KernelParameterDiagnosticTest",
+            optimizationLevel: optimizationLevel);
+        return CompilationRewriter.Analyze(compilation);
+    }
+
+    /// <summary>
+    /// Asserts that exactly the given ILGPU1103 errors were reported, in order,
+    /// at the given source texts.
+    /// </summary>
+    private static void AssertDiagnostics(
+        AnalysisResult analysis,
+        params (string Source, string Message)[] expected)
+    {
+        Assert.Equal(expected.Length, analysis.Diagnostics.Count);
+        foreach (var (diagnostic, (source, message)) in
+            analysis.Diagnostics.Zip(expected))
+        {
+            Assert.Equal(KernelDiagnostic.UnsupportedCaptureId, diagnostic.Code);
+            Assert.True(diagnostic.IsError);
+            Assert.Contains(message, diagnostic.Message);
+            var location = diagnostic.Location!;
+            var text = location.SourceTree!.GetText().ToString(location.SourceSpan);
+            Assert.Equal(source, text);
+        }
+    }
+
+    private const string NullableKernel = """
+        static class Kernels
+        {
+            public static void NullableKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, int? value)
+            {
+                output[0] = value.HasValue ? 1 : 0;
+                output[1] = value.GetValueOrDefault();
+            }
+
+            public static void OptionalKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                int? value = null) =>
+                output[0] = value ?? -1;
+
+            public static void GenericKernel<T>(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value) =>
+                output[0] = 1;
+        }
+        """;
+
+    /// <summary>
+    /// An int literal passed to an int? parameter, which converts to the
+    /// parameter type at the call, and an int? argument are both rejected.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableParameter_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            NullableKernel,
+            """
+            stream.Launch((Index1D)1, i => Kernels.NullableKernel(i, view, 3));
+            int? exact = 3;
+            stream.Launch((Index1D)1, i => Kernels.NullableKernel(i, view, exact));
+            stream.Launch((Index1D)1, i => Kernels.NullableKernel(i, view, null));
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("3", NullableMessage),
+            ("exact", NullableMessage),
+            ("null", NullableMessage));
+    }
+
+    /// <summary>
+    /// An omitted optional int? argument is reported at the kernel call.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void OmittedNullableParameter_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            NullableKernel,
+            "stream.Launch((Index1D)1, i => Kernels.OptionalKernel(i, view));",
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("Kernels.OptionalKernel(i, view)",
+                "Kernel parameter 'value' of 'OptionalKernel' has the nullable " +
+                "type 'int?'"));
+    }
+
+    /// <summary>
+    /// A generic kernel method instantiated with int? has an int? parameter.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableTypeArgument_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            NullableKernel,
+            "stream.Launch((Index1D)1, i => Kernels.GenericKernel<int?>(i, view, 3));",
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("3",
+                "Kernel parameter 'value' of 'GenericKernel' has the nullable " +
+                "type 'int?'"));
+    }
+
+    /// <summary>
+    /// An inline kernel capturing an int? local is rejected at the capture.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NullableCapture_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            "",
+            """
+            int? value = 3;
+            stream.Launch((Index1D)1, i =>
+            {
+                view[0] = value.HasValue ? 1 : 0;
+                view[1] = value.GetValueOrDefault();
+            });
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("value",
+                "Inline kernel captures 'value' of nullable type 'int?', which " +
+                "cannot be passed to a kernel. Capture the value and a separate " +
+                "flag that tells whether it is set instead."));
+    }
+
+    /// <summary>
+    /// Kernel method parameters declared in, ref readonly, ref and out are
+    /// rejected at their arguments.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ByRefParameters_Report1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            """
+            static class Kernels
+            {
+                public static void InKernel(
+                    Index1D i, ArrayView1D<int, Stride1D.Dense> output, in int value) =>
+                    output[0] = value;
+
+                public static void RefReadOnlyKernel(
+                    Index1D i,
+                    ArrayView1D<int, Stride1D.Dense> output,
+                    ref readonly int value) =>
+                    output[0] = value;
+
+                public static void RefKernel(
+                    Index1D i, ArrayView1D<int, Stride1D.Dense> output, ref int value) =>
+                    output[0] = value;
+
+                public static void OutKernel(
+                    Index1D i, ArrayView1D<int, Stride1D.Dense> output, out int value)
+                {
+                    value = 5;
+                    output[0] = 5;
+                }
+            }
+            """,
+            """
+            int four = 4;
+            stream.Launch((Index1D)1, i => Kernels.InKernel(i, view, 3));
+            stream.Launch((Index1D)1, i => Kernels.RefReadOnlyKernel(i, view, in four));
+            stream.Launch((Index1D)1, i => Kernels.RefKernel(i, view, ref four));
+            stream.Launch((Index1D)1, i => Kernels.OutKernel(i, view, out four));
+            """,
+            level);
+
+        static string Message(string kernel, string modifier) =>
+            $"Kernel parameter 'value' of '{kernel}' is declared '{modifier}', " +
+            $"which cannot be passed to a kernel: kernel arguments are copied by " +
+            $"value. Declare it without '{modifier}', and write results to a view.";
+        AssertDiagnostics(
+            analysis,
+            ("3", Message("InKernel", "in")),
+            ("four", Message("RefReadOnlyKernel", "ref readonly")),
+            ("four", Message("RefKernel", "ref")),
+            ("four", Message("OutKernel", "out")));
+    }
+
+    /// <summary>
+    /// The value and a flag that tells whether it is set, the replacement the
+    /// diagnostics suggest, and generic kernels instantiated with non-nullable
+    /// types are accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void NonNullableParameters_NoDiagnostics(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            """
+            static class Kernels
+            {
+                public static void FlagKernel(
+                    Index1D index,
+                    ArrayView1D<int, Stride1D.Dense> output,
+                    bool hasValue,
+                    int value) =>
+                    output[0] = hasValue ? value : -1;
+
+                public static void GenericKernel<T>(
+                    Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value)
+                    where T : struct =>
+                    output[0] = 1;
+            }
+            """,
+            """
+            int? value = 3;
+            bool hasValue = value.HasValue;
+            int v = value.GetValueOrDefault();
+            stream.Launch((Index1D)1, i => Kernels.FlagKernel(i, view, hasValue, v));
+            stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, 3));
+            """,
+            level);
+
+        Assert.Empty(analysis.Diagnostics);
+        Assert.Equal(2, analysis.UniqueKernels.Count);
+    }
+}

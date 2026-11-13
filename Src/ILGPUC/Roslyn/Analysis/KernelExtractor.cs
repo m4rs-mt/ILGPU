@@ -486,6 +486,17 @@ sealed class KernelExtractor(
                     sourceExpression.GetLocation()));
             }
 
+            if (FindUnsupportedParameter(method, parameter) is { } unsupported)
+            {
+                var unsupportedLocation = argument.ArgumentKind == ArgumentKind.Explicit
+                    ? sourceExpression.GetLocation()
+                    : invocation.GetLocation();
+                diagnostics.Add(new KernelDiagnostic(
+                    KernelDiagnostic.UnsupportedCaptureId,
+                    unsupported,
+                    unsupportedLocation));
+            }
+
             parameters.Add(new CapturedParameterInfo(
                 Name: parameter.Name,
                 SourceExpression: sourceExpression,
@@ -514,6 +525,48 @@ sealed class KernelExtractor(
             KernelDiagnostic.UnsupportedKernelCallId,
             message,
             location));
+
+    /// <summary>
+    /// Returns the message for a parameter of a kernel method called by a launch
+    /// lambda that no launcher can pass, or null if it can be passed: launchers
+    /// copy each argument by value, so parameters passed by reference
+    /// (<c>ref</c>, <c>out</c>, <c>in</c>, <c>ref readonly</c>) and
+    /// <see cref="Nullable{T}"/> parameters, whose fields launchers cannot
+    /// access, are not supported.
+    /// </summary>
+    private static string? FindUnsupportedParameter(
+        IMethodSymbol method,
+        IParameterSymbol parameter)
+    {
+        var name = $"Kernel parameter '{parameter.Name}' of '{method.Name}'";
+        string? modifier = parameter.RefKind switch
+        {
+            RefKind.None => null,
+            RefKind.Ref => "ref",
+            RefKind.Out => "out",
+            RefKind.In => "in",
+            _ => "ref readonly",
+        };
+        if (modifier is not null)
+        {
+            return $"{name} is declared '{modifier}', which cannot be passed to a " +
+                $"kernel: kernel arguments are copied by value. Declare it without " +
+                $"'{modifier}', and write results to a view.";
+        }
+        if (IsNullableType(parameter.Type))
+        {
+            return $"{name} has the nullable type '{parameter.Type}', which cannot " +
+                $"be passed to a kernel. Pass the value and a separate flag that " +
+                $"tells whether it is set instead.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="type"/> is a <see cref="Nullable{T}"/>.
+    /// </summary>
+    private static bool IsNullableType(ITypeSymbol type) =>
+        type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
     /// <summary>
     /// Returns true if <paramref name="value"/> refers to a parameter of the
@@ -961,7 +1014,8 @@ sealed class KernelExtractor(
     /// <summary>
     /// Validates a single captured variable of an inline kernel: it must not
     /// be assigned inside the kernel and its type must be passable as a kernel
-    /// argument (a value type or a buffer that is lowered to its view), or it
+    /// argument (a value type other than <see cref="Nullable{T}"/> or a buffer
+    /// that is lowered to its view), or it
     /// must be a delegate parameter of the launching method that is bound to
     /// the targets its callers pass.
     /// </summary>
@@ -1010,6 +1064,13 @@ sealed class KernelExtractor(
                 $"Inline kernel captures '{captured.Name}' of reference type " +
                 $"'{type}', which cannot be passed to a kernel. Capture a view " +
                 $"or a value type instead.";
+        }
+        else if (IsNullableType(type))
+        {
+            message =
+                $"Inline kernel captures '{captured.Name}' of nullable type " +
+                $"'{type}', which cannot be passed to a kernel. Capture the value " +
+                $"and a separate flag that tells whether it is set instead.";
         }
         else if (FindDelegateField(type) is { } delegateField)
         {

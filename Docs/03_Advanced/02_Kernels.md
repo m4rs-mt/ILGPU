@@ -79,6 +79,9 @@ In the case of explicitly grouped kernels, the first parameter is manually defin
 All other parameters are always uniform constants that are passed from the CPU to the GPU via constant memory (in the
 parameter address space).
 All parameter types must be value types and must not be passed by reference (e.g. via `out` or `ref` keywords in C#).
+Nullable value types such as `int?` and parameters passed by reference (`ref`, `out`, `in` or `ref readonly`)
+are reported at build time (`ILGPU1103`), both as parameters of a kernel method called by a launch lambda and as
+variables captured by an inline kernel; pass the value and a separate `bool` flag instead of a nullable value.
 
 Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
 alignment and the size of every structure rounded up to its alignment.
