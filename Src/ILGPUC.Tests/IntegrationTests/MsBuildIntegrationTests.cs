@@ -1532,13 +1532,19 @@ public static class MsBuildIntegrationTests
                 Assert.NotEqual(0, build.ExitCode);
 
                 var combined = build.FullStdOut + "\n" + build.StdErr;
-                foreach (var location in new[] { "(28,9)", "(29,9)" })
+                foreach (var call in new[]
                 {
+                    "Runner.Run<Func<int, int>>",
+                    "Runner.Run(stream, output.View, new WithOp",
+                })
+                {
+                    var location = GetProgramLocation(
+                        "CrossAssemblyUnsupportedTypeError", call);
                     Assert.True(
                         combined.Contains(
-                            $"Program.cs{location}: error ILGPU1103",
+                            $"{location}: error ILGPU1103",
                             StringComparison.Ordinal),
-                        $"Expected an ILGPU1103 error at Program.cs{location}, " +
+                        $"Expected an ILGPU1103 error at {location}, " +
                         $"got:\n{combined}");
                 }
                 Assert.Contains(

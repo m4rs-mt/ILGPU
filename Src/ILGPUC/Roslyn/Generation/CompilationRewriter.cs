@@ -738,9 +738,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         {
             yield return $"Kernel parameter '{parameter.Name}' of '{kernel}'" +
                 $"{instantiation} has the delegate type '{type}', which cannot be " +
-                $"passed to a kernel. Pass a lambda expression or a static method " +
-                $"directly at the call inside the kernel, or use a generic struct " +
-                $"implementing an interface instead.";
+                $"passed to a kernel. Pass " + KernelExtractor.DelegateAdvice;
         }
         if (KernelExtractor.FindNullableParameter(
             kernel,
@@ -765,9 +763,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         {
             yield return $"Inline kernel{instantiation} captures '{parameter.Name}' " +
                 $"of delegate type '{type}', which cannot be passed to a kernel. " +
-                $"Pass a lambda expression or a static method directly at the call " +
-                $"inside the kernel, or use a generic struct implementing an " +
-                $"interface instead.";
+                $"Pass " + KernelExtractor.DelegateAdvice;
         }
         else if (KernelExtractor.FindUnsupportedCapture(
             parameter.Name,

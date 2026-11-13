@@ -634,6 +634,14 @@ sealed class KernelExtractor(
     }
 
     /// <summary>
+    /// The advice of the messages about delegates that cannot be passed to a
+    /// kernel, which continues "Pass " or "; pass ".
+    /// </summary>
+    internal const string DelegateAdvice =
+        "a lambda expression or a static method directly at the call inside the " +
+        "kernel, or use a generic struct implementing an interface instead.";
+
+    /// <summary>
     /// Returns the message for an argument of type <paramref name="type"/> passed
     /// to a kernel method by a launch lambda that is a struct with a delegate
     /// field, also in nested structs, or null if it has none.
@@ -1226,9 +1234,7 @@ sealed class KernelExtractor(
                 $"Inline kernel captures the delegate '{captured.Name}', which " +
                 $"cannot be passed to a kernel. Only delegate parameters of the " +
                 $"launching method that it does not assign can be captured; pass " +
-                $"a lambda expression or a static method directly at the call " +
-                $"inside the kernel, or use a generic struct implementing an " +
-                $"interface instead.";
+                DelegateAdvice;
         }
         else if (FindUnsupportedCapture(captured.Name, type) is { } unsupported)
         {
