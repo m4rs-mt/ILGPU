@@ -399,9 +399,11 @@ sealed class KernelExtractor(
     /// Arguments are bound to parameters through the invocation operation, so
     /// named arguments in any order and omitted optional arguments map to the
     /// right parameters. The first parameter is supplied by the runtime when the
-    /// lambda forwards its own index parameter to it. Calls that cannot be bound
-    /// to the kernel's parameters (e.g. through a <c>params</c> array) are
-    /// reported and yield <see langword="null"/>.
+    /// lambda forwards its own index parameter to it. Each captured parameter
+    /// has the type of its kernel parameter, which an argument of another type
+    /// converts to implicitly, such as an int literal passed to a float. Calls
+    /// that cannot be bound to the kernel's parameters (e.g. through a
+    /// <c>params</c> array) are reported and yield <see langword="null"/>.
     /// </remarks>
     private static KernelDescriptor? CreateFromMethodCall(
         SemanticModel model,
@@ -452,17 +454,10 @@ sealed class KernelExtractor(
                     sourceExpression = argument.Syntax is ArgumentSyntax syntax
                         ? syntax.Expression
                         : (ExpressionSyntax)argument.Syntax;
-                    var typeInfo = model.GetTypeInfo(sourceExpression);
-                    if ((typeInfo.Type ?? typeInfo.ConvertedType) is not { } resolved)
-                    {
-                        ReportUnsupportedKernelCall(
-                            diagnostics,
-                            location,
-                            $"The type of the argument '{sourceExpression}' of " +
-                            $"kernel '{method.Name}' cannot be resolved.");
-                        return null;
-                    }
-                    type = resolved;
+                    // The launcher takes the type of the parameter, not that of
+                    // the argument, so the argument converts to it at the launch
+                    // as it does in the call of the kernel
+                    type = parameter.Type;
                     break;
                 case ArgumentKind.DefaultValue:
                     sourceExpression = CreateDefaultValueExpression(parameter);
