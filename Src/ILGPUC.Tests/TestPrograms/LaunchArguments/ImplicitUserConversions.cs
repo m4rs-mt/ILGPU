@@ -13,7 +13,8 @@
 // through user-defined implicit operators, to a float, to a structure and from
 // a buffer to its view, and the constant 0 passed to an enum parameter with a
 // long underlying type. Each line prints the name of a parameter and the value
-// the kernel received.
+// the kernel received. The enum parameter comes first, so that a launcher that
+// passes its zero as a 4-byte argument shifts the arguments after it.
 // Expected output: userToFloat 2.5, userToStruct 1.25, zeroToEnum 0
 
 using System;
@@ -52,9 +53,9 @@ static class Kernels
     public static void UserKernel(
         Index1D index,
         ArrayView1D<float, Stride1D.Dense> output,
+        Mode zeroToEnum,
         float userToFloat,
-        Meters userToStruct,
-        Mode zeroToEnum)
+        Meters userToStruct)
     {
         output[0] = userToFloat;
         output[1] = userToStruct.Value;
@@ -76,7 +77,7 @@ static class Program
         var centimeters = new Centimeters { Value = 125 };
         stream.Launch(
             (Index1D)1,
-            i => Kernels.UserKernel(i, output, tenths, centimeters, 0));
+            i => Kernels.UserKernel(i, output, 0, tenths, centimeters));
         stream.Synchronize();
 
         var values = output.GetAsArray1D();

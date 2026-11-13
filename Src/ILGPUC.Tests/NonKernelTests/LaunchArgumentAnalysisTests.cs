@@ -49,8 +49,22 @@ public sealed class LaunchArgumentAnalysisTests
                     new Meters { Value = centimeters.Value / 100f };
             }
 
+            enum Mode : long
+            {
+                None,
+                Wide = 1L << 40,
+            }
+
             static class Kernels
             {
+                public static void ModeKernel(
+                    Index1D index,
+                    ArrayView<float> output,
+                    Mode mode,
+                    float scale)
+                {
+                }
+
                 public static void Kernel(
                     Index1D index,
                     ArrayView<float> output,
@@ -122,6 +136,24 @@ public sealed class LaunchArgumentAnalysisTests
         Assert.Equal(
             ["view", "3", "small", "2.5f", "centimeters"],
             kernel.Parameters.Select(p => p.SourceExpression.ToString()));
+    }
+
+    /// <summary>
+    /// The literal 0 passed to a parameter of an enum with a long underlying type
+    /// takes the enum type, not int: a launcher that took an int would receive
+    /// four bytes for an eight-byte parameter.
+    /// </summary>
+    [Fact]
+    public void ZeroLiteral_TakesEnumParameterType()
+    {
+        var analysis = Analyze("""
+            stream.Launch((Index1D)4, i => Kernels.ModeKernel(i, view, 0, 2.5f));
+            """);
+
+        var kernel = Assert.Single(analysis.UniqueKernels);
+        Assert.Equal(
+            ["ILGPU.ArrayView<float>", "Mode", "float"],
+            GetParameterTypes(kernel));
     }
 
     /// <summary>
