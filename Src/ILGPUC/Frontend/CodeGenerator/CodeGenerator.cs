@@ -152,6 +152,14 @@ sealed partial class CodeGenerator
     private readonly List<(BasicBlockBuilder Block, Location Location)> _returns = [];
 
     /// <summary>
+    /// Maps the references of boxed <see cref="Nullable{T}"/> values to their
+    /// underlying types and their <c>hasValue</c> fields; see
+    /// <see cref="MakeNullableBox"/>.
+    /// </summary>
+    private readonly Dictionary<Value, (Type Type, Value HasValue)> _boxedNullables =
+        [];
+
+    /// <summary>
     /// Records why calls could not be evaluated at compile time.
     /// </summary>
     private readonly Dictionary<MethodBase, string> _evaluationFailures = [];

@@ -104,4 +104,26 @@ public abstract class TypeSpecializationExecutionTests : ExecutionTestBase
             ["1", "1", "2", "1", "2", "2", "4.5", "1.5"],
             programOptimization: programOptimization);
     }
+
+    /// <summary>
+    /// Generic helpers instantiated with Nullable types box their values as .NET
+    /// does: a value without a value boxes to null, so <c>value is null</c> and
+    /// the other null tests hold exactly for those, and unboxing reads the
+    /// underlying value.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task NullableBoxes_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/NullableBoxes.cs",
+            ["Kernels.NullableBoxKernel"],
+            [
+                "138 138 138 138 5 15 6 20 0 0 1",
+                "117 117 117 138 -1 -1 -1 10 1 1 1",
+            ],
+            programOptimization: programOptimization);
+    }
 }

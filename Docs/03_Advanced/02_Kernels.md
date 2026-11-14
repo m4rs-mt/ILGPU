@@ -453,6 +453,10 @@ The following are evaluated at compile time:
   struct members called through a type parameter such as `default(TOp).IsFloat()`. A helper is evaluated when all its
   arguments are constants and it only computes with them.
 
+A `Nullable<T>` value such as an `int?` boxes as in .NET: to null if it has no value, and to a box of its value
+otherwise. So `value is null`, `value == null` and `ReferenceEquals(value, null)` in generic code instantiated with
+`int?` test at run time whether the value has a value. Type tests on boxed `Nullable<T>` values are not supported.
+
 `Unsafe.BitCast<TFrom, TTo>` reinterprets a value as another value type of the same size, which is how a branch
 converts between `T` and the type it tested for.
 

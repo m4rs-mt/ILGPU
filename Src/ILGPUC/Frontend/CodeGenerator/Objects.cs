@@ -77,6 +77,11 @@ partial class CodeGenerator
                 ErrorMessages.NotSupportedBoxing,
                 FrontendDisplay.Format(type)));
         }
+        if (Nullable.GetUnderlyingType(type) is Type underlyingType)
+        {
+            MakeNullableBox(type, underlyingType, value);
+            return;
+        }
         var alloca = CreateTempAlloca(value.Type);
         CreateStore(alloca, value);
 
@@ -84,10 +89,51 @@ partial class CodeGenerator
         // MakeUnbox pops this address and reinterprets it as a pointer to
         // the target value type; the subsequent ldobj loads the value. This
         // matches _stackBehavior[Box], which declares (pop 1, push 1).
-        // A boxed Nullable<T> may be null, so its type tests cannot be folded
-        if (Nullable.GetUnderlyingType(type) is null)
-            _boxedTypes[alloca] = type;
+        _boxedTypes[alloca] = type;
         Block.Push(alloca);
+    }
+
+    /// <summary>
+    /// Boxes a <see cref="Nullable{T}"/> value as .NET does: a value without a
+    /// value boxes to null, and any other value to a box of its underlying value.
+    /// </summary>
+    /// <remarks>
+    /// The reference is the address of the stored underlying value if the value
+    /// has one, and null otherwise. Comparisons of the reference with null and
+    /// branches on it test the <c>hasValue</c> field instead, see
+    /// <see cref="_boxedNullables"/>. A boxed Nullable may be null, so its type
+    /// tests are not folded as those of other boxed value types.
+    /// </remarks>
+    /// <param name="type">The Nullable type.</param>
+    /// <param name="underlyingType">The underlying type of the Nullable type.</param>
+    /// <param name="value">The value to box.</param>
+    private void MakeNullableBox(Type type, Type underlyingType, Value value)
+    {
+        const BindingFlags FieldFlags = BindingFlags.Instance |
+            BindingFlags.Public | BindingFlags.NonPublic;
+        var hasValueField = type.GetField("hasValue", FieldFlags) ??
+            throw Location.GetInvalidOperationException();
+        var valueField = type.GetField("value", FieldFlags) ??
+            throw Location.GetInvalidOperationException();
+
+        var hasValue = Builder.CreateGetField(
+            Location,
+            value,
+            ComputeFieldSpan(value.Type, hasValueField)).AsNotNull();
+        var underlyingValue = Builder.CreateGetField(
+            Location,
+            value,
+            ComputeFieldSpan(value.Type, valueField)).AsNotNull();
+
+        var alloca = CreateTempAlloca(underlyingValue.Type);
+        CreateStore(alloca, underlyingValue);
+        var reference = Builder.CreatePredicate(
+            Location,
+            hasValue,
+            alloca,
+            Builder.CreateNull(Location, alloca.Type)).AsNotNull();
+        _boxedNullables[reference] = (underlyingType, hasValue);
+        Block.Push(reference);
     }
 
     /// <summary>
@@ -109,8 +155,12 @@ partial class CodeGenerator
         // Unboxing null or a box of another type throws in .NET
         if (address is NullValue)
             throw GetReachableThrowException("NullReferenceException");
-        if (_boxedTypes.TryGetValue(address, out var boxedType) &&
-            !IsUnboxCompatible(boxedType, type))
+        var boxedType = _boxedTypes.TryGetValue(address, out var exactType)
+            ? exactType
+            : _boxedNullables.TryGetValue(address, out var boxedNullable)
+                ? boxedNullable.Type
+                : null;
+        if (boxedType is not null && !IsUnboxCompatible(boxedType, type))
         {
             throw GetReachableThrowException("InvalidCastException");
         }
