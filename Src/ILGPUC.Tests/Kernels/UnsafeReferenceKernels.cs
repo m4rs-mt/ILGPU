@@ -219,7 +219,7 @@ static class UnsafeReferenceKernels
     /// The upper half of an int local written through a reference moved by two
     /// bytes.
     /// </summary>
-    public static void LocalHalfWordByteOffsetKernel(
+    public static void LocalHalfWordKernel(
         Index1D index,
         ArrayView1D<int, Stride1D.Dense> data)
     {

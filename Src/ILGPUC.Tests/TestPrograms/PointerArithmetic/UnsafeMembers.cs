@@ -97,7 +97,7 @@ static class Kernels
         for (int i = 0; i < 4; ++i)
             local[i] = index.X * 10 + i;
         ref int first = ref local[0];
-        int a = Unsafe.AddByteOffset(ref first, (nint)(4 * index.X));
+        int a = Unsafe.AddByteOffset(ref first, (nint)(4 * (index.X & 3)));
         int b = Unsafe.SubtractByteOffset(ref local[3], (nint)4);
         Unsafe.AddByteOffset(ref first, (nuint)4) = 99;
         output[index] = a + 100 * b + 100000 * local[1];
