@@ -177,6 +177,59 @@ static class UnsafeReferenceKernels
     }
 
     /// <summary>
+    /// References into shared memory moved forward and back by byte offsets and
+    /// written through (in groups of up to 1024 threads).
+    /// </summary>
+    public static void SharedByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        var shared = Group.GetSharedMemory<int>(1024);
+        int g = Group.Index;
+        shared[g] = index.X + 1;
+        Group.Barrier();
+        ref int slot = ref Unsafe.AddByteOffset(ref shared[0], (nint)(4 * g));
+        int a = slot;
+        ref int first = ref Unsafe.SubtractByteOffset(ref slot, (nuint)(4 * g));
+        int b = Unsafe.AddByteOffset(ref first, (nint)(4 * g));
+        Unsafe.AddByteOffset(ref first, (nuint)(4 * g)) = a * 10;
+        Group.Barrier();
+        data[index] = shared[g] + b;
+    }
+
+    /// <summary>
+    /// References into a local array moved forward and back by byte offsets and
+    /// written through.
+    /// </summary>
+    public static void LocalByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int[] local = new int[4];
+        for (int i = 0; i < 4; ++i)
+            local[i] = index.X * 10 + i;
+        ref int first = ref local[0];
+        int a = Unsafe.AddByteOffset(ref first, (nint)(4 * (index.X & 3)));
+        int b = Unsafe.SubtractByteOffset(ref local[3], (nint)4);
+        Unsafe.AddByteOffset(ref first, (nuint)4) = 99;
+        data[index] = a + 100 * b + 100000 * local[1];
+    }
+
+    /// <summary>
+    /// The upper half of an int local written through a reference moved by two
+    /// bytes.
+    /// </summary>
+    public static void LocalHalfWordByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = 5;
+        ref short low = ref Unsafe.As<int, short>(ref value);
+        Unsafe.AddByteOffset(ref low, (nint)2) = (short)(index.X + 1);
+        data[index] = value;
+    }
+
+    /// <summary>
     /// References to view elements and to shared memory compared with each other
     /// (in groups of up to 1024 threads).
     /// </summary>

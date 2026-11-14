@@ -15,9 +15,11 @@
 // Kernels move references by bytes with Unsafe.AddByteOffset and
 // Unsafe.SubtractByteOffset, also by negative offsets and into the halves of an int,
 // compare references with Unsafe.AreSame, and leave a local uninitialized with
-// Unsafe.SkipInit before writing it.
+// Unsafe.SkipInit before writing it. The byte offsets are also applied to shared
+// memory, to a local array and to an int local, which keeps their address spaces.
 // Expected output: 54321 65432 76543 87654, 17 27 37 47, 131079 196615 262151 327687,
-// 13 5 13 5, 10 23 36 49
+// 13 5 13 5, 10 23 36 49, 11 22 33 44, 9900200 9901211 9902222 9903233,
+// 65541 131077 196613 262149
 
 using System;
 using System.Runtime.CompilerServices;
@@ -60,6 +62,59 @@ static class Kernels
         int l = Unsafe.SubtractByteOffset(ref high, (nuint)2);
         high = (short)(h + 1);
         output[index] = 10 * h + l;
+    }
+
+    /// <summary>
+    /// Moves references into shared memory by byte offsets, reads and writes
+    /// through them (in groups of up to 1024 threads).
+    /// </summary>
+    public static void SharedByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        var shared = Group.GetSharedMemory<int>(1024);
+        int g = Group.Index;
+        shared[g] = index.X + 1;
+        Group.Barrier();
+        ref int slot = ref Unsafe.AddByteOffset(ref shared[0], (nint)(4 * g));
+        int a = slot;
+        ref int first = ref Unsafe.SubtractByteOffset(ref slot, (nuint)(4 * g));
+        int b = Unsafe.AddByteOffset(ref first, (nint)(4 * g));
+        Unsafe.AddByteOffset(ref first, (nuint)(4 * g)) = a * 10;
+        Group.Barrier();
+        output[index] = shared[g] + b;
+    }
+
+    /// <summary>
+    /// Moves references into a local array by byte offsets, reads and writes
+    /// through them.
+    /// </summary>
+    public static void LocalByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        for (int i = 0; i < 4; ++i)
+            local[i] = index.X * 10 + i;
+        ref int first = ref local[0];
+        int a = Unsafe.AddByteOffset(ref first, (nint)(4 * index.X));
+        int b = Unsafe.SubtractByteOffset(ref local[3], (nint)4);
+        Unsafe.AddByteOffset(ref first, (nuint)4) = 99;
+        output[index] = a + 100 * b + 100000 * local[1];
+    }
+
+    /// <summary>
+    /// Writes the upper half of an int local through a reference moved by two
+    /// bytes.
+    /// </summary>
+    public static void LocalHalfWordKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int value = 5;
+        ref short low = ref Unsafe.As<int, short>(ref value);
+        Unsafe.AddByteOffset(ref low, (nint)2) = (short)(index.X + 1);
+        output[index] = value;
     }
 
     /// <summary>
@@ -137,6 +192,30 @@ static class Program
             stream.Launch((Index1D)4, index => Kernels.SkipInitKernel(index, data.View));
             stream.Synchronize();
             foreach (var v in data.GetAsArray1D())
+                Console.WriteLine(v);
+        }
+        using (var output = stream.Allocate1D<int>(4))
+        {
+            stream.Launch((Index1D)4, index => Kernels.SharedByteOffsetKernel(
+                index, output.View));
+            stream.Synchronize();
+            foreach (var v in output.GetAsArray1D())
+                Console.WriteLine(v);
+        }
+        using (var output = stream.Allocate1D<int>(4))
+        {
+            stream.Launch((Index1D)4, index => Kernels.LocalByteOffsetKernel(
+                index, output.View));
+            stream.Synchronize();
+            foreach (var v in output.GetAsArray1D())
+                Console.WriteLine(v);
+        }
+        using (var output = stream.Allocate1D<int>(4))
+        {
+            stream.Launch((Index1D)4, index => Kernels.LocalHalfWordKernel(
+                index, output.View));
+            stream.Synchronize();
+            foreach (var v in output.GetAsArray1D())
                 Console.WriteLine(v);
         }
     }
