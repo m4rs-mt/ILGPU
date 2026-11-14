@@ -817,6 +817,10 @@
     <value>Unsafe.BitCast&lt;{0}, {1}&gt; is not supported in kernels: {2}</value>
     <comment/>
   </data>
+  <data name="NotSupportedBoxInLoop" xml:space="preserve">
+    <value>A boxed value that is stored in a local variable inside a loop must come directly from a boxing operation or from null: a box that control flow merges with other values, such as 'flag ? x : null', cannot be kept across iterations in kernels</value>
+    <comment/>
+  </data>
   <data name="NotSupportedBoxing" xml:space="preserve">
     <value>Boxing a value of type '{0}' is not supported in kernels. This includes calling GetType() on it and type tests with 'is' or 'as'; compare typeof(T) with the type instead</value>
     <comment/>

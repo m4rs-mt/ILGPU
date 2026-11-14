@@ -54,6 +54,36 @@ static class ClassTypeKernels
         ArrayView1D<int, Stride1D.Dense> data) =>
         data[index] = IsNull("text");
 
+    // A box that control flow merges with null has no storage to keep across
+    // the iterations of a loop
+    public static void MergedBoxInLoopKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        object? kept = null;
+        for (int i = 0; i < 3; ++i)
+            kept = data[index] != 0 ? i : null; // MergedBoxInLoop
+        data[index] = kept is null ? 0 : 1;
+    }
+
+    // A single-store local that copies a box of a local that changes in the loop
+    // would see the box slot overwritten by the next store to that local
+    public static void AliasedBoxInLoopKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        object? x = null;
+        int sum = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            object? y = x; // AliasedBoxInLoop
+            x = i + data[index];
+            if (y is not null)
+                sum += (int)y;
+        }
+        data[index] = sum;
+    }
+
     private static int Make(int value)
     {
         var box = new Box { Value = value };
@@ -155,6 +185,30 @@ public sealed class ClassTypeDiagnosticTests
             "Boxing",
             "Method 'IsNull' uses an unsupported construct: Boxing a value of type " +
             "'String' is not supported in kernels.");
+
+    /// <summary>
+    /// A merged box reference that is stored in a local variable inside a loop is
+    /// reported, since the box could not be kept across the iterations.
+    /// </summary>
+    [Fact]
+    public void MergedBoxInLoop_Reports1200() =>
+        AssertRejected(
+            nameof(ClassTypeKernels.MergedBoxInLoopKernel),
+            "MergedBoxInLoop",
+            "Method 'MergedBoxInLoopKernel' uses an unsupported construct: A boxed " +
+            "value that is stored in a local variable inside a loop");
+
+    /// <summary>
+    /// A box that a single-store local copies from a local that changes in a loop
+    /// is reported, since the next store to that local would overwrite it.
+    /// </summary>
+    [Fact]
+    public void AliasedBoxInLoop_Reports1200() =>
+        AssertRejected(
+            nameof(ClassTypeKernels.AliasedBoxInLoopKernel),
+            "AliasedBoxInLoop",
+            "Method 'AliasedBoxInLoopKernel' uses an unsupported construct: A boxed " +
+            "value that is stored in a local variable inside a loop");
 
     /// <summary>
     /// A helper that creates an object is not reported if optimization removes

@@ -191,7 +191,7 @@ partial class CodeGenerator
         else if (_boxReferenceLocals.Contains(var))
         {
             // Box references keep their values, as on the IL stack
-            storeValue = Block.Pop();
+            storeValue = DetachLoopCarriedBox(var, Block.Pop());
         }
         else
         {

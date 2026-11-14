@@ -18,6 +18,7 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -144,6 +145,116 @@ partial class CodeGenerator
             Builder.CreateNull(Location, alloca.Type)).AsNotNull();
         _boxedNullables[reference] = (underlyingType, hasValue);
         Block.Push(reference);
+    }
+
+    /// <summary>
+    /// Returns true if the instruction at the given IL offset is part of a loop,
+    /// which is the case if a backward branch jumps over it. This
+    /// over-approximates loops that are left again.
+    /// </summary>
+    /// <param name="offset">The IL offset of the instruction.</param>
+    private bool IsInLoop(int offset)
+    {
+        if (_loopRanges is null)
+        {
+            _loopRanges = [];
+            foreach (var instruction in DisassembledMethod)
+            {
+                if (instruction.Argument is not ILInstructionBranchTargets targets)
+                    continue;
+                foreach (int target in targets.GetTargetOffsets())
+                {
+                    if (target <= instruction.Offset)
+                        _loopRanges.Add((target, instruction.Offset));
+                }
+            }
+        }
+        foreach (var (start, end) in _loopRanges)
+        {
+            if (start <= offset && offset <= end)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Gives a box reference that is stored in a local variable that changes in a
+    /// loop its own storage.
+    /// </summary>
+    /// <remarks>
+    /// Boxes live in one stack slot per box instruction, which is sound as long as
+    /// a box cannot outlive its IL stack slot. A box reference in a local variable
+    /// can: in <c>if (first == null) first = b;</c> inside a loop, with
+    /// <c>b</c> boxed in every iteration, <c>first</c> must keep the box of the
+    /// first iteration, but would see the slot overwritten by the following ones.
+    /// Boxes are immutable, so the store copies the box to a stack slot of its
+    /// own, which only this store writes to. Locals that are stored once are
+    /// assigned in every iteration before they are read and keep a box that comes
+    /// directly from a boxing operation. A box they copy from a local that changes
+    /// in the loop (<c>object y = x;</c>) is a merge of the box slots of that local,
+    /// which the following stores to it overwrite while <c>y</c> is still read, and
+    /// is rejected like any other merged box.
+    /// </remarks>
+    /// <param name="var">The local variable that is stored to.</param>
+    /// <param name="box">The box reference to store.</param>
+    /// <returns>The box reference to store to the local variable.</returns>
+    private Value DetachLoopCarriedBox(VariableRef var, Value box)
+    {
+        if (var.RefType != VariableRefType.Local ||
+            box is NullValue ||
+            !IsInLoop(CurrentInstructionOffset))
+        {
+            return box;
+        }
+        if (_localStoreCounts.GetValueOrDefault(var.Index) <= 1)
+        {
+            // A box of a single-store local is shared, but must not alias the box
+            // slots of a local that changes in the loop
+            if (_boxedTypes.ContainsKey(box) || _boxedNullables.ContainsKey(box))
+                return box;
+            throw GetClassTypeException(ErrorMessages.NotSupportedBoxInLoop);
+        }
+
+        if (_boxedTypes.TryGetValue(box, out var boxedType) &&
+            box.Type is PointerType)
+        {
+            var copy = CopyBoxStorage(box);
+            _boxedTypes[copy] = boxedType;
+            return copy;
+        }
+        if (_boxedNullables.TryGetValue(box, out var boxedNullable))
+        {
+            // The reference selects the storage of the underlying value if the
+            // value has one, see MakeNullableBox
+            var storage = box is Predicate predicate ? predicate.TrueValue : box;
+            if (storage.Type is not PointerType)
+                return box;
+            var copy = CopyBoxStorage(storage);
+            var reference = Builder.CreatePredicate(
+                Location,
+                boxedNullable.HasValue,
+                copy,
+                Builder.CreateNull(Location, copy.Type)).AsNotNull();
+            _boxedNullables[reference] = boxedNullable;
+            return reference;
+        }
+
+        // A box reference that control flow merges with other values has no known
+        // storage to copy
+        throw GetClassTypeException(ErrorMessages.NotSupportedBoxInLoop);
+    }
+
+    /// <summary>
+    /// Copies the value in the given box storage to a new stack slot.
+    /// </summary>
+    /// <param name="storage">The address of the storage of a box.</param>
+    /// <returns>The address of the new stack slot.</returns>
+    private Value CopyBoxStorage(Value storage)
+    {
+        var value = Builder.CreateLoad(Location, storage).AsNotNull();
+        var copy = CreateTempAlloca(value.Type);
+        CreateStore(copy, value);
+        return copy;
     }
 
     /// <summary>

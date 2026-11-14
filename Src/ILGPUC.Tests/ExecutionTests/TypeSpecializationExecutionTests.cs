@@ -162,8 +162,8 @@ public abstract class TypeSpecializationExecutionTests : ExecutionTestBase
             "TestPrograms/TypeSpecialization/ObjectLocals.cs",
             ["Kernels.ObjectLocalKernel"],
             [
-                "2 2 2 6 7 1 3 8 -3 15 5 2 6 105",
-                "2 5 5 1 -2 1 3 3 -3 0 -1 2 1 0",
+                "2 2 2 6 7 1 3 8 -3 15 5 2 6 105 5 5 315 300",
+                "2 5 5 1 -2 1 3 3 -3 0 -1 2 1 0 0 -1 300 300",
             ],
             programOptimization: programOptimization);
     }

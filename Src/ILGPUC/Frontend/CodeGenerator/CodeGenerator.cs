@@ -170,6 +170,12 @@ sealed partial class CodeGenerator
     private readonly HashSet<VariableRef> _boxReferenceLocals = [];
 
     /// <summary>
+    /// The IL offset ranges of the loops of the method, which a backward branch
+    /// spans from its target to the branch; see <see cref="IsInLoop"/>.
+    /// </summary>
+    private List<(int Start, int End)>? _loopRanges;
+
+    /// <summary>
     /// Records why calls could not be evaluated at compile time.
     /// </summary>
     private readonly Dictionary<MethodBase, string> _evaluationFailures = [];

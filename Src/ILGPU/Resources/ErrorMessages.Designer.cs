@@ -376,6 +376,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to A boxed value that is stored in a local variable inside a loop must come directly from a boxing operation or from null: a box that control flow merges with other values, such as &apos;flag ? x : null&apos;, cannot be kept across iterations in kernels.
+        /// </summary>
+        internal static string NotSupportedBoxInLoop {
+            get {
+                return ResourceManager.GetString("NotSupportedBoxInLoop", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Boxing a value of type &apos;{0}&apos; is not supported in kernels. This includes calling GetType() on it and type tests with &apos;is&apos; or &apos;as&apos;; compare typeof(T) with the type instead.
         /// </summary>
         internal static string NotSupportedBoxing {

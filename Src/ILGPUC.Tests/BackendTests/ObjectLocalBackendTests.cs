@@ -57,6 +57,12 @@ public sealed class ObjectLocalBackendTests
             object o = value!;
             return o is int i ? i : -1;
         }
+
+        public static int IsIntOfMerged(int value, int flag)
+        {
+            object o = flag != 0 ? value : null!;
+            return o is int i ? i : -1;
+        }
     }
 
     /// <summary>
@@ -82,6 +88,15 @@ public sealed class ObjectLocalBackendTests
             int flag = flags[index];
             output[index] = Helpers.Unbox(flag) + Helpers.IsInt(flag) +
                 Helpers.IsInt((long)flag);
+        }
+
+        public static void MergedTypeTestKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> flags,
+            ArrayView1D<int, Stride1D.Dense> output)
+        {
+            int flag = flags[index];
+            output[index] = Helpers.IsIntOfMerged(flag, flag);
         }
     }
 
@@ -190,6 +205,24 @@ public sealed class ObjectLocalBackendTests
             properties);
 
         Assert.False(ir.Contains("alloca", StringComparison.Ordinal), ir);
+    }
+
+    /// <summary>
+    /// A type test of a box that control flow merges with null, whose type is not
+    /// known at compile time, is not supported, which is pinned here.
+    /// </summary>
+    [Fact]
+    public void TypeTest_OfMergedBoxIsNotSupported()
+    {
+        var kernel = typeof(Kernels).GetMethod(nameof(Kernels.MergedTypeTestKernel))!;
+        using var compilation = new CompilationHelper(BackendType.CPU);
+        var exception = Assert.ThrowsAny<Exception>(
+            () => compilation.GenerateBackendCode(kernel, BackendType.CPU));
+        var notSupported = Assert.IsType<NotSupportedException>(
+            exception is InternalCompilerException
+                ? exception.InnerException
+                : exception);
+        Assert.Contains("Type tests", notSupported.Message, StringComparison.Ordinal);
     }
 
     public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()
