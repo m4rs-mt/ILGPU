@@ -459,6 +459,11 @@ otherwise. So `value is null`, `value == null` and `ReferenceEquals(value, null)
 `value.GetType()` returns the underlying type, such as `typeof(int)`, as in .NET. .NET throws a
 `NullReferenceException` for a value without a value; kernels return the underlying type in that case as well.
 
+Boxes can be stored in `object` locals, such as `object o = x;`, which hold boxes and `null` only: storing an array or a
+delegate in one is reported with `ILGPU1200`. Inside a loop, a local can only be assigned a box that comes directly from
+a boxing operation or from `null`: a box that control flow merges with other values, such as `object o = flag ? i :
+null;`, is rejected with `ILGPU1200`, also if the box is not used after the iteration that creates it.
+
 `Unsafe.BitCast<TFrom, TTo>` reinterprets a value as another value type of the same size, which is how a branch
 converts between `T` and the type it tested for.
 

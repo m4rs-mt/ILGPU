@@ -84,6 +84,31 @@ static class ClassTypeKernels
         data[index] = sum;
     }
 
+    // A box that control flow merges with null is rejected in a loop, also when
+    // it is only used in the iteration that stores it
+    public static void BodyScopedMergedBoxKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int sum = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            object? value = data[index] != 0 ? i : null; // BodyScopedMergedBox
+            if (value is not null)
+                sum += (int)value;
+        }
+        data[index] = sum;
+    }
+
+    // An array is no box: object locals only hold boxes and null
+    public static void ArrayInObjectLocalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        object? value = new int[2]; // ArrayInObjectLocal
+        data[index] = value is null ? 0 : 1;
+    }
+
     private static int Make(int value)
     {
         var box = new Box { Value = value };
@@ -126,11 +151,12 @@ public sealed class ClassTypeDiagnosticTests
         string kernelName,
         string marker,
         string message,
+        BackendType backend = BackendType.CPU,
         [CallerFilePath] string sourcePath = "")
     {
-        using var helper = new CompilationHelper(BackendType.CPU);
+        using var helper = new CompilationHelper(backend);
         var exception = Assert.Throws<KernelCompilationException>(
-            () => helper.GenerateBackendCode(GetKernel(kernelName), BackendType.CPU));
+            () => helper.GenerateBackendCode(GetKernel(kernelName), backend));
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Contains(message, exception.Message, StringComparison.Ordinal);
 
@@ -209,6 +235,42 @@ public sealed class ClassTypeDiagnosticTests
             "AliasedBoxInLoop",
             "Method 'AliasedBoxInLoopKernel' uses an unsupported construct: A boxed " +
             "value that is stored in a local variable inside a loop");
+
+    public static TheoryData<BackendType> Backends()
+    {
+        var data = new TheoryData<BackendType>();
+        foreach (var backend in Enum.GetValues<BackendType>())
+            data.Add(backend);
+        return data;
+    }
+
+    /// <summary>
+    /// A merged box reference that is stored in a local variable inside a loop is
+    /// reported on every backend, also if the iteration that stores it is the only
+    /// one that reads it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void BodyScopedMergedBoxInLoop_Reports1200(BackendType backend) =>
+        AssertRejected(
+            nameof(ClassTypeKernels.BodyScopedMergedBoxKernel),
+            "BodyScopedMergedBox",
+            "Method 'BodyScopedMergedBoxKernel' uses an unsupported construct: A " +
+            "boxed value that is stored in a local variable inside a loop",
+            backend);
+
+    /// <summary>
+    /// An array stored in an object local is reported on every backend, as it is
+    /// no box.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void ArrayInObjectLocal_Reports1200(BackendType backend) =>
+        AssertRejected(
+            nameof(ClassTypeKernels.ArrayInObjectLocalKernel),
+            "ArrayInObjectLocal",
+            "Method 'ArrayInObjectLocalKernel' uses an unsupported construct: ",
+            backend);
 
     /// <summary>
     /// A helper that creates an object is not reported if optimization removes

@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Resources;
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
@@ -150,6 +151,24 @@ partial class CodeGenerator
     }
 
     /// <summary>
+    /// Rejects a value that is stored in a local variable that holds box
+    /// references but is neither null nor a box reference, such as an array or a
+    /// delegate: boxes and null are the only objects that kernels have.
+    /// </summary>
+    /// <param name="var">The local variable that is stored to.</param>
+    /// <param name="value">The value to store.</param>
+    private void VerifyBoxReference(VariableRef var, Value value)
+    {
+        if (value is NullValue || value.Type is PointerType)
+            return;
+        var localType = Method.GetMethodBody().AsNotNull()
+            .LocalVariables[var.Index].LocalType;
+        throw GetClassTypeException(string.Format(
+            ErrorMessages.NotSupportedBoxReferenceStore,
+            FrontendDisplay.Format(localType)));
+    }
+
+    /// <summary>
     /// Stores a value to the given variable slot.
     /// </summary>
     /// <param name="var">The variable reference.</param>
@@ -191,7 +210,9 @@ partial class CodeGenerator
         else if (_boxReferenceLocals.Contains(var))
         {
             // Box references keep their values, as on the IL stack
-            storeValue = DetachLoopCarriedBox(var, Block.Pop());
+            var box = Block.Pop();
+            VerifyBoxReference(var, box);
+            storeValue = DetachLoopCarriedBox(var, box);
         }
         else
         {
