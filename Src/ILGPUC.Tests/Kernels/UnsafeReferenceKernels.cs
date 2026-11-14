@@ -16,8 +16,10 @@ using System.Runtime.CompilerServices;
 namespace ILGPUC.Tests.Kernels;
 
 /// <summary>
-/// Kernel definitions for references made writable with Unsafe.AsRef and for
-/// references and pointers moved with Unsafe.Add and Unsafe.Subtract.
+/// Kernel definitions for references made writable with Unsafe.AsRef, for
+/// references and pointers moved with Unsafe.Add and Unsafe.Subtract, for
+/// references moved by bytes, compared with Unsafe.AreSame, and for locals left
+/// uninitialized with Unsafe.SkipInit.
 /// </summary>
 static class UnsafeReferenceKernels
 {
@@ -140,5 +142,63 @@ static class UnsafeReferenceKernels
             AddBy(ref data[0], (nint)k) +
             AddByU(ref data[0], (nuint)k + 1) +
             Unsafe.Subtract(ref data[k], (nuint)~k);
+    }
+
+    /// <summary>
+    /// References moved forward by nint and nuint byte offsets.
+    /// </summary>
+    public static void AddByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = Unsafe.AddByteOffset(ref data[0], (nint)(4 * index.X)) +
+            Unsafe.AddByteOffset(ref data[0], (nuint)(4 * index.X));
+
+    /// <summary>
+    /// References moved back by nint and nuint byte offsets.
+    /// </summary>
+    public static void SubtractByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        ref int next = ref data[index + 2];
+        data[index] = Unsafe.SubtractByteOffset(ref next, (nint)8) +
+            Unsafe.SubtractByteOffset(ref next, (nuint)4);
+    }
+
+    /// <summary>
+    /// The upper half of an int written through a reference moved by two bytes.
+    /// </summary>
+    public static void HalfWordByteOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        ref short low = ref Unsafe.As<int, short>(ref data[index]);
+        Unsafe.AddByteOffset(ref low, (nint)2) = (short)index.X;
+    }
+
+    /// <summary>
+    /// References to view elements and to shared memory compared with each other
+    /// (in groups of up to 1024 threads).
+    /// </summary>
+    public static void AreSameKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        var shared = Group.GetSharedMemory<int>(1024);
+        bool sameElement = Unsafe.AreSame(ref data[index], ref data[index ^ 1]);
+        bool sameShared = Unsafe.AreSame(ref shared[Group.Index], ref shared[0]);
+        data[index] = (sameElement ? 1 : 0) + (sameShared ? 2 : 0);
+    }
+
+    /// <summary>
+    /// A local left uninitialized with Unsafe.SkipInit and written afterwards.
+    /// </summary>
+    public static void SkipInitKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        Unsafe.SkipInit(out int value);
+        value = index.X + 1;
+        data[index] = value;
     }
 }

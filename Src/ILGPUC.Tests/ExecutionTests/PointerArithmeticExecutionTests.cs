@@ -152,4 +152,34 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
             ["102", "203", "304", "405"],
             programOptimization: programOptimization);
     }
+
+    // Unsafe.AddByteOffset, Unsafe.SubtractByteOffset, Unsafe.AreSame and
+    // Unsafe.SkipInit were rejected as not supported, as their library bodies
+    // only throw. Byte offsets also move references into the halves of an int.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    public async Task UnsafeMembers_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UnsafeMembers.cs",
+            [
+                "Kernels.ByteOffsetKernel",
+                "Kernels.HalfWordKernel",
+                "Kernels.AreSameKernel",
+                "Kernels.SkipInitKernel",
+            ],
+            [
+                "54321", "65432", "76543", "87654",
+                "17", "27", "37", "47",
+                "131079", "196615", "262151", "327687",
+                "13", "5", "13", "5",
+                "10", "23", "36", "49",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
