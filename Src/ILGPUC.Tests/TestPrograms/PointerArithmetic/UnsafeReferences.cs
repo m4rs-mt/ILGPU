@@ -16,8 +16,8 @@
 // to references, and move references and untyped pointers by elements with
 // Unsafe.Subtract and Unsafe.Add, also back by int.MinValue elements.
 // Expected output: 160 260 360 460, 21 41 61 81, 13451 23452 33453 43454,
-// 17179869184 17179869184 17179869176 17179869176,
-// 22145 43245 64345 85445
+// 22145 43245 64345 85445,
+// 17179869184 17179869184 17179869176 17179869176
 
 using System;
 using System.Runtime.CompilerServices;

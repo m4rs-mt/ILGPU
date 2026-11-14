@@ -234,6 +234,22 @@ partial class Intrinsics
         if (!negate)
             return offset;
 
+        // Negate constants at compile time, and keep those that fit 32 bits as
+        // 32-bit offsets, as GetMoveIndex does
+        if (offset is PrimitiveValue
+            {
+                BasicValueType: BasicValueType.Int32 or BasicValueType.Int64
+            } constant)
+        {
+            long value = constant.BasicValueType == BasicValueType.Int32
+                ? constant.Int32Value
+                : constant.Int64Value;
+            long negated = unchecked(-value);
+            return negated is >= int.MinValue and <= int.MaxValue
+                ? builder.CreatePrimitiveValue(location, (int)negated)
+                : builder.CreatePrimitiveValue(location, negated);
+        }
+
         // Negate on native integers, as int.MinValue overflows on 32 bits
         if (offset.BasicValueType == BasicValueType.Int32)
         {

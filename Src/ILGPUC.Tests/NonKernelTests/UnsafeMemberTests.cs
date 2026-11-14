@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Frontend;
 using ILGPUC.Frontend.Intrinsic;
+using ILGPUC.IR;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Collections.Generic;
@@ -121,6 +122,35 @@ public sealed class UnsafeMemberTests
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
             Unsafe.InitBlock(Unsafe.AsPointer(ref data[index]), 0, 4);
+    }
+
+    private static class OffsetKernels
+    {
+        public static void SubtractConstants(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            ref int reference = ref data[index];
+            data[index] = Unsafe.Subtract(ref reference, 2) +
+                Unsafe.Subtract(ref reference, int.MinValue);
+        }
+    }
+
+    /// <summary>
+    /// A constant offset to move back by is negated at compile time and stays a
+    /// 32-bit offset if it fits, like the constants of pointer arithmetic, while
+    /// int.MinValue, whose negation does not fit 32 bits, is a 64-bit offset.
+    /// </summary>
+    [Fact]
+    public void SubtractConstants_StayNarrowIfTheyFit()
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var ir = helper.GetNormalizedIR(
+            typeof(OffsetKernels).GetMethod(nameof(OffsetKernels.SubtractConstants))!,
+            IRDumpPoint.AfterFrontend);
+
+        Assert.Contains("getelementptr i32, ptr %2, i32 -2", ir);
+        Assert.Contains("getelementptr i32, ptr %2, i64 2147483648", ir);
     }
 
     private static readonly (string Kernel, string Member)[] UnsupportedMembers =

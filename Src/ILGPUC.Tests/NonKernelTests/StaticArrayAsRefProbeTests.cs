@@ -88,23 +88,23 @@ public sealed class StaticArrayAsRefProbeTests
         BackendType.OpenCL,
     ];
 
-    private static readonly string[][] Probes =
+    private static readonly (string Kernel, string Source)[] Probes =
     [
-        ["AsRefInHelper", "store", "Unsafe.AsRef(in x) = v;"],
-        ["AsRefInInlined", "store", "Unsafe.AsRef(in ro) = index;"],
-        ["ImmutableItemRef", "store", "Unsafe.AsRef(in Imm.ItemRef(0)) = index;"],
-        ["ImmutableRefLocalFromItemRef", "store", "w = index;"],
+        ("AsRefInHelper", "Unsafe.AsRef(in x) = v;"),
+        ("AsRefInInlined", "Unsafe.AsRef(in ro) = index;"),
+        ("ImmutableItemRef", "Unsafe.AsRef(in Imm.ItemRef(0)) = index;"),
+        ("ImmutableRefLocalFromItemRef", "w = index;"),
     ];
 
-    public static TheoryData<string, string, string, BackendType> Rows
+    public static TheoryData<string, string, BackendType> Rows
     {
         get
         {
-            var data = new TheoryData<string, string, string, BackendType>();
-            foreach (var probe in Probes)
+            var data = new TheoryData<string, string, BackendType>();
+            foreach (var (kernel, source) in Probes)
             {
                 foreach (var backend in AllBackends)
-                    data.Add(probe[0], probe[1], probe[2], backend);
+                    data.Add(kernel, source, backend);
             }
             return data;
         }
@@ -114,27 +114,17 @@ public sealed class StaticArrayAsRefProbeTests
     [MemberData(nameof(Rows))]
     public void Probe_IsRejectedAtTheUse(
         string kernelName,
-        string outcome,
         string source,
         BackendType backend)
     {
         using var helper = new CompilationHelper(backend);
         var kernel = typeof(Kernels).GetMethod(kernelName)!;
-        if (outcome == "compile")
-        {
-            var code = helper.GenerateBackendCode(kernel, backend, Inline);
-            Assert.False(string.IsNullOrWhiteSpace(code.SourceCode));
-            return;
-        }
-
         var exception = Assert.Throws<KernelCompilationException>(() =>
             helper.GenerateBackendCode(kernel, backend, Inline));
 
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Contains(
-            outcome == "store"
-                ? "Cannot store to an element of the static array"
-                : "Cannot use the address of an element of the static array",
+            "Cannot store to an element of the static array",
             exception.Message,
             StringComparison.Ordinal);
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
