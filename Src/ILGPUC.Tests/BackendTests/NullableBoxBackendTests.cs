@@ -55,6 +55,18 @@ public sealed class NullableBoxBackendTests
         public static long Unbox<T>(T value) => (long)(object)value!;
 
         public static int UnboxInt<T>(T value) => (int)(object)value!;
+
+        public static int TypeTests<T>(T value)
+        {
+            int bits = 0;
+            if (value!.GetType() == typeof(int))
+                bits |= 1;
+            if (value.GetType() == typeof(T))
+                bits |= 2;
+            if (((object)value).GetType() == typeof(int))
+                bits |= 4;
+            return bits;
+        }
     }
 
     /// <summary>
@@ -93,12 +105,24 @@ public sealed class NullableBoxBackendTests
             long? value = flags[index];
             output[index] = Helpers.UnboxInt(value);
         }
+
+        public static void GetTypeKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> flags,
+            ArrayView1D<int, Stride1D.Dense> output)
+        {
+            int flag = flags[index];
+            int? a = flag != 0 ? flag : null;
+            long? b = flag;
+            output[index] = Helpers.TypeTests(a) + Helpers.TypeTests(b) * 8;
+        }
     }
 
     private static readonly string[] KernelNames =
     [
         nameof(Kernels.NullTestKernel),
         nameof(Kernels.UnboxKernel),
+        nameof(Kernels.GetTypeKernel),
     ];
 
     /// <summary>

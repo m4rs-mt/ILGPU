@@ -456,6 +456,8 @@ The following are evaluated at compile time:
 A `Nullable<T>` value such as an `int?` boxes as in .NET: to null if it has no value, and to a box of its value
 otherwise. So `value is null`, `value == null` and `ReferenceEquals(value, null)` in generic code instantiated with
 `int?` test at run time whether the value has a value. Type tests on boxed `Nullable<T>` values are not supported.
+`value.GetType()` returns the underlying type, such as `typeof(int)`, as in .NET. .NET throws a
+`NullReferenceException` for a value without a value; kernels return the underlying type in that case as well.
 
 `Unsafe.BitCast<TFrom, TTo>` reinterprets a value as another value type of the same size, which is how a branch
 converts between `T` and the type it tested for.

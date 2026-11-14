@@ -126,4 +126,23 @@ public abstract class TypeSpecializationExecutionTests : ExecutionTestBase
             ],
             programOptimization: programOptimization);
     }
+
+    /// <summary>
+    /// <c>GetType()</c> on a Nullable value in a generic helper returns the
+    /// underlying type, as in .NET, both on the value and on its box. .NET throws
+    /// for a value without a value (the last column); kernels return the
+    /// underlying type.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task NullableGetType_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/NullableGetType.cs",
+            ["Kernels.NullableGetTypeKernel"],
+            ["33 4 8 113 84 33", "33 4 8 113 84 33"],
+            programOptimization: programOptimization);
+    }
 }
