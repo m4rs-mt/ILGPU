@@ -37,12 +37,13 @@ static class ClassTypeKernels
         ArrayView1D<int, Stride1D.Dense> data) =>
         data[index] = new Box().Value; // NewObject
 
-    // Variables of unsupported types are reported at the start of the method
+    // Variables of unsupported types are reported at the start of the method,
+    // which is its first statement
     public static void ClassLocalKernel(
         Index1D index,
         ArrayView1D<int, Stride1D.Dense> data)
-    { // ClassLocal
-        Box? box = null;
+    {
+        Box? box = null; // ClassLocal
         data[index] = box is null ? 1 : 0;
     }
 
