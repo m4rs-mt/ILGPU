@@ -104,34 +104,50 @@ public sealed class UnsafeMemberTests
             Unsafe.InitBlock(Unsafe.AsPointer(ref data[index]), 0, 4);
     }
 
+    private static readonly (string Kernel, string Member)[] UnsupportedMembers =
+    [
+        (nameof(ErrorKernels.AddByteOffset), "Unsafe.AddByteOffset<Int32>"),
+        (nameof(ErrorKernels.SubtractByteOffset), "Unsafe.SubtractByteOffset<Int32>"),
+        (nameof(ErrorKernels.ByteOffset), "Unsafe.ByteOffset<Int32>"),
+        (nameof(ErrorKernels.AreSame), "Unsafe.AreSame<Int32>"),
+        (nameof(ErrorKernels.IsAddressLessThan), "Unsafe.IsAddressLessThan<Int32>"),
+        (nameof(ErrorKernels.SkipInit), "Unsafe.SkipInit<Int32>"),
+        (nameof(ErrorKernels.ReadUnaligned), "Unsafe.ReadUnaligned<Int32>"),
+        (nameof(ErrorKernels.WriteUnaligned), "Unsafe.WriteUnaligned<Int32>"),
+        (nameof(ErrorKernels.Copy), "Unsafe.Copy<Int32>"),
+        (nameof(ErrorKernels.CopyBlock), "Unsafe.CopyBlock"),
+        (nameof(ErrorKernels.InitBlock), "Unsafe.InitBlock"),
+    ];
+
+    public static TheoryData<string, string, BackendType> UnsupportedMemberCases()
+    {
+        var data = new TheoryData<string, string, BackendType>();
+        foreach (var (kernel, member) in UnsupportedMembers)
+        {
+            foreach (var backend in Enum.GetValues<BackendType>())
+                data.Add(kernel, member, backend);
+        }
+        return data;
+    }
+
     /// <summary>
     /// A call to a member without a kernel implementation is a compile error that
-    /// names the member, not an exception thrown by its library body.
+    /// names the member, not an exception thrown by its library body, on every
+    /// backend.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ErrorKernels.AddByteOffset), "Unsafe.AddByteOffset<Int32>")]
-    [InlineData(
-        nameof(ErrorKernels.SubtractByteOffset),
-        "Unsafe.SubtractByteOffset<Int32>")]
-    [InlineData(nameof(ErrorKernels.ByteOffset), "Unsafe.ByteOffset<Int32>")]
-    [InlineData(nameof(ErrorKernels.AreSame), "Unsafe.AreSame<Int32>")]
-    [InlineData(
-        nameof(ErrorKernels.IsAddressLessThan),
-        "Unsafe.IsAddressLessThan<Int32>")]
-    [InlineData(nameof(ErrorKernels.SkipInit), "Unsafe.SkipInit<Int32>")]
-    [InlineData(nameof(ErrorKernels.ReadUnaligned), "Unsafe.ReadUnaligned<Int32>")]
-    [InlineData(nameof(ErrorKernels.WriteUnaligned), "Unsafe.WriteUnaligned<Int32>")]
-    [InlineData(nameof(ErrorKernels.Copy), "Unsafe.Copy<Int32>")]
-    [InlineData(nameof(ErrorKernels.CopyBlock), "Unsafe.CopyBlock")]
-    [InlineData(nameof(ErrorKernels.InitBlock), "Unsafe.InitBlock")]
-    public void UnsupportedMember_IsCompileError(string kernelName, string member)
+    [MemberData(nameof(UnsupportedMemberCases))]
+    public void UnsupportedMember_IsCompileError(
+        string kernelName,
+        string member,
+        BackendType backend)
     {
         var kernel = typeof(ErrorKernels).GetMethod(
             kernelName,
             BindingFlags.Public | BindingFlags.Static)!;
-        using var helper = new CompilationHelper(BackendType.CPU);
+        using var helper = new CompilationHelper(backend);
         var exception = Assert.ThrowsAny<Exception>(() =>
-            helper.GenerateBackendCode(kernel, BackendType.CPU));
+            helper.GenerateBackendCode(kernel, backend));
 
         var messages = new List<string>();
         for (
