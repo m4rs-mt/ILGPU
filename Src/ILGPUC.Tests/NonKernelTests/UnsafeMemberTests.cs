@@ -13,6 +13,7 @@ using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Frontend;
+using ILGPUC.Frontend.Intrinsic;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Collections.Generic;
@@ -98,6 +99,24 @@ public sealed class UnsafeMemberTests
             data[index] = value + 1;
         }
 
+        public static void IsAddressGreaterThan(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] =
+                Unsafe.IsAddressGreaterThan(ref data[0], ref data[index]) ? 1 : 0;
+
+        public static void CopyBlockUnaligned(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int value = 0;
+            Unsafe.CopyBlockUnaligned(
+                ref Unsafe.As<int, byte>(ref value),
+                ref Unsafe.As<int, byte>(ref data[index]),
+                4);
+            data[index] = value + 1;
+        }
+
         public static void InitBlock(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
@@ -116,6 +135,10 @@ public sealed class UnsafeMemberTests
         (nameof(ErrorKernels.WriteUnaligned), "Unsafe.WriteUnaligned<Int32>"),
         (nameof(ErrorKernels.Copy), "Unsafe.Copy<Int32>"),
         (nameof(ErrorKernels.CopyBlock), "Unsafe.CopyBlock"),
+        (
+            nameof(ErrorKernels.IsAddressGreaterThan),
+            "Unsafe.IsAddressGreaterThan<Int32>"),
+        (nameof(ErrorKernels.CopyBlockUnaligned), "Unsafe.CopyBlockUnaligned"),
         (nameof(ErrorKernels.InitBlock), "Unsafe.InitBlock"),
     ];
 
@@ -165,5 +188,96 @@ public sealed class UnsafeMemberTests
             StringComparison.Ordinal);
         Assert.DoesNotContain("PlatformNotSupportedException", text);
         Assert.False(ReachableThrowException.IsCausedBy(exception));
+    }
+
+    /// <summary>
+    /// Unsafe.Unbox has no kernel implementation either. A kernel cannot reach it,
+    /// as it requires an object, a type kernels do not support; it is rejected
+    /// anyway so that its fallback body is never compiled.
+    /// </summary>
+    [Fact]
+    public void Unbox_IsUnsupported()
+    {
+        var unbox = typeof(Unsafe).GetMethod(nameof(Unsafe.Unbox))!
+            .MakeGenericMethod(typeof(int));
+        Assert.True(Intrinsics.IsUnsupportedMethod(unbox));
+    }
+
+    // Members of Unsafe that kernels compile from their IL library bodies.
+    private static unsafe class SupportedKernels
+    {
+        public static void ReadWrite(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            void* p = Unsafe.AsPointer(ref data[index]);
+            Unsafe.Write(p, Unsafe.Read<int>(p) + Unsafe.SizeOf<long>());
+            if (!Unsafe.IsNullRef(ref data[index]))
+                data[index] += 1;
+        }
+    }
+
+    /// <summary>
+    /// Members of Unsafe that kernels compile from their library bodies are not
+    /// reported as unsupported.
+    /// </summary>
+    [Fact]
+    public void CompiledMembers_AreSupported()
+    {
+        var kernel = typeof(SupportedKernels).GetMethod(
+            nameof(SupportedKernels.ReadWrite),
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        helper.GenerateBackendCode(kernel, BackendType.CPU);
+    }
+
+    /// <summary>
+    /// Returns true if the IL body of <paramref name="method"/> creates a
+    /// <see cref="PlatformNotSupportedException"/>, which marks the fallback body of
+    /// a member that only the JIT implements.
+    /// </summary>
+    private static bool ThrowsPlatformNotSupported(MethodInfo method)
+    {
+        var il = method.GetMethodBody()?.GetILAsByteArray();
+        if (il is null)
+            return false;
+        foreach (var constructor in
+            typeof(PlatformNotSupportedException).GetConstructors())
+        {
+            // newobj <ctor token>
+            var pattern = new List<byte> { 0x73 };
+            pattern.AddRange(BitConverter.GetBytes(constructor.MetadataToken));
+            if (il.AsSpan().IndexOf(pattern.ToArray().AsSpan()) >= 0)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Every public member of Unsafe is remapped, generated, rejected, or compiled
+    /// from a body that does not throw PlatformNotSupportedException. A member added
+    /// by a new .NET version whose body is a JIT fallback fails this test until it is
+    /// implemented or rejected.
+    /// </summary>
+    [Fact]
+    public void EveryMember_IsImplementedRejectedOrCompilable()
+    {
+        int checkedMembers = 0;
+        foreach (var method in typeof(Unsafe).GetMethods(
+            BindingFlags.Public | BindingFlags.Static))
+        {
+            ++checkedMembers;
+            if (Intrinsics.IsUnsupportedMethod(method) ||
+                Intrinsics.HasIntrinsicRemapping(method) ||
+                Intrinsics.HasIntrinsicGenerator(method))
+            {
+                continue;
+            }
+            Assert.False(
+                ThrowsPlatformNotSupported(method),
+                $"'{method}' has a JIT fallback body that throws " +
+                "PlatformNotSupportedException but is not rejected");
+        }
+        Assert.True(checkedMembers > 30, $"Only {checkedMembers} members checked");
     }
 }

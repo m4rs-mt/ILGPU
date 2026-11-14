@@ -187,7 +187,7 @@ partial class Intrinsics
     /// reference in the generated CPU kernel.</para>
     /// </summary>
     private static Value? Unsafe_Add(ref InvocationContext context) =>
-        CreateElementOffset(ref context, context[1]);
+        CreateElementOffset(ref context, GetElementOffset(ref context, negate: false));
 
     /// <summary>
     /// Handles <c>Unsafe.Subtract&lt;T&gt;</c>, which moves a reference or a
@@ -195,31 +195,58 @@ partial class Intrinsics
     /// </summary>
     /// <remarks>
     /// Offsets are extended to native integers before they are negated, as in
-    /// .NET, so that <c>int.MinValue</c> moves the reference forward. Native
-    /// unsigned offsets arrive as pointers (<c>conv.u</c>), whose integer values
-    /// are negated.
+    /// .NET, so that <c>int.MinValue</c> moves the reference forward.
     /// </remarks>
-    private static Value? Unsafe_Subtract(ref InvocationContext context)
+    private static Value? Unsafe_Subtract(ref InvocationContext context) =>
+        CreateElementOffset(ref context, GetElementOffset(ref context, negate: true));
+
+    /// <summary>
+    /// Returns the offset in elements of an <c>Unsafe.Add</c> or
+    /// <c>Unsafe.Subtract</c> call as an integer, negated for the latter. Native
+    /// integers are pointers in the IR: casts of integers (such as
+    /// <c>(nint)i</c>) are unwrapped, and other native integers (parameters,
+    /// phis, results of calls and of native integer arithmetic) are converted
+    /// into integers. Integers below native size are sign-extended, as the
+    /// <c>conv.i</c> of a cast to <c>nint</c> or <c>nuint</c> does, while
+    /// <c>conv.u</c> extends them before the cast.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <param name="negate">True to move backward.</param>
+    private static Value GetElementOffset(
+        ref InvocationContext context,
+        bool negate)
     {
         var location = context.Location;
         var builder = context.Builder;
+        var intPointerType = context.ModuleBuilder.IntPointerType;
         var offset = context[1];
         if (offset is IntAsPointerCast cast)
+        {
             offset = cast.Source;
+        }
+        else if (offset.Type is PointerType)
+        {
+            offset = context.CodeGenerator.CreateConversion(
+                offset,
+                intPointerType,
+                ConvertFlags.None);
+        }
+        if (!negate)
+            return offset;
+
+        // Negate on native integers, as int.MinValue overflows on 32 bits
         if (offset.BasicValueType == BasicValueType.Int32)
         {
-            bool unsigned = context.Method.GetParameters()[1].ParameterType ==
-                typeof(nuint);
             offset = builder.CreateConvert(
                 location,
                 offset,
-                context.ModuleBuilder.IntPointerType,
-                unsigned ? ConvertFlags.SourceUnsigned : ConvertFlags.None)
-                .AsNotNull();
+                intPointerType,
+                ConvertFlags.None).AsNotNull();
         }
-        return CreateElementOffset(
-            ref context,
-            builder.CreateArithmetic(location, offset, UnaryArithmeticKind.Neg));
+        return builder.CreateArithmetic(
+            location,
+            offset,
+            UnaryArithmeticKind.Neg).AsNotNull();
     }
 
     /// <summary>

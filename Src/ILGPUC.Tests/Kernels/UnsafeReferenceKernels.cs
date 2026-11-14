@@ -114,4 +114,31 @@ static class UnsafeReferenceKernels
         data[index] = *(int*)Unsafe.Add<int>(first, index.X) +
             *(int*)Unsafe.Subtract<int>(next, 1);
     }
+
+    private static ref int SubtractBy(ref int r, nint n) =>
+        ref Unsafe.Subtract(ref r, n);
+
+    private static ref int SubtractByU(ref int r, nuint n) =>
+        ref Unsafe.Subtract(ref r, n);
+
+    private static ref int AddBy(ref int r, nint n) => ref Unsafe.Add(ref r, n);
+
+    private static ref int AddByU(ref int r, nuint n) => ref Unsafe.Add(ref r, n);
+
+    /// <summary>
+    /// References moved by native integers that are parameters or results of
+    /// arithmetic instead of casts of integers, and back by a nuint that wrapped
+    /// around from a negative int.
+    /// </summary>
+    public static void NativeOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int k = index.X;
+        data[index] = SubtractBy(ref data[k + 4], (nint)k) +
+            SubtractByU(ref data[k + 4], (nuint)(k + 1)) +
+            AddBy(ref data[0], (nint)k) +
+            AddByU(ref data[0], (nuint)k + 1) +
+            Unsafe.Subtract(ref data[k], (nuint)~k);
+    }
 }

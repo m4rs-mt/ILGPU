@@ -1051,14 +1051,7 @@ sealed class ILFrontend
                 // delegates) are reported right away, as an external declaration
                 // would only fail later without pointing at the cause.
                 methodBuilder.Method.AddFlags(MethodFlags.External);
-
-                // The IL bodies of the members of Unsafe without a code generator
-                // are fallbacks for the JIT, which implements these members
-                // itself; most of them only throw PlatformNotSupportedException.
-                // Report the member as not supported instead of that throw.
-                _failedMethods[method] = method.DeclaringType == typeof(Unsafe)
-                    ? GetUnsupportedMethodError(method)
-                    : exception;
+                _failedMethods[method] = exception;
             }
         }
 

@@ -131,6 +131,7 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
                 "160", "260", "360", "460",
                 "21", "41", "61", "81",
                 "13451", "23452", "33453", "43454",
+                "22145", "43245", "64345", "85445",
                 "17179869184", "17179869184", "17179869176", "17179869176",
             ],
             new CompilationProperties { OptimizationLevel = level },

@@ -16,7 +16,8 @@
 // to references, and move references and untyped pointers by elements with
 // Unsafe.Subtract and Unsafe.Add, also back by int.MinValue elements.
 // Expected output: 160 260 360 460, 21 41 61 81, 13451 23452 33453 43454,
-// 17179869184 17179869184 17179869176 17179869176
+// 17179869184 17179869184 17179869176 17179869176,
+// 22145 43245 64345 85445
 
 using System;
 using System.Runtime.CompilerServices;
@@ -75,6 +76,34 @@ static unsafe class Kernels
         output[index] = a + 10 * b + 100 * c + 1000 * d + 10000 * e;
     }
 
+    private static ref int SubtractBy(ref int r, nint n) => ref Unsafe.Subtract(ref r, n);
+
+    private static ref int SubtractByU(ref int r, nuint n) =>
+        ref Unsafe.Subtract(ref r, n);
+
+    private static ref int AddBy(ref int r, nint n) => ref Unsafe.Add(ref r, n);
+
+    private static ref int AddByU(ref int r, nuint n) => ref Unsafe.Add(ref r, n);
+
+    /// <summary>
+    /// Moves references by native integers that are not casts of integers
+    /// (parameters and results of arithmetic), and back by a nuint that wrapped
+    /// around from a negative int, which moves forward.
+    /// </summary>
+    public static void NativeOffsetKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> source,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int k = index.X;
+        int a = SubtractBy(ref source[k + 4], (nint)k);
+        int b = SubtractByU(ref source[k + 4], (nuint)(k + 1));
+        int c = AddBy(ref source[0], (nint)k);
+        int d = AddByU(ref source[0], (nuint)k + 1);
+        int e = Unsafe.Subtract(ref source[k], (nuint)~k);
+        output[index] = a + 10 * b + 100 * c + 1000 * d + 10000 * e;
+    }
+
     /// <summary>
     /// References to view elements moved back by up to int.MinValue elements,
     /// whose negation overflows on 32 bits. The moved references are not read.
@@ -117,6 +146,15 @@ static class Program
         using (var output = stream.Allocate1D<int>(4))
         {
             stream.Launch((Index1D)4, index => Kernels.SubtractKernel(
+                index, source.View, output.View));
+            stream.Synchronize();
+            foreach (var v in output.GetAsArray1D())
+                Console.WriteLine(v);
+        }
+        using (var source = stream.Allocate1D(new int[] { 1, 2, 3, 4, 5, 6, 7, 8 }))
+        using (var output = stream.Allocate1D<int>(4))
+        {
+            stream.Launch((Index1D)4, index => Kernels.NativeOffsetKernel(
                 index, source.View, output.View));
             stream.Synchronize();
             foreach (var v in output.GetAsArray1D())
