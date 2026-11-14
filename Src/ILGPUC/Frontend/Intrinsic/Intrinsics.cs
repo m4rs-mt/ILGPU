@@ -377,7 +377,10 @@ static unsafe partial class Intrinsics
     /// <see cref="IsUnsupportedUnsafeMethod"/>). The BCL implementations of these
     /// members are not compiled, as they may produce wrong results in kernels or
     /// fail inside of the intrinsics; a call that remains after optimization is a
-    /// compile error.
+    /// compile error. The block operations of
+    /// <see cref="Unsafe"/> (<c>CopyBlock</c>, <c>InitBlock</c> and their unaligned
+    /// forms) are not supported either, also where their library body is a byte
+    /// loop.
     /// </summary>
     /// <param name="method">The method to test.</param>
     /// <returns>True, if calls to the method are not supported in kernels.</returns>

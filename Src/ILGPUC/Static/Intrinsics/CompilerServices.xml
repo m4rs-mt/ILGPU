@@ -13,6 +13,10 @@
             <Generator Name="AsPointer" Target="Unsafe_AsPointer" />
             <Generator Name="BitCast" Target="Unsafe_BitCast" />
             <Generator Name="NullRef" Target="Unsafe_NullRef" />
+            <Generator Name="AddByteOffset" Target="Unsafe_AddByteOffset" />
+            <Generator Name="SubtractByteOffset" Target="Unsafe_SubtractByteOffset" />
+            <Generator Name="AreSame" Target="Unsafe_AreSame" />
+            <Generator Name="SkipInit" Target="Unsafe_SkipInit" />
         </Generators>
     </Type>
 </Intrinsics>
