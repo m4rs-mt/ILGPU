@@ -134,7 +134,7 @@ public sealed class ClassTypeDiagnosticTests
             nameof(ClassTypeKernels.NewObjectKernel),
             "NewObject",
             "Method 'NewObjectKernel' uses an unsupported construct: Class type " +
-            "'Box' is not supported");
+            "'ILGPUC.Tests.NonKernelTests.ClassTypeKernels+Box' is not supported");
 
     [Fact]
     public void ClassLocal_Reports1200() =>

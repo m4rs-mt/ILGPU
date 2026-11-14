@@ -29,8 +29,4 @@ namespace ILGPUC.IR;
 sealed class ClassTypeException(Type type)
     : NotSupportedException(string.Format(ErrorMessages.NotSupportedClassType, type))
 {
-    /// <summary>
-    /// Returns the unsupported class type.
-    /// </summary>
-    public Type Type { get; } = type;
 }

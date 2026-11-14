@@ -176,7 +176,7 @@ partial class CodeGenerator
             }
             throw GetClassTypeException(string.Format(
                 ErrorMessages.NotSupportedClassType,
-                type.Name));
+                type));
         }
 
         VerifyNoNumericOperation(constructor);
