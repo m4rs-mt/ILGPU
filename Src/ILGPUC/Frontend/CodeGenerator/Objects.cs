@@ -111,10 +111,20 @@ partial class CodeGenerator
     {
         const BindingFlags FieldFlags = BindingFlags.Instance |
             BindingFlags.Public | BindingFlags.NonPublic;
-        var hasValueField = type.GetField("hasValue", FieldFlags) ??
-            throw Location.GetInvalidOperationException();
-        var valueField = type.GetField("value", FieldFlags) ??
-            throw Location.GetInvalidOperationException();
+
+        // The fields are private members of the BCL: report a runtime whose
+        // Nullable differs from the expected layout at the current location
+        var hasValueField = type.GetField("hasValue", FieldFlags);
+        var valueField = type.GetField("value", FieldFlags);
+        if (hasValueField is null ||
+            hasValueField.FieldType != typeof(bool) ||
+            valueField is null ||
+            valueField.FieldType != underlyingType)
+        {
+            throw Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedType,
+                type);
+        }
 
         var hasValue = Builder.CreateGetField(
             Location,
