@@ -392,6 +392,18 @@ public sealed class UnsafeMemberTests
         var source = AssertionRecorder.Run(() =>
             helper.GenerateBackendCode(GetAreSameKernel(), backend).SourceCode);
         Assert.False(string.IsNullOrEmpty(source));
+
+        // The two references are compared as addresses, whatever their spaces:
+        // a comparison of pointers on CUDA and ROCm, of the lanes' addresses on
+        // the CPU
+        if (backend == BackendType.CPU)
+        {
+            Assert.Contains("CPUMathIntrinsics.NotEqual<nint>(", source);
+        }
+        else
+        {
+            Assert.Matches(@"!\(\w+ != \w+\.Field0 \+ \w+\)", source);
+        }
     }
 
     private static MethodInfo GetAreSameKernel() =>

@@ -326,21 +326,19 @@ static unsafe partial class Intrinsics
 
     /// <summary>
     /// The members of <see cref="Unsafe"/> that the JIT implements itself and kernels
-    /// do not support. Their library bodies are fallbacks that throw
-    /// <see cref="PlatformNotSupportedException"/> or fail otherwise, which would be
-    /// reported as the failure of the body instead of as an unsupported member.
+    /// do not support, unless they have a remapping or a code generator, which
+    /// compiles them whether they are listed or not. Their library bodies are
+    /// fallbacks that throw <see cref="PlatformNotSupportedException"/> or fail
+    /// otherwise, which would be reported as the failure of the body instead of as
+    /// an unsupported member.
     /// </summary>
     private static readonly HashSet<string> UnsupportedUnsafeMembers =
     [
-        nameof(Unsafe.AddByteOffset),
-        nameof(Unsafe.SubtractByteOffset),
         nameof(Unsafe.ByteOffset),
-        nameof(Unsafe.AreSame),
         nameof(Unsafe.IsAddressLessThan),
         nameof(Unsafe.IsAddressGreaterThan),
         nameof(Unsafe.IsAddressLessThanOrEqualTo),
         nameof(Unsafe.IsAddressGreaterThanOrEqualTo),
-        nameof(Unsafe.SkipInit),
         nameof(Unsafe.ReadUnaligned),
         nameof(Unsafe.WriteUnaligned),
         nameof(Unsafe.Copy),
