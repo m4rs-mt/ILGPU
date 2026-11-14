@@ -15,7 +15,8 @@ using ILGPUC.Backends;
 using ILGPUC.IR;
 using ILGPUC.Tests.Framework;
 using System;
-using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -91,34 +92,100 @@ public sealed class ObjectLocalBackendTests
     ];
 
     /// <summary>
+    /// Creates a static method that stores the box of an int, or of an int?
+    /// that has a value if the argument is not 0, in an object local and tests
+    /// the local against null. The method has the object local whatever the
+    /// configuration of this test project is, as it is not compiled by C#.
+    /// </summary>
+    private static MethodInfo CreateNullTestMethod(bool nullable)
+    {
+        var type = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("ObjectLocalNullTests"),
+            AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("ObjectLocalNullTests")
+            .DefineType("Methods", TypeAttributes.Public);
+        var method = type.DefineMethod(
+            "Method",
+            MethodAttributes.Public | MethodAttributes.Static,
+            typeof(int),
+            [typeof(int)]);
+        var il = method.GetILGenerator();
+        var objectLocal = il.DeclareLocal(typeof(object));
+        if (nullable)
+        {
+            var value = il.DeclareLocal(typeof(int?));
+            var hasValue = il.DefineLabel();
+            var box = il.DefineLabel();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Brtrue, hasValue);
+            il.Emit(OpCodes.Ldloca, value);
+            il.Emit(OpCodes.Initobj, typeof(int?));
+            il.Emit(OpCodes.Br, box);
+            il.MarkLabel(hasValue);
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Newobj, typeof(int?).GetConstructor([typeof(int)])!);
+            il.Emit(OpCodes.Stloc, value);
+            il.MarkLabel(box);
+            il.Emit(OpCodes.Ldloc, value);
+            il.Emit(OpCodes.Box, typeof(int?));
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Box, typeof(int));
+        }
+        il.Emit(OpCodes.Stloc, objectLocal);
+
+        // (o != null ? 1 : 0) + (o == null ? 2 : 0)
+        il.Emit(OpCodes.Ldloc, objectLocal);
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Cgt_Un);
+        il.Emit(OpCodes.Ldloc, objectLocal);
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Ceq);
+        il.Emit(OpCodes.Ldc_I4_2);
+        il.Emit(OpCodes.Mul);
+        il.Emit(OpCodes.Add);
+        il.Emit(OpCodes.Ret);
+        return type.CreateType().GetMethod(method.Name)!;
+    }
+
+    public static TheoryData<BackendType, bool> NullTestCases()
+    {
+        var data = new TheoryData<BackendType, bool>();
+        foreach (var backend in Enum.GetValues<BackendType>())
+        {
+            data.Add(backend, false);
+            data.Add(backend, true);
+        }
+        return data;
+    }
+
+    /// <summary>
     /// The null tests of a boxed value in an object local are folded, and those of
     /// a boxed Nullable value test its hasValue field, as for boxes on the IL
-    /// stack: the kernel compiles, and no local copy remains whose address they
-    /// would compare with null.
+    /// stack: the method compiles for every backend, and no local copy remains
+    /// whose address they would compare with null.
     /// </summary>
-    [SkippableFact]
-    public void NullTests_FoldWithObjectLocals()
+    [Theory]
+    [MemberData(nameof(NullTestCases))]
+    public void NullTests_FoldWithObjectLocals(BackendType backend, bool nullable)
     {
-        var helper = typeof(Helpers).GetMethod(nameof(Helpers.NullTests))!;
-        Skip.IfNot(
-            helper.GetMethodBody()!.LocalVariables.Any(
-                local => local.LocalType == typeof(object)),
-            "The test project is built without object locals");
+        var method = CreateNullTestMethod(nullable);
+        Assert.Contains(
+            method.GetMethodBody()!.LocalVariables,
+            local => local.LocalType == typeof(object));
 
-        var kernel = typeof(Kernels).GetMethod(nameof(Kernels.NullTestKernel))!;
         var properties = new CompilationProperties
         {
             OptimizationLevel = OptimizationLevel.O2,
         };
-        using var compilation = new CompilationHelper(BackendType.CPU);
-        var result = compilation.GenerateBackendCode(
-            kernel,
-            BackendType.CPU,
-            properties);
+        using var compilation = new CompilationHelper(backend);
+        var result = compilation.GenerateBackendCode(method, backend, properties);
         Assert.NotEmpty(result.SourceCode);
 
         var ir = compilation.GetNormalizedIR(
-            kernel,
+            method,
             IRDumpPoint.AfterGlobalOpt,
             properties);
 
