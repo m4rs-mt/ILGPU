@@ -177,7 +177,8 @@ partial class Intrinsics
 
     /// <summary>
     /// Handles <c>System.Runtime.CompilerServices.Unsafe.Add&lt;T&gt;(
-    /// ref T source, int elementOffset)</c>.
+    /// ref T source, int elementOffset)</c> and its overloads with native integer
+    /// offsets and <c>void*</c> sources.
     /// <para>Primary use case: element access on <c>[InlineArray(N)]</c>
     /// structs (e.g. <c>buffer[2]</c> is compiled to
     /// <c>Unsafe.Add&lt;int&gt;(ref _element0, 2)</c>). Without this handler
@@ -185,14 +186,84 @@ partial class Intrinsics
     /// <c>Unsafe.Add</c> which has no loadable body → undefined method
     /// reference in the generated CPU kernel.</para>
     /// </summary>
-    private static Value? Unsafe_Add(ref InvocationContext context)
+    private static Value? Unsafe_Add(ref InvocationContext context) =>
+        CreateElementOffset(ref context, context[1]);
+
+    /// <summary>
+    /// Handles <c>Unsafe.Subtract&lt;T&gt;</c>, which moves a reference or a
+    /// pointer back by a number of elements of type <c>T</c>.
+    /// </summary>
+    /// <remarks>
+    /// Offsets are extended to native integers before they are negated, as in
+    /// .NET, so that <c>int.MinValue</c> moves the reference forward. Native
+    /// unsigned offsets arrive as pointers (<c>conv.u</c>), whose integer values
+    /// are negated.
+    /// </remarks>
+    private static Value? Unsafe_Subtract(ref InvocationContext context)
     {
         var location = context.Location;
-        var source = context[0];
+        var builder = context.Builder;
         var offset = context[1];
-        return context.Builder.CreateLoadElementAddress(
-            location, source, offset);
+        if (offset is IntAsPointerCast cast)
+            offset = cast.Source;
+        if (offset.BasicValueType == BasicValueType.Int32)
+        {
+            bool unsigned = context.Method.GetParameters()[1].ParameterType ==
+                typeof(nuint);
+            offset = builder.CreateConvert(
+                location,
+                offset,
+                context.ModuleBuilder.IntPointerType,
+                unsigned ? ConvertFlags.SourceUnsigned : ConvertFlags.None)
+                .AsNotNull();
+        }
+        return CreateElementOffset(
+            ref context,
+            builder.CreateArithmetic(location, offset, UnaryArithmeticKind.Neg));
     }
+
+    /// <summary>
+    /// Computes the address of the source of <c>Unsafe.Add&lt;T&gt;</c> or
+    /// <c>Unsafe.Subtract&lt;T&gt;</c> moved by a number of elements of type
+    /// <c>T</c>. Untyped pointers (<c>void*</c>) are moved by elements of
+    /// <c>T</c> as well, not by bytes.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <param name="offset">The element offset.</param>
+    private static Value? CreateElementOffset(
+        ref InvocationContext context,
+        Value? offset)
+    {
+        var location = context.Location;
+        var builder = context.Builder;
+        var source = context[0];
+        if (!context.Method.GetParameters()[0].ParameterType.IsPointer)
+            return builder.CreateLoadElementAddress(location, source, offset);
+
+        var pointerType = source.Type.AsNotNullCast<PointerType>();
+        var elementType = context.ModuleBuilder.CreateType(
+            context.GetMethodGenericArguments()[0]);
+        var element = builder.CreatePointerCast(location, source, elementType);
+        var address = builder.CreateLoadElementAddress(location, element, offset);
+        return builder.CreatePointerCast(
+            location,
+            address,
+            pointerType.ElementType);
+    }
+
+    /// <summary>
+    /// Handles <c>Unsafe.AsRef&lt;T&gt;(ref readonly T source)</c>, which returns
+    /// the same reference as a writable one, and
+    /// <c>Unsafe.AsRef&lt;T&gt;(void* source)</c>, which converts the pointer
+    /// into a reference.
+    /// </summary>
+    private static Value? Unsafe_AsRef(ref InvocationContext context) =>
+        context.Method.GetParameters()[0].ParameterType.IsPointer
+            ? context.CodeGenerator.CreateConversion(
+                context[0],
+                context.ModuleBuilder.CreateType(context.Method.GetReturnType()),
+                ConvertFlags.None)
+            : context[0];
 
     /// <summary>
     /// Handles <c>Unsafe.AsPointer&lt;T&gt;(ref T value)</c>, which converts the

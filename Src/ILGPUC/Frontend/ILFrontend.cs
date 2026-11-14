@@ -259,6 +259,17 @@ sealed class ILFrontend
     }
 
     /// <summary>
+    /// Returns the error of a library method that kernels do not support.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns>The error to report.</returns>
+    private static NotSupportedException GetUnsupportedMethodError(
+        MethodBase method) =>
+        new(string.Format(
+            ErrorMessages.NotSupportedRuntimeMethod,
+            FrontendDisplay.Format(method)));
+
+    /// <summary>
     /// Tries to load debug information for the given method.
     /// </summary>
     /// <param name="methodBase">The method.</param>
@@ -883,9 +894,7 @@ sealed class ILFrontend
             if (Intrinsics.IsUnsupportedMethod(method))
             {
                 methodBuilder.Method.AddFlags(MethodFlags.External);
-                _failedMethods[method] = new NotSupportedException(string.Format(
-                    ErrorMessages.NotSupportedRuntimeMethod,
-                    FrontendDisplay.Format(method)));
+                _failedMethods[method] = GetUnsupportedMethodError(method);
                 return;
             }
 
@@ -1042,7 +1051,14 @@ sealed class ILFrontend
                 // delegates) are reported right away, as an external declaration
                 // would only fail later without pointing at the cause.
                 methodBuilder.Method.AddFlags(MethodFlags.External);
-                _failedMethods[method] = exception;
+
+                // The IL bodies of the members of Unsafe without a code generator
+                // are fallbacks for the JIT, which implements these members
+                // itself; most of them only throw PlatformNotSupportedException.
+                // Report the member as not supported instead of that throw.
+                _failedMethods[method] = method.DeclaringType == typeof(Unsafe)
+                    ? GetUnsupportedMethodError(method)
+                    : exception;
             }
         }
 
