@@ -1573,7 +1573,7 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
-    // Test 24: KernelReferenceArgumentError — a string passed to a kernel method
+    // Test 26: KernelReferenceArgumentError — a string passed to a kernel method
     // and a struct holding a class captured by an inline kernel fail the build
     // with ILGPU1103 errors at the argument and at the capture instead of
     // failing in the kernel code.
