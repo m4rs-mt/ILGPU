@@ -188,6 +188,11 @@ partial class CodeGenerator
             Block.Pop();
             storeValue = Builder.CreateNull(Location, type);
         }
+        else if (_boxReferenceLocals.Contains(var))
+        {
+            // Box references keep their values, as on the IL stack
+            storeValue = Block.Pop();
+        }
         else
         {
             storeValue = Block.Pop(type, flags);
@@ -216,10 +221,15 @@ partial class CodeGenerator
             // makes the only store dominate all reads, and reads before it in
             // processing order still go through SSA. Reading the constant
             // directly lets a type test hoisted out of a loop fold inside the
-            // loop, where SSA would only see an incomplete header phi.
+            // loop, where SSA would only see an incomplete header phi. The same
+            // holds for a box in an object local, whose null and type tests fold
+            // only on the box reference itself, not on a phi joining it.
             if (var.RefType == VariableRefType.Local &&
                 _localStoreCounts.GetValueOrDefault(var.Index) == 1 &&
-                storeValue is PrimitiveValue or HandleValue { Handle: Type })
+                (storeValue is PrimitiveValue or HandleValue { Handle: Type } ||
+                _boxReferenceLocals.Contains(var) &&
+                (_boxedTypes.ContainsKey(storeValue) ||
+                _boxedNullables.ContainsKey(storeValue))))
             {
                 _constantLocals[var] = storeValue;
             }

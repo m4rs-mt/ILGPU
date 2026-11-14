@@ -111,8 +111,8 @@ sealed partial class CodeGenerator
     private readonly Dictionary<int, int> _localStoreCounts = [];
 
     /// <summary>
-    /// Locals that are stored exactly once, with a compile-time constant; see
-    /// <see cref="StoreVariable"/>.
+    /// Locals that are stored exactly once, with a compile-time constant or a box
+    /// reference; see <see cref="StoreVariable"/>.
     /// </summary>
     private readonly Dictionary<VariableRef, Value> _constantLocals = [];
 
@@ -158,6 +158,16 @@ sealed partial class CodeGenerator
     /// </summary>
     private readonly Dictionary<Value, (Type Type, Value HasValue)> _boxedNullables =
         [];
+
+    /// <summary>
+    /// Locals of the reference types that hold boxes, such as <c>object o = x</c>:
+    /// the C# compiler keeps the box in such a local in Debug builds and when the
+    /// local is used several times, and on the IL stack otherwise. Kernels have no
+    /// objects, so these locals hold the box references as they are, as IL stack
+    /// slots do, which keeps the boxed types known; see
+    /// <see cref="IsBoxReferenceType"/>.
+    /// </summary>
+    private readonly HashSet<VariableRef> _boxReferenceLocals = [];
 
     /// <summary>
     /// Records why calls could not be evaluated at compile time.
@@ -391,26 +401,39 @@ sealed partial class CodeGenerator
                 continue;
             }
 
-            TypeValue variableType;
-            try
-            {
-                variableType = ModuleBuilder.CreateType(variable.LocalType);
-            }
-            catch (DelegateFieldException exception)
-            {
-                // Report variables of rejected types at their first use
-                Location = FindLocalVariableLocation(i) ?? Location;
-                throw GetDelegateStorageException(exception);
-            }
-            catch (NotSupportedException exception) when (
-                variable.LocalType.IsValueType && IsOnlyUsedInThrows(i))
-            {
-                // Report variables of unsupported structure types that only exist
-                // for the message of a throw at their first use
-                _unsupportedLocals.Add(i, exception);
-                continue;
-            }
             var localRef = new VariableRef(i, VariableRefType.Local);
+            TypeValue variableType;
+            if (IsBoxReferenceType(variable.LocalType) &&
+                !_variables.Contains(localRef))
+            {
+                // A local holding box references starts as the null reference
+                // of ldnull, see _boxReferenceLocals
+                variableType = ModuleBuilder.CreatePointerType(
+                    ModuleBuilder.VoidType,
+                    MemoryAddressSpace.Generic);
+                _boxReferenceLocals.Add(localRef);
+            }
+            else
+            {
+                try
+                {
+                    variableType = ModuleBuilder.CreateType(variable.LocalType);
+                }
+                catch (DelegateFieldException exception)
+                {
+                    // Report variables of rejected types at their first use
+                    Location = FindLocalVariableLocation(i) ?? Location;
+                    throw GetDelegateStorageException(exception);
+                }
+                catch (NotSupportedException exception) when (
+                    variable.LocalType.IsValueType && IsOnlyUsedInThrows(i))
+                {
+                    // Report variables of unsupported structure types that only
+                    // exist for the message of a throw at their first use
+                    _unsupportedLocals.Add(i, exception);
+                    continue;
+                }
+            }
             Value initValue = builder.CreateNull(
                 Location,
                 variableType);
@@ -475,6 +498,15 @@ sealed partial class CodeGenerator
         }
         return isUsed;
     }
+
+    /// <summary>
+    /// Returns true if the given type is a reference type that boxes convert to
+    /// and that has no representation in kernels: <see cref="object"/>,
+    /// <see cref="ValueType"/> or <see cref="Enum"/>.
+    /// </summary>
+    /// <param name="type">The type to test.</param>
+    private static bool IsBoxReferenceType(Type type) =>
+        type == typeof(object) || type == typeof(ValueType) || type == typeof(Enum);
 
     /// <summary>
     /// Returns the location of the first instruction using the local variable

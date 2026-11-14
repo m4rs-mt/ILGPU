@@ -145,4 +145,26 @@ public abstract class TypeSpecializationExecutionTests : ExecutionTestBase
             ["33 4 8 113 84 33", "33 4 8 113 84 33"],
             programOptimization: programOptimization);
     }
+
+    /// <summary>
+    /// Boxes stored in object locals (<c>object o = x</c>), which the C# compiler
+    /// keeps in Debug builds and for locals that are used several times, behave as
+    /// boxes on the IL stack: null tests, unboxing, type tests and
+    /// <c>GetType()</c>.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task ObjectLocals_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/ObjectLocals.cs",
+            ["Kernels.ObjectLocalKernel"],
+            [
+                "2 2 2 6 7 1 3 8 -3 15 5 2 6 105",
+                "2 5 5 1 -2 1 3 3 -3 0 -1 2 1 0",
+            ],
+            programOptimization: programOptimization);
+    }
 }
