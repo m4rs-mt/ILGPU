@@ -107,4 +107,48 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    // Unsafe.AsRef of a readonly reference failed to compile, as its library
+    // body only throws, and so did Unsafe.Subtract. Subtracting int.MinValue
+    // elements moves a reference forward.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    public async Task UnsafeReferences_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UnsafeReferences.cs",
+            [
+                "Kernels.AsRefKernel",
+                "Kernels.AsRefPointerKernel",
+                "Kernels.SubtractKernel",
+                "Kernels.SubtractMinValueKernel",
+            ],
+            [
+                "160", "260", "360", "460",
+                "21", "41", "61", "81",
+                "13451", "23452", "33453", "43454",
+                "17179869184", "17179869184", "17179869176", "17179869176",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    // Unsafe.Add of an untyped pointer moved it by bytes instead of elements of
+    // its type argument.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task UntypedPointerOffsets_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UntypedPointerOffsets.cs",
+            ["Kernels.AddKernel"],
+            ["102", "203", "304", "405"],
+            programOptimization: programOptimization);
+    }
 }

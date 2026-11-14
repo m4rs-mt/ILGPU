@@ -1,0 +1,117 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: UnsafeReferenceKernels.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.Runtime;
+using System.Runtime.CompilerServices;
+
+namespace ILGPUC.Tests.Kernels;
+
+/// <summary>
+/// Kernel definitions for references made writable with Unsafe.AsRef and for
+/// references and pointers moved with Unsafe.Add and Unsafe.Subtract.
+/// </summary>
+static class UnsafeReferenceKernels
+{
+    private static int ReadIn(in int value) => Unsafe.AsRef(in value) + 1;
+
+    /// <summary>
+    /// A view element read through a readonly reference in a helper.
+    /// </summary>
+    public static void AsRefInKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = ReadIn(in data[index]);
+
+    /// <summary>
+    /// A view element written through a readonly reference.
+    /// </summary>
+    public static void AsRefWriteKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        ref readonly int r = ref data[index];
+        Unsafe.AsRef(in r) = index.X;
+    }
+
+    /// <summary>
+    /// A local written through a readonly reference.
+    /// </summary>
+    public static void AsRefLocalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        ref readonly int r = ref value;
+        Unsafe.AsRef(in r) += 7;
+        data[index] = value;
+    }
+
+    /// <summary>
+    /// An element of shared memory read through a readonly reference in a helper
+    /// (in groups of up to 1024 threads).
+    /// </summary>
+    public static void AsRefSharedKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        var shared = Group.GetSharedMemory<int>(1024);
+        shared[Group.Index] = data[index];
+        Group.Barrier();
+        data[index] = ReadIn(in shared[Group.Index ^ 1]);
+    }
+
+    /// <summary>
+    /// A pointer to a view element converted into a reference.
+    /// </summary>
+    public static unsafe void AsRefPointerKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int* p = (int*)Unsafe.AsPointer(ref data[index]);
+        Unsafe.AsRef<int>(p) += 3;
+    }
+
+    /// <summary>
+    /// References moved back by int, nint and nuint offsets.
+    /// </summary>
+    public static void SubtractKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        ref int next = ref data[index + 2];
+        data[index] = Unsafe.Subtract(ref next, 2) +
+            Unsafe.Subtract(ref next, (nint)1) +
+            Unsafe.Subtract(ref next, (nuint)index.X);
+    }
+
+    /// <summary>
+    /// References moved forward by nint and nuint offsets.
+    /// </summary>
+    public static void AddNativeIntKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = Unsafe.Add(ref data[0], (nint)index.X) +
+            Unsafe.Add(ref data[0], (nuint)index.X);
+
+    /// <summary>
+    /// Untyped pointers moved by elements of int.
+    /// </summary>
+    public static unsafe void VoidPointerKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        void* first = Unsafe.AsPointer(ref data[0]);
+        void* next = Unsafe.AsPointer(ref data[index + 1]);
+        data[index] = *(int*)Unsafe.Add<int>(first, index.X) +
+            *(int*)Unsafe.Subtract<int>(next, 1);
+    }
+}
