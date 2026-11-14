@@ -26,7 +26,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// value types and structs with nullable fields, as parameters of kernel
 /// methods called by launch lambdas and as captures of inline kernels, also
 /// when only the type arguments of a generic launching method make them
-/// nullable, and kernel method parameters passed by reference.
+/// nullable, kernel method parameters passed by reference, and reference types
+/// and structs with fields of reference types.
 /// </summary>
 public sealed class KernelParameterDiagnosticTests
 {
@@ -1029,5 +1030,267 @@ public sealed class KernelParameterDiagnosticTests
             ("g",
                 "Inline kernel captures 'g' of type 'Generic<System.Func<int, int>>', " +
                 "whose field 'Value' is a delegate."));
+    }
+
+    private const string ReferenceKernels = """
+        class Box { public int X; }
+
+        sealed class SealedBox { public int X; }
+
+        interface IValue { int Get(); }
+
+        struct Value : IValue { public int Get() => 1; }
+
+        struct Named { public string Name; public int B; }
+
+        struct Outer { public Named Inner; public int B; }
+
+        struct Boxed { public Box Box; public int B; }
+
+        struct WithView { public ArrayView1D<int, Stride1D.Dense> View; public int B; }
+
+        static class Kernels
+        {
+            public static void BoxKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Box value) =>
+                output[0] = 1;
+
+            public static void SealedKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                SealedBox value) =>
+                output[0] = value.X;
+
+            public static void StringKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, string text) =>
+                output[0] = 1;
+
+            public static void ArrayKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, int[] values) =>
+                output[0] = 1;
+
+            public static void InterfaceKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, IValue value) =>
+                output[0] = 1;
+
+            public static void GenericKernel<T>(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, T value) =>
+                output[0] = 1;
+
+            public static void NamedKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Named named) =>
+                output[0] = named.B;
+
+            public static void OuterKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Outer outer) =>
+                output[0] = outer.B;
+
+            public static void BoxedKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, Boxed boxed) =>
+                output[0] = boxed.B;
+
+            public static void ViewKernel(
+                Index1D index,
+                ArrayView1D<int, Stride1D.Dense> output,
+                ArrayView1D<int, Stride1D.Dense> input) =>
+                output[0] = input[0];
+
+            public static void WithViewKernel(
+                Index1D index, ArrayView1D<int, Stride1D.Dense> output, WithView w) =>
+                output[0] = w.View[0] + w.B;
+        }
+        """;
+
+    private const string ReferenceAdvice =
+        "which cannot be passed to a kernel. Pass a view or a value type instead.";
+
+    /// <summary>
+    /// Classes, sealed classes, strings, arrays and interfaces passed to kernel
+    /// methods by launch lambdas, also as null, boxed into an interface or as
+    /// the inferred type argument of a generic kernel, are reported at the
+    /// argument instead of failing while compiling the kernel.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ReferenceParameters_Report1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            ReferenceKernels,
+            """
+            stream.Launch((Index1D)1, i => Kernels.BoxKernel(i, view, new Box()));
+            stream.Launch((Index1D)1, i => Kernels.BoxKernel(i, view, null));
+            var sealedBox = new SealedBox();
+            stream.Launch((Index1D)1, i => Kernels.SealedKernel(i, view, sealedBox));
+            stream.Launch((Index1D)1, i => Kernels.StringKernel(i, view, "text"));
+            var values = new int[1];
+            stream.Launch((Index1D)1, i => Kernels.ArrayKernel(i, view, values));
+            stream.Launch((Index1D)1, i => Kernels.InterfaceKernel(i, view, new Value()));
+            stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, new Box()));
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("new Box()",
+                "Kernel argument 'new Box()' has the reference type 'Box', " +
+                ReferenceAdvice),
+            ("null", "Kernel argument 'null' has the reference type 'Box', "),
+            ("sealedBox",
+                "Kernel argument 'sealedBox' has the reference type 'SealedBox', "),
+            ("\"text\"", "Kernel argument '\"text\"' has the reference type 'string', "),
+            ("values", "Kernel argument 'values' has the reference type 'int[]', "),
+            ("new Value()",
+                "Kernel argument 'new Value()' has the reference type 'IValue', "),
+            ("new Box()",
+                "Kernel argument 'new Box()' has the reference type 'Box', "));
+    }
+
+    /// <summary>
+    /// Structs with a string or class field, also in a nested struct, passed to
+    /// kernel methods or captured by inline kernels, are reported at the
+    /// argument and at the capture.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ReferenceFields_Report1103(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            ReferenceKernels,
+            """
+            var named = new Named { Name = "a", B = 1 };
+            stream.Launch((Index1D)1, i => Kernels.NamedKernel(i, view, named));
+            var outer = new Outer();
+            stream.Launch((Index1D)1, i => Kernels.OuterKernel(i, view, outer));
+            var boxed = new Boxed();
+            stream.Launch((Index1D)1, i => Kernels.BoxedKernel(i, view, boxed));
+            stream.Launch((Index1D)1, i => view[0] = named.B);
+            stream.Launch((Index1D)1, i => view[0] = outer.Inner.Name.Length);
+            """,
+            level);
+
+        const string ArgumentAdvice =
+            "which cannot be passed to a kernel. Pass the other fields separately " +
+            "instead.";
+        const string CaptureAdvice =
+            "which cannot be passed to a kernel. Capture the other fields " +
+            "separately instead.";
+        AssertDiagnostics(
+            analysis,
+            ("named",
+                "Kernel argument 'named' of type 'Named' has the field 'Name' of " +
+                "reference type 'string', " + ArgumentAdvice),
+            ("outer",
+                "Kernel argument 'outer' of type 'Outer' has the field 'Inner.Name' " +
+                "of reference type 'string', "),
+            ("boxed",
+                "Kernel argument 'boxed' of type 'Boxed' has the field 'Box' of " +
+                "reference type 'Box', "),
+            ("named",
+                "Inline kernel captures 'named' of type 'Named', whose field 'Name' " +
+                "has the reference type 'string', " + CaptureAdvice),
+            ("outer",
+                "Inline kernel captures 'outer' of type 'Outer', whose field " +
+                "'Inner.Name' has the reference type 'string', "));
+    }
+
+    /// <summary>
+    /// Buffers passed to view parameters, which convert to their views at the
+    /// call, captured buffers and structs whose view fields hold references
+    /// internally remain accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ViewsAndBuffers_NoReferenceDiagnostics(RoslynOptimizationLevel level)
+    {
+        var analysis = Analyze(
+            ReferenceKernels,
+            """
+            using var buffer = stream.Allocate1D<int>(1);
+            stream.Launch((Index1D)1, i => Kernels.ViewKernel(i, view, buffer));
+            stream.Launch((Index1D)1, i => view[0] = buffer.View[0]);
+            var w = new WithView { View = view, B = 1 };
+            stream.Launch((Index1D)1, i => Kernels.WithViewKernel(i, view, w));
+            stream.Launch((Index1D)1, i => view[0] = w.View[0] + w.B);
+            stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, 1));
+            """,
+            level);
+
+        Assert.Empty(analysis.Diagnostics);
+        Assert.Equal(5, analysis.AllKernels.Count);
+    }
+
+    /// <summary>
+    /// Classes, strings, arrays and structs with string fields that only type
+    /// arguments of generic launching methods make kernel arguments are
+    /// reported at the argument of a kernel method and at the launch of an
+    /// inline kernel, naming the type arguments.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void GenericReferenceArgument_Reports1103(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            Run(stream, view, new Box());
+            Run<string>(stream, view, "text");
+            Run(stream, view, new int[1]);
+            RunGeneric(stream, view, "text");
+            RunGenericInline(stream, view, new Box());
+            """,
+            level);
+
+        AssertDiagnosticsInAnyOrder(
+            analysis,
+            ("value",
+                "Kernel argument 'value' of 'GenericKernel' with type arguments " +
+                "<Box> has the reference type 'Box', " + ReferenceAdvice),
+            ("value",
+                "Kernel argument 'value' of 'GenericKernel' with type arguments " +
+                "<string> has the reference type 'string', "),
+            ("value",
+                "Kernel argument 'value' of 'GenericKernel' with type arguments " +
+                "<int[]> has the reference type 'int[]', "),
+            ("g",
+                "Kernel argument 'g' of 'GenericHolderKernel' with type arguments " +
+                "<string> has the type 'Generic<string>' with the field 'Value' of " +
+                "reference type 'string', "),
+            (GenericInlineLaunch,
+                "Inline kernel with type arguments <Box> captures 'g' of type " +
+                "'Generic<Box>', whose field 'Value' has the reference type 'Box', "));
+    }
+
+    /// <summary>
+    /// The same reference types and fields at launch sites that show them keep
+    /// the diagnostics of the extractor, which are not reported again after
+    /// instantiation.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public void ClosedReference_ReportedOnceByExtractor(RoslynOptimizationLevel level)
+    {
+        var analysis = AnalyzeUnsupported(
+            """
+            stream.Launch((Index1D)1, i => Kernels.GenericKernel(i, view, "text"));
+            var g = new Generic<Box>();
+            stream.Launch((Index1D)1, i => Kernels.GenericHolderKernel(i, view, g));
+            stream.Launch((Index1D)1, i => view[0] = g.B);
+            """,
+            level);
+
+        AssertDiagnostics(
+            analysis,
+            ("\"text\"",
+                "Kernel argument '\"text\"' has the reference type 'string', "),
+            ("g",
+                "Kernel argument 'g' of type 'Generic<Box>' has the field 'Value' of " +
+                "reference type 'Box', "),
+            ("g",
+                "Inline kernel captures 'g' of type 'Generic<Box>', whose field " +
+                "'Value' has the reference type 'Box', "));
     }
 }

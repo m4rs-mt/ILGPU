@@ -15,6 +15,7 @@ using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
 using System.Reflection;
@@ -24,6 +25,27 @@ namespace ILGPUC.Frontend;
 
 partial class CodeGenerator
 {
+    /// <summary>
+    /// Creates the error for a use of a class type that kernels do not support,
+    /// such as creating or boxing an object, or a parameter, a local variable or
+    /// a field of such a type. It is reported at the current location and names
+    /// this method; a helper method that fails with it is only reported if a
+    /// call to it survives optimization, like other code generation errors.
+    /// </summary>
+    /// <param name="reason">The description of the unsupported use.</param>
+    /// <returns>The error to throw.</returns>
+    private KernelCompilationException GetClassTypeException(string reason) =>
+        new(
+            KernelDiagnostic.UnsupportedConstructId,
+            string.Format(
+                ErrorMessages.KernelDiagnosticUnsupportedClassType,
+                Method.GetDisplayName(),
+                reason),
+            Location)
+        {
+            IsDeferred = true,
+        };
+
     /// <summary>
     /// Realizes a boxing operation that boxes a value.
     /// </summary>
@@ -51,9 +73,9 @@ partial class CodeGenerator
         if (!type.IsValueType)
         {
             // Boxing a reference type is a no-op in .NET; kernels have no objects
-            throw Location.GetNotSupportedException(
+            throw GetClassTypeException(string.Format(
                 ErrorMessages.NotSupportedBoxing,
-                FrontendDisplay.Format(type));
+                FrontendDisplay.Format(type)));
         }
         var alloca = CreateTempAlloca(value.Type);
         CreateStore(alloca, value);
@@ -152,9 +174,9 @@ partial class CodeGenerator
                 MakeNewClosureObject(constructor, type);
                 return;
             }
-            throw Location.GetNotSupportedException(
+            throw GetClassTypeException(string.Format(
                 ErrorMessages.NotSupportedClassType,
-                type.Name);
+                type.Name));
         }
 
         VerifyNoNumericOperation(constructor);

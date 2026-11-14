@@ -1186,6 +1186,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; uses an unsupported construct: {1}.
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedClassType {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedClassType", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Cannot statically resolve the delegate invoked in method &apos;{0}&apos;: it is {1}. Kernels can only invoke delegates created from a lambda expression or a static method in kernel code, also when they are passed to a called method..
         /// </summary>
         internal static string KernelDiagnosticUnresolvedDelegateInvocation {

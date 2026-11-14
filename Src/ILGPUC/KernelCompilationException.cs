@@ -20,8 +20,9 @@ namespace ILGPUC;
 /// rejects with a diagnostic, such as an unsupported use of a delegate. Unlike
 /// other code generation errors, it is reported right away instead of turning
 /// the failing method into an external declaration, except for static fields
-/// that kernels cannot load, which are reported only if a call to the failing
-/// method survives optimization. ilgpuc builds report it in the canonical
+/// that kernels cannot load and errors marked as <see cref="IsDeferred"/>, which
+/// are reported only if a call to the failing method survives optimization.
+/// ilgpuc builds report it in the canonical
 /// <c>file(line,column): error ID: message</c> form.
 /// </summary>
 [SuppressMessage(
@@ -53,6 +54,14 @@ sealed class KernelCompilationException : Exception
     /// debug information is available.
     /// </summary>
     public Location Location { get; }
+
+    /// <summary>
+    /// Returns true if this error is reported like other code generation errors
+    /// when a helper method fails with it: the method is turned into an external
+    /// declaration, and the error is reported only if a call to it survives
+    /// optimization.
+    /// </summary>
+    public bool IsDeferred { get; init; }
 
     /// <summary>
     /// Returns the identifier, the message and the location of this error.

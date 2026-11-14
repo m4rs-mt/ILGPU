@@ -87,6 +87,11 @@ and a separate `bool` flag instead of a nullable value.
 Delegates and structs with delegate fields (see below), and classes, strings, arrays and buffers captured by an inline
 kernel, are reported in the same way when only the type arguments of a generic launching method make them kernel
 arguments, for example `Run<Func<int, int>>(...)`; the error names the type arguments.
+Classes (also sealed classes), strings, arrays and interfaces passed to a kernel method by a launch lambda, and structs
+with fields of such types (also in nested structs) passed to a kernel method or captured by an inline kernel, are
+reported at the argument or the capture (`ILGPU1103`), also through the type arguments of a generic launching method;
+pass a view or the value fields instead. Kernel code that creates, boxes or declares objects of class types the
+compiler does not support is reported with `ILGPU1200` at its location, naming the method.
 
 Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
 alignment and the size of every structure rounded up to its alignment.

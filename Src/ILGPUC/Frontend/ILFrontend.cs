@@ -1025,6 +1025,7 @@ sealed class ILFrontend
                 exception is not KernelCompilationException
                 {
                     Id: not KernelDiagnostic.StaticMemoryReferenceFieldId,
+                    IsDeferred: false,
                 })
             {
                 // Transitively called methods may use types unsupported in GPU IR
@@ -1035,7 +1036,8 @@ sealed class ILFrontend
                 // survives optimization instead of emitting an undefined function.
                 // Static fields that kernels cannot load fail the same way, as
                 // helpers often load them only on such paths;
-                // FailedMethodVerifier reports their own diagnostics. Other
+                // FailedMethodVerifier reports their own diagnostics, like
+                // those of unsupported class types (IsDeferred). Other
                 // rejected kernel constructs (such as unsupported uses of
                 // delegates) are reported right away, as an external declaration
                 // would only fail later without pointing at the cause.

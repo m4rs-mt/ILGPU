@@ -585,6 +585,10 @@
     <value>Kernel code uses an unsupported construct: {0}</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticUnsupportedClassType" xml:space="preserve">
+    <value>Method '{0}' uses an unsupported construct: {1}</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnresolvedDelegateInvocation" xml:space="preserve">
     <value>Cannot statically resolve the delegate invoked in method '{0}': it is {1}. Kernels can only invoke delegates created from a lambda expression or a static method in kernel code, also when they are passed to a called method.</value>
     <comment/>

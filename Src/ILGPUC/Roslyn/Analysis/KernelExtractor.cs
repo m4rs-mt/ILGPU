@@ -486,7 +486,9 @@ sealed class KernelExtractor(
                     return null;
             }
 
-            if (FindDelegateFieldArgument($"{sourceExpression}", type) is { } message)
+            if (FindUnsupportedArgument(
+                $"{sourceExpression}",
+                parameter.Type) is { } message)
             {
                 diagnostics.Add(new KernelDiagnostic(
                     KernelDiagnostic.UnsupportedArgumentId,
@@ -642,29 +644,47 @@ sealed class KernelExtractor(
         "kernel, or use a generic struct implementing an interface instead.";
 
     /// <summary>
-    /// Returns the message for an argument of type <paramref name="type"/> passed
-    /// to a kernel method by a launch lambda that is a struct with a delegate
-    /// field, also in nested structs, or null if it has none.
+    /// Returns the message for an argument passed to a kernel method by a launch
+    /// lambda whose parameter has the type <paramref name="type"/>, if launchers
+    /// cannot pass it: a reference type (a class, a string, an array or an
+    /// interface), or a struct with a delegate field or a field of a reference
+    /// type, also in nested structs. Returns null if it can be passed. Delegates
+    /// are not reported: a launch site that shows them lifts the call into an
+    /// inline kernel, which binds them.
     /// </summary>
     /// <param name="argument">The argument at the launch site.</param>
-    /// <param name="type">The type of the argument.</param>
+    /// <param name="type">The type of the parameter.</param>
     /// <param name="kernel">
     /// Names the kernel and its type arguments if the launch site does not show
     /// them, e.g. <c>" of 'Kernel' with type arguments &lt;Func&lt;int&gt;&gt;"</c>.
     /// </param>
-    internal static string? FindDelegateFieldArgument(
+    internal static string? FindUnsupportedArgument(
         string argument,
         ITypeSymbol type,
         string kernel = "")
     {
-        if (FindDelegateField(type) is not { } field)
-            return null;
+        if (type.IsReferenceType && type.TypeKind != TypeKind.Delegate)
+        {
+            return $"Kernel argument '{argument}'{kernel} has the reference type " +
+                $"'{type}', which cannot be passed to a kernel. Pass a view or a " +
+                $"value type instead.";
+        }
         var name = kernel.Length > 0
             ? $"Kernel argument '{argument}'{kernel} has the type '{type}' with"
             : $"Kernel argument '{argument}' of type '{type}' has";
-        return $"{name} the delegate field '{field}'. Delegates cannot be kernel " +
-            $"arguments; pass the other fields separately and the delegate as a " +
-            $"delegate parameter of the kernel method.";
+        if (FindDelegateField(type) is { } field)
+        {
+            return $"{name} the delegate field '{field}'. Delegates cannot be " +
+                $"kernel arguments; pass the other fields separately and the " +
+                $"delegate as a delegate parameter of the kernel method.";
+        }
+        if (FindReferenceField(type) is { } reference)
+        {
+            return $"{name} the field '{reference.Path}' of reference type " +
+                $"'{reference.Type}', which cannot be passed to a kernel. Pass the " +
+                $"other fields separately instead.";
+        }
+        return null;
     }
 
     /// <summary>
@@ -673,7 +693,7 @@ sealed class KernelExtractor(
     /// than a delegate: a ref struct, a reference type (except buffers, which
     /// are passed as their views, if <paramref name="lowersBuffers"/> is set), a
     /// <see cref="Nullable{T}"/> or a struct with a nullable or a delegate
-    /// field. Returns null if it can be passed.
+    /// field or a field of a reference type. Returns null if it can be passed.
     /// </summary>
     /// <param name="capture">The name of the captured variable.</param>
     /// <param name="type">The type of the captured variable.</param>
@@ -713,6 +733,43 @@ sealed class KernelExtractor(
                 $"'{delegateField}' is a delegate. Delegates cannot be kernel " +
                 $"arguments; capture the other fields separately and pass the " +
                 $"delegate as a parameter of the launching method.";
+        }
+        if (FindReferenceField(type) is { } reference)
+        {
+            return $"{kernel} captures '{capture}' of type '{type}', whose field " +
+                $"'{reference.Path}' has the reference type '{reference.Type}', " +
+                $"which cannot be passed to a kernel. Capture the other fields " +
+                $"separately instead.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the path and type of the first field of the given value type
+    /// that has a reference type other than a delegate (which
+    /// <see cref="FindDelegateField"/> finds), also in nested structs (e.g.
+    /// <c>Inner.Name</c>), or null if it has none. Fields of views are not
+    /// inspected.
+    /// </summary>
+    private static (string Path, ITypeSymbol Type)? FindReferenceField(
+        ITypeSymbol type,
+        HashSet<ITypeSymbol>? visited = null)
+    {
+        if (!type.IsValueType || IsViewType(type) || IsPrimitiveType(type))
+            return null;
+        visited ??= new(SymbolEqualityComparer.Default);
+        if (!visited.Add(type))
+            return null;
+
+        foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (field.IsStatic || field.IsConst)
+                continue;
+            var name = field.AssociatedSymbol?.Name ?? field.Name;
+            if (field.Type.IsReferenceType && field.Type.TypeKind != TypeKind.Delegate)
+                return (name, field.Type);
+            if (FindReferenceField(field.Type, visited) is { } nested)
+                return ($"{name}.{nested.Path}", nested.Type);
         }
         return null;
     }

@@ -1,0 +1,171 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: ClassTypeDiagnosticTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.Runtime;
+using ILGPUC.Backends;
+using ILGPUC.IR;
+using ILGPUC.Roslyn.Generation;
+using ILGPUC.Tests.Framework;
+using Microsoft.CodeAnalysis.Text;
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Xunit;
+using RoslynLocation = Microsoft.CodeAnalysis.Location;
+
+namespace ILGPUC.Tests.NonKernelTests;
+
+static class ClassTypeKernels
+{
+    public class Box
+    {
+        public int Value;
+    }
+
+    public static void NewObjectKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = new Box().Value; // NewObject
+
+    // Variables of unsupported types are reported at the start of the method
+    public static void ClassLocalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    { // ClassLocal
+        Box? box = null;
+        data[index] = box is null ? 1 : 0;
+    }
+
+    private static int IsNull<T>(T value) => value is null ? 1 : 0; // Boxing
+
+    public static void BoxingKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = IsNull("text");
+
+    private static int Make(int value)
+    {
+        var box = new Box { Value = value };
+        return box.Value;
+    }
+
+    public static void RemovedCallKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int never = 0;
+        data[index] = never != 0 ? Make(data[index]) : 1;
+    }
+}
+
+/// <summary>
+/// Kernel code that creates, boxes or declares objects of class types that
+/// kernels do not support is rejected with ILGPU1200 at its location, naming
+/// the method, instead of an internal compiler error. Helper methods that fail
+/// this way are still only reported if a call to them survives optimization.
+/// </summary>
+public sealed class ClassTypeDiagnosticTests
+{
+    private static readonly RoslynLocation LaunchSite = RoslynLocation.Create(
+        "/src/Launch.cs",
+        default,
+        new LinePositionSpan(new LinePosition(4, 8), new LinePosition(4, 20)));
+
+    private static MethodInfo GetKernel(string kernelName) =>
+        typeof(ClassTypeKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+
+    /// <summary>
+    /// Compiles the given kernel, which must be rejected with ILGPU1200 at the
+    /// line of this file marked with the given comment, with a message that
+    /// contains the given text.
+    /// </summary>
+    private static void AssertRejected(
+        string kernelName,
+        string marker,
+        string message,
+        [CallerFilePath] string sourcePath = "")
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var exception = Assert.Throws<KernelCompilationException>(
+            () => helper.GenerateBackendCode(GetKernel(kernelName), BackendType.CPU));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+
+        var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
+        Assert.Equal(
+            Path.GetFileName(sourcePath),
+            Path.GetFileName(location.FileName));
+        var lines = File.ReadAllLines(sourcePath);
+        int line = Array.FindIndex(
+            lines,
+            l => l.EndsWith("// " + marker, StringComparison.Ordinal)) + 1;
+        Assert.True(line > 0, $"Marker '{marker}' not found");
+        Assert.Equal(line, location.StartLine);
+
+        // ilgpuc builds report it at that location as well
+        Assert.True(KernelCompilationErrors.TryCreateDiagnostic(
+            exception,
+            LaunchSite,
+            out var diagnostic));
+        var text = diagnostic!.ToString();
+        Assert.Contains(
+            $"{Path.GetFileName(sourcePath)}({line},",
+            text,
+            StringComparison.Ordinal);
+        Assert.Contains("error ILGPU1200: ", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NewObject_Reports1200() =>
+        AssertRejected(
+            nameof(ClassTypeKernels.NewObjectKernel),
+            "NewObject",
+            "Method 'NewObjectKernel' uses an unsupported construct: Class type " +
+            "'Box' is not supported");
+
+    [Fact]
+    public void ClassLocal_Reports1200() =>
+        AssertRejected(
+            nameof(ClassTypeKernels.ClassLocalKernel),
+            "ClassLocal",
+            "Method 'ClassLocalKernel' uses an unsupported construct: Class type " +
+            "'ILGPUC.Tests.NonKernelTests.ClassTypeKernels+Box' is not supported");
+
+    /// <summary>
+    /// A helper that boxes a string is reported in the helper, where the boxing
+    /// happens.
+    /// </summary>
+    [Fact]
+    public void BoxingInHelper_Reports1200() =>
+        AssertRejected(
+            nameof(ClassTypeKernels.BoxingKernel),
+            "Boxing",
+            "Method 'IsNull' uses an unsupported construct: Boxing a value of type " +
+            "'String' is not supported in kernels.");
+
+    /// <summary>
+    /// A helper that creates an object is not reported if optimization removes
+    /// every call to it.
+    /// </summary>
+    [Fact]
+    public void RemovedCallToFailedHelper_Compiles()
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var result = helper.GenerateBackendCode(
+            GetKernel(nameof(ClassTypeKernels.RemovedCallKernel)),
+            BackendType.CPU);
+        Assert.False(string.IsNullOrEmpty(result.SourceCode));
+    }
+}

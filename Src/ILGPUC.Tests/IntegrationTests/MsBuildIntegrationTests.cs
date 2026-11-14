@@ -1573,6 +1573,67 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 24: KernelReferenceArgumentError — a string passed to a kernel method
+    // and a struct holding a class captured by an inline kernel fail the build
+    // with ILGPU1103 errors at the argument and at the capture instead of
+    // failing in the kernel code.
+    // -----------------------------------------------------------------------
+
+    public sealed class KernelReferenceArgumentError(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_KernelReferenceArgumentError_FailsWithDiagnostic()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "KernelReferenceArgumentError", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the reference-type kernel " +
+                    "arguments.");
+                Assert.NotEqual(0, build.ExitCode);
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                foreach (var location in new[] { "(42,64)", "(43,50)" })
+                {
+                    Assert.True(
+                        combined.Contains(
+                            $"Program.cs{location}: error ILGPU1103",
+                            StringComparison.Ordinal),
+                        $"Expected an ILGPU1103 error at Program.cs{location}, " +
+                        $"got:\n{combined}");
+                }
+                Assert.Contains(
+                    "Kernel argument 'text' has the reference type 'string'",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "Inline kernel captures 'holder' of type " +
+                    "'KernelReferenceArgumentError.Holder', whose field 'Box' has the " +
+                    "reference type 'KernelReferenceArgumentError.Box'",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "error ILGPU1200",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "internal compiler error",
+                    combined,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 

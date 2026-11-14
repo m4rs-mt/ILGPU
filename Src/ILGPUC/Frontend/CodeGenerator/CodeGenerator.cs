@@ -251,6 +251,10 @@ sealed partial class CodeGenerator
         {
             throw GetDelegateStorageException(exception);
         }
+        catch (ClassTypeException exception)
+        {
+            throw GetClassTypeException(exception.Message);
+        }
         catch (Exception exception) when (
             exception is not InternalCompilerException and
                 not KernelCompilationException)
@@ -1016,12 +1020,20 @@ sealed partial class CodeGenerator
                 // recorded as a reachable throw and generation resumes there.
                 // Any other internal compiler exception is re-thrown.
                 if (!TryDeferThrowMessageError(exception, ref i, endOffset))
+                {
+                    if (exception.InnerException is ClassTypeException classException)
+                        throw GetClassTypeException(classException.Message);
                     throw;
+                }
                 continue;
             }
             catch (DelegateFieldException exception)
             {
                 throw GetDelegateStorageException(exception);
+            }
+            catch (ClassTypeException exception)
+            {
+                throw GetClassTypeException(exception.Message);
             }
             catch (KernelCompilationException)
             {
