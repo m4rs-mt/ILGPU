@@ -108,7 +108,10 @@ static class PlatformSupport
     {
         // Interlocked.CompareExchange takes the value before the comparand, while
         // Atomic.CompareExchange takes the comparand first. The frontend implements
-        // these methods as the atomic compare-exchange of their parameters.
+        // these methods as the atomic compare-exchange of their parameters. The
+        // managed bodies below only document the argument order: they are never
+        // compiled for kernels, since the [AtomicIntrinsic] generator replaces every
+        // call.
 
         /// <summary>
         /// Atomically replaces values that equal the comparand.

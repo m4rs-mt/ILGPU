@@ -46,17 +46,23 @@ partial class Intrinsics
     }
 
     /// <summary>
-    /// Handles atomic compare-exchange operations.
+    /// Creates an atomic compare-exchange operation. The two intrinsic entry points
+    /// differ only in the order in which they pull their arguments.
     /// </summary>
     /// <param name="context">The current invocation context.</param>
+    /// <param name="valueFirst">
+    /// True, if the new value is pulled before the comparand.
+    /// </param>
     /// <returns>The resulting value.</returns>
-    private static Value? Atomic_CompareExchange(ref InvocationContext context)
+    private static Value? CreateCompareExchange(
+        ref InvocationContext context,
+        bool valueFirst)
     {
         var flags = DetermineAtomicFlags(ref context);
-        // CompareExchange(ref target, compare, value)
         var target = context.Pull();
-        var compare = context.Pull();
-        var value = context.Pull();
+        var first = context.Pull();
+        var second = context.Pull();
+        var (compare, value) = valueFirst ? (second, first) : (first, second);
         return context.Builder.CreateAtomicCAS(
             context.Location,
             target,
@@ -66,25 +72,23 @@ partial class Intrinsics
     }
 
     /// <summary>
-    /// Handles <see cref="System.Threading.Interlocked"/> compare-exchange
-    /// operations, which take the value before the comparand.
+    /// Handles atomic compare-exchange operations:
+    /// <c>CompareExchange(ref target, compare, value)</c>.
     /// </summary>
     /// <param name="context">The current invocation context.</param>
     /// <returns>The resulting value.</returns>
-    private static Value? Interlocked_CompareExchange(ref InvocationContext context)
-    {
-        var flags = DetermineAtomicFlags(ref context);
-        // CompareExchange(ref location, value, comparand)
-        var target = context.Pull();
-        var value = context.Pull();
-        var comparand = context.Pull();
-        return context.Builder.CreateAtomicCAS(
-            context.Location,
-            target,
-            value,
-            comparand,
-            flags);
-    }
+    private static Value? Atomic_CompareExchange(ref InvocationContext context) =>
+        CreateCompareExchange(ref context, valueFirst: false);
+
+    /// <summary>
+    /// Handles <see cref="System.Threading.Interlocked"/> compare-exchange
+    /// operations, which take the value before the comparand:
+    /// <c>CompareExchange(ref location, value, comparand)</c>.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    private static Value? Interlocked_CompareExchange(ref InvocationContext context) =>
+        CreateCompareExchange(ref context, valueFirst: true);
 
     /// <summary>
     /// Handles <see cref="ILGPU.Atomic.MakeAtomic{T}"/>. Resolves the
