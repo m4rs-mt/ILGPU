@@ -62,6 +62,10 @@
                 <Specialization Type="long*, long" />
                 <Specialization Type="ulong*, ulong" />
             </Remap>
+            <Remap Name="Read" Target="PlatformSupport.Interlocked.Read">
+                <Specialization Type="long*" />
+                <Specialization Type="ulong*" />
+            </Remap>
         </Remapping>
     </Type>
     <Type Name="ILGPUC.Util.PlatformSupport.Interlocked">

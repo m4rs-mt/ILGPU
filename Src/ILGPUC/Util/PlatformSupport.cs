@@ -463,6 +463,22 @@ static class PlatformSupport
         public static ulong Decrement(ref ulong value) =>
             (ulong)Atomic.Add(ref Unsafe.As<ulong, long>(ref value), -1);
 
+        // Interlocked.Read is a compare-exchange of 0 with 0 in .NET, which reaches
+        // the location through Unsafe.AsRef. These methods do the same with
+        // Atomic.CompareExchange: an atomic 64-bit load that never changes the value.
+
+        /// <summary>
+        /// Atomically reads values.
+        /// </summary>
+        public static long Read(ref long location) =>
+            Atomic.CompareExchange(ref location, 0L, 0L);
+
+        /// <summary>
+        /// Atomically reads values.
+        /// </summary>
+        public static ulong Read(ref ulong location) =>
+            Atomic.CompareExchange(ref location, 0UL, 0UL);
+
         /// <summary>
         /// Atomically increments values.
         /// </summary>
