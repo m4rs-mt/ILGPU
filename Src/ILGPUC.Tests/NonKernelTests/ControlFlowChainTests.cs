@@ -26,9 +26,10 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// Tests that kernels with long sequences of loops and branches compile on threads
 /// with small stacks: the frontend, the SSA cleanup, the loop analysis, the
 /// structured control flow and the method emitter walk the blocks of a method and
-/// the statements built from them without one stack frame per block. The compiler
-/// runs in a separate process on a thread with a small stack, so that a stack
-/// overflow fails the test instead of terminating the test host.
+/// the statements built from them without one stack frame per block, including
+/// blocks that are inlined into each other along the true edges of branches. The
+/// compiler runs in a separate process on a thread with a small stack, so that a
+/// stack overflow fails the test instead of terminating the test host.
 /// </summary>
 public sealed class ControlFlowChainTests
 {
@@ -50,6 +51,12 @@ public sealed class ControlFlowChainTests
     /// The time that the compiler gets for a kernel, which it needs seconds for.
     /// </summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The nesting depth of the nested branches kernel: each level inlines the next
+    /// block into the true edge of its branch.
+    /// </summary>
+    private const int NestedCount = 512;
 
     /// <summary>
     /// The name of the type of the generated kernels.
@@ -91,8 +98,24 @@ public sealed class ControlFlowChainTests
         source.AppendLine("        ArrayView1D<int, Stride1D.Dense> data)");
         source.AppendLine("    {");
         source.AppendLine("        int n = data[index] & 7;");
-        for (int k = 0; k < Count; ++k)
-            source.AppendLine("        " + GetStatement(shape, k));
+        if (shape == "NestedBranches")
+        {
+            // The true edge of each branch is the only entry of the next one, so
+            // that every block is inlined into the one before it (written with
+            // gotos, as the C# compiler limits the nesting of blocks)
+            for (int k = 0; k < NestedCount; ++k)
+            {
+                source.AppendLine($"if (n >= {k % 8}) goto Next{k};");
+                source.AppendLine($"data[{k & 3}] = {-k}; goto End;");
+                source.AppendLine($"Next{k}: data[{k & 3}] = {k};");
+            }
+            source.AppendLine("End: ;");
+        }
+        else
+        {
+            for (int k = 0; k < Count; ++k)
+                source.AppendLine("        " + GetStatement(shape, k));
+        }
         source.AppendLine("    }");
         source.AppendLine("}");
         return source.ToString();
@@ -173,6 +196,7 @@ public sealed class ControlFlowChainTests
     [InlineData("Loops", AllBackends)]
     [InlineData("Branches", nameof(BackendType.OpenCL))]
     [InlineData("EarlyExits", nameof(BackendType.Cuda))]
+    [InlineData("NestedBranches", AllBackends)]
     public async Task LongChain_CompilesOnSmallStack(string shape, string backends)
     {
         var directory = Directory.CreateTempSubdirectory("ILGPUC").FullName;

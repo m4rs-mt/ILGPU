@@ -620,7 +620,9 @@ sealed class StructuredControlFlow
     /// Each Build method schedules the steps that push the statements it
     /// builds onto <see cref="_built"/>; a step combining the statements of
     /// several parts runs after the steps of all parts, and pops them in
-    /// reverse order.
+    /// reverse order. A block inlined at an edge is built by a step of its
+    /// own, whether the edge is the first or the last part of its branch, so
+    /// that the stack depth does not depend on the nesting of the blocks.
     /// </remarks>
     private readonly Stack<Action> _steps = new();
 
@@ -1013,12 +1015,14 @@ sealed class StructuredControlFlow
         }
         else
         {
+            // The target is built by a step of its own: building it right here
+            // would nest the stack frames of all blocks inlined into each other
             _steps.Push(() =>
             {
                 nodes.Add(_built.Pop());
                 _built.Push(new SequenceNode(nodes));
             });
-            BuildTree(target);
+            _steps.Push(() => BuildTree(target));
             return;
         }
         _built.Push(new SequenceNode(nodes));
