@@ -67,7 +67,8 @@ partial class Intrinsics
 
     /// <summary>
     /// Handles <see cref="ILGPU.Atomic.MakeAtomic{T}"/>. Resolves the
-    /// user's binary operation delegate to an IR method and constructs a
+    /// user's binary operation delegate to an IR method and its closure (the
+    /// variables a lambda captures) and constructs a
     /// <see cref="IR.BasicBlockValues.CustomAtomic"/> node. The user's
     /// <c>CompareExchangeOperation&lt;T&gt;</c> delegate is consumed but
     /// unused — the lowering pass always emits <see cref="IR.BasicBlockValues.AtomicCAS"/>
@@ -80,9 +81,10 @@ partial class Intrinsics
         var flags = DetermineAtomicFlags(ref context);
         var target = context.Pull();                  // ref T target
         var value = context.Pull();                   // T value
-        var operation = context.PullDelegateMethod(); // MakeAtomicOperation<T>
+        var (operation, closure) =
+            context.PullDelegateMethodAndClosure();   // MakeAtomicOperation<T>
         _ = context.Pull();                           // CompareExchangeOperation<T> — unused
         return context.Builder.CreateCustomAtomic(
-            context.Location, target, value, (Value?)operation, flags);
+            context.Location, target, value, operation, closure, flags);
     }
 }

@@ -237,4 +237,52 @@ static class AtomicKernels
     {
         data[index] += 1;
     }
+
+    /// <summary>
+    /// A custom atomic built with <see cref="Atomic.MakeAtomic"/> whose operation
+    /// captures a kernel parameter, a local, a struct and a view.
+    /// </summary>
+    public static void MakeAtomicCaptureKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<int, Stride1D.Dense> weights,
+        int k)
+    {
+        int bias = index + 1;
+        var scale = new CaptureScale { Factor = k, Offset = 2 };
+        Atomic.MakeAtomic(
+            ref data[0],
+            2,
+            (current, value) =>
+                current + value * scale.Factor + weights[1] + bias + scale.Offset,
+            (ref int target, int compare, int value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+    }
+
+    /// <summary>
+    /// A float custom atomic built with <see cref="Atomic.MakeAtomic"/> whose
+    /// capturing operation is created in a helper.
+    /// </summary>
+    public static void MakeAtomicCaptureFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float scale) =>
+        AddScaled(ref data[0], 0.5f, scale);
+
+    private static float AddScaled(ref float target, float value, float scale) =>
+        Atomic.MakeAtomic(
+            ref target,
+            value,
+            (current, v) => current + v * scale,
+            (ref float t, float compare, float v) =>
+                Atomic.CompareExchange(ref t, compare, v));
+}
+
+/// <summary>
+/// A struct captured by the operation of a custom atomic.
+/// </summary>
+struct CaptureScale
+{
+    public int Factor;
+    public int Offset;
 }

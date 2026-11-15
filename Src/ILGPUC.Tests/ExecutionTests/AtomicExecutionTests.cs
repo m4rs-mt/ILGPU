@@ -193,4 +193,54 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             [line, line],
             new CompilationProperties { OptimizationLevel = level });
     }
+
+    /// <summary>
+    /// Custom atomics built with Atomic.MakeAtomic whose operations capture a kernel
+    /// parameter, locals, a struct, a view or several variables.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task MakeAtomicCaptures_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/MakeAtomicCaptures.cs",
+            [
+                "Kernels.MakeAtomicCaptureParameterKernel",
+                "Kernels.MakeAtomicCaptureLocalKernel",
+                "Kernels.MakeAtomicCaptureStructKernel",
+                "Kernels.MakeAtomicCaptureViewKernel",
+                "Kernels.MakeAtomicCapturePerThreadKernel",
+                "Kernels.MakeAtomicCaptureSeveralKernel",
+            ],
+            ["25", "33", "29", "41", "57", "11", "49"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Custom atomics built with Atomic.MakeAtomic whose capturing operations are
+    /// passed to helpers or created in them, are local functions, come with a
+    /// capturing compare-exchange operation, are applied twice, are created in a
+    /// branch, or work on floats.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task MakeAtomicCaptureHelpers_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/MakeAtomicCaptureHelpers.cs",
+            [
+                "Kernels.MakeAtomicCaptureHelperKernel",
+                "Kernels.MakeAtomicCaptureLocalFunctionKernel",
+                "Kernels.MakeAtomicCaptureCompareExchangeKernel",
+                "Kernels.MakeAtomicCaptureBranchKernel",
+                "Kernels.MakeAtomicCaptureFloatKernel",
+            ],
+            ["25", "25", "37", "25", "25", "25", "13", "7"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }
