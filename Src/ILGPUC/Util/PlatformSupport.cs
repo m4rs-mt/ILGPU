@@ -185,7 +185,11 @@ static class PlatformSupport
         // generator calls their ...Implementation methods: a plain remapping would
         // not apply to calls that the frontend first reaches during code generation
         // (in assemblies that it does not walk), which would then compile the
-        // recursive library methods.
+        // recursive library methods. The [AtomicIntrinsic] Subword* methods below
+        // are therefore only wrappers that forward to the ...Implementation methods
+        // (the same generator pattern as for the other [AtomicIntrinsic] helpers):
+        // their bodies are never compiled for kernels, the generator in
+        // Atomic.xml emits the call of the implementation instead.
 
         /// <summary>
         /// Returns the aligned 32-bit word that contains the given location and the

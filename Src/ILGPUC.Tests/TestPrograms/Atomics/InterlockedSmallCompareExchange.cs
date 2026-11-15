@@ -14,7 +14,8 @@
 // Test program: InterlockedSmallCompareExchange
 // Interlocked.CompareExchange(ref location, value, comparand) and
 // Interlocked.Exchange(ref location, value) of byte, sbyte, short and ushort values at
-// every position of their 32-bit words. Locations that equal the comparand are
+// the positions of their 32-bit words that the kernel names (byte: all four, sbyte:
+// 0, 2 and 3, short and ushort: both halves). Locations that equal the comparand are
 // replaced, locations that equal only the value are kept, and the neighbors in the
 // same word keep their values. The views are printed after the returned values.
 // Expected output: see InterlockedSmallCompareExchange_ProducesCorrectOutput

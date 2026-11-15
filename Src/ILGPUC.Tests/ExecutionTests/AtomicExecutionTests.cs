@@ -128,8 +128,8 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Interlocked.CompareExchange and Interlocked.Exchange of byte, sbyte, short
-    /// and ushort values at every position of their 32-bit words. The other
-    /// values of the words are kept.
+    /// and ushort values at the positions of their 32-bit words that the program
+    /// names (see its header). The other values of the words are kept.
     /// </summary>
     [SkippableFact]
     public async Task InterlockedSmallCompareExchange_ProducesCorrectOutput()
