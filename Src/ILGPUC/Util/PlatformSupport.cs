@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Intrinsic;
 using System;
 using System.Runtime.CompilerServices;
 
@@ -105,6 +106,67 @@ static class PlatformSupport
     /// </summary>
     internal static class Interlocked
     {
+        // Interlocked.CompareExchange takes the value before the comparand, while
+        // Atomic.CompareExchange takes the comparand first. The frontend implements
+        // these methods as the atomic compare-exchange of their parameters.
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static int CompareExchange(ref int location, int value, int comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static long CompareExchange(
+            ref long location,
+            long value,
+            long comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static uint CompareExchange(
+            ref uint location,
+            uint value,
+            uint comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static ulong CompareExchange(
+            ref ulong location,
+            ulong value,
+            ulong comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static float CompareExchange(
+            ref float location,
+            float value,
+            float comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static double CompareExchange(
+            ref double location,
+            double value,
+            double comparand) =>
+            Atomic.CompareExchange(ref location, comparand, value);
+
         /// <summary>
         /// Atomically decrements values.
         /// </summary>

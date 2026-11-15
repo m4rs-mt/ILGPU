@@ -66,6 +66,27 @@ partial class Intrinsics
     }
 
     /// <summary>
+    /// Handles <see cref="System.Threading.Interlocked"/> compare-exchange
+    /// operations, which take the value before the comparand.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    private static Value? Interlocked_CompareExchange(ref InvocationContext context)
+    {
+        var flags = DetermineAtomicFlags(ref context);
+        // CompareExchange(ref location, value, comparand)
+        var target = context.Pull();
+        var value = context.Pull();
+        var comparand = context.Pull();
+        return context.Builder.CreateAtomicCAS(
+            context.Location,
+            target,
+            value,
+            comparand,
+            flags);
+    }
+
+    /// <summary>
     /// Handles <see cref="ILGPU.Atomic.MakeAtomic{T}"/>. Resolves the
     /// user's binary operation delegate to an IR method and its closure (the
     /// variables a lambda captures) and constructs a

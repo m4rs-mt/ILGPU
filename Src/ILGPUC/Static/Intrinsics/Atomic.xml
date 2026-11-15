@@ -14,7 +14,8 @@
                 <Specialization Type="long*, long" />
                 <Specialization Type="ulong*, ulong" />
             </Remap>
-            <Remap Name="CompareExchange" Target="Atomic.CompareExchange">
+            <Remap Name="CompareExchange"
+                Target="PlatformSupport.Interlocked.CompareExchange">
                 <Specialization Type="int*, int, int" />
                 <Specialization Type="long*, long, long" />
                 <Specialization Type="uint*, uint, uint" />
@@ -49,6 +50,11 @@
                 <Specialization Type="ulong*, ulong" />
             </Remap>
         </Remapping>
+    </Type>
+    <Type Name="ILGPUC.Util.PlatformSupport.Interlocked">
+        <Generators Target="Frontend.Intrinsic.Intrinsics">
+            <Generator Name="CompareExchange" Target="Interlocked_CompareExchange" />
+        </Generators>
     </Type>
     <Type Name="Atomic">
         <Generators Target="Frontend.Intrinsic.Intrinsics">
