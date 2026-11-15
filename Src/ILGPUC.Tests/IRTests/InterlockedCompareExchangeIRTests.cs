@@ -98,10 +98,12 @@ public sealed class InterlockedCompareExchangeIRTests
     /// 16-bit values that the frontend first reaches during code generation, as in
     /// assemblies that the kernel's assembly does not reference directly, become the
     /// compare-exchange loops on their words instead of calls of the library
-    /// methods, which call themselves.
+    /// methods, which call themselves. Interlocked.Read becomes a compare-exchange
+    /// instead of its library body, which uses Unsafe.AsRef.
     /// </summary>
     [Theory]
     [InlineData(nameof(InterlockedKernels.InterlockedSmallCompareExchangeKernel))]
+    [InlineData(nameof(InterlockedKernels.InterlockedReadKernel))]
     public void Interlocked_InCodeThatIsNotWalked_IsNotRecursive(string kernelName)
     {
         var kernel = typeof(InterlockedKernels).GetMethod(kernelName)!;

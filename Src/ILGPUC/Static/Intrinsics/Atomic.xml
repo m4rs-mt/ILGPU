@@ -74,6 +74,7 @@
             <Generator Name="SubwordCompareExchange"
                 Target="Interlocked_CallImplementation" />
             <Generator Name="SubwordExchange" Target="Interlocked_CallImplementation" />
+            <Generator Name="Read" Target="Interlocked_CallImplementation" />
         </Generators>
     </Type>
     <Type Name="Atomic">
