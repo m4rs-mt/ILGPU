@@ -176,6 +176,11 @@ static class PlatformSupport
         // contains the location with 32-bit compare-exchange loops, which keep the
         // other bytes of the word. Words are little-endian on all accelerators, and
         // 16-bit locations are aligned to 2 bytes, so they never span two words.
+        // SubwordCompareExchange and SubwordExchange are intrinsics, whose code
+        // generator calls their ...Implementation methods: a plain remapping would
+        // not apply to calls that the frontend first reaches during code generation
+        // (in assemblies that it does not walk), which would then compile the
+        // recursive library methods.
 
         /// <summary>
         /// Returns the aligned 32-bit word that contains the given location and the
@@ -247,7 +252,7 @@ static class PlatformSupport
         /// <summary>
         /// Atomically replaces values that equal the comparand.
         /// </summary>
-        public static byte SubwordCompareExchange(
+        internal static byte SubwordCompareExchangeImplementation(
             ref byte location,
             byte value,
             byte comparand)
@@ -259,7 +264,7 @@ static class PlatformSupport
         /// <summary>
         /// Atomically replaces values that equal the comparand.
         /// </summary>
-        public static sbyte SubwordCompareExchange(
+        internal static sbyte SubwordCompareExchangeImplementation(
             ref sbyte location,
             sbyte value,
             sbyte comparand)
@@ -273,7 +278,7 @@ static class PlatformSupport
         /// <summary>
         /// Atomically replaces values that equal the comparand.
         /// </summary>
-        public static ushort SubwordCompareExchange(
+        internal static ushort SubwordCompareExchangeImplementation(
             ref ushort location,
             ushort value,
             ushort comparand)
@@ -292,7 +297,7 @@ static class PlatformSupport
         /// <summary>
         /// Atomically replaces values that equal the comparand.
         /// </summary>
-        public static short SubwordCompareExchange(
+        internal static short SubwordCompareExchangeImplementation(
             ref short location,
             short value,
             short comparand)
@@ -311,7 +316,9 @@ static class PlatformSupport
         /// <summary>
         /// Atomically exchanges values.
         /// </summary>
-        public static byte SubwordExchange(ref byte location, byte value)
+        internal static byte SubwordExchangeImplementation(
+            ref byte location,
+            byte value)
         {
             ref int word = ref GetWord(ref location, out int shift);
             return (byte)ExchangeField(ref word, shift, 0xFF, value);
@@ -320,7 +327,9 @@ static class PlatformSupport
         /// <summary>
         /// Atomically exchanges values.
         /// </summary>
-        public static sbyte SubwordExchange(ref sbyte location, sbyte value)
+        internal static sbyte SubwordExchangeImplementation(
+            ref sbyte location,
+            sbyte value)
         {
             ref int word = ref GetWord(
                 ref Unsafe.As<sbyte, byte>(ref location),
@@ -331,7 +340,9 @@ static class PlatformSupport
         /// <summary>
         /// Atomically exchanges values.
         /// </summary>
-        public static ushort SubwordExchange(ref ushort location, ushort value)
+        internal static ushort SubwordExchangeImplementation(
+            ref ushort location,
+            ushort value)
         {
             ref int word = ref GetWord(
                 ref Unsafe.As<ushort, byte>(ref location),
@@ -342,13 +353,83 @@ static class PlatformSupport
         /// <summary>
         /// Atomically exchanges values.
         /// </summary>
-        public static short SubwordExchange(ref short location, short value)
+        internal static short SubwordExchangeImplementation(
+            ref short location,
+            short value)
         {
             ref int word = ref GetWord(
                 ref Unsafe.As<short, byte>(ref location),
                 out int shift);
             return (short)ExchangeField(ref word, shift, 0xFFFF, value);
         }
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static byte SubwordCompareExchange(
+            ref byte location,
+            byte value,
+            byte comparand) =>
+            SubwordCompareExchangeImplementation(ref location, value, comparand);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static sbyte SubwordCompareExchange(
+            ref sbyte location,
+            sbyte value,
+            sbyte comparand) =>
+            SubwordCompareExchangeImplementation(ref location, value, comparand);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static ushort SubwordCompareExchange(
+            ref ushort location,
+            ushort value,
+            ushort comparand) =>
+            SubwordCompareExchangeImplementation(ref location, value, comparand);
+
+        /// <summary>
+        /// Atomically replaces values that equal the comparand.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static short SubwordCompareExchange(
+            ref short location,
+            short value,
+            short comparand) =>
+            SubwordCompareExchangeImplementation(ref location, value, comparand);
+
+        /// <summary>
+        /// Atomically exchanges values.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static byte SubwordExchange(ref byte location, byte value) =>
+            SubwordExchangeImplementation(ref location, value);
+
+        /// <summary>
+        /// Atomically exchanges values.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static sbyte SubwordExchange(ref sbyte location, sbyte value) =>
+            SubwordExchangeImplementation(ref location, value);
+
+        /// <summary>
+        /// Atomically exchanges values.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static ushort SubwordExchange(ref ushort location, ushort value) =>
+            SubwordExchangeImplementation(ref location, value);
+
+        /// <summary>
+        /// Atomically exchanges values.
+        /// </summary>
+        [AtomicIntrinsic]
+        public static short SubwordExchange(ref short location, short value) =>
+            SubwordExchangeImplementation(ref location, value);
 
         /// <summary>
         /// Atomically decrements values.

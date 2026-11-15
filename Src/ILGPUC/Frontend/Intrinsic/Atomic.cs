@@ -11,8 +11,12 @@
 
 
 // disable: max_line_length
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.Util;
+using System;
+using System.Reflection;
 
 namespace ILGPUC.Frontend.Intrinsic;
 
@@ -89,6 +93,32 @@ partial class Intrinsics
     /// <returns>The resulting value.</returns>
     private static Value? Interlocked_CompareExchange(ref InvocationContext context) =>
         CreateCompareExchange(ref context, valueFirst: true);
+
+    /// <summary>
+    /// Handles <see cref="System.Threading.Interlocked"/> operations that
+    /// <see cref="PlatformSupport.Interlocked"/> implements in C#, such as the
+    /// compare-exchange loops of 8-bit and 16-bit values: calls the method of the
+    /// same parameters whose name is the name of the intrinsic followed by
+    /// "Implementation". As a code generator, unlike a plain remapping, this also
+    /// applies to calls that the frontend first reaches during code generation,
+    /// such as calls in assemblies that it does not walk.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    private static Value? Interlocked_CallImplementation(ref InvocationContext context)
+    {
+        var parameterTypes = Array.ConvertAll(
+            context.Method.GetParameters(),
+            parameter => parameter.ParameterType);
+        var implementation = typeof(PlatformSupport.Interlocked).GetMethod(
+            context.Method.Name + "Implementation",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            parameterTypes).AsNotNull();
+        return context.Builder.CreateCall(
+            context.Location,
+            context.CodeGenerator.GetMethod(implementation),
+            ref context.Arguments);
+    }
 
     /// <summary>
     /// Handles <see cref="ILGPU.Atomic.MakeAtomic{T}"/>. Resolves the

@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPUC.Frontend;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
@@ -17,6 +18,7 @@ using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Xunit;
 
 namespace ILGPUC.Tests.IRTests;
@@ -89,5 +91,48 @@ public sealed class InterlockedCompareExchangeIRTests
         Assert.Equal(
             types.Select(t => ((string?)$"{t}Value", (string?)$"{t}Comparand")),
             operands);
+    }
+
+    /// <summary>
+    /// Calls of Interlocked.CompareExchange and Interlocked.Exchange of 8-bit and
+    /// 16-bit values that the frontend first reaches during code generation, as in
+    /// assemblies that the kernel's assembly does not reference directly, become the
+    /// compare-exchange loops on their words instead of calls of the library
+    /// methods, which call themselves.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(InterlockedKernels.InterlockedSmallCompareExchangeKernel))]
+    public void Interlocked_InCodeThatIsNotWalked_IsNotRecursive(string kernelName)
+    {
+        var kernel = typeof(InterlockedKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper();
+
+        // The kernel's own assembly is not walked: the frontend reaches its calls
+        // only during code generation
+        var cache = new ILFrontendCache();
+        cache.ForcedNonWalkableAssemblyNames.Add("ILGPUC.Tests");
+        var module = AssertionRecorder.Run(() => helper.CompileToModule(
+            kernel,
+            frontendCache: cache));
+
+        var libraryMethods = new List<string>();
+        int compareExchanges = 0;
+        foreach (var method in module.Methods)
+        {
+            if (method.Source?.DeclaringType == typeof(Interlocked))
+                libraryMethods.Add(method.Source.ToString()!);
+            if (!method.HasImplementation)
+                continue;
+            foreach (var block in method.Blocks)
+            {
+                foreach (var (value, _) in block.BasicBlockValues)
+                {
+                    if (value is AtomicCAS)
+                        ++compareExchanges;
+                }
+            }
+        }
+        Assert.Empty(libraryMethods);
+        Assert.True(compareExchanges > 0, "no compare-exchange");
     }
 }

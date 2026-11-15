@@ -67,6 +67,9 @@
     <Type Name="ILGPUC.Util.PlatformSupport.Interlocked">
         <Generators Target="Frontend.Intrinsic.Intrinsics">
             <Generator Name="CompareExchange" Target="Interlocked_CompareExchange" />
+            <Generator Name="SubwordCompareExchange"
+                Target="Interlocked_CallImplementation" />
+            <Generator Name="SubwordExchange" Target="Interlocked_CallImplementation" />
         </Generators>
     </Type>
     <Type Name="Atomic">
