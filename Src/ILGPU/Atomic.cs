@@ -35,6 +35,35 @@ public delegate T CompareExchangeOperation<T>(ref T target, T compare, T value);
 /// <summary>
 /// Contains atomic functions that are supported on devices.
 /// </summary>
+/// <remarks>
+/// <para>
+/// In kernels, <see cref="System.Threading.Interlocked"/>.CompareExchange and
+/// <see cref="System.Threading.Interlocked"/>.Exchange of <see cref="byte"/>,
+/// <see cref="sbyte"/>, <see cref="short"/> and <see cref="ushort"/> values are
+/// emulated on all accelerators, because they have no native 8-bit or 16-bit
+/// atomics: each call runs a loop of 32-bit compare-exchanges on the 4-byte aligned
+/// word that contains the location.
+/// </para>
+/// <para>
+/// The other bytes of this word lie up to 3 bytes before or after an 8-bit location
+/// and up to 2 bytes before or after a 16-bit location. These bytes can lie outside
+/// the view passed to the kernel, for example in the rest of the buffer around a
+/// sub-view, or up to 3 bytes past the end of a buffer whose length in bytes is not
+/// a multiple of 4. Buffers and shared memory allocated by ILGPU are at least
+/// 4-byte aligned, so the word never reaches before the start of an allocation and
+/// past its end only into its padding; for memory that ILGPU did not allocate, the
+/// whole word must be accessible. Memory checkers that track the exact length of
+/// an allocation may report these accesses.
+/// </para>
+/// <para>
+/// The other bytes of the word are read, and a successful compare-exchange writes
+/// them back unchanged in the same atomic 32-bit operation. Concurrent writes of
+/// other threads to these bytes, atomic or not, are therefore never lost: they make
+/// the compare-exchange fail, and the loop retries. They can make the loop retry
+/// often, however. A 16-bit location must be 2-byte aligned, as .NET requires;
+/// otherwise the result is undefined.
+/// </para>
+/// </remarks>
 public static partial class Atomic
 {
     #region Add
