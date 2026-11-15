@@ -4283,7 +4283,9 @@ public sealed class KernelDiagnosticTests
                             v <= limit ? Atomic.CompareExchange(ref t, c, v) : c
             """,
             "a lambda in method 'Kern'"),
-        // The operation and the compare-exchange operation share one closure
+        // The operation and the compare-exchange operation share one closure,
+        // which compiles; the compare-exchange lambda is rejected because it
+        // captures a variable, as in Capture
         ["SharedClosure"] = (
             """
             (c, v) => c + v * limit,
