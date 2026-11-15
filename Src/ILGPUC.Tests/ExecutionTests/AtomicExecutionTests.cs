@@ -104,8 +104,8 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Interlocked.CompareExchange of long, ulong, double and nint values. The
-    /// library implements the nint overload with the long one.
+    /// Interlocked.CompareExchange of long, ulong, double, nint and nuint values.
+    /// The library implements the nint and nuint overloads with the long one.
     /// </summary>
     [SkippableFact]
     public async Task InterlockedCompareExchange64_ProducesCorrectOutput()
@@ -122,6 +122,7 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
                 "10376293541461622784", "12682136550675316736",
                 "5.5", "3.25", "7.5", "3.25",
                 "5", "3", "7", "3",
+                "2", "4", "6", "4",
             ]);
     }
 
