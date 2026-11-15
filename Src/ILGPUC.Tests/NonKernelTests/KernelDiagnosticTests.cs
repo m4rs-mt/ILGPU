@@ -4502,6 +4502,63 @@ public sealed class KernelDiagnosticTests
             """,
             optimizationLevel);
 
+    /// <summary>
+    /// The CPU and Metal, with Debug and Release IL.
+    /// </summary>
+    public static TheoryData<BackendType, RoslynOptimizationLevel>
+        MakeAtomicBackendBuildData
+    {
+        get
+        {
+            var data = new TheoryData<BackendType, RoslynOptimizationLevel>();
+            foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            {
+                data.Add(backend, RoslynOptimizationLevel.Debug);
+                data.Add(backend, RoslynOptimizationLevel.Release);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Interlocked.CompareExchange takes the value before the comparand, so as the
+    /// compare-exchange operation of Atomic.MakeAtomic it would store the comparand
+    /// when the target equals the value: the method group is rejected.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MakeAtomicBackendBuildData))]
+    public Task MakeAtomicInterlockedCompareExchange_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            MakeAtomicKernel(
+                "(c, v) => c + v, System.Threading.Interlocked.CompareExchange"),
+            "ILGPU1200",
+            MakeAtomicCompareExchangeMessage(
+                "method 'Interlocked.CompareExchange'"),
+            optimizationLevel,
+            backend: backend);
+
+    /// <summary>
+    /// A lambda that passes the compare and the value of Atomic.MakeAtomic to
+    /// Interlocked.CompareExchange in .NET order is Atomic.CompareExchange and is
+    /// accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MakeAtomicInterlockedCompareExchangeLambda_Builds(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            MakeAtomicKernel(
+                """
+                (c, v) => c + v,
+                            (ref int t, int c, int v) =>
+                                System.Threading.Interlocked.CompareExchange(
+                                    ref t, v, c)
+                """),
+            optimizationLevel);
+
     #endregion
 
     #region Build Diagnostics
