@@ -126,6 +126,59 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ]);
     }
 
+    /// <summary>
+    /// Interlocked.CompareExchange and Interlocked.Exchange of byte, sbyte, short
+    /// and ushort values at every position of their 32-bit words. The other
+    /// values of the words are kept.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedSmallCompareExchange_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedSmallCompareExchange.cs",
+            ["Kernels.InterlockedSmallCompareExchangeKernel"],
+            [
+                "1", "2", "3", "4", "5", "6", "8",
+                "-1", "-128", "4",
+                "1000", "-1", "-32768", "7",
+                "65535", "40000", "4",
+                "10 20 3 255 128 6 7 254",
+                "5 2 -128 -7",
+                "-1 -5 12345 7",
+                "1 2 40000 60000",
+            ]);
+    }
+
+    /// <summary>
+    /// Compare-exchange loops of many threads on byte and ushort counters that
+    /// share 32-bit words, and exchanges of neighboring values: no update is lost.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedSmallCompareExchangeLoop_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedSmallCompareExchangeLoop.cs",
+            ["Kernels.InterlockedSmallCompareExchangeLoopKernel"],
+            [
+                "32", "32", "32", "32", "32", "32", "32", "32",
+                "64", "64", "64", "64",
+                "256", "256",
+            ]);
+    }
+
+    /// <summary>
+    /// Compare-exchange loops and exchanges of the threads of each group on byte
+    /// and ushort values in shared memory.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedSmallShared_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedSmallShared.cs",
+            ["Kernels.InterlockedSmallSharedKernel"],
+            ["mismatches 0"]);
+    }
+
     [SkippableFact]
     public async Task AtomicAddInLoop_ProducesCorrectOutput()
     {

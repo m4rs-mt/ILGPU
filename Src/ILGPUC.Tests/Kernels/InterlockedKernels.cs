@@ -63,4 +63,33 @@ static class InterlockedKernels
         u[1] = Interlocked.CompareExchange(ref u[0], ulongValue, ulongComparand);
         d[1] = Interlocked.CompareExchange(ref d[0], doubleValue, doubleComparand);
     }
+
+    /// <summary>
+    /// Interlocked.CompareExchange and Interlocked.Exchange of 8-bit and 16-bit
+    /// values, which update their 32-bit words with compare-exchange loops.
+    /// </summary>
+    public static void InterlockedSmallCompareExchangeKernel(
+        Index1D index,
+        ArrayView1D<byte, Stride1D.Dense> b,
+        ArrayView1D<sbyte, Stride1D.Dense> s,
+        ArrayView1D<short, Stride1D.Dense> h,
+        ArrayView1D<ushort, Stride1D.Dense> u,
+        byte byteValue,
+        byte byteComparand,
+        short shortValue,
+        short shortComparand)
+    {
+        b[index + 1] = Interlocked.CompareExchange(
+            ref b[index], byteValue, byteComparand);
+        s[index + 1] = Interlocked.CompareExchange(
+            ref s[index], (sbyte)byteValue, (sbyte)byteComparand);
+        h[index + 1] = Interlocked.CompareExchange(
+            ref h[index], shortValue, shortComparand);
+        u[index + 1] = Interlocked.CompareExchange(
+            ref u[index], (ushort)shortValue, (ushort)shortComparand);
+        b[index + 2] = Interlocked.Exchange(ref b[index + 3], byteValue);
+        s[index + 2] = Interlocked.Exchange(ref s[index + 3], (sbyte)byteValue);
+        h[index + 2] = Interlocked.Exchange(ref h[index + 3], shortValue);
+        u[index + 2] = Interlocked.Exchange(ref u[index + 3], (ushort)shortValue);
+    }
 }
