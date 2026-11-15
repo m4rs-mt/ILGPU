@@ -230,11 +230,26 @@ public static partial class Atomic
     /// <typeparam name="T">The parameter type of the atomic operation.</typeparam>
     /// <param name="target">The target location.</param>
     /// <param name="value">The target value.</param>
-    /// <param name="operation">The custom atomic operation.</param>
+    /// <param name="operation">
+    /// The custom atomic operation, which computes the new value from the current
+    /// value and <paramref name="value"/>. It may capture variables.
+    /// </param>
     /// <param name="compareExchangeOperation">
-    /// The custom compare-exchange-operation logic.
+    /// The compare-exchange operation, which must be <c>Atomic.CompareExchange</c>
+    /// (its overload for <typeparamref name="T"/>): a method group of it, or a
+    /// lambda, local function or method that only returns
+    /// <c>Atomic.CompareExchange(ref target, compare, value)</c> of its parameters in
+    /// this order.
     /// </param>
     /// <returns>The old value.</returns>
+    /// <remarks>
+    /// In kernels, the compare-and-swap loop of the atomic always uses the atomic
+    /// compare-exchange of <c>Atomic.CompareExchange</c>, which compares the bits of
+    /// floating-point values, and does not call
+    /// <paramref name="compareExchangeOperation"/>. Kernel compilation therefore
+    /// rejects any other compare-exchange operation, such as one with swapped
+    /// arguments, further effects or captured variables, with error ILGPU1200.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T MakeAtomic<T>(
         ref T target,

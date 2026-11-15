@@ -220,9 +220,9 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Custom atomics built with Atomic.MakeAtomic whose capturing operations are
-    /// passed to helpers or created in them, are local functions, come with a
-    /// capturing compare-exchange operation, are applied twice, are created in a
-    /// branch, or work on floats.
+    /// passed to helpers or created in them, are local functions, capture a
+    /// variable of a nested scope, are applied twice, are created in a branch, or
+    /// work on floats.
     /// </summary>
     [SkippableTheory]
     [InlineData(OptimizationLevel.O0)]
@@ -241,6 +241,53 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
                 "Kernels.MakeAtomicCaptureFloatKernel",
             ],
             ["25", "25", "37", "25", "25", "25", "13", "7"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Custom atomics built with Atomic.MakeAtomic whose compare-exchange operation
+    /// is Atomic.CompareExchange, as a method group (also passed through a helper), a
+    /// lambda or local function returning it, or a method forwarding to it, on int,
+    /// uint and float values.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task MakeAtomicCompareExchange_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/MakeAtomicCompareExchange.cs",
+            [
+                "Kernels.MakeAtomicCompareExchangeKernel",
+                "Kernels.MakeAtomicCompareExchangeFloatKernel",
+            ],
+            ["5", "9", "13", "17", "21", "25", "29", "3", "7"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Custom atomics built with Atomic.MakeAtomic whose compare-exchange operation
+    /// is Atomic.CompareExchange, as a method group and as a lambda returning it, on
+    /// long and double values.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task MakeAtomicCompareExchange64_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.Int64Atomics);
+        RequireCapability(Backend, BackendCapability.Float64Atomics);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/MakeAtomicCompareExchange64.cs",
+            [
+                "Kernels.MakeAtomicCompareExchangeInt64Kernel",
+                "Kernels.MakeAtomicCompareExchangeFloat64Kernel",
+            ],
+            ["13", "17", "2", "4"],
             new CompilationProperties { OptimizationLevel = level });
     }
 }

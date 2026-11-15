@@ -12,9 +12,9 @@
 // disable: max_line_length
 // Test program: MakeAtomicCaptureHelpers
 // Custom atomics built with Atomic.MakeAtomic whose capturing operations are passed
-// to helpers or created in them, are local functions, come with a capturing
-// compare-exchange operation, are applied twice, are created in a branch, or work on
-// floats. Four threads apply each operation to a slot that starts at 1, with k = 3.
+// to helpers or created in them, are local functions, capture a variable of a nested
+// scope, are applied twice, are created in a branch, or work on floats. Four threads
+// apply each operation to a slot that starts at 1, with k = 3.
 // Expected output: 25 25 37 25 25 25 13 7
 
 using System;
@@ -64,8 +64,8 @@ static class Kernels
         Atomic.MakeAtomic(ref data[0], 2, Operation, CompareExchange);
     }
 
-    // Slot 4: 1 + 4 * (2 * 3), with a compare-exchange operation that captures a
-    // variable of another scope (and so another closure); slot 5: 1 + 4 * (2 * 3),
+    // Slot 4: 1 + 4 * (2 * 3), created in a nested scope next to a variable that the
+    // operation captures (and so in another closure than k); slot 5: 1 + 4 * (2 * 3),
     // applied by two atomics that use the same delegate
     public static void MakeAtomicCaptureCompareExchangeKernel(
         Index1D index,
@@ -74,15 +74,13 @@ static class Kernels
     {
         if (index >= 0)
         {
-            int limit = int.MaxValue;
+            int zero = 0;
             Atomic.MakeAtomic(
                 ref data[0],
                 2,
-                (current, value) => current + value * k,
+                (current, value) => current + value * k + zero,
                 (ref int target, int compare, int value) =>
-                    value <= limit
-                        ? Atomic.CompareExchange(ref target, compare, value)
-                        : compare);
+                    Atomic.CompareExchange(ref target, compare, value));
         }
 
         MakeAtomicOperation<int> operation = (current, value) => current + value * k;

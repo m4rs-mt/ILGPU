@@ -70,9 +70,11 @@ partial class Intrinsics
     /// user's binary operation delegate to an IR method and its closure (the
     /// variables a lambda captures) and constructs a
     /// <see cref="IR.BasicBlockValues.CustomAtomic"/> node. The user's
-    /// <c>CompareExchangeOperation&lt;T&gt;</c> delegate is consumed but
-    /// unused — the lowering pass always emits <see cref="IR.BasicBlockValues.AtomicCAS"/>
-    /// which every backend handles natively.
+    /// <c>CompareExchangeOperation&lt;T&gt;</c> delegate is resolved and must be
+    /// <see cref="ILGPU.Atomic"/>.CompareExchange (see
+    /// <see cref="CompareExchangeOperations"/>), but it is not called — the lowering
+    /// pass always emits <see cref="IR.BasicBlockValues.AtomicCAS"/>, which every
+    /// backend handles natively.
     /// </summary>
     /// <param name="context">The current invocation context.</param>
     /// <returns>The resulting value.</returns>
@@ -83,7 +85,12 @@ partial class Intrinsics
         var value = context.Pull();                   // T value
         var (operation, closure) =
             context.PullDelegateMethodAndClosure();   // MakeAtomicOperation<T>
-        _ = context.Pull();                           // CompareExchangeOperation<T> — unused
+        var compareExchange =
+            context.PullDelegateMethodBase();         // CompareExchangeOperation<T>
+        context.CodeGenerator.CompareExchangeOperations?.Add(
+            context.CodeGenerator,
+            compareExchange,
+            context.Location);
         return context.Builder.CreateCustomAtomic(
             context.Location, target, value, operation, closure, flags);
     }
