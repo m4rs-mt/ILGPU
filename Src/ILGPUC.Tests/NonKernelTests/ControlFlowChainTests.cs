@@ -16,6 +16,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -44,6 +45,11 @@ public sealed class ControlFlowChainTests
     /// The number of statements of each kernel.
     /// </summary>
     private const int Count = 512;
+
+    /// <summary>
+    /// The time that the compiler gets for a kernel, which it needs seconds for.
+    /// </summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// The name of the type of the generated kernels.
@@ -202,7 +208,16 @@ public sealed class ControlFlowChainTests
             using var process = Process.Start(startInfo)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            using var timeout = new CancellationTokenSource(Timeout);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Kill(entireProcessTree: true);
+                Assert.Fail($"ilgpuc did not exit within {Timeout}.");
+            }
 
             // A stack overflow prints every frame: the first ones suffice
             var errorText = await error;

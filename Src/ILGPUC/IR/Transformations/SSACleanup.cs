@@ -155,15 +155,27 @@ sealed class SSACleanup(TransformationArgs args) :
 
     /// <summary>
     /// Resolves the final replacement of the given value by following the
-    /// replacements of trivial phis.
+    /// replacements of trivial phis. The phis on the path are mapped to the final
+    /// replacement, so that resolving them again takes a single step instead of
+    /// following the chain once more, which is quadratic in the length of the
+    /// chain if every phi of it is resolved.
     /// </summary>
     private static Value Resolve(
         Value value,
         ValueMap<Method, PhiValue, Value> trivialPhis)
     {
-        while (value is PhiValue phi && trivialPhis.TryGetValue(phi, out var next))
+        var root = value;
+        while (root is PhiValue phi && trivialPhis.TryGetValue(phi, out var next))
+            root = next;
+
+        while (value is PhiValue phi &&
+            trivialPhis.TryGetValue(phi, out var next) &&
+            next != root)
+        {
+            trivialPhis[phi] = root;
             value = next;
-        return value;
+        }
+        return root;
     }
 
     /// <summary>
