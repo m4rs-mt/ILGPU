@@ -177,7 +177,8 @@ static class PlatformSupport
         // other bytes of the word. Words are little-endian on all accelerators, and
         // 16-bit locations are aligned to 2 bytes, so they never span two words.
         // The word can reach up to 3 bytes before or after the location (past the end
-        // of a buffer only into its padding, as allocations are 4-byte aligned); a
+        // of a buffer only into its padding, as buffers are 4-byte aligned; shared and
+        // local arrays have no such guarantee and can touch neighboring data); a
         // successful compare-exchange writes those bytes back unchanged, and
         // concurrent writes to them make it fail and retry, so they are never lost.
         // The user-facing remarks on ILGPU.Atomic describe this.

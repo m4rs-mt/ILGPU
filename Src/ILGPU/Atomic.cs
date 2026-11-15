@@ -49,9 +49,12 @@ public delegate T CompareExchangeOperation<T>(ref T target, T compare, T value);
 /// and up to 2 bytes before or after a 16-bit location. These bytes can lie outside
 /// the view passed to the kernel, for example in the rest of the buffer around a
 /// sub-view, or up to 3 bytes past the end of a buffer whose length in bytes is not
-/// a multiple of 4. Buffers and shared memory allocated by ILGPU are at least
-/// 4-byte aligned, so the word never reaches before the start of an allocation and
-/// past its end only into its padding; for memory that ILGPU did not allocate, the
+/// a multiple of 4. Buffers allocated by ILGPU are at least 4-byte aligned, so the
+/// word never reaches before the start of such a buffer and past its end only into
+/// its padding. Shared and local (thread-private) memory arrays of these types have
+/// no such alignment guarantee: the word can contain bytes of neighboring
+/// allocations or of memory just outside the shared or local memory window, which
+/// are read and written back unchanged. For memory that ILGPU did not allocate, the
 /// whole word must be accessible. Memory checkers that track the exact length of
 /// an allocation may report these accesses.
 /// </para>
