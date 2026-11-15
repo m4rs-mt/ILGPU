@@ -380,4 +380,30 @@ public abstract class LambdaExecutionTests : ExecutionTestBase
             ],
             programOptimization: programOptimization);
     }
+
+    /// <summary>
+    /// One lambda changes a captured variable and another lambda of the same closure
+    /// reads it, passed to a helper in both orders and stored in locals; the kernel
+    /// reads the variable after the delegates ran.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task SharedClosureMutation_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/SharedClosureMutation.cs",
+            [
+                "Kernels.MutateThenReadKernel",
+                "Kernels.ReadThenMutateKernel",
+                "Kernels.LocalsKernel",
+            ],
+            [
+                "40403", "50605", "60807", "71009",
+                "3003003", "3004005", "3005007", "3006009",
+                "303", "405", "507", "609",
+            ],
+            programOptimization: programOptimization);
+    }
 }
