@@ -105,11 +105,11 @@ public sealed class ControlFlowChainTests
             // gotos, as the C# compiler limits the nesting of blocks)
             for (int k = 0; k < NestedCount; ++k)
             {
-                source.AppendLine($"if (n >= {k % 8}) goto Next{k};");
-                source.AppendLine($"data[{k & 3}] = {-k}; goto End;");
-                source.AppendLine($"Next{k}: data[{k & 3}] = {k};");
+                source.AppendLine($"        if (n >= {k % 8}) goto Next{k};");
+                source.AppendLine($"        data[{k & 3}] = {-k}; goto End;");
+                source.AppendLine($"        Next{k}: data[{k & 3}] = {k};");
             }
-            source.AppendLine("End: ;");
+            source.AppendLine("        End: ;");
         }
         else
         {
