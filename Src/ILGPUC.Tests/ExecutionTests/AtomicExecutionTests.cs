@@ -179,6 +179,24 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ["mismatches 0"]);
     }
 
+    /// <summary>
+    /// Interlocked.Read of long and ulong values is an atomic 64-bit load that
+    /// keeps the values.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedRead_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Int64Atomics);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedRead.cs",
+            ["Kernels.InterlockedReadKernel"],
+            [
+                "4294967303", "-8589934590", "4294967303", "-8589934590",
+                "18446744069414584321", "4294967296",
+                "18446744069414584321", "4294967296",
+            ]);
+    }
+
     [SkippableFact]
     public async Task AtomicAddInLoop_ProducesCorrectOutput()
     {
