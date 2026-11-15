@@ -54,6 +54,26 @@ public sealed class LambdaIRTests : CompilationTestBase
         VerifyAfterFrontend(GetKernel(
             typeof(LambdaKernels), nameof(LambdaKernels.TwoClosuresCrossBlockKernel)));
 
+    [Fact]
+    public void SharedClosureTwoLambdas_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureTwoLambdasKernel)));
+
+    [Fact]
+    public void SharedClosureNestedScopes_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureNestedScopesKernel)));
+
+    [Fact]
+    public void SharedClosureMethodGroup_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureMethodGroupKernel)));
+
+    [Fact]
+    public void SharedClosureLocalFunctions_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureLocalFunctionsKernel)));
+
     // --- AfterGlobalOpt ---
 
     [Theory]
@@ -91,6 +111,30 @@ public sealed class LambdaIRTests : CompilationTestBase
     public void TwoClosuresCrossBlock_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
         VerifyAfterGlobalOpt(GetKernel(
             typeof(LambdaKernels), nameof(LambdaKernels.TwoClosuresCrossBlockKernel)), opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void SharedClosureTwoLambdas_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureTwoLambdasKernel)), opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void SharedClosureNestedScopes_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureNestedScopesKernel)), opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void SharedClosureMethodGroup_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureMethodGroupKernel)), opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void SharedClosureLocalFunctions_AfterGlobalOpt(OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureLocalFunctionsKernel)), opt, mode);
 
     // --- AfterBackendTransforms ---
 
@@ -134,5 +178,12 @@ public sealed class LambdaIRTests : CompilationTestBase
     public void TwoClosuresCrossBlock_AfterBackendTransforms(BackendType backend, OptimizationLevel opt, CompilationMode mode) =>
         VerifyAfterBackendTransforms(GetKernel(
             typeof(LambdaKernels), nameof(LambdaKernels.TwoClosuresCrossBlockKernel)),
+            backend, opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.BackendTypesAndOptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void SharedClosureTwoLambdas_AfterBackendTransforms(BackendType backend, OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterBackendTransforms(GetKernel(
+            typeof(LambdaKernels), nameof(LambdaKernels.SharedClosureTwoLambdasKernel)),
             backend, opt, mode);
 }

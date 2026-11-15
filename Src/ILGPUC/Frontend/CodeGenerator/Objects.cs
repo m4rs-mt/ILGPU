@@ -408,8 +408,8 @@ partial class CodeGenerator
 
     /// <summary>
     /// Realizes a newobj Delegate.ctor instruction. Instead of creating a real
-    /// delegate object, we record the closure-pointer → lambda-method association
-    /// and push the closure pointer as the delegate handle.
+    /// delegate object, we push the closure pointer converted to the delegate type
+    /// as the delegate handle and record the handle → lambda-method association.
     /// </summary>
     /// <param name="ctor">The Delegate constructor being invoked.</param>
     private void MakeNewDelegate(ConstructorInfo ctor)
@@ -422,11 +422,20 @@ partial class CodeGenerator
             ?? throw Location.GetInvalidOperationException();
         _pendingLdFunctionMethod = null;
 
-        // Record: this closure pointer maps to this lambda body
-        _delegateTable[closurePtr] = method;
+        // All lambdas and local functions capturing variables of the same scope
+        // share one closure object, so the closure pointer cannot identify the
+        // delegate: each delegate gets its own handle, the closure pointer
+        // converted to the delegate type, which refers to the same object. The
+        // handles of non-capturing lambdas already have the delegate type, and
+        // each of them is a null value of its own.
+        var handle = CreateConversion(
+            closurePtr,
+            ModuleBuilder.DelegateType,
+            ConvertFlags.None);
+        _delegateTable[handle] = method;
 
-        // Push the closure pointer as the delegate handle (type-erased)
-        Block.Push(closurePtr);
+        // Push the delegate handle (type-erased)
+        Block.Push(handle);
     }
 
     /// <summary>

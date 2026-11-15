@@ -311,4 +311,73 @@ public abstract class LambdaExecutionTests : ExecutionTestBase
             ["Kernels.ClosureCapturesViewKernel"],
             ["30", "20", "10", "0"]);
     }
+
+    /// <summary>
+    /// Lambdas capturing variables of the same scope share one closure object.
+    /// Their delegates are passed to helpers together: two and three lambdas, lambdas
+    /// on the closures of nested scopes, a helper forwarding them in swapped order,
+    /// one delegate passed twice and a delegate selected between two of them. Each
+    /// delegate must keep its own lambda, not the last one created on the closure.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task SharedClosureDelegates_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/SharedClosureDelegates.cs",
+            [
+                "Kernels.TwoLambdasKernel",
+                "Kernels.ThreeLambdasKernel",
+                "Kernels.NestedScopesKernel",
+                "Kernels.SwappedForwardKernel",
+                "Kernels.SameLambdaTwiceKernel",
+                "Kernels.ConditionalKernel",
+            ],
+            [
+                "300", "403", "506", "609",
+                "30007", "40308", "50609", "60910",
+                "60007", "70209", "80611", "91213",
+                "3", "304", "605", "906",
+                "30003", "40304", "50605", "60906",
+                "303", "303", "505", "909",
+            ],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Delegates of lambdas sharing one closure are passed together with method
+    /// groups, static lambdas and local functions capturing the same scope, and an
+    /// operation lambda is passed with a compare-exchange lambda over the same scope
+    /// to a compare-and-swap loop of the program.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task SharedClosureMixedDelegates_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/SharedClosureMixedDelegates.cs",
+            [
+                "Kernels.MethodGroupsKernel",
+                "Kernels.MethodGroupsMidKernel",
+                "Kernels.StaticLambdasKernel",
+                "Kernels.StaticOnlyLambdasKernel",
+                "Kernels.LocalFunctionsKernel",
+                "Kernels.LocalFunctionAndLambdaKernel",
+                "Kernels.OperationAndCompareExchangeKernel",
+            ],
+            [
+                "300", "20403", "40506", "60609",
+                "30000", "40203", "50406", "60609",
+                "10300", "20403", "30506", "40609",
+                "100", "202", "304", "406",
+                "30007", "40308", "50609", "60910",
+                "300", "403", "506", "609",
+                "6", "7", "8", "9",
+            ],
+            programOptimization: programOptimization);
+    }
 }
