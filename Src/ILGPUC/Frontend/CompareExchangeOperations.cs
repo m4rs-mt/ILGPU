@@ -32,9 +32,9 @@ namespace ILGPUC.Frontend;
 /// </summary>
 /// <remarks>
 /// An operation is accepted if it is <see cref="ILGPU.Atomic"/>.CompareExchange
-/// itself (also through an intrinsic remapping) or if the IR that the frontend
-/// generated for it does nothing but return the atomic compare-exchange of its
-/// parameters in order: a lambda, local function or method forwarding to
+/// itself or if the IR that the frontend generated for it does nothing but return
+/// the atomic compare-exchange of its parameters in order: a lambda, local function
+/// or method forwarding to
 /// <see cref="ILGPU.Atomic"/>.CompareExchange. The check runs once all methods of
 /// a module have been generated, as the body of an operation may be generated after
 /// the method calling the atomic, and inspects the IR instead of the IL, which

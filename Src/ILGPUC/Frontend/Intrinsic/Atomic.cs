@@ -87,7 +87,13 @@ partial class Intrinsics
             context.PullDelegateMethodAndClosure();   // MakeAtomicOperation<T>
         var compareExchange =
             context.PullDelegateMethodBase();         // CompareExchangeOperation<T>
-        context.CodeGenerator.CompareExchangeOperations?.Add(
+
+        // The operations are checked once the module has been generated: a
+        // code generator without them would accept any operation
+        var compareExchangeOperations =
+            context.CodeGenerator.CompareExchangeOperations ??
+            throw context.Location.GetInvalidOperationException();
+        compareExchangeOperations.Add(
             context.CodeGenerator,
             compareExchange,
             context.Location);
