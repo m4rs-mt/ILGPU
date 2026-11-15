@@ -85,6 +85,46 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ]);
     }
 
+    /// <summary>
+    /// Interlocked.CompareExchange takes the value before the comparand, the
+    /// reverse of Atomic.CompareExchange: a location that equals the comparand
+    /// is replaced, one that only equals the value is kept.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedCompareExchange_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedCompareExchange.cs",
+            ["Kernels.InterlockedCompareExchangeKernel"],
+            [
+                "5", "3", "7", "3",
+                "2684354560", "2952790016", "2415919104", "2952790016",
+                "5.5", "3.25", "7.5", "3.25",
+            ]);
+    }
+
+    /// <summary>
+    /// Interlocked.CompareExchange of long, ulong, double and nint values. The
+    /// library implements the nint overload with the long one.
+    /// </summary>
+    [SkippableFact]
+    public async Task InterlockedCompareExchange64_ProducesCorrectOutput()
+    {
+        RequireCapability(
+            Backend,
+            BackendCapability.Int64Atomics | BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/InterlockedCompareExchange64.cs",
+            ["Kernels.InterlockedCompareExchange64Kernel"],
+            [
+                "8589934597", "12884901891", "4294967303", "12884901891",
+                "11529215046068469760", "12682136550675316736",
+                "10376293541461622784", "12682136550675316736",
+                "5.5", "3.25", "7.5", "3.25",
+                "5", "3", "7", "3",
+            ]);
+    }
+
     [SkippableFact]
     public async Task AtomicAddInLoop_ProducesCorrectOutput()
     {
