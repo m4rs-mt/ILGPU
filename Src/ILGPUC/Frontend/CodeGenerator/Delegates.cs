@@ -181,10 +181,10 @@ partial class CodeGenerator
 
     /// <summary>
     /// Creates the tag of a delegate handle: an integer identifying its target,
-    /// as the handle itself is a closure pointer that is null for all
-    /// non-capturing lambdas. Handles loaded from variables use the tags
-    /// tracked alongside the variables, and every phi of handles is mirrored by
-    /// a phi of their tags.
+    /// as the handle itself (the closure pointer converted to the delegate type, see
+    /// <c>MakeNewDelegate</c>) is null for all non-capturing lambdas. Handles
+    /// loaded from variables use the tags tracked alongside the variables, and
+    /// every phi of handles is mirrored by a phi of their tags.
     /// </summary>
     /// <param name="handle">The delegate handle.</param>
     /// <returns>The created tag.</returns>
@@ -244,8 +244,9 @@ partial class CodeGenerator
 
     /// <summary>
     /// Returns true if the given value is a delegate handle: a value of a
-    /// delegate type, or a closure pointer that a delegate was created from
-    /// (possibly converted).
+    /// delegate type (the closure pointer converted to the delegate type, see
+    /// <c>MakeNewDelegate</c>), or a closure pointer that a delegate was created
+    /// from (possibly converted).
     /// </summary>
     /// <param name="value">The value to test.</param>
     private bool IsDelegateHandle(Value value) =>
