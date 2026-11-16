@@ -62,7 +62,8 @@ public static class CPUVectorIntrinsics
     }
 
     /// <summary>
-    /// Shuffle down: each lane receives value from lane (i + delta).
+    /// Shuffle down: each lane receives value from lane (i + delta). A lane whose
+    /// source lane lies outside the warp keeps its own value.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleDown<T>(ReadOnlySpan<T> source, int delta)
@@ -72,13 +73,16 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i + delta;
-            res[i] = srcIndex < source.Length ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : source[i];
         }
         return res;
     }
 
     /// <summary>
-    /// Shuffle up: each lane receives value from lane (i - delta).
+    /// Shuffle up: each lane receives value from lane (i - delta). A lane whose
+    /// source lane lies outside the warp keeps its own value.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleUp<T>(ReadOnlySpan<T> source, int delta)
@@ -88,7 +92,9 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i - delta;
-            res[i] = srcIndex >= 0 ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : source[i];
         }
         return res;
     }

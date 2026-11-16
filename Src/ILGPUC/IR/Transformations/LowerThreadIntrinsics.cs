@@ -22,7 +22,15 @@ namespace ILGPUC.IR.Transformations;
 /// <summary>
 /// Lowers internal high-level thread intrinsics.
 /// </summary>
-sealed class LowerThreadIntrinsics(TransformationArgs args) : Transformation(args)
+/// <param name="args">The transformation args.</param>
+/// <param name="keepOwnShuffleValues">
+/// True to select the own value of a lane whose source lane of a down or up
+/// shuffle lies outside the warp, for accelerators whose shuffles leave the
+/// result of such a lane undefined.
+/// </param>
+sealed class LowerThreadIntrinsics(
+    TransformationArgs args,
+    bool keepOwnShuffleValues = false) : Transformation(args)
 {
     /// <summary>
     /// Maps IR values that need lowering.
@@ -212,11 +220,14 @@ sealed class LowerThreadIntrinsics(TransformationArgs args) : Transformation(arg
     /// <summary>
     /// Lowers a shuffle value.
     /// </summary>
-    private static Value? LowerShuffle(BasicBlockTransform transform, Shuffle value)
+    private Value? LowerShuffle(BasicBlockTransform transform, Shuffle value)
     {
+        bool keepOwnValues = keepOwnShuffleValues &&
+            value.Kind is ShuffleKind.Down or ShuffleKind.Up;
+
         // Only lower non-built-in shuffles; returning the same reference
         // means "leave unchanged" (returning null would delete the value).
-        if (value.IsBuiltIn)
+        if (value.IsBuiltIn && !keepOwnValues)
             return value;
 
         var variable = transform.Rewrite(value.Variable)!;
@@ -227,12 +238,45 @@ sealed class LowerThreadIntrinsics(TransformationArgs args) : Transformation(arg
             value,
             variable,
             null,
-            (transform, source, var, _) =>
-                transform.CreateShuffle(
+            (transform, source, var, _) => keepOwnValues
+                ? CreateShuffleKeepingOwnValue(transform, source, var, origin)
+                : transform.CreateShuffle(
                     source.Location,
                     var,
                     origin,
                     source.Kind));
+    }
+
+    /// <summary>
+    /// Creates a down or up shuffle that selects the own value of a lane whose
+    /// source lane, the lane plus or minus the delta, lies outside the warp. All
+    /// lanes execute the shuffle; only its result is selected.
+    /// </summary>
+    private static Value? CreateShuffleKeepingOwnValue(
+        BasicBlockTransform transform,
+        Shuffle source,
+        Value variable,
+        Value delta)
+    {
+        var location = source.Location;
+        var shuffle = transform.CreateShuffle(location, variable, delta, source.Kind);
+        var laneIndex = transform.CreateSubGroupLaneIndexValue(location);
+        var inWarp = source.Kind == ShuffleKind.Down
+            ? transform.CreateCompare(
+                location,
+                transform.CreateArithmetic(
+                    location,
+                    laneIndex,
+                    delta,
+                    BinaryArithmeticKind.Add),
+                transform.CreateSubGroupDimensionValue(location),
+                CompareKind.LessThan)
+            : transform.CreateCompare(
+                location,
+                laneIndex,
+                delta,
+                CompareKind.GreaterEqual);
+        return transform.CreatePredicate(location, inWarp, shuffle, variable);
     }
 
     /// <summary>

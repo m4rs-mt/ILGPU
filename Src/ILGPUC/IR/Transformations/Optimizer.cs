@@ -169,8 +169,12 @@ static class Optimizer
         // Place the read-only tables of static arrays in the memory of the target
         builder.Add(args => new LowerStaticTables(args, specification));
 
-        // Specialize accelerator properties, arrays, and views
-        builder.Add(static args => new LowerThreadIntrinsics(args));
+        // Specialize accelerator properties, arrays, and views. OpenCL leaves
+        // the result of a down or up shuffle from outside the sub-group
+        // undefined, so the lowering selects the own value of such a lane.
+        bool keepOwnShuffleValues =
+            specification.AcceleratorType == AcceleratorType.OpenCL;
+        builder.Add(args => new LowerThreadIntrinsics(args, keepOwnShuffleValues));
         builder.Add(args => new LowerArrays(
             args,
             LowerStaticTables.UsesPointerViewsOfTables(specification)));
