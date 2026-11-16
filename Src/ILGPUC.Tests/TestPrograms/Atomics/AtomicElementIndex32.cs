@@ -227,7 +227,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexIntKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexIntKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("int long", IntOps, d.GetAsArray1D(), old.GetAsArray1D());
         }
@@ -245,7 +246,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexUIntKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexUIntKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("uint long", IntOps, d.GetAsArray1D(), old.GetAsArray1D());
         }
@@ -263,7 +265,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexFloatKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexFloatKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("float long", FloatOps, d.GetAsArray1D(), old.GetAsArray1D());
         }

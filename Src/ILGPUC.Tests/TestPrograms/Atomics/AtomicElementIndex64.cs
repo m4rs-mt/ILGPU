@@ -169,8 +169,10 @@ static class Program
     [
         0UL, 10UL, 20UL, 30UL, 40UL,
         10UL, 20UL, 30UL, 40UL, 50UL,
-        0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL,
-        0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL,
+        0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL,
+        0x8000000000000002UL, 0x8000000000000002UL,
+        0x8000000000000002UL, 0x8000000000000002UL, 0x8000000000000002UL,
+        0x8000000000000002UL, 0x8000000000000002UL,
         15UL, 15UL, 15UL, 15UL, 15UL,
         16UL, 16UL, 16UL, 16UL, 16UL,
         6UL, 6UL, 6UL, 6UL, 6UL,
@@ -227,7 +229,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexLongKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexLongKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("long long", IntOps, d.GetAsArray1D(), old.GetAsArray1D());
         }
@@ -245,7 +248,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexULongKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexULongKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("ulong long", IntOps, d.GetAsArray1D(), old.GetAsArray1D());
         }
@@ -263,7 +267,8 @@ static class Program
         {
             stream.Launch(
                 (Index1D)N,
-                index => Kernels.AtomicLongIndexDoubleKernel(index, d.View, old.View, (long)N));
+                index => Kernels.AtomicLongIndexDoubleKernel(
+                    index, d.View, old.View, (long)N));
             stream.Synchronize();
             Print("double long", FloatOps, d.GetAsArray1D(), old.GetAsArray1D());
         }
