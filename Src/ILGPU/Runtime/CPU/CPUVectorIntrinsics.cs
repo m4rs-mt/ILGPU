@@ -987,7 +987,7 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < addresses.Length; i++)
         {
             if (mask[i])
-                addresses[i] = (nint)((byte*)view.Ptr + indices[i] * elementSize);
+                addresses[i] = (nint)((byte*)view.Ptr + (long)indices[i] * elementSize);
         }
     }
 
