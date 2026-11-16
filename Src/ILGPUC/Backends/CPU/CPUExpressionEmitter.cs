@@ -1533,14 +1533,16 @@ sealed class CPUExpressionEmitter(
             return;
         }
 
-        // Scalar offset: broadcast to a per-lane array first
+        // Scalar offset: broadcast to a per-lane array of the offset's type
+        // (int or long) first
         if (analysis.IsScalar(lea.Offset))
         {
             var bcast = $"_lea_idx_{lea.Id}";
+            var indexType = GetStorageType(lea.Offset.BasicValueType);
             context.WriteLine(
-                $"var {bcast} = new int[SIMDWidth];");
+                $"var {bcast} = new {indexType}[SIMDWidth];");
             context.WriteLine(
-                $"CPUVectorIntrinsics.Broadcast<int>({bcast}, {index});");
+                $"CPUVectorIntrinsics.Broadcast<{indexType}>({bcast}, {index});");
             index = bcast;
         }
 

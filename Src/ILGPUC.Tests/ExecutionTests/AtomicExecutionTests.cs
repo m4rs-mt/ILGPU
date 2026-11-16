@@ -14,6 +14,7 @@ using ILGPUC.Tests.Framework;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -401,5 +402,306 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ],
             ["13", "17", "2", "4"],
             new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Every atomic operation on int, uint and float view elements addressed by a
+    /// 64-bit and by a 32-bit element index that differs per thread, and by a
+    /// uniform index, compiled in Release and in Debug.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task AtomicElementIndex32_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicElementIndex32.cs",
+            [
+                "Kernels.AtomicLongIndexIntKernel",
+                "Kernels.AtomicIntIndexIntKernel",
+                "Kernels.AtomicLongIndexUIntKernel",
+                "Kernels.AtomicIntIndexUIntKernel",
+                "Kernels.AtomicLongIndexFloatKernel",
+                "Kernels.AtomicIntIndexFloatKernel",
+            ],
+            [
+                "int long Add: 1 12 23 34 45",
+                "int long Add old: 0 10 20 30 40",
+                "int long Sub: 9 18 27 36 45",
+                "int long Sub old: 10 20 30 40 50",
+                "int long Min: -5 -3 -1 0 0",
+                "int long Min old: 0 0 0 0 0",
+                "int long Max: 0 0 0 1 3",
+                "int long Max old: 0 0 0 0 0",
+                "int long And: 14 13 11 7 15",
+                "int long And old: 15 15 15 15 15",
+                "int long Or: 16 17 18 19 20",
+                "int long Or old: 16 16 16 16 16",
+                "int long Xor: 6 7 4 5 2",
+                "int long Xor old: 6 6 6 6 6",
+                "int long Exchange: 0 7 14 21 28",
+                "int long Exchange old: 100 101 102 103 104",
+                "int long CompareExchange: 1000 50 1002 50 1004",
+                "int long CompareExchange old: 0 50 2 50 4",
+                "int long uniform: 5",
+                "int int Add: 1 12 23 34 45",
+                "int int Add old: 0 10 20 30 40",
+                "int int Sub: 9 18 27 36 45",
+                "int int Sub old: 10 20 30 40 50",
+                "int int Min: -5 -3 -1 0 0",
+                "int int Min old: 0 0 0 0 0",
+                "int int Max: 0 0 0 1 3",
+                "int int Max old: 0 0 0 0 0",
+                "int int And: 14 13 11 7 15",
+                "int int And old: 15 15 15 15 15",
+                "int int Or: 16 17 18 19 20",
+                "int int Or old: 16 16 16 16 16",
+                "int int Xor: 6 7 4 5 2",
+                "int int Xor old: 6 6 6 6 6",
+                "int int Exchange: 0 7 14 21 28",
+                "int int Exchange old: 100 101 102 103 104",
+                "int int CompareExchange: 1000 50 1002 50 1004",
+                "int int CompareExchange old: 0 50 2 50 4",
+                "int int uniform: 5",
+                "uint long Add: 1 12 23 34 45",
+                "uint long Add old: 0 10 20 30 40",
+                "uint long Sub: 9 18 27 36 45",
+                "uint long Sub old: 10 20 30 40 50",
+                "uint long Min: 2147483648 2147483649 2147483650 2147483650 2147483650",
+                "uint long Min old: 2147483650 2147483650 2147483650 2147483650 " +
+                    "2147483650",
+                "uint long Max: 2147483650 2147483650 2147483650 2147483651 2147483652",
+                "uint long Max old: 2147483650 2147483650 2147483650 2147483650 " +
+                    "2147483650",
+                "uint long And: 14 13 11 7 15",
+                "uint long And old: 15 15 15 15 15",
+                "uint long Or: 16 17 18 19 20",
+                "uint long Or old: 16 16 16 16 16",
+                "uint long Xor: 6 7 4 5 2",
+                "uint long Xor old: 6 6 6 6 6",
+                "uint long Exchange: 0 7 14 21 28",
+                "uint long Exchange old: 100 101 102 103 104",
+                "uint long CompareExchange: 1000 50 1002 50 1004",
+                "uint long CompareExchange old: 0 50 2 50 4",
+                "uint long uniform: 5",
+                "uint int Add: 1 12 23 34 45",
+                "uint int Add old: 0 10 20 30 40",
+                "uint int Sub: 9 18 27 36 45",
+                "uint int Sub old: 10 20 30 40 50",
+                "uint int Min: 2147483648 2147483649 2147483650 2147483650 2147483650",
+                "uint int Min old: 2147483650 2147483650 2147483650 2147483650 " +
+                    "2147483650",
+                "uint int Max: 2147483650 2147483650 2147483650 2147483651 2147483652",
+                "uint int Max old: 2147483650 2147483650 2147483650 2147483650 " +
+                    "2147483650",
+                "uint int And: 14 13 11 7 15",
+                "uint int And old: 15 15 15 15 15",
+                "uint int Or: 16 17 18 19 20",
+                "uint int Or old: 16 16 16 16 16",
+                "uint int Xor: 6 7 4 5 2",
+                "uint int Xor old: 6 6 6 6 6",
+                "uint int Exchange: 0 7 14 21 28",
+                "uint int Exchange old: 100 101 102 103 104",
+                "uint int CompareExchange: 1000 50 1002 50 1004",
+                "uint int CompareExchange old: 0 50 2 50 4",
+                "uint int uniform: 5",
+                "float long Add: 0.5 1.25 2 2.75 3.5",
+                "float long Add old: 0 0.25 0.5 0.75 1",
+                "float long Sub: 9.5 9.25 9 8.75 8.5",
+                "float long Sub old: 10 10.25 10.5 10.75 11",
+                "float long Min: -2.5 -1 0 0 0",
+                "float long Min old: 0 0 0 0 0",
+                "float long Max: 0 0 0.5 2 3.5",
+                "float long Max old: 0 0 0 0 0",
+                "float long Exchange: 0 0.5 1 1.5 2",
+                "float long Exchange old: 100 101 102 103 104",
+                "float long CompareExchange: 1000.5 50 1002.5 50 1004.5",
+                "float long CompareExchange old: 0 50 2 50 4",
+                "float long uniform: 2.5",
+                "float int Add: 0.5 1.25 2 2.75 3.5",
+                "float int Add old: 0 0.25 0.5 0.75 1",
+                "float int Sub: 9.5 9.25 9 8.75 8.5",
+                "float int Sub old: 10 10.25 10.5 10.75 11",
+                "float int Min: -2.5 -1 0 0 0",
+                "float int Min old: 0 0 0 0 0",
+                "float int Max: 0 0 0.5 2 3.5",
+                "float int Max old: 0 0 0 0 0",
+                "float int Exchange: 0 0.5 1 1.5 2",
+                "float int Exchange old: 100 101 102 103 104",
+                "float int CompareExchange: 1000.5 50 1002.5 50 1004.5",
+                "float int CompareExchange old: 0 50 2 50 4",
+                "float int uniform: 2.5",
+            ],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Every atomic operation on long, ulong and double view elements addressed by
+    /// a 64-bit and by a 32-bit element index that differs per thread, and by a
+    /// uniform index, compiled in Release and in Debug.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task AtomicElementIndex64_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        RequireCapability(
+            Backend,
+            BackendCapability.Int64Atomics
+                | BackendCapability.Int64AtomicMinMax
+                | BackendCapability.Float64Atomics);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicElementIndex64.cs",
+            [
+                "Kernels.AtomicLongIndexLongKernel",
+                "Kernels.AtomicIntIndexLongKernel",
+                "Kernels.AtomicLongIndexULongKernel",
+                "Kernels.AtomicIntIndexULongKernel",
+                "Kernels.AtomicLongIndexDoubleKernel",
+                "Kernels.AtomicIntIndexDoubleKernel",
+            ],
+            [
+                "long long Add: 1 12 23 34 45",
+                "long long Add old: 0 10 20 30 40",
+                "long long Sub: 9 18 27 36 45",
+                "long long Sub old: 10 20 30 40 50",
+                "long long Min: -5 -3 -1 0 0",
+                "long long Min old: 0 0 0 0 0",
+                "long long Max: 0 0 0 1 3",
+                "long long Max old: 0 0 0 0 0",
+                "long long And: 14 13 11 7 15",
+                "long long And old: 15 15 15 15 15",
+                "long long Or: 16 17 18 19 20",
+                "long long Or old: 16 16 16 16 16",
+                "long long Xor: 6 7 4 5 2",
+                "long long Xor old: 6 6 6 6 6",
+                "long long Exchange: 0 7 14 21 28",
+                "long long Exchange old: 100 101 102 103 104",
+                "long long CompareExchange: 1000 50 1002 50 1004",
+                "long long CompareExchange old: 0 50 2 50 4",
+                "long long uniform: 5",
+                "long int Add: 1 12 23 34 45",
+                "long int Add old: 0 10 20 30 40",
+                "long int Sub: 9 18 27 36 45",
+                "long int Sub old: 10 20 30 40 50",
+                "long int Min: -5 -3 -1 0 0",
+                "long int Min old: 0 0 0 0 0",
+                "long int Max: 0 0 0 1 3",
+                "long int Max old: 0 0 0 0 0",
+                "long int And: 14 13 11 7 15",
+                "long int And old: 15 15 15 15 15",
+                "long int Or: 16 17 18 19 20",
+                "long int Or old: 16 16 16 16 16",
+                "long int Xor: 6 7 4 5 2",
+                "long int Xor old: 6 6 6 6 6",
+                "long int Exchange: 0 7 14 21 28",
+                "long int Exchange old: 100 101 102 103 104",
+                "long int CompareExchange: 1000 50 1002 50 1004",
+                "long int CompareExchange old: 0 50 2 50 4",
+                "long int uniform: 5",
+                "ulong long Add: 1 12 23 34 45",
+                "ulong long Add old: 0 10 20 30 40",
+                "ulong long Sub: 9 18 27 36 45",
+                "ulong long Sub old: 10 20 30 40 50",
+                "ulong long Min: 9223372036854775808 9223372036854775809 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong long Min old: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong long Max: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775811 9223372036854775812",
+                "ulong long Max old: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong long And: 14 13 11 7 15",
+                "ulong long And old: 15 15 15 15 15",
+                "ulong long Or: 16 17 18 19 20",
+                "ulong long Or old: 16 16 16 16 16",
+                "ulong long Xor: 6 7 4 5 2",
+                "ulong long Xor old: 6 6 6 6 6",
+                "ulong long Exchange: 0 7 14 21 28",
+                "ulong long Exchange old: 100 101 102 103 104",
+                "ulong long CompareExchange: 1000 50 1002 50 1004",
+                "ulong long CompareExchange old: 0 50 2 50 4",
+                "ulong long uniform: 5",
+                "ulong int Add: 1 12 23 34 45",
+                "ulong int Add old: 0 10 20 30 40",
+                "ulong int Sub: 9 18 27 36 45",
+                "ulong int Sub old: 10 20 30 40 50",
+                "ulong int Min: 9223372036854775808 9223372036854775809 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong int Min old: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong int Max: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775811 9223372036854775812",
+                "ulong int Max old: 9223372036854775810 9223372036854775810 " +
+                    "9223372036854775810 9223372036854775810 9223372036854775810",
+                "ulong int And: 14 13 11 7 15",
+                "ulong int And old: 15 15 15 15 15",
+                "ulong int Or: 16 17 18 19 20",
+                "ulong int Or old: 16 16 16 16 16",
+                "ulong int Xor: 6 7 4 5 2",
+                "ulong int Xor old: 6 6 6 6 6",
+                "ulong int Exchange: 0 7 14 21 28",
+                "ulong int Exchange old: 100 101 102 103 104",
+                "ulong int CompareExchange: 1000 50 1002 50 1004",
+                "ulong int CompareExchange old: 0 50 2 50 4",
+                "ulong int uniform: 5",
+                "double long Add: 0.5 1.25 2 2.75 3.5",
+                "double long Add old: 0 0.25 0.5 0.75 1",
+                "double long Sub: 9.5 9.25 9 8.75 8.5",
+                "double long Sub old: 10 10.25 10.5 10.75 11",
+                "double long Min: -2.5 -1 0 0 0",
+                "double long Min old: 0 0 0 0 0",
+                "double long Max: 0 0 0.5 2 3.5",
+                "double long Max old: 0 0 0 0 0",
+                "double long Exchange: 0 0.5 1 1.5 2",
+                "double long Exchange old: 100 101 102 103 104",
+                "double long CompareExchange: 1000.5 50 1002.5 50 1004.5",
+                "double long CompareExchange old: 0 50 2 50 4",
+                "double long uniform: 2.5",
+                "double int Add: 0.5 1.25 2 2.75 3.5",
+                "double int Add old: 0 0.25 0.5 0.75 1",
+                "double int Sub: 9.5 9.25 9 8.75 8.5",
+                "double int Sub old: 10 10.25 10.5 10.75 11",
+                "double int Min: -2.5 -1 0 0 0",
+                "double int Min old: 0 0 0 0 0",
+                "double int Max: 0 0 0.5 2 3.5",
+                "double int Max old: 0 0 0 0 0",
+                "double int Exchange: 0 0.5 1 1.5 2",
+                "double int Exchange old: 100 101 102 103 104",
+                "double int CompareExchange: 1000.5 50 1002.5 50 1004.5",
+                "double int CompareExchange old: 0 50 2 50 4",
+                "double int uniform: 2.5",
+            ],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Atomics on local memory private to every thread at a 64-bit and at a 32-bit
+    /// element index, both one that differs per thread and a uniform one.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task AtomicLocalElementIndex_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicLocalElementIndex.cs",
+            ["Kernels.AtomicLocalLongIndexKernel", "Kernels.AtomicLocalIntIndexKernel"],
+            [
+                "long 0: 3002111000 1 11",
+                "long 1: 3012101000 2 1",
+                "long 2: 13002101000 3 1",
+                "long 3: 3002101010 0 1",
+                "long 4: 3002111000 1 11",
+                "int 0: 3002111000 1 11",
+                "int 1: 3012101000 2 1",
+                "int 2: 13002101000 3 1",
+                "int 3: 3002101010 0 1",
+                "int 4: 3002111000 1 11",
+            ],
+            programOptimization: programOptimization);
     }
 }
