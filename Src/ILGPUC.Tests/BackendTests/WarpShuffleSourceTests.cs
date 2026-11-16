@@ -239,11 +239,13 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             BackendType.CPU,
             nameof(WarpKernels.WarpShuffleXorLaneKernel));
         Assert.Matches(
-            @"(\w+) = \(\(uint\)\((param_\d+_mask)\)\) < \(\(uint\)\(8\)\);\s*" +
+            @"(\w+) = (?:unchecked)?\(\(uint\)\((param_\d+_mask)\)\) < " +
+            @"(?:unchecked)?\(\(uint\)\(8\)\);\s*" +
             @"\S+ = CPUVectorIntrinsics\.ShuffleXor<int>\(\S+, \1 \? \2 : 0\);",
             source);
         Assert.Matches(
-            @"(\w+) = \(\(uint\)\(param_\d+_sourceLane\)\) < \(\(uint\)\(8\)\);" +
+            @"(\w+) = (?:unchecked)?\(\(uint\)\(param_\d+_sourceLane\)\) < " +
+            @"(?:unchecked)?\(\(uint\)\(8\)\);" +
             @"[^;]*;\s*CPUVectorIntrinsics\.Broadcast<bool>\((\w+), \1\);" +
             @"[^;]*;\s*CPUVectorIntrinsics\.Broadcast<int>\((\w+), " +
             @"param_\d+_sourceLane\);" +
