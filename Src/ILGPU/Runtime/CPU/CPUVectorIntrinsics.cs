@@ -62,8 +62,8 @@ public static class CPUVectorIntrinsics
     }
 
     /// <summary>
-    /// Shuffle down: each lane receives value from lane (i + delta). A lane whose
-    /// source lane lies outside the warp keeps its own value.
+    /// Shuffle down: each lane receives value from lane (i + delta), or a default
+    /// value if that lane lies outside the warp.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleDown<T>(ReadOnlySpan<T> source, int delta)
@@ -75,14 +75,14 @@ public static class CPUVectorIntrinsics
             int srcIndex = i + delta;
             res[i] = (uint)srcIndex < (uint)source.Length
                 ? source[srcIndex]
-                : source[i];
+                : default;
         }
         return res;
     }
 
     /// <summary>
-    /// Shuffle up: each lane receives value from lane (i - delta). A lane whose
-    /// source lane lies outside the warp keeps its own value.
+    /// Shuffle up: each lane receives value from lane (i - delta), or a default
+    /// value if that lane lies outside the warp.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleUp<T>(ReadOnlySpan<T> source, int delta)
@@ -94,13 +94,14 @@ public static class CPUVectorIntrinsics
             int srcIndex = i - delta;
             res[i] = (uint)srcIndex < (uint)source.Length
                 ? source[srcIndex]
-                : source[i];
+                : default;
         }
         return res;
     }
 
     /// <summary>
-    /// Shuffle XOR: each lane receives value from lane (i XOR delta).
+    /// Shuffle XOR: each lane receives value from lane (i XOR delta), or a default
+    /// value if that lane lies outside the warp.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleXor<T>(ReadOnlySpan<T> source, int delta)
@@ -110,7 +111,9 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i ^ delta;
-            res[i] = srcIndex < source.Length ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : default;
         }
         return res;
     }
