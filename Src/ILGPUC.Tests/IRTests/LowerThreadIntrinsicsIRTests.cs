@@ -918,16 +918,20 @@ public sealed class LowerThreadIntrinsicsIRTests
                 select.Condition,
                 CompareKind.LessThan,
                 specification.WarpSize);
-            Assert.Equal(
-                BinaryArithmeticKind.Add,
-                Assert.IsType<BinaryArithmeticValue>(compare.Left).Kind);
+            var sum = Assert.IsType<BinaryArithmeticValue>(compare.Left);
+            Assert.Equal(BinaryArithmeticKind.Add, sum.Kind);
+            Assert.IsType<SubGroupLaneIndexValue>(sum.Left);
+            Assert.Same(shuffle.Origin, sum.Right);
         }
         else
         {
+            // The source lane, the lane minus the delta, lies in the warp if the
+            // lane is at least the delta
             Assert.Equal(ShuffleKind.Up, shuffle.Kind);
             var compare = Assert.IsType<CompareValue>(select.Condition);
             Assert.Equal(CompareKind.GreaterEqual, compare.Kind);
             Assert.IsType<SubGroupLaneIndexValue>(compare.Left);
+            Assert.Same(shuffle.Origin, compare.Right);
         }
     }
 
@@ -1049,6 +1053,10 @@ public sealed class LowerThreadIntrinsicsIRTests
         var values = LowerShuffles(kernelName, CreateSpecification(BackendType.Cuda));
         Assert.Empty(Of<Shuffle>(values));
         Assert.Empty(Of<Predicate>(values));
+
+        // The own value, the former variable of the shuffle (the loaded element of
+        // the data view), is stored
+        Assert.Single(Of<Store>(values), store => store.Value is Load);
     }
 
     /// <summary>
