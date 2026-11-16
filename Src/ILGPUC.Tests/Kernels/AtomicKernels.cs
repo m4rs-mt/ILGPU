@@ -379,7 +379,7 @@ static class AtomicKernels
     /// Every 32-bit signed atomic on view elements addressed by a 64-bit index that
     /// differs per thread, and by a uniform 64-bit index.
     /// </summary>
-public static void AtomicLongIndexIntKernel(
+    public static void AtomicLongIndexIntKernel(
         Index1D index,
         ArrayView1D<int, Stride1D.Dense> d,
         ArrayView1D<int, Stride1D.Dense> old,
@@ -450,7 +450,7 @@ public static void AtomicLongIndexIntKernel(
     /// </summary>
     [RequiresCapability(
         BackendCapability.Int64Atomics | BackendCapability.Int64AtomicMinMax)]
-public static void AtomicLongIndexLongKernel(
+    public static void AtomicLongIndexLongKernel(
         Index1D index,
         ArrayView1D<long, Stride1D.Dense> d,
         ArrayView1D<long, Stride1D.Dense> old,
