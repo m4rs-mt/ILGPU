@@ -645,4 +645,13 @@ enum LanguageFeature
     /// <c>CudaLibDevice</c> functions, call.
     /// </summary>
     ExternalFunctions,
+
+    /// <summary>
+    /// Support for atomic operations on generic pointers that can point to
+    /// thread-local memory. Accelerators with generic pointers but without atomic
+    /// instructions on thread-local memory (CUDA and ROCm) reject them: atomics
+    /// on pointers into a single, local address space are lowered to plain
+    /// read-modify-write operations instead.
+    /// </summary>
+    GenericLocalAtomics,
 }

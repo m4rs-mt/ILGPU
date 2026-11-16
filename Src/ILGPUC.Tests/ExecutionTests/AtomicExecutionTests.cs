@@ -678,6 +678,49 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Every atomic operation on local memory private to every thread: add,
+    /// exchange, compare-exchange, min, max, and, or and xor on 32-bit and 64-bit
+    /// integers, unsigned integers and floats. No accelerator has atomic
+    /// instructions on such memory (nvcc compiles them to a trap, and Metal
+    /// rejects them), so the compiler replaces them by plain read-modify-write
+    /// operations, which also need no 64-bit atomics.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task AtomicLocalOperations_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicLocalOperations.cs",
+            [
+                "Kernels.IntKernel",
+                "Kernels.UIntKernel",
+                "Kernels.LongKernel",
+                "Kernels.RefKernel",
+                "Kernels.FloatKernel",
+            ],
+            [
+                "int 0: 12 17 40 7 7 3 20 4 7 2",
+                "int 1: 112 117 40 7 7 3 20 4 7 2",
+                "int 2: 212 217 40 7 7 3 20 4 7 2",
+                "uint 0: 4294967280 5 2147483648 1 4294967295 17",
+                "uint 1: 4294967280 5 2147483648 1 4294967295 17",
+                "uint 2: 4294967280 5 2147483648 1 4294967295 17",
+                "long 0: -5 1099511627771 -7 -7 77 178 176 2199023255728",
+                "long 1: -5 1099511627771 -7 -7 77 178 176 2199023255728",
+                "long 2: -5 1099511627771 -7 -7 77 178 176 2199023255728",
+                "ref 0: 10 110 20 110 210",
+                "ref 1: 21 11 121 11 111",
+                "ref 2: 12 112 22 112 212",
+                "float 0: 1.5 3.75 8.5 -2 -2 -4 6",
+                "float 1: 1.5 3.75 8.5 -2 -2 -4 6",
+                "float 2: 1.5 3.75 8.5 -2 -2 -4 6",
+            ],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
     /// Atomics on local memory private to every thread at a 64-bit and at a 32-bit
     /// element index, both one that differs per thread and a uniform one.
     /// </summary>

@@ -175,6 +175,7 @@ sealed class CPULanguageConfiguration(int vectorWidth) : LanguageConfiguration
             LanguageFeature.Atomics => true,
             LanguageFeature.Barriers => true,
             LanguageFeature.Recursion => true,
+            LanguageFeature.GenericLocalAtomics => true,
             _ => false
         };
 

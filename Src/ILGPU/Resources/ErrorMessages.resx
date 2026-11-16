@@ -789,6 +789,10 @@
     <value>'{0}' calls the CUDA function '{1}', which only the CUDA backend provides, not {2}. Call it only if CudaLibDevice.IsSupported is true, and use XMath functions otherwise.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticGenericLocalAtomic" xml:space="preserve">
+    <value>'{0}' applies an atomic operation to a pointer or reference that can point to thread-local memory, which {1} has no atomic instructions for. Make the reference point into a single address space, for example by using separate helper methods for thread-local and for global or shared memory.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedKernelDelegateBind" xml:space="preserve">
     <value>Delegates bound with KernelDelegates.Bind can only be used in kernels compiled by ILGPUC.</value>
     <comment/>
