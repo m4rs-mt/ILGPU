@@ -27,12 +27,12 @@ namespace ILGPUC.IR.Transformations;
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">
 /// The architecture specification, which makes every shuffle return the own
-/// value of a lane whose source lane lies outside the warp, or null to keep the
-/// operands and results of shuffles unchanged.
+/// value of a lane whose source lane lies outside the warp. It is required, so
+/// that no caller skips these semantics silently.
 /// </param>
 sealed class LowerThreadIntrinsics(
     TransformationArgs args,
-    ArchitectureSpecification? specification = null) : Transformation(args)
+    ArchitectureSpecification specification) : Transformation(args)
 {
     /// <summary>
     /// True to select the own value of a lane whose source lane of a down or up
@@ -41,22 +41,14 @@ sealed class LowerThreadIntrinsics(
     /// it undefined, and the shuffle helpers of the CPU return a default value.
     /// </summary>
     private readonly bool _selectDownUpResults =
-        specification?.AcceleratorType is AcceleratorType.OpenCL or
+        specification.AcceleratorType is AcceleratorType.OpenCL or
             AcceleratorType.CPU;
-
-    /// <summary>
-    /// True to make xor and generic shuffles whose source lane lies outside the
-    /// warp read the own lane. No accelerator returns the own value of such a
-    /// lane natively: they wrap the source lane around, or leave the result
-    /// undefined.
-    /// </summary>
-    private readonly bool _selectXorAndLaneOwnValues = specification is not null;
 
     /// <summary>
     /// The warp size the accelerator specialization folds the warp dimension
     /// to, if it is known.
     /// </summary>
-    private readonly int? _warpSize = specification?.WarpSize;
+    private readonly int? _warpSize = specification.WarpSize;
 
     /// <summary>
     /// Maps IR values that need lowering.
@@ -260,7 +252,10 @@ sealed class LowerThreadIntrinsics(
             case ShuffleKind.Down or ShuffleKind.Up when _selectDownUpResults:
                 resultInWarp = CreateDownUpInWarp(transform, value, origin);
                 break;
-            case ShuffleKind.Xor or ShuffleKind.Generic when _selectXorAndLaneOwnValues:
+            case ShuffleKind.Xor or ShuffleKind.Generic:
+                // No accelerator returns the own value of a lane whose source
+                // lane lies outside the warp natively: they wrap the source
+                // lane around, or leave the result undefined
                 var originInWarp = CreateOriginInWarp(
                     transform,
                     value,
