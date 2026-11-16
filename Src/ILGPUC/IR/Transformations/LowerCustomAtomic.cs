@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Util;
 using System.Collections.Generic;
 
 namespace ILGPUC.IR.Transformations;
@@ -253,6 +254,11 @@ sealed class LowerAtomicSites(
     /// Computes the value a generic atomic operation stores for the given current
     /// value of its target and its operand.
     /// </summary>
+    /// <param name="builder">The current block transform.</param>
+    /// <param name="location">The current location.</param>
+    /// <param name="atomic">The atomic operation.</param>
+    /// <param name="current">The current value of the target.</param>
+    /// <param name="value">The operand of the atomic operation.</param>
     internal static Value ComputeGenericAtomicValue(
         BasicBlockTransform builder,
         Location location,
@@ -263,6 +269,15 @@ sealed class LowerAtomicSites(
         var flags = atomic.IsUnsigned
             ? ArithmeticFlags.Unsigned
             : ArithmeticFlags.None;
+
+        // The addition of signed integers wraps around on overflow like the
+        // hardware atomics do, instead of leaving the overflow undefined
+        if (atomic.Kind == GenericAtomicKind.Add &&
+            !atomic.IsUnsigned &&
+            atomic.BasicValueType.IsInt())
+        {
+            flags |= ArithmeticFlags.Wrap;
+        }
         var kind = atomic.Kind switch
         {
             GenericAtomicKind.Exchange => (BinaryArithmeticKind?)null,

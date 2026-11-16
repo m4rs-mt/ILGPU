@@ -17,7 +17,9 @@
 // int kernel adds 100 per thread to the initial value; every operation returns
 // the old value, which is printed in order, followed by the final value of the
 // element. A fifth kernel applies atomics to the element of local memory that a
-// reference selects, and to an element that a helper method takes by reference.
+// reference selects, and to an element that a helper method takes by reference. The
+// float kernel also compares NaN and the negative zero by their bits, and a last
+// kernel adds past the maximum of int and long, which wraps around.
 // Expected output: per thread, the old values and the final value.
 
 using System;
@@ -97,7 +99,7 @@ static class Kernels
     {
         var local = Group.GetLocalMemoryPerThread<float>(1);
         local[0] = 1.5f;
-        int o = index.X * 7;
+        int o = index.X * 11;
         output[o] = Atomic.Add(ref local[0], 2.25f);
         output[o + 1] = Atomic.Exchange(ref local[0], 8.5f);
         output[o + 2] = Atomic.CompareExchange(ref local[0], 8.5f, -2f);
@@ -105,6 +107,29 @@ static class Kernels
         output[o + 4] = Atomic.Min(ref local[0], -4f);
         output[o + 5] = Atomic.Max(ref local[0], 6f);
         output[o + 6] = local[0];
+
+        // NaN equals itself and the negative zero differs from the zero by bits (the
+        // NaN is computed, as the backends write the literal NaN differently)
+        float nan = MathF.Sqrt(-1f - index.X);
+        local[0] = nan;
+        output[o + 7] = Atomic.CompareExchange(ref local[0], nan, 5f);
+        output[o + 8] = local[0];
+        local[0] = -0f;
+        output[o + 9] = Atomic.CompareExchange(ref local[0], 0f, 7f);
+        output[o + 10] = local[0];
+    }
+
+    public static void WrapKernel(Index1D index, ArrayView1D<long, Stride1D.Dense> output)
+    {
+        var ints = Group.GetLocalMemoryPerThread<int>(1);
+        var longs = Group.GetLocalMemoryPerThread<long>(1);
+        ints[0] = int.MaxValue - index.X;
+        longs[0] = long.MaxValue - index.X;
+        int o = index.X * 4;
+        output[o] = Atomic.Add(ref ints[0], 2 + index.X);
+        output[o + 1] = ints[0];
+        output[o + 2] = Atomic.Add(ref longs[0], 2 + index.X);
+        output[o + 3] = longs[0];
     }
 }
 
@@ -143,11 +168,17 @@ static class Program
             stream.Synchronize();
             Print("ref", 5, output.GetAsArray1D());
         }
-        using (var output = stream.Allocate1D<float>(N * 7))
+        using (var output = stream.Allocate1D<float>(N * 11))
         {
             stream.Launch((Index1D)N, index => Kernels.FloatKernel(index, output.View));
             stream.Synchronize();
-            Print("float", 7, output.GetAsArray1D());
+            Print("float", 11, output.GetAsArray1D());
+        }
+        using (var output = stream.Allocate1D<long>(N * 4))
+        {
+            stream.Launch((Index1D)N, index => Kernels.WrapKernel(index, output.View));
+            stream.Synchronize();
+            Print("wrap", 4, output.GetAsArray1D());
         }
     }
 

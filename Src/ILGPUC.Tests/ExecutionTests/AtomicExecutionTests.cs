@@ -699,6 +699,7 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
                 "Kernels.LongKernel",
                 "Kernels.RefKernel",
                 "Kernels.FloatKernel",
+                "Kernels.WrapKernel",
             ],
             [
                 "int 0: 12 17 40 7 7 3 20 4 7 2",
@@ -713,9 +714,15 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
                 "ref 0: 10 110 20 110 210",
                 "ref 1: 21 11 121 11 111",
                 "ref 2: 12 112 22 112 212",
-                "float 0: 1.5 3.75 8.5 -2 -2 -4 6",
-                "float 1: 1.5 3.75 8.5 -2 -2 -4 6",
-                "float 2: 1.5 3.75 8.5 -2 -2 -4 6",
+                "float 0: 1.5 3.75 8.5 -2 -2 -4 6 NaN 5 -0 -0",
+                "float 1: 1.5 3.75 8.5 -2 -2 -4 6 NaN 5 -0 -0",
+                "float 2: 1.5 3.75 8.5 -2 -2 -4 6 NaN 5 -0 -0",
+                "wrap 0: 2147483647 -2147483647 9223372036854775807 " +
+                    "-9223372036854775807",
+                "wrap 1: 2147483646 -2147483647 9223372036854775806 " +
+                    "-9223372036854775807",
+                "wrap 2: 2147483645 -2147483647 9223372036854775805 " +
+                    "-9223372036854775807",
             ],
             programOptimization: programOptimization);
     }

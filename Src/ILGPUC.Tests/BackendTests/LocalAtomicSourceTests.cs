@@ -157,6 +157,35 @@ public sealed class LocalAtomicSourceTests
         data[index] = Atomic.Add(ref data[0], 1) + Atomic.Add(ref local[0], 1);
     }
 
+    /// <summary>
+    /// Adds to signed 32-bit and 64-bit elements of thread-private local memory.
+    /// </summary>
+    internal static void LocalWrappingAddKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data)
+    {
+        var ints = ILGPU.Group.GetLocalMemoryPerThread<int>(1);
+        var longs = ILGPU.Group.GetLocalMemoryPerThread<long>(1);
+        ints[0] = (int)data[index];
+        longs[0] = data[index];
+        Atomic.Add(ref ints[0], (int)data[0]);
+        Atomic.Add(ref longs[0], data[1]);
+        data[index] = ints[0] + longs[0];
+    }
+
+    /// <summary>
+    /// Compares a float of thread-private local memory with a compare-exchange.
+    /// </summary>
+    internal static void LocalFloatCompareExchangeKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        var floats = ILGPU.Group.GetLocalMemoryPerThread<float>(1);
+        floats[0] = data[index];
+        Atomic.CompareExchange(ref floats[0], data[0], data[1]);
+        data[index] = floats[0];
+    }
+
     private static MethodInfo GetKernel(string name) =>
         typeof(LocalAtomicSourceTests).GetMethod(
             name,
@@ -215,6 +244,53 @@ public sealed class LocalAtomicSourceTests
     {
         var source = Generate(nameof(LocalAtomicsKernel), backend, level);
         Assert.DoesNotMatch(AtomicRegex, source);
+    }
+
+    /// <summary>
+    /// The addition of signed integers on thread-private memory wraps around like
+    /// the hardware atomics: the sources add the operands as unsigned values, as
+    /// the overflow of signed integers is undefined in C-family languages.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void LocalSignedAdd_IsComputedOnUnsignedValues(
+        BackendType backend,
+        OptimizationLevel level)
+    {
+        var source = Generate(nameof(LocalWrappingAddKernel), backend, level);
+        Assert.DoesNotMatch(AtomicRegex, source);
+        Assert.Matches(
+            @"\((unsigned int|uint)\)[^;+]*\+ \((unsigned int|uint)\)",
+            source);
+        Assert.Matches(
+            @"\((unsigned long long|unsigned long|ulong)\)[^;+]*\+ " +
+            @"\((unsigned long long|unsigned long|ulong)\)",
+            source);
+    }
+
+    /// <summary>
+    /// The compare-exchange of floats on thread-private memory compares the bits
+    /// of the values: the compare operands are reinterpretations as integers.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void LocalFloatCompareExchange_ComparesBits(
+        BackendType backend,
+        OptimizationLevel level)
+    {
+        var source = Generate(
+            nameof(LocalFloatCompareExchangeKernel),
+            backend,
+            level);
+        Assert.DoesNotMatch(AtomicRegex, source);
+        Assert.Matches(
+            backend switch
+            {
+                BackendType.Cuda or BackendType.ROCm => @"float_as_int|as_int",
+                BackendType.OpenCL => @"as_int\(",
+                _ => @"as_type<int>\(",
+            },
+            source);
     }
 
     /// <summary>

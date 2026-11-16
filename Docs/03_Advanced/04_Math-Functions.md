@@ -97,3 +97,13 @@ Context context = Context.Create(builder => builder.Math(MathMode.Fast32BitOnly)
 Caution: All doubles will be considered as floats to circumvent issues with third-party code.
 However, this also affects the address computations of array-view elements.
 Avoid the use of this flag unless you know exactly what you are doing.
+
+### NaN Constants
+
+CUDA, ROCm, OpenCL and Metal kernels write a NaN constant, such as `float.NaN`, as the `NAN` macro of their language.
+Its bits can differ from those of the .Net constant: `float.NaN` has the sign bit set (`0xFFC00000`), while the `NAN`
+of Metal, for instance, has it clear (`0x7FC00000`).
+The value is a NaN either way, so arithmetic and comparisons are not affected.
+Only code that looks at the bits sees the difference, such as `BitConverter.SingleToInt32Bits` or a compare-exchange of
+floats, which compares bits.
+The bits of a NaN that an operation computes depend on the device as well, as they do on the host.

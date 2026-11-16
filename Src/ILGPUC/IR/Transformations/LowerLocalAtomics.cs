@@ -121,32 +121,12 @@ sealed class LowerLocalAtomics(TransformationArgs args) : Transformation(args)
         var value = transform.Rewrite(atomic.Value).AsNotNull();
         var old = transform.CreateLoad(location, target).AsNotNull();
 
-        Value result;
-        if (atomic.Kind == GenericAtomicKind.Exchange)
-        {
-            result = value;
-        }
-        else
-        {
-            var kind = atomic.Kind switch
-            {
-                GenericAtomicKind.Add => BinaryArithmeticKind.Add,
-                GenericAtomicKind.And => BinaryArithmeticKind.And,
-                GenericAtomicKind.Or => BinaryArithmeticKind.Or,
-                GenericAtomicKind.Xor => BinaryArithmeticKind.Xor,
-                GenericAtomicKind.Max => BinaryArithmeticKind.Max,
-                _ => BinaryArithmeticKind.Min,
-            };
-            var flags = atomic.IsUnsigned
-                ? ArithmeticFlags.Unsigned
-                : ArithmeticFlags.None;
-            result = transform.CreateArithmetic(
-                location,
-                old,
-                value,
-                kind,
-                flags).AsNotNull();
-        }
+        var result = LowerAtomicSites.ComputeGenericAtomicValue(
+            transform,
+            location,
+            atomic,
+            old,
+            value);
         transform.CreateStore(location, target, result);
         return old;
     }
