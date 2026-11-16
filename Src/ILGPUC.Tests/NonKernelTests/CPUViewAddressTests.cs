@@ -92,4 +92,81 @@ public sealed unsafe class CPUViewAddressTests
         expected[3] = -1;
         AssertAddresses(expected, addresses);
     }
+
+    /// <summary>
+    /// The lane stride of the lane-view tests: the product with the lane index and
+    /// the element size exceeds 32 bits.
+    /// </summary>
+    private const int LaneStride = 1 << 28;
+
+    private static long[] ExpectedLaneAddresses(int elementSize)
+    {
+        var expected = new long[LargeIndices.Length];
+        for (int i = 0; i < expected.Length; i++)
+        {
+            expected[i] = BaseAddress +
+                ((long)i * LaneStride + LargeIndices[i]) * elementSize;
+        }
+        return expected;
+    }
+
+    [Fact]
+    public void ComputeLaneViewAddresses_IntIndices_UseByteOffsetsBeyond2GiB()
+    {
+        Span<bool> mask = [true, true, true, true];
+        Span<nint> intAddresses = new nint[LargeIndices.Length];
+        CPUVectorIntrinsics.ComputeLaneViewAddresses(
+            intAddresses,
+            CreateView<int>(),
+            LargeIndices,
+            sizeof(int),
+            mask,
+            LaneStride);
+        AssertAddresses(ExpectedLaneAddresses(sizeof(int)), intAddresses);
+
+        Span<nint> doubleAddresses = new nint[LargeIndices.Length];
+        CPUVectorIntrinsics.ComputeLaneViewAddresses(
+            doubleAddresses,
+            CreateView<double>(),
+            LargeIndices,
+            sizeof(double),
+            mask,
+            LaneStride);
+        AssertAddresses(ExpectedLaneAddresses(sizeof(double)), doubleAddresses);
+    }
+
+    [Fact]
+    public void ComputeLaneViewAddresses_LongIndices_UseByteOffsetsBeyond2GiB()
+    {
+        Span<bool> mask = [true, true, true, true];
+        long[] longIndices = Array.ConvertAll(LargeIndices, index => (long)index);
+        Span<nint> addresses = new nint[LargeIndices.Length];
+        CPUVectorIntrinsics.ComputeLaneViewAddresses(
+            addresses,
+            CreateView<double>(),
+            longIndices,
+            sizeof(double),
+            mask,
+            LaneStride);
+        AssertAddresses(ExpectedLaneAddresses(sizeof(double)), addresses);
+    }
+
+    [Fact]
+    public void ComputeLaneViewAddresses_InactiveLanes_KeepTheirAddresses()
+    {
+        Span<bool> mask = [true, false, true, false];
+        Span<nint> addresses = [-1, -1, -1, -1];
+        CPUVectorIntrinsics.ComputeLaneViewAddresses(
+            addresses,
+            CreateView<int>(),
+            LargeIndices,
+            sizeof(int),
+            mask,
+            LaneStride);
+
+        long[] expected = ExpectedLaneAddresses(sizeof(int));
+        expected[1] = -1;
+        expected[3] = -1;
+        AssertAddresses(expected, addresses);
+    }
 }
