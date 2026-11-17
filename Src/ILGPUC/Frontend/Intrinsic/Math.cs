@@ -141,4 +141,22 @@ partial class Intrinsics
             context.Pull(),
             kind,
             DetermineArithmeticFlags(ref context));
+
+    /// <summary>
+    /// Handles the <see cref="ILGPU.XMath.FastMath"/> property, which the
+    /// accelerator specializer replaces by a constant.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    public static Value? Math_FastMath(ref InvocationContext context) =>
+        context.Builder.CreateFastMathValue(context.Location);
+
+    /// <summary>
+    /// Handles the <see cref="ILGPU.XMath.FlushToZero"/> property, which the
+    /// accelerator specializer replaces by a constant.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    public static Value? Math_FlushToZero(ref InvocationContext context) =>
+        context.Builder.CreateFlushToZeroValue(context.Location);
 }

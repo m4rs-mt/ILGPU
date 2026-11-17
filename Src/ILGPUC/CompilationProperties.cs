@@ -249,7 +249,8 @@ public enum ArrayMode
 /// <param name="EnableIOOperations">True if IO operations are enabled.</param>
 /// <param name="EnableMathFlushToZero">
 /// True if denorm floats should be flushed to zero. On CUDA, this passes
-/// <c>--ftz=true</c> to nvcc, which the fast math modes imply.
+/// <c>--ftz=true</c> to nvcc, which the fast math modes imply, so that
+/// <see cref="XMath.FlushToZero"/> is true in these modes as well.
 /// </param>
 /// <param name="OptimizationLevel">Optimization level to use.</param>
 /// <param name="InliningMode">Inlining mode to use.</param>

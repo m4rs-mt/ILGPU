@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
 using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.IR.ModuleValues;
@@ -47,6 +48,10 @@ namespace ILGPUC.IR.Transformations;
 /// do not (OpenCL C before 2.0, for which they are an optional feature of 3.0) give
 /// these tables an initialized copy per thread.
 /// </param>
+/// <param name="FastMathFlushesToZero">
+/// True if the fast math modes of this accelerator flush denormals to zero, so
+/// that <see cref="XMath.FlushToZero"/> is true in these modes.
+/// </param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
@@ -55,7 +60,8 @@ sealed record class ArchitectureSpecification(
     int MaxNumThreadsPerGroup,
     long? MaxStaticSharedMemoryBytes = null,
     long? MaxConstantMemoryBytes = null,
-    bool SupportsProgramScopeGlobals = true)
+    bool SupportsProgramScopeGlobals = true,
+    bool FastMathFlushesToZero = false)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 }
@@ -75,8 +81,10 @@ sealed class AcceleratorSpecializer(
     ArchitectureSpecification specification) :
     Transformation(args)
 {
-    private readonly bool _flushToZero = args.Properties.EnableMathFlushToZero;
     private readonly bool _fastMath = args.Properties.MathMode != MathMode.Default;
+    private readonly bool _flushToZero = args.Properties.EnableMathFlushToZero ||
+        (specification.FastMathFlushesToZero &&
+            args.Properties.MathMode != MathMode.Default);
     private readonly TypeValue _intPointerType = args.Module.IntPointerType;
 
     /// <summary>

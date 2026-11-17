@@ -52,6 +52,10 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
         new CudaCompiledKernelEmitter(arch, isa);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The fast math of nvcc flushes denormals to zero (see
+    /// <see cref="GetMathFlags(CompilationProperties)"/>).
+    /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
             Capabilities,
@@ -62,7 +66,8 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             // CUDA allows 48 KB of static shared memory in a group
             MaxStaticSharedMemoryBytes: 48 * 1024,
             // CUDA has 64 KB of constant memory for the variables of a module
-            MaxConstantMemoryBytes: 64 * 1024);
+            MaxConstantMemoryBytes: 64 * 1024,
+            FastMathFlushesToZero: true);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(
