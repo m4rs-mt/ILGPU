@@ -22,8 +22,9 @@ using Xunit;
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks that kernels can read <see cref="XMath.FastMath"/> and
-/// <see cref="XMath.FlushToZero"/>, and that the latter is true exactly if the
+/// Checks that kernels can read <see cref="XMath.FastMath"/>,
+/// <see cref="XMath.FlushToZero"/> and <see cref="XMath.OptimizePerformance"/>, and
+/// that the second is true exactly if the
 /// kernel flushes denormals to zero: if flushing to zero is enabled, or in the
 /// fast math modes of backends whose fast math flushes denormals to zero.
 /// </summary>
@@ -50,8 +51,19 @@ public sealed class FlushToZeroPropertyTests
     private const int Precise = 27182;
 
     /// <summary>
-    /// Stores whether the kernel flushes denormals to zero and whether it is
-    /// compiled in a fast math mode.
+    /// The value stored if <see cref="XMath.OptimizePerformance"/> is true.
+    /// </summary>
+    private const int Optimized = 16180;
+
+    /// <summary>
+    /// The value stored if <see cref="XMath.OptimizePerformance"/> is false.
+    /// </summary>
+    private const int Plain = 14142;
+
+    /// <summary>
+    /// Stores whether the kernel flushes denormals to zero, whether it is
+    /// compiled in a fast math mode and whether it optimizes performance in
+    /// either way.
     /// </summary>
     internal static void FlushToZeroKernel(
         Index1D index,
@@ -59,6 +71,7 @@ public sealed class FlushToZeroPropertyTests
     {
         data[index] = XMath.FlushToZero ? Flushed : Kept;
         data[index + 1] = XMath.FastMath ? Fast : Precise;
+        data[index + 2] = XMath.OptimizePerformance ? Optimized : Plain;
     }
 
     private static readonly MethodInfo FlushToZero = typeof(FlushToZeroPropertyTests)
@@ -123,5 +136,10 @@ public sealed class FlushToZeroPropertyTests
         bool fast = mathMode != MathMode.Default;
         Assert.Equal(fast, Regex.IsMatch(source, $@"\b{Fast}\b"));
         Assert.Equal(!fast, Regex.IsMatch(source, $@"\b{Precise}\b"));
+
+        // OptimizePerformance is true if either of the two is
+        bool optimized = fast || expected;
+        Assert.Equal(optimized, Regex.IsMatch(source, $@"\b{Optimized}\b"));
+        Assert.Equal(!optimized, Regex.IsMatch(source, $@"\b{Plain}\b"));
     }
 }
