@@ -172,4 +172,24 @@ public abstract class WarpExecutionTests : ExecutionTestBase
             ["Kernels.WarpPermuteKernel"],
             ["permutation mismatches 0", "moved True"]);
     }
+
+    /// <summary>
+    /// Warp predicate barriers for three launch sizes, a global-memory exchange
+    /// between lanes through an unused <c>Warp.BarrierPopCount</c>, and predicate
+    /// barriers in a loop. Every line is a mismatch count, so the output is the
+    /// same for every warp and group size.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpPredicateBarrier_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.PredicateBarriers);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpPredicateBarrier.cs",
+            [
+                "Kernels.WarpPredicateBarrierKernel",
+                "Kernels.WarpPredicateBarrierExchangeKernel",
+                "Kernels.WarpPredicateBarrierLoopKernel",
+            ],
+            ["0", "0", "0", "0", "0", "0", "0", "0", "0"]);
+    }
 }
