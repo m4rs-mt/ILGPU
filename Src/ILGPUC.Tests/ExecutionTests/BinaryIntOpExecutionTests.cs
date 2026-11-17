@@ -316,6 +316,7 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
         "LongShlMulSign 0001000011",
         "NegMinValue 1111101111",
         "HashCompare 1000100111",
+        "UIntHash 1000101111",
     ];
 
     /// <summary>

@@ -55,6 +55,20 @@ public sealed class SignedOverflowSourceTests
         longs[index + 6] = -c;
     }
 
+    /// <summary>
+    /// Adds, multiplies and shifts uint values.
+    /// </summary>
+    internal static void UnsignedKernel(
+        Index1D index,
+        ArrayView1D<uint, Stride1D.Dense> values)
+    {
+        uint a = values[index];
+        uint b = values[index + 1];
+        values[index + 2] = a + b;
+        values[index + 3] = a * b;
+        values[index + 4] = a << (int)b;
+    }
+
     private static readonly MethodInfo Arithmetic = typeof(SignedOverflowSourceTests)
         .GetMethod(
             nameof(ArithmeticKernel),
@@ -77,21 +91,21 @@ public sealed class SignedOverflowSourceTests
             GetProperties(signedOverflow))).SourceCode;
 
     /// <summary>
-    /// Removes the guard of the implicitly grouped kernel against its launch
-    /// extent from the given source, which compares the int index as unsigned
-    /// on CUDA, ROCm and OpenCL, so that only the arithmetic under test is
-    /// checked for conversions to unsigned types.
+    /// Asserts that the source contains the twelve operations of the arithmetic
+    /// kernel as plain signed operators: two additions, subtractions, multiplications
+    /// and negations, and the left shifts of an int and of a long. A statement that
+    /// converts its operands to unsigned types matches none of these patterns.
     /// </summary>
-    private static string WithoutExtentGuard(string source)
+    private static void AssertSignedOperators(string source)
     {
-        var extent = EntryPointLaunch.GetExtentParameterName(0);
-        return string.Join(
-            '\n',
-            Array.FindAll(
-                source.Split('\n'),
-                line => !(line.TrimStart().StartsWith("if (", StringComparison.Ordinal)
-                    && line.Contains(extent, StringComparison.Ordinal)
-                    && line.TrimEnd().EndsWith("return;", StringComparison.Ordinal))));
+        // The operands of the kernel are the temporaries of its body, unlike those
+        // of the code that computes the launch indices
+        Assert.Equal(2, Regex.Matches(source, @"= tmp_\d+ \+ tmp_\d+;").Count);
+        Assert.Equal(2, Regex.Matches(source, @"= tmp_\d+ - tmp_\d+;").Count);
+        Assert.Equal(2, Regex.Matches(source, @"= tmp_\d+ \* tmp_\d+;").Count);
+        Assert.Single(Regex.Matches(source, @"= tmp_\d+ << \(tmp_\d+ & 31\);"));
+        Assert.Single(Regex.Matches(source, @"= tmp_\d+ << \(tmp_\d+ & 63\);"));
+        Assert.Equal(2, Regex.Matches(source, @"= -tmp_\d+;").Count);
     }
 
     /// <summary>
@@ -233,15 +247,39 @@ public sealed class SignedOverflowSourceTests
             Assert.Matches(pattern, wrap);
             Assert.DoesNotMatch(pattern, fast);
         }
-        var fastArithmetic = WithoutExtentGuard(fast);
-        Assert.DoesNotContain($"({uint32})", fastArithmetic);
-        Assert.DoesNotContain($"({uint64})", fastArithmetic);
+        AssertSignedOperators(fast);
+    }
+
+    /// <summary>
+    /// The addition, multiplication and left shift of uint values are computed
+    /// through the unsigned type as well if wrapping is requested.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "int", "unsigned int")]
+    [InlineData(BackendType.OpenCL, "int", "uint")]
+    [InlineData(BackendType.Metal, "int", "uint")]
+    public void UnsignedSource_WrapsThroughUnsignedType(
+        BackendType backendType,
+        string int32,
+        string uint32)
+    {
+        using var helper = new CompilationHelper(backendType);
+        var wrap = AssertionRecorder.Run(() => helper.GenerateBackendCode(
+            typeof(SignedOverflowSourceTests).GetMethod(
+                nameof(UnsignedKernel),
+                BindingFlags.NonPublic | BindingFlags.Static)!,
+            backendType,
+            GetProperties(SignedOverflowMode.Wrap))).SourceCode;
+
+        var patterns = GetWrappingPatterns(int32, uint32);
+        Assert.Matches(patterns[0], wrap);
+        Assert.Matches(patterns[2], wrap);
+        Assert.Matches(patterns[3], wrap);
     }
 
     /// <summary>
     /// By default, the sources of all GPU backends keep the signed operators
-    /// as they are, without any conversion to unsigned types (apart from the
-    /// guard against the launch extent).
+    /// as they are, without any conversion of the operands to unsigned types.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda)]
@@ -254,15 +292,7 @@ public sealed class SignedOverflowSourceTests
         var source = AssertionRecorder.Run(
             () => helper.GenerateBackendCode(Arithmetic, backendType)).SourceCode;
 
-        Assert.Matches(@"= \w+ \+ \w+;", source);
-        Assert.Matches(@"= \w+ - \w+;", source);
-        Assert.Matches(@"= \w+ \* \w+;", source);
-        Assert.Matches(@"= \w+ << \(\w+ & 31\);", source);
-        Assert.Matches(@"= \w+ << \(\w+ & 63\);", source);
-        Assert.Matches(@"= -\w+;", source);
-        Assert.DoesNotMatch(
-            @"\((unsigned|uint|ulong)\b",
-            WithoutExtentGuard(source));
+        AssertSignedOperators(source);
     }
 
     /// <summary>
