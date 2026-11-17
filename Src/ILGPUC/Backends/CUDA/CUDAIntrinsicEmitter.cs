@@ -439,24 +439,36 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         };
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The warp votes synchronize the lanes but do not order memory, so the warp
+    /// forms put the warp barrier in front of the vote.
+    /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
         PredicateBarrierKind kind,
-        PredicateBarrierPredicateKind predicateKind) =>
-        (kind, predicateKind) switch
+        PredicateBarrierPredicateKind predicateKind)
+    {
+        if (kind == PredicateBarrierKind.GroupLevel)
         {
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.PopCount) =>
-                $"__syncthreads_count({predicate})",
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.And) =>
-                $"(__syncthreads_and({predicate}) != 0)",
-            (PredicateBarrierKind.GroupLevel, _) =>
-                $"(__syncthreads_or({predicate}) != 0)",
-            (_, PredicateBarrierPredicateKind.PopCount) =>
+            return predicateKind switch
+            {
+                PredicateBarrierPredicateKind.PopCount =>
+                    $"__syncthreads_count({predicate})",
+                PredicateBarrierPredicateKind.And =>
+                    $"(__syncthreads_and({predicate}) != 0)",
+                _ => $"(__syncthreads_or({predicate}) != 0)",
+            };
+        }
+        var vote = predicateKind switch
+        {
+            PredicateBarrierPredicateKind.PopCount =>
                 $"__popc(__ballot_sync({WarpMask}, {predicate}))",
-            (_, PredicateBarrierPredicateKind.And) =>
+            PredicateBarrierPredicateKind.And =>
                 $"(__all_sync({WarpMask}, {predicate}) != 0)",
             _ => $"(__any_sync({WarpMask}, {predicate}) != 0)",
         };
+        return $"({EmitWarpBarrier()}, {vote})";
+    }
 
     #endregion
 
