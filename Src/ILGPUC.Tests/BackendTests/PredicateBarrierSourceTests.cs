@@ -41,7 +41,7 @@ public sealed class PredicateBarrierSourceTests
     private const string WarpPopCountUnused =
         nameof(PredicateBarrierKernels.WarpBarrierPopCountUnusedKernel);
 
-    private const string CudaFullWarp = "ilgpu_warp_mask(), ";
+    private const string CudaWarpMask = "ilgpu_warp_mask(), ";
     private const string ROCmWarpBarrier =
         "__builtin_amdgcn_fence(__ATOMIC_RELEASE, \"wavefront\"), " +
         "__builtin_amdgcn_wave_barrier(), " +
@@ -67,15 +67,15 @@ public sealed class PredicateBarrierSourceTests
     [InlineData(
         BackendType.Cuda,
         WarpPopCount,
-        "= (__syncwarp(), __popc(__ballot_sync(" + CudaFullWarp)]
+        "= (__syncwarp(), __popc(__ballot_sync(" + CudaWarpMask)]
     [InlineData(
         BackendType.Cuda,
         WarpAnd,
-        "= (__syncwarp(), (__all_sync(" + CudaFullWarp)]
+        "= (__syncwarp(), (__all_sync(" + CudaWarpMask)]
     [InlineData(
         BackendType.Cuda,
         WarpOr,
-        "= (__syncwarp(), (__any_sync(" + CudaFullWarp)]
+        "= (__syncwarp(), (__any_sync(" + CudaWarpMask)]
     [InlineData(
         BackendType.ROCm,
         GroupPopCount,
@@ -166,7 +166,7 @@ public sealed class PredicateBarrierSourceTests
             PredicateBarrierKind.WarpLevel,
             kind);
         Assert.StartsWith(
-            "(__syncwarp(), " + vote + CudaFullWarp + "p)",
+            "(__syncwarp(), " + vote + CudaWarpMask + "p)",
             userBarrier,
             StringComparison.Ordinal);
     }
@@ -222,7 +222,7 @@ public sealed class PredicateBarrierSourceTests
     [InlineData(
         BackendType.Cuda,
         WarpPopCountUnused,
-        "(__syncwarp(), __popc(__ballot_sync(" + CudaFullWarp)]
+        "(__syncwarp(), __popc(__ballot_sync(" + CudaWarpMask)]
     [InlineData(BackendType.ROCm, GroupOrUnused, "(__syncthreads(), (__syncthreads_or(")]
     [InlineData(BackendType.ROCm, WarpPopCountUnused, "(" + ROCmWarpBarrier)]
     [InlineData(
