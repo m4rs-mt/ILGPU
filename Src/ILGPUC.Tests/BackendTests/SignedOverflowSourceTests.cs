@@ -56,6 +56,36 @@ public sealed class SignedOverflowSourceTests
     }
 
     /// <summary>
+    /// Adds, subtracts, multiplies, shifts and negates sbyte and short values.
+    /// </summary>
+    internal static void NarrowArithmeticKernel(
+        Index1D index,
+        ArrayView1D<sbyte, Stride1D.Dense> bytes,
+        ArrayView1D<short, Stride1D.Dense> shorts)
+    {
+        sbyte a = bytes[index];
+        sbyte b = bytes[index + 1];
+        bytes[index + 2] = (sbyte)(a + b);
+        bytes[index + 3] = (sbyte)(a - b);
+        bytes[index + 4] = (sbyte)(a * b);
+        bytes[index + 5] = (sbyte)(a << b);
+        bytes[index + 6] = (sbyte)-a;
+
+        short c = shorts[index];
+        short d = shorts[index + 1];
+        shorts[index + 2] = (short)(c + d);
+        shorts[index + 3] = (short)(c - d);
+        shorts[index + 4] = (short)(c * d);
+        shorts[index + 5] = (short)(c << d);
+        shorts[index + 6] = (short)-c;
+    }
+
+    private static readonly MethodInfo NarrowArithmetic =
+        typeof(SignedOverflowSourceTests).GetMethod(
+            nameof(NarrowArithmeticKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
     /// Adds, multiplies and shifts uint values.
     /// </summary>
     internal static void UnsignedKernel(
@@ -275,6 +305,64 @@ public sealed class SignedOverflowSourceTests
         Assert.Matches(patterns[0], wrap);
         Assert.Matches(patterns[2], wrap);
         Assert.Matches(patterns[3], wrap);
+    }
+
+    /// <summary>
+    /// Returns the patterns of the five operations on 8-bit or 16-bit values,
+    /// which are computed in 32 bits through the unsigned 32-bit type and
+    /// truncated to the narrow type afterwards.
+    /// </summary>
+    private static string[] GetNarrowWrappingPatterns(
+        string narrowType,
+        string uint32)
+    {
+        var n = Regex.Escape($"({narrowType})(int)");
+        var u = Regex.Escape($"({uint32})(int)");
+        return
+        [
+            $@"{n}\({u}\w+ \+ {u}\w+\)",
+            $@"{n}\({u}\w+ - {u}\w+\)",
+            $@"{n}\({u}\w+ \* {u}\w+\)",
+            $@"{n}\({u}\w+ << ",
+            $@"{n}-{u}\w+",
+        ];
+    }
+
+    /// <summary>
+    /// CUDA, OpenCL and Metal sources compute the operations on sbyte and
+    /// short values in 32 bits through the unsigned type if wrapping is
+    /// requested, and keep them as they are by default.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "signed char", "short", "unsigned int")]
+    [InlineData(BackendType.OpenCL, "char", "short", "uint")]
+    [InlineData(BackendType.Metal, "char", "short", "uint")]
+    public void Source_WrapsNarrowTypesThroughUnsignedTypes(
+        BackendType backendType,
+        string int8,
+        string int16,
+        string uint32)
+    {
+        using var helper = new CompilationHelper(backendType);
+        var fast = AssertionRecorder.Run(() => helper.GenerateBackendCode(
+            NarrowArithmetic,
+            backendType,
+            GetProperties(SignedOverflowMode.Fast))).SourceCode;
+        var wrap = AssertionRecorder.Run(() => helper.GenerateBackendCode(
+            NarrowArithmetic,
+            backendType,
+            GetProperties(SignedOverflowMode.Wrap))).SourceCode;
+
+        string[] patterns =
+        [
+            .. GetNarrowWrappingPatterns(int8, uint32),
+            .. GetNarrowWrappingPatterns(int16, uint32),
+        ];
+        foreach (var pattern in patterns)
+        {
+            Assert.Matches(pattern, wrap);
+            Assert.DoesNotMatch(pattern, fast);
+        }
     }
 
     /// <summary>
