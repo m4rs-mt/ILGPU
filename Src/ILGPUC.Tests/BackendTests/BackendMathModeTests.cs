@@ -99,9 +99,10 @@ public sealed class BackendMathModeTests
 
     /// <summary>
     /// Both fast math modes select the fast math of hipcc, which keeps
-    /// denormals, so that flushing them to zero has its own flag. Turning
-    /// fusion off disables it after the fast math flag, which would allow it,
-    /// and the default properties keep the flags unchanged.
+    /// denormals, and flush them to zero with its own flag, which flushing to
+    /// zero adds in every math mode. Turning fusion off disables it after the
+    /// fast math flag, which would allow it, and the default properties keep
+    /// the flags unchanged.
     /// </summary>
     [Theory]
     [InlineData(MathMode.Default, FusedMultiplyAddMode.Fast, false, "")]
@@ -116,7 +117,11 @@ public sealed class BackendMathModeTests
         FusedMultiplyAddMode.Off,
         true,
         " -fgpu-flush-denormals-to-zero -ffp-contract=off")]
-    [InlineData(MathMode.Fast, FusedMultiplyAddMode.Fast, false, " -ffast-math")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Fast,
+        false,
+        " -ffast-math -fgpu-flush-denormals-to-zero")]
     [InlineData(
         MathMode.Fast,
         FusedMultiplyAddMode.Fast,
@@ -126,13 +131,17 @@ public sealed class BackendMathModeTests
         MathMode.Fast,
         FusedMultiplyAddMode.Off,
         false,
-        " -ffast-math -ffp-contract=off")]
+        " -ffast-math -fgpu-flush-denormals-to-zero -ffp-contract=off")]
     [InlineData(
         MathMode.Fast,
         FusedMultiplyAddMode.Off,
         true,
         " -ffast-math -fgpu-flush-denormals-to-zero -ffp-contract=off")]
-    [InlineData(MathMode.Fast32BitOnly, FusedMultiplyAddMode.Fast, false, " -ffast-math")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Fast,
+        false,
+        " -ffast-math -fgpu-flush-denormals-to-zero")]
     [InlineData(
         MathMode.Fast32BitOnly,
         FusedMultiplyAddMode.Fast,
@@ -142,7 +151,7 @@ public sealed class BackendMathModeTests
         MathMode.Fast32BitOnly,
         FusedMultiplyAddMode.Off,
         false,
-        " -ffast-math -ffp-contract=off")]
+        " -ffast-math -fgpu-flush-denormals-to-zero -ffp-contract=off")]
     [InlineData(
         MathMode.Fast32BitOnly,
         FusedMultiplyAddMode.Off,
@@ -348,10 +357,10 @@ public sealed class BackendMathModeTests
 
     /// <summary>
     /// hipcc compiles the kernels to assembly that follows the flags: the fast
-    /// math modes use the hardware sine and an approximate division, flushing
-    /// to zero sets the float denormal mode of the kernel to flush in every
-    /// math mode, and turning fusion off keeps the products and the difference
-    /// apart even in the fast math modes.
+    /// math modes use the hardware sine and an approximate division, the fast
+    /// math modes and flushing to zero set the float denormal mode of the
+    /// kernel to flush, and turning fusion off keeps the products and the
+    /// difference apart even in the fast math modes.
     /// </summary>
     [SkippableTheory]
     [InlineData(MathMode.Default, FusedMultiplyAddMode.Fast, false)]
@@ -380,13 +389,14 @@ public sealed class BackendMathModeTests
             "The compiler service does not pass the compiler flags to hipcc yet");
 
         bool fast = mathMode != MathMode.Default;
+        bool flushes = fast || flushToZero;
         Assert.Equal(fast, Count(math, @"\bv_sin_f32") > 0);
         Assert.Equal(!fast, Count(math, @"\bv_div_scale_f32") > 0);
         Assert.Equal(
-            flushToZero ? 1 : 0,
+            flushes ? 1 : 0,
             Count(math, @"^\s*\.amdhsa_float_denorm_mode_32 0\s*$"));
         Assert.Equal(
-            flushToZero ? 0 : 1,
+            flushes ? 0 : 1,
             Count(math, @"^\s*\.amdhsa_float_denorm_mode_32 3\s*$"));
 
         // Without flushing to zero, a multiply-add is a fused one; with it,

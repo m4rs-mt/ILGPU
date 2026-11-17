@@ -59,6 +59,13 @@ Kernels select this result by comparing the base with 1, 0 and infinity, which t
 let the compiler assume that no value is `NaN` or infinite.
 The result for these degenerate bases is therefore only guaranteed if fast math is off.
 
+On CUDA and ROCm, the fast math modes also flush float denormals to zero, as `--ftz` (`EnableMathFlushToZero`) does
+in every math mode.
+Apple GPUs flush float denormals to zero in every math mode, and the Metal compiler has no option to keep them
+(measured on an Apple M4 Max).
+Kernels can read `XMath.FlushToZero`, which is true in exactly these cases and whenever `--ftz` is set, and
+`XMath.FastMath`, which is true in the fast math modes.
+
 ### Fused Multiply-Adds
 
 By default, the native compilers of all GPU backends may fuse multiplications and additions into multiply-adds

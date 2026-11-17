@@ -25,8 +25,9 @@ namespace ILGPUC.Tests.BackendTests;
 /// Checks that kernels can read <see cref="XMath.FastMath"/>,
 /// <see cref="XMath.FlushToZero"/> and <see cref="XMath.OptimizePerformance"/>, and
 /// that the second is true exactly if the
-/// kernel flushes denormals to zero: if flushing to zero is enabled, or in the
-/// fast math modes of backends whose fast math flushes denormals to zero.
+/// kernel flushes denormals to zero: if flushing to zero is enabled, in the
+/// fast math modes of backends whose fast math flushes denormals to zero, and
+/// always on Metal.
 /// </summary>
 public sealed class FlushToZeroPropertyTests
 {
@@ -83,7 +84,13 @@ public sealed class FlushToZeroPropertyTests
     /// The backends whose fast math modes flush denormals to zero.
     /// </summary>
     private static bool FastMathFlushesToZero(BackendType backendType) =>
-        backendType is BackendType.Cuda or BackendType.Metal;
+        backendType is BackendType.Cuda or BackendType.ROCm;
+
+    /// <summary>
+    /// The backends that flush denormals to zero in every math mode.
+    /// </summary>
+    private static bool AlwaysFlushesToZero(BackendType backendType) =>
+        backendType is BackendType.Metal;
 
     /// <summary>
     /// Returns every backend with every math mode, with and without flushing
@@ -110,9 +117,9 @@ public sealed class FlushToZeroPropertyTests
 
     /// <summary>
     /// Both properties are constants of the generated source. Flushing to
-    /// zero is true if it is enabled or a fast math mode of a backend whose
-    /// fast math flushes denormals to zero is requested, and fast math is true
-    /// in the fast math modes.
+    /// zero is true if it is enabled, a fast math mode of a backend whose fast
+    /// math flushes denormals to zero is requested or the backend always
+    /// flushes them, and fast math is true in the fast math modes.
     /// </summary>
     [Theory]
     [MemberData(nameof(Combinations))]
@@ -122,6 +129,7 @@ public sealed class FlushToZeroPropertyTests
         bool flushToZero)
     {
         bool expected = flushToZero ||
+            AlwaysFlushesToZero(backendType) ||
             (mathMode != MathMode.Default && FastMathFlushesToZero(backendType));
 
         using var helper = new CompilationHelper(backendType);

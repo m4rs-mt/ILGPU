@@ -53,6 +53,10 @@ sealed class ROCmBackend(string arch) :
         new ROCmCompiledKernelEmitter(arch);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The fast math modes flush denormals to zero (see
+    /// <see cref="GetMathFlags(CompilationProperties)"/>).
+    /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
             Capabilities,
@@ -63,7 +67,8 @@ sealed class ROCmBackend(string arch) :
             // AMD GPUs provide 64 KB of local data share per group
             MaxStaticSharedMemoryBytes: 64 * 1024,
             // HIP has 64 KB of constant memory for the variables of a module
-            MaxConstantMemoryBytes: 64 * 1024);
+            MaxConstantMemoryBytes: 64 * 1024,
+            FastMathFlushesToZero: true);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(
@@ -92,16 +97,20 @@ sealed class ROCmBackend(string arch) :
     /// <remarks>
     /// Both fast math modes select the fast math of hipcc, which approximates
     /// divisions, square roots and math functions but keeps denormals, so that
-    /// flushing them to zero has its own flag in every math mode.
-    /// <c>-ffast-math</c> also implies <c>-ffp-contract=fast</c>, so that
-    /// <c>-ffp-contract=off</c> follows it to keep fusion off if requested.
+    /// they also flush denormals to zero with its own flag, as the fast math
+    /// modes do on CUDA. <c>-ffast-math</c> also implies
+    /// <c>-ffp-contract=fast</c>, so that <c>-ffp-contract=off</c> follows it to
+    /// keep fusion off if requested.
     /// </remarks>
     /// <param name="properties">The compilation properties.</param>
     /// <returns>The flags, each with a leading space.</returns>
-    private static string GetMathFlags(CompilationProperties properties) =>
-        (properties.MathMode != MathMode.Default ? " -ffast-math" : string.Empty) +
-        (properties.EnableMathFlushToZero
-            ? " -fgpu-flush-denormals-to-zero"
-            : string.Empty) +
-        GetFusionFlag(properties, " -ffp-contract=off");
+    private static string GetMathFlags(CompilationProperties properties)
+    {
+        bool fast = properties.MathMode != MathMode.Default;
+        return (fast ? " -ffast-math" : string.Empty) +
+            (fast || properties.EnableMathFlushToZero
+                ? " -fgpu-flush-denormals-to-zero"
+                : string.Empty) +
+            GetFusionFlag(properties, " -ffp-contract=off");
+    }
 }

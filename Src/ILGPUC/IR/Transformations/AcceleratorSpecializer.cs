@@ -52,6 +52,10 @@ namespace ILGPUC.IR.Transformations;
 /// True if the fast math modes of this accelerator flush denormals to zero, so
 /// that <see cref="XMath.FlushToZero"/> is true in these modes.
 /// </param>
+/// <param name="AlwaysFlushesToZero">
+/// True if this accelerator flushes denormals to zero in every math mode, so
+/// that <see cref="XMath.FlushToZero"/> is always true.
+/// </param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
@@ -61,7 +65,8 @@ sealed record class ArchitectureSpecification(
     long? MaxStaticSharedMemoryBytes = null,
     long? MaxConstantMemoryBytes = null,
     bool SupportsProgramScopeGlobals = true,
-    bool FastMathFlushesToZero = false)
+    bool FastMathFlushesToZero = false,
+    bool AlwaysFlushesToZero = false)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 }
@@ -82,7 +87,8 @@ sealed class AcceleratorSpecializer(
     Transformation(args)
 {
     private readonly bool _fastMath = args.Properties.MathMode != MathMode.Default;
-    private readonly bool _flushToZero = args.Properties.EnableMathFlushToZero ||
+    private readonly bool _flushToZero = specification.AlwaysFlushesToZero ||
+        args.Properties.EnableMathFlushToZero ||
         (specification.FastMathFlushesToZero &&
             args.Properties.MathMode != MathMode.Default);
     private readonly TypeValue _intPointerType = args.Module.IntPointerType;

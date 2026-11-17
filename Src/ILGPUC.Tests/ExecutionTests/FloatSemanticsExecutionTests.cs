@@ -458,10 +458,10 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     /// <summary>
     /// Denormal inputs, products and sums are zero exactly if the kernel
     /// flushes denormals to zero, and XMath.FlushToZero is true if flushing to
-    /// zero is enabled or a fast math mode of an accelerator whose fast math
-    /// flushes denormals is requested. The CPU accelerator keeps denormals in
-    /// all modes; Apple GPUs flush float denormals in all modes, as the Metal
-    /// compiler has no option to keep them.
+    /// zero is enabled, a fast math mode of an accelerator whose fast math
+    /// flushes denormals is requested, or on Metal. The CPU accelerator keeps
+    /// denormals in all modes; Apple GPUs flush float denormals in all modes,
+    /// as the Metal compiler has no option to keep them.
     /// </summary>
     [SkippableTheory]
     [InlineData(MathMode.Default, false)]
@@ -479,11 +479,12 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
         {
             BackendType.CPU => false,
             BackendType.Metal => true,
-            BackendType.Cuda => fast || flushToZero,
+            BackendType.Cuda or BackendType.ROCm => fast || flushToZero,
             _ => flushToZero,
         };
         bool reported = flushToZero ||
-            (fast && Backend is BackendType.Cuda or BackendType.Metal);
+            Backend == BackendType.Metal ||
+            (fast && Backend is BackendType.Cuda or BackendType.ROCm);
         var state = flushes ? "flushed" : "kept";
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/Denormals.cs",
