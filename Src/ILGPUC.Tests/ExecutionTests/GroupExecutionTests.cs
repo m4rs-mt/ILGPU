@@ -83,8 +83,9 @@ public abstract class GroupExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Unused Group.BarrierOr and Group.BarrierPopCount calls publish the shared
-    /// memory writes of a group to a lane of another warp of the group.
+    /// Unused Group.BarrierOr, Group.BarrierAnd and Group.BarrierPopCount calls
+    /// publish the shared memory writes of a group to a lane of another warp of
+    /// the group, in a full launch and in a launch with a partially filled group.
     /// </summary>
     [SkippableFact]
     public async Task GroupPredicateBarrierExchange_ProducesCorrectOutput()
@@ -95,8 +96,9 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             [
                 "Kernels.GroupPredicateBarrierOrExchangeKernel",
                 "Kernels.GroupPredicateBarrierPopCountExchangeKernel",
+                "Kernels.GroupPredicateBarrierAndExchangeKernel",
             ],
-            ["0", "0", "0", "0"]);
+            ["0", "0", "0", "0", "0", "0"]);
     }
 
     /// <summary>
