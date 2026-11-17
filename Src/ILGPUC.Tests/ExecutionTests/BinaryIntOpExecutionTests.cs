@@ -291,6 +291,34 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Signed and unsigned arithmetic that wraps around, followed by
+    /// comparisons that a native compiler folds if it assumes that signed
+    /// overflow cannot happen, matches the host if wrapping is requested.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedWrapAround_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SignedWrapAround.cs",
+            ["Kernels.SignedWrapAroundKernel"],
+            SignedWrapAroundOutput,
+            new CompilationProperties(SignedOverflowMode: SignedOverflowMode.Wrap));
+    }
+
+    /// <summary>
+    /// The expected output of the signed wrap-around program, one digit per
+    /// input value.
+    /// </summary>
+    private static readonly string[] SignedWrapAroundOutput =
+    [
+        "AddWrapCompare 1110000100",
+        "MulWrapDivBack 1101001101",
+        "LongShlMulSign 0001000011",
+        "NegMinValue 1111101111",
+        "HashCompare 1000100111",
+    ];
+
+    /// <summary>
     /// Computes the hashes of the shared operand chain programs on the host.
     /// </summary>
     private static string[] HashSharedOperandChainOnHost() =>
