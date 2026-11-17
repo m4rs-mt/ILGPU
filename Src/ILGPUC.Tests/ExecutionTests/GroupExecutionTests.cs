@@ -83,6 +83,23 @@ public abstract class GroupExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Unused Group.BarrierOr and Group.BarrierPopCount calls publish the shared
+    /// memory writes of a group to a lane of another warp of the group.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupPredicateBarrierExchange_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.PredicateBarriers);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupPredicateBarrierExchange.cs",
+            [
+                "Kernels.GroupPredicateBarrierOrExchangeKernel",
+                "Kernels.GroupPredicateBarrierPopCountExchangeKernel",
+            ],
+            ["0", "0", "0", "0"]);
+    }
+
+    /// <summary>
     /// Group and warp predicate barriers in helper methods that are not inlined,
     /// with per-thread and uniform predicates.
     /// </summary>

@@ -175,9 +175,10 @@ public abstract class WarpExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Warp predicate barriers for three launch sizes, a global-memory exchange
-    /// between lanes through an unused <c>Warp.BarrierPopCount</c>, and predicate
-    /// barriers in a loop. Every line is a mismatch count, so the output is the
-    /// same for every warp and group size.
+    /// between lanes around an unused <c>Warp.BarrierPopCount</c>, and predicate
+    /// barriers in a loop. The memory ordering of the barriers is pinned by the
+    /// backend source tests, not by this test. Every line is a mismatch count, so the
+    /// output is the same for every warp and group size.
     /// </summary>
     [SkippableFact]
     public async Task WarpPredicateBarrier_ProducesCorrectOutput()

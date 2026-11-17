@@ -16,8 +16,12 @@
 // are Group.Dimension and Warp.Dimension of the first thread of a 4096-thread
 // launch; the groups of a launch are consecutive runs of G threads and their warps
 // consecutive runs of W threads, of which only the last may be smaller.
-// Also checks that an unused Warp.BarrierPopCount orders global memory between
-// the lanes of a warp, and that all three work when a loop runs them repeatedly.
+// Also checks that global-memory exchanges between the lanes of a warp around an
+// unused Warp.BarrierPopCount give the expected values, and that all three work
+// when a loop runs them repeatedly. A missing fence is a memory-ordering race that
+// need not show up on every device, so the barrier scopes themselves are pinned by
+// the backend source tests (PredicateBarrierSourceTests); the shared-memory
+// exchange of the group forms is GroupPredicateBarrierExchange.
 // Every line is a mismatch count, so the output is the same for every warp size
 // and group size.
 // Expected output: 0 0 0 0 0 0 0 0 0
