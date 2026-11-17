@@ -81,7 +81,8 @@ sealed class ROCmBackend(string arch) :
             // AMD GPUs have no PTX-style JIT fallback: the code object must
             // be built for the exact gfx target it will run on.
             ExtraFlags = $"--offload-arch={arch}" +
-                GetFusionFlag(properties, " -ffp-contract=off"),
+                GetFusionFlag(properties, " -ffp-contract=off") +
+                GetSignedOverflowFlag(properties, " -fwrapv"),
         }, ct).ConfigureAwait(false);
     }
 }

@@ -750,6 +750,24 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             return EmitUnsignedCast(sum, signedType);
         }
 
+        // Integer arithmetic that may overflow wraps around in the unsigned
+        // type if requested; the shift amount keeps its type
+        if (binary.Kind is BinaryArithmeticKind.Add or BinaryArithmeticKind.Sub
+                or BinaryArithmeticKind.Mul or BinaryArithmeticKind.Shl &&
+            GetWrappingType(binary.BasicValueType) is { } wrappingType)
+        {
+            return EmitWrappedResult(
+                EmitBinaryArithmetic(
+                    binary.Kind,
+                    EmitUnsignedCast(left, wrappingType),
+                    binary.Kind == BinaryArithmeticKind.Shl
+                        ? right
+                        : EmitUnsignedCast(right, wrappingType),
+                    wrappingType,
+                    isUnsigned: true),
+                binary.Type);
+        }
+
         return EmitBinaryArithmetic(
             binary.Kind,
             left,
@@ -993,6 +1011,37 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     }
 
     /// <summary>
+    /// Returns the unsigned type in which integer additions, subtractions,
+    /// multiplications, negations and left shifts of the given type are
+    /// computed to wrap around, or null to emit them in their own type. Signed
+    /// overflow is undefined in the C-family languages, and unsigned values are
+    /// stored in signed variables. Types smaller than 32 bits are computed in 32
+    /// bits, as they are promoted to int otherwise.
+    /// </summary>
+    private ArithmeticBasicValueType? GetWrappingType(BasicValueType type) =>
+        context.Module.SignedOverflowMode == SignedOverflowMode.Wrap &&
+        context.LanguageConfig.WrapsSignedArithmeticThroughUnsignedTypes
+            ? type switch
+            {
+                BasicValueType.Int8 or BasicValueType.Int16 or BasicValueType.Int32 =>
+                    ArithmeticBasicValueType.UInt32,
+                BasicValueType.Int64 => ArithmeticBasicValueType.UInt64,
+                _ => null
+            }
+            : null;
+
+    /// <summary>
+    /// Converts the result of an operation computed in the unsigned wrapping
+    /// type (see <see cref="GetWrappingType"/>) back to the given type.
+    /// </summary>
+    private Emitted EmitWrappedResult(Emitted value, TypeValue type)
+    {
+        var typeName = typeEmitter.GetTypeName(type);
+        var inner = Parenthesize(value, Prec.Unary);
+        return new Emitted($"({typeName}){inner}", Prec.Unary);
+    }
+
+    /// <summary>
     /// Returns the precedence level for a given operator string.
     /// </summary>
     private static int GetOperatorPrecedence(string op) => op switch
@@ -1080,6 +1129,16 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         {
             var negated = Parenthesize(operand, Prec.Unary);
             return new Emitted($"!{negated}", Prec.Unary);
+        }
+
+        // Integer negations wrap around in the unsigned type if requested
+        if (unary.Kind == UnaryArithmeticKind.Neg &&
+            GetWrappingType(unary.BasicValueType) is { } wrappingType)
+        {
+            var unsignedOperand = EmitUnsignedCast(operand, wrappingType);
+            return EmitWrappedResult(
+                new Emitted($"-{Parenthesize(unsignedOperand, Prec.Unary)}", Prec.Unary),
+                unary.Type);
         }
 
         // Simple operators (-, ~)

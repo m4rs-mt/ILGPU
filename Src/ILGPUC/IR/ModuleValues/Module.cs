@@ -156,6 +156,7 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
 
         MathMode = moduleBuilder.Properties.MathMode;
         FusedMultiplyAddMode = moduleBuilder.Properties.FusedMultiplyAddMode;
+        SignedOverflowMode = moduleBuilder.Properties.SignedOverflowMode;
         EnableMetalNullSafeLocals = moduleBuilder.Properties.EnableMetalNullSafeLocals;
 
         TargetPlatform = moduleBuilder.TargetPlatform;
@@ -192,6 +193,11 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
     /// multiply-adds.
     /// </summary>
     public FusedMultiplyAddMode FusedMultiplyAddMode { get; private set; }
+
+    /// <summary>
+    /// Returns whether signed integer arithmetic that overflows wraps around.
+    /// </summary>
+    public SignedOverflowMode SignedOverflowMode { get; private set; }
 
     /// <summary>
     /// Returns true if Metal kernels keep their thread storage away from

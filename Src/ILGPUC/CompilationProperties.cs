@@ -144,6 +144,46 @@ public enum FusedMultiplyAddMode
 }
 
 /// <summary>
+/// Specifies whether signed integer arithmetic that overflows wraps around in
+/// kernels.
+/// </summary>
+/// <remarks>
+/// C# defines unchecked integer arithmetic to wrap around, while the C-family
+/// languages of the GPU backends leave signed overflow undefined: their native
+/// compilers may assume that it never happens and fold, for instance,
+/// <c>x + int.MaxValue &lt; x</c> to false. This also applies to unsigned
+/// arithmetic, as unsigned values are stored in signed variables. CPU kernels
+/// are C# code, which always wraps around.
+/// </remarks>
+public enum SignedOverflowMode
+{
+    /// <summary>
+    /// The native compilers of the GPU backends may assume that integer
+    /// additions, subtractions, multiplications, negations and left shifts never
+    /// overflow, so a kernel whose arithmetic overflows may compute different
+    /// results than the host.
+    /// </summary>
+    /// <remarks>
+    /// This is the default setting (<c>--signed-overflow Fast</c>).
+    /// </remarks>
+    Fast,
+
+    /// <summary>
+    /// Integer additions, subtractions, multiplications, negations and left
+    /// shifts wrap around on all backends, as in unchecked C# code.
+    /// </summary>
+    /// <remarks>
+    /// This mode (<c>--signed-overflow Wrap</c>) passes <c>-fwrapv</c> to hipcc
+    /// on ROCm. CUDA, OpenCL and Metal sources compute these operations in the
+    /// unsigned type of the same size (or in 32 bits for smaller types) and
+    /// convert the result back, which also applies when the runtime compiles the
+    /// embedded source. The native compilers then cannot rely on the absence of
+    /// overflow, which may slow down index computations.
+    /// </remarks>
+    Wrap,
+}
+
+/// <summary>
 /// Internal flags to specify the behavior in the presence of static fields.
 /// </summary>
 public enum StaticFieldMode
@@ -211,6 +251,9 @@ public enum ArrayMode
 /// Specifies whether multiplications and additions may be fused into
 /// multiply-adds.
 /// </param>
+/// <param name="SignedOverflowMode">
+/// Specifies whether signed integer arithmetic that overflows wraps around.
+/// </param>
 /// <param name="StaticFieldMode">Static field mode to use.</param>
 /// <param name="ArrayMode">Array mode to use.</param>
 /// <param name="ConstantEvaluationBudget">
@@ -240,6 +283,7 @@ public sealed record class CompilationProperties(
     InliningMode InliningMode = InliningMode.Aggressive,
     MathMode MathMode = MathMode.Default,
     FusedMultiplyAddMode FusedMultiplyAddMode = FusedMultiplyAddMode.Fast,
+    SignedOverflowMode SignedOverflowMode = SignedOverflowMode.Fast,
     StaticFieldMode StaticFieldMode = StaticFieldMode.Default,
     ArrayMode ArrayMode = ArrayMode.Default,
     int ConstantEvaluationBudget = CompilationProperties.DefaultConstantEvaluationBudget,

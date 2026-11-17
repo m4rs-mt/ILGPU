@@ -805,6 +805,24 @@ abstract class Backend(
             : string.Empty;
 
     /// <summary>
+    /// Returns the native compiler flag that makes signed integer arithmetic
+    /// wrap around if <see cref="CompilationProperties.SignedOverflowMode"/>
+    /// requests it.
+    /// </summary>
+    /// <param name="properties">The compilation properties.</param>
+    /// <param name="flag">The flag of the native compiler.</param>
+    /// <returns>
+    /// The flag, or an empty string if the native compiler may assume that
+    /// signed overflow never happens.
+    /// </returns>
+    protected static string GetSignedOverflowFlag(
+        CompilationProperties properties,
+        string flag) =>
+        properties.SignedOverflowMode == SignedOverflowMode.Wrap
+            ? flag
+            : string.Empty;
+
+    /// <summary>
     /// Translates an ILGPU <see cref="OptimizationLevel"/> to the corresponding
     /// <see cref="NativeOptimizationLevel"/>. ILGPU exposes O0..O2; we offset by one
     /// (O0 → native O1, O1 → native O2, O2 → native O3) so even an "unoptimized" IR
