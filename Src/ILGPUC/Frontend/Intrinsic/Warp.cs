@@ -34,7 +34,8 @@ partial class Intrinsics
             context.Location,
             PredicateBarrierKind.WarpLevel,
             context.Pull(),
-            PredicateBarrierPredicateKind.PopCount);
+            PredicateBarrierPredicateKind.PopCount,
+            isUserBarrier: true);
 
     /// <summary>
     /// Handles warp barrier and operations.
@@ -46,7 +47,8 @@ partial class Intrinsics
             context.Location,
             PredicateBarrierKind.WarpLevel,
             context.Pull(),
-            PredicateBarrierPredicateKind.And);
+            PredicateBarrierPredicateKind.And,
+            isUserBarrier: true);
 
     /// <summary>
     /// Handles warp barrier or operations.
@@ -58,7 +60,8 @@ partial class Intrinsics
             context.Location,
             PredicateBarrierKind.WarpLevel,
             context.Pull(),
-            PredicateBarrierPredicateKind.Or);
+            PredicateBarrierPredicateKind.Or,
+            isUserBarrier: true);
 
     /// <summary>
     /// Handles warp broadcast operations.

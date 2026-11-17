@@ -10,6 +10,8 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends;
+using ILGPUC.Backends.Cuda;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
@@ -133,6 +135,40 @@ public sealed class PredicateBarrierSourceTests
         var source = GenerateSource(BackendType.Cuda, kernelName);
         Assert.Matches(@"_sync\(ilgpu_warp_mask\(\), ", source);
         Assert.DoesNotContain("__activemask()", source, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The warp votes that the compiler creates while lowering other operations
+    /// also run in partial warps and over the lanes that execute the lowered
+    /// operation, so CUDA names the lanes of <c>__activemask()</c> and puts no warp
+    /// barrier in front of them, unlike the <c>Warp</c> predicate barriers.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(PredicateBarrierPredicateKind.PopCount), "__popc(__ballot_sync(")]
+    [InlineData(nameof(PredicateBarrierPredicateKind.And), "(__all_sync(")]
+    [InlineData(nameof(PredicateBarrierPredicateKind.Or), "(__any_sync(")]
+    public void CompilerWarpVote_Cuda_VotesOverTheActiveLanes(
+        string predicateKind,
+        string vote)
+    {
+        var kind = Enum.Parse<PredicateBarrierPredicateKind>(predicateKind);
+        var emitter = new CudaIntrinsicEmitter();
+
+        var compilerVote = emitter.EmitWarpVote("p", kind);
+        Assert.StartsWith(
+            vote + "__activemask(), p)",
+            compilerVote,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("__syncwarp()", compilerVote, StringComparison.Ordinal);
+
+        var userBarrier = emitter.EmitPredicateBarrier(
+            "p",
+            PredicateBarrierKind.WarpLevel,
+            kind);
+        Assert.StartsWith(
+            "(__syncwarp(), " + vote + CudaFullWarp + "p)",
+            userBarrier,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

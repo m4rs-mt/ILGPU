@@ -441,11 +441,12 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
     /// <inheritdoc/>
     /// <remarks>
     /// The warp votes synchronize the lanes but do not order memory, so the warp
-    /// forms put the warp barrier in front of the vote. After <c>__syncwarp()</c>
-    /// every lane of the warp that has not exited executes the vote, so the vote
-    /// names the lanes of the warp that exist in the block (see
-    /// <see cref="WarpMask"/>) instead of the lanes that <c>__activemask()</c>
-    /// reports as converged.
+    /// forms put the warp barrier in front of the vote. Every lane of the warp
+    /// calls a <c>Warp</c> predicate barrier, so after <c>__syncwarp()</c> every
+    /// lane that has not exited executes the vote, and the vote names the lanes of
+    /// the warp that exist in the block (see <see cref="WarpMask"/>) instead of
+    /// the lanes that <c>__activemask()</c> reports as converged. The votes that
+    /// the compiler creates go through <see cref="EmitWarpVote"/>.
     /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
@@ -473,6 +474,25 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         };
         return $"({EmitWarpBarrier()}, {vote})";
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The compiler also votes in partial warps and over the lanes that execute
+    /// the lowered operation, so its votes name the lanes of <c>__activemask()</c>:
+    /// a full-warp mask is undefined if a lane that has not exited does not execute
+    /// the vote. The votes order no memory, so no warp barrier comes first.
+    /// </remarks>
+    public override string EmitWarpVote(
+        string predicate,
+        PredicateBarrierPredicateKind predicateKind) =>
+        predicateKind switch
+        {
+            PredicateBarrierPredicateKind.PopCount =>
+                $"__popc(__ballot_sync(__activemask(), {predicate}))",
+            PredicateBarrierPredicateKind.And =>
+                $"(__all_sync(__activemask(), {predicate}) != 0)",
+            _ => $"(__any_sync(__activemask(), {predicate}) != 0)",
+        };
 
     #endregion
 
