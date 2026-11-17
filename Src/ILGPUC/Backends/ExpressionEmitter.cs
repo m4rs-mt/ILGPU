@@ -1023,6 +1023,10 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         context.LanguageConfig.WrapsSignedArithmeticThroughUnsignedTypes
             ? type switch
             {
+                // The frontend promotes 8-bit and 16-bit operands to 32 bits like C#
+                // does, so kernels written in C# reach the Int32 case only; the
+                // 8-bit and 16-bit cases are defensive, for values of these types
+                // that other IR producers create
                 BasicValueType.Int8 or BasicValueType.Int16 or BasicValueType.Int32 =>
                     ArithmeticBasicValueType.UInt32,
                 BasicValueType.Int64 => ArithmeticBasicValueType.UInt64,
