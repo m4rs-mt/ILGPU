@@ -52,6 +52,12 @@ compiler, which approximates divisions and uses the fast variants of the math fu
 Without a fast math mode, the Metal compiler runs without fast math, and Metal kernels divide `Half` values by
 constants with correct rounding instead of multiplying with the rounded reciprocal of the constant, so that `Half`
 quotients match `System.Half` on the host.
+On ROCm, the fast math modes pass `-ffast-math` to hipcc, and on OpenCL, they pass `-cl-fast-relaxed-math` to the
+offline compiler and to the runtime compilation of the kernel.
+On Metal, ROCm and OpenCL, this fast math also assumes that there are no NaNs, infinities or signed zeros: checks
+like `float.IsNaN(x)` may fold to false, and `Math.Min` and `Math.Max` may return the other operand instead of a NaN
+operand (for instance 1 for `Math.Max(float.NaN, 1f)`).
+On CUDA, `--use_fast_math` keeps NaNs and infinities.
 
 The logarithm to a base (`Math.Log(x, newBase)`) returns `NaN` for a base of 1 and for a base of 0 or +infinity unless
 the value is 1, as in .NET.

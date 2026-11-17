@@ -102,6 +102,12 @@ public enum MathMode
     /// <c>-cl-fast-relaxed-math</c> to the offline compiler and to the runtime
     /// compilation of the kernel, which keeps denormals unless
     /// <see cref="CompilationProperties.EnableMathFlushToZero"/> is set.
+    /// On Metal, ROCm and OpenCL, the fast math of the native compilers also
+    /// assumes that there are no NaNs, infinities or signed zeros: checks like
+    /// <c>float.IsNaN</c> may fold to false, and <c>Math.Min</c> and
+    /// <c>Math.Max</c> may return the other operand instead of a NaN operand
+    /// (like 1 for <c>Math.Max(float.NaN, 1f)</c>). On CUDA,
+    /// <c>--use_fast_math</c> keeps NaNs and infinities.
     /// </remarks>
     Fast,
 
