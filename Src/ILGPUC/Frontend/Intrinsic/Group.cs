@@ -20,6 +20,7 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.Roslyn.Analysis;
 using System;
 using System.Globalization;
+using System.Diagnostics;
 using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
@@ -80,8 +81,18 @@ partial class Intrinsics
         var builder = context.Builder;
         var location = context.Location;
 
-        var parameters = context.Method.GetParameters();
-        var sourceLane = parameters[0].ParameterType == typeof(FirstLaneValue<>)
+        // The parameter is a closed FirstThreadValue<T> or LastThreadValue<T>: compare
+        // its generic type definition, since it never equals the open type itself
+        var valueType = context.Method.GetParameters()[0].ParameterType;
+        var wrapperType = valueType.IsGenericType
+            ? valueType.GetGenericTypeDefinition()
+            : valueType;
+        Debug.Assert(
+            wrapperType == typeof(FirstThreadValue<>) ||
+            wrapperType == typeof(LastThreadValue<>),
+            "Unexpected group broadcast overload");
+
+        var sourceThread = wrapperType == typeof(FirstThreadValue<>)
             ? builder.CreatePrimitiveValue(location, 0)
             : builder.CreateArithmetic(
                 location,
@@ -92,7 +103,7 @@ partial class Intrinsics
         return builder.CreateBroadcast(
             location,
             context.Pull(),
-            sourceLane,
+            sourceThread,
             BroadcastKind.GroupLevel);
     }
 

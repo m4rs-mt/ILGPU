@@ -217,4 +217,18 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             ["Kernels.GroupPermuteKernel"],
             ["permutation mismatches 0", "moved True"]);
     }
+
+    /// <summary>
+    /// Group.Broadcast of a FirstThreadValue yields the value of the first thread of
+    /// each group, and of a LastThreadValue the value of the last thread, for several
+    /// group sizes.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupBroadcastFirstLast_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupBroadcastFirstLast.cs",
+            ["Kernels.GroupBroadcastFirstLastKernel"],
+            ["first mismatches 0", "last mismatches 0"]);
+    }
 }
