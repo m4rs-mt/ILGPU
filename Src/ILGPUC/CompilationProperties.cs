@@ -93,7 +93,10 @@ public enum MathMode
     /// <remarks>
     /// On Metal, this mode enables the fast math of the Metal compiler: half and
     /// float divisions are approximated and the fast variants of the math
-    /// functions are used.
+    /// functions are used. On CUDA, this mode passes <c>--use_fast_math</c> to
+    /// nvcc: float divisions and square roots are approximated, the math
+    /// functions use their intrinsics (like <c>__sinf</c>) and float denormals
+    /// are flushed to zero.
     /// </remarks>
     Fast,
 
@@ -103,6 +106,9 @@ public enum MathMode
     /// conversions. This settings might improve performance dramatically but
     /// might cause precision loss.
     /// </summary>
+    /// <remarks>
+    /// This mode also enables the fast math of <see cref="Fast"/>.
+    /// </remarks>
     Fast32BitOnly
 }
 
@@ -138,7 +144,7 @@ public enum FusedMultiplyAddMode
     /// compiler. OpenCL and Metal sources start with
     /// <c>#pragma OPENCL FP_CONTRACT OFF</c> and
     /// <c>#pragma STDC FP_CONTRACT OFF</c>, which also apply when the runtime
-    /// compiles the embedded source.
+    /// compiles the embedded source. The fast math modes keep fusion off.
     /// </remarks>
     Off,
 }
@@ -242,7 +248,8 @@ public enum ArrayMode
 /// </param>
 /// <param name="EnableIOOperations">True if IO operations are enabled.</param>
 /// <param name="EnableMathFlushToZero">
-/// True if denorm floats should be flushed to zero.
+/// True if denorm floats should be flushed to zero. On CUDA, this passes
+/// <c>--ftz=true</c> to nvcc, which the fast math modes imply.
 /// </param>
 /// <param name="OptimizationLevel">Optimization level to use.</param>
 /// <param name="InliningMode">Inlining mode to use.</param>
