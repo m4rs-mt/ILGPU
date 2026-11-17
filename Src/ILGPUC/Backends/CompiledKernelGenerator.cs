@@ -1059,6 +1059,7 @@ sealed class CompiledKernelGenerator : DisposeBase
             BufferPool = _compiled.BufferPool,
             ActiveEmbedMode = _effectiveEmbedMode,
             MathMode = _module.MathMode,
+            FlushToZero = _module.EnableMathFlushToZero,
             NullSafeLocals = _module.EnableMetalNullSafeLocals,
             RequiredFeatures = _compiled.RequiredFeatures,
         };

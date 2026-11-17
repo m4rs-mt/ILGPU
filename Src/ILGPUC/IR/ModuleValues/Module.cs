@@ -157,6 +157,7 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
         MathMode = moduleBuilder.Properties.MathMode;
         FusedMultiplyAddMode = moduleBuilder.Properties.FusedMultiplyAddMode;
         SignedOverflowMode = moduleBuilder.Properties.SignedOverflowMode;
+        EnableMathFlushToZero = moduleBuilder.Properties.EnableMathFlushToZero;
         EnableMetalNullSafeLocals = moduleBuilder.Properties.EnableMetalNullSafeLocals;
 
         TargetPlatform = moduleBuilder.TargetPlatform;
@@ -198,6 +199,11 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
     /// Returns whether signed integer arithmetic that overflows wraps around.
     /// </summary>
     public SignedOverflowMode SignedOverflowMode { get; private set; }
+
+    /// <summary>
+    /// Returns true if denormals should be flushed to zero.
+    /// </summary>
+    public bool EnableMathFlushToZero { get; private set; }
 
     /// <summary>
     /// Returns true if Metal kernels keep their thread storage away from

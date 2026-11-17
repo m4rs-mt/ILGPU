@@ -83,7 +83,7 @@ public sealed class FlushToZeroPropertyTests
     /// The backends whose fast math modes flush denormals to zero.
     /// </summary>
     private static bool FastMathFlushesToZero(BackendType backendType) =>
-        backendType == BackendType.Cuda;
+        backendType is BackendType.Cuda or BackendType.Metal;
 
     /// <summary>
     /// Returns every backend with every math mode, with and without flushing

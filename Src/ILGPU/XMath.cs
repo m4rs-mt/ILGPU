@@ -185,7 +185,7 @@ public static partial class XMath
     /// <remarks>
     /// Note that this property is only supported inside kernels. It is also true
     /// in the fast math modes of accelerators whose fast math flushes denormals
-    /// to zero (CUDA).
+    /// to zero (CUDA and Metal).
     /// </remarks>
     public static bool FlushToZero
     {

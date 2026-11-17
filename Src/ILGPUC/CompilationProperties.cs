@@ -96,7 +96,11 @@ public enum MathMode
     /// functions are used. On CUDA, this mode passes <c>--use_fast_math</c> to
     /// nvcc: float divisions and square roots are approximated, the math
     /// functions use their intrinsics (like <c>__sinf</c>) and float denormals
-    /// are flushed to zero.
+    /// are flushed to zero. On ROCm, this mode passes <c>-ffast-math</c> to
+    /// hipcc, and on OpenCL, <c>-cl-fast-relaxed-math</c> to the offline
+    /// compiler and to the runtime compilation of the kernel; both keep
+    /// denormals unless <see cref="CompilationProperties.EnableMathFlushToZero"/>
+    /// is set.
     /// </remarks>
     Fast,
 
@@ -250,7 +254,10 @@ public enum ArrayMode
 /// <param name="EnableMathFlushToZero">
 /// True if denorm floats should be flushed to zero. On CUDA, this passes
 /// <c>--ftz=true</c> to nvcc, which the fast math modes imply, so that
-/// <see cref="XMath.FlushToZero"/> is true in these modes as well.
+/// <see cref="XMath.FlushToZero"/> is true in these modes as well. On ROCm,
+/// this passes <c>-fgpu-flush-denormals-to-zero</c> to hipcc, and on OpenCL,
+/// <c>-cl-denorms-are-zero</c> to the offline compiler and to the runtime
+/// compilation of the kernel. The Metal compiler has no such option.
 /// </param>
 /// <param name="OptimizationLevel">Optimization level to use.</param>
 /// <param name="InliningMode">Inlining mode to use.</param>

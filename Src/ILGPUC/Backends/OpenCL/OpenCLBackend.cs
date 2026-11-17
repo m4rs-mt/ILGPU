@@ -60,4 +60,35 @@ class OpenCLBackend(
             // Arrays in the global address space at program scope need OpenCL C 2.x;
             // C 1.x does not have them and C 3.0 makes them an optional feature
             SupportsProgramScopeGlobals: clcMajor == 2);
+
+    /// <summary>
+    /// Returns the OpenCL build options of the math mode and flushing
+    /// denormals to zero, which both the offline compilers and the runtime
+    /// compilation of a kernel receive.
+    /// </summary>
+    /// <remarks>
+    /// Both fast math modes select <c>-cl-fast-relaxed-math</c>, which does
+    /// not imply <c>-cl-denorms-are-zero</c>, so that flushing denormals to
+    /// zero has its own option in every math mode. OpenCL C has no pragma for
+    /// either of them, so the generated source stays the same.
+    /// </remarks>
+    /// <param name="mathMode">The math mode.</param>
+    /// <param name="flushToZero">True if denormals should be flushed to zero.</param>
+    /// <returns>The options, or null if there are none.</returns>
+    internal static string? GetMathOptions(MathMode mathMode, bool flushToZero) =>
+        (mathMode != MathMode.Default, flushToZero) switch
+        {
+            (true, true) => "-cl-fast-relaxed-math -cl-denorms-are-zero",
+            (true, false) => "-cl-fast-relaxed-math",
+            (false, true) => "-cl-denorms-are-zero",
+            _ => null,
+        };
+
+    /// <summary>
+    /// Returns the OpenCL build options of the given compilation properties.
+    /// </summary>
+    /// <param name="properties">The compilation properties.</param>
+    /// <returns>The options, or null if there are none.</returns>
+    protected static string? GetMathOptions(CompilationProperties properties) =>
+        GetMathOptions(properties.MathMode, properties.EnableMathFlushToZero);
 }

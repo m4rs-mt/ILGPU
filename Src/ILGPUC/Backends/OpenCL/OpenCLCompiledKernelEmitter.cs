@@ -36,18 +36,24 @@ sealed class OpenCLCompiledKernelEmitter(
 
     public override void EmitPlatformConstructorArgs(LauncherEmissionContext ctx)
     {
+        List<string> args = [$"new CLCVersion({clcMajor}, {clcMinor})"];
+
         // In source fallback mode (binary requested but unavailable),
         // pass KernelSource to the CLCompiledKernel base constructor
         if (ctx.ActiveEmbedMode == KernelEmbedMode.Source
             && embedMode == KernelEmbedMode.Binary)
         {
-            ctx.WriteLine($"new CLCVersion({clcMajor}, {clcMinor}),");
-            ctx.WriteLine("KernelSource)");
+            args.Add("KernelSource");
         }
-        else
-        {
-            ctx.WriteLine($"new CLCVersion({clcMajor}, {clcMinor}))");
-        }
+
+        // The runtime builds both source and SPIR-V programs, which take the
+        // math options of the offline compilation again
+        var mathOptions = OpenCLBackend.GetMathOptions(ctx.MathMode, ctx.FlushToZero);
+        if (mathOptions is not null)
+            args.Add($"buildOptions: \"{mathOptions}\"");
+
+        for (int i = 0; i < args.Count; i++)
+            ctx.WriteLine(args[i] + (i + 1 < args.Count ? "," : ")"));
     }
 
     /// <remarks>

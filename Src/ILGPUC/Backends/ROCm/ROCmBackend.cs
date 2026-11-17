@@ -80,9 +80,28 @@ sealed class ROCmBackend(string arch) :
             OptimizationLevel = GetNativeOptLevel(properties.OptimizationLevel),
             // AMD GPUs have no PTX-style JIT fallback: the code object must
             // be built for the exact gfx target it will run on.
-            ExtraFlags = $"--offload-arch={arch}" +
-                GetFusionFlag(properties, " -ffp-contract=off") +
+            ExtraFlags = $"--offload-arch={arch}" + GetMathFlags(properties) +
                 GetSignedOverflowFlag(properties, " -fwrapv"),
         }, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Returns the hipcc flags of the math mode, flushing denormals to zero and
+    /// the fusion mode.
+    /// </summary>
+    /// <remarks>
+    /// Both fast math modes select the fast math of hipcc, which approximates
+    /// divisions, square roots and math functions but keeps denormals, so that
+    /// flushing them to zero has its own flag in every math mode.
+    /// <c>-ffast-math</c> also implies <c>-ffp-contract=fast</c>, so that
+    /// <c>-ffp-contract=off</c> follows it to keep fusion off if requested.
+    /// </remarks>
+    /// <param name="properties">The compilation properties.</param>
+    /// <returns>The flags, each with a leading space.</returns>
+    private static string GetMathFlags(CompilationProperties properties) =>
+        (properties.MathMode != MathMode.Default ? " -ffast-math" : string.Empty) +
+        (properties.EnableMathFlushToZero
+            ? " -fgpu-flush-denormals-to-zero"
+            : string.Empty) +
+        GetFusionFlag(properties, " -ffp-contract=off");
 }
