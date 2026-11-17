@@ -441,7 +441,11 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
     /// <inheritdoc/>
     /// <remarks>
     /// The warp votes synchronize the lanes but do not order memory, so the warp
-    /// forms put the warp barrier in front of the vote.
+    /// forms put the warp barrier in front of the vote. After <c>__syncwarp()</c>
+    /// every lane of the warp that has not exited executes the vote, so the vote
+    /// names the lanes of the warp that exist in the block (see
+    /// <see cref="WarpMask"/>) instead of the lanes that <c>__activemask()</c>
+    /// reports as converged.
     /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
