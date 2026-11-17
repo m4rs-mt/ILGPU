@@ -13,6 +13,7 @@ using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
 using System.CommandLine;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -74,6 +75,24 @@ public sealed class SignedOverflowSourceTests
             Arithmetic,
             backendType,
             GetProperties(signedOverflow))).SourceCode;
+
+    /// <summary>
+    /// Removes the guard of the implicitly grouped kernel against its launch
+    /// extent from the given source, which compares the int index as unsigned
+    /// on CUDA, ROCm and OpenCL, so that only the arithmetic under test is
+    /// checked for conversions to unsigned types.
+    /// </summary>
+    private static string WithoutExtentGuard(string source)
+    {
+        var extent = EntryPointLaunch.GetExtentParameterName(0);
+        return string.Join(
+            '\n',
+            Array.FindAll(
+                source.Split('\n'),
+                line => !(line.TrimStart().StartsWith("if (", StringComparison.Ordinal)
+                    && line.Contains(extent, StringComparison.Ordinal)
+                    && line.TrimEnd().EndsWith("return;", StringComparison.Ordinal))));
+    }
 
     /// <summary>
     /// Returns the patterns of the five operations computed through the
@@ -214,13 +233,15 @@ public sealed class SignedOverflowSourceTests
             Assert.Matches(pattern, wrap);
             Assert.DoesNotMatch(pattern, fast);
         }
-        Assert.DoesNotContain($"({uint32})", fast);
-        Assert.DoesNotContain($"({uint64})", fast);
+        var fastArithmetic = WithoutExtentGuard(fast);
+        Assert.DoesNotContain($"({uint32})", fastArithmetic);
+        Assert.DoesNotContain($"({uint64})", fastArithmetic);
     }
 
     /// <summary>
     /// By default, the sources of all GPU backends keep the signed operators
-    /// as they are, without any conversion to unsigned types.
+    /// as they are, without any conversion to unsigned types (apart from the
+    /// guard against the launch extent).
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda)]
@@ -239,7 +260,9 @@ public sealed class SignedOverflowSourceTests
         Assert.Matches(@"= \w+ << \(\w+ & 31\);", source);
         Assert.Matches(@"= \w+ << \(\w+ & 63\);", source);
         Assert.Matches(@"= -\w+;", source);
-        Assert.DoesNotMatch(@"\((unsigned|uint|ulong)\b", source);
+        Assert.DoesNotMatch(
+            @"\((unsigned|uint|ulong)\b",
+            WithoutExtentGuard(source));
     }
 
     /// <summary>
