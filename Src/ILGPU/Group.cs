@@ -78,26 +78,57 @@ public static partial class Group
     /// <returns>
     /// The number of threads for which the predicate evaluated to true.
     /// </returns>
+    /// <remarks>
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Shared-memory writes made by the threads before the
+    /// call are visible to all threads of the group after it, and every thread
+    /// receives the same result. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically grouped
+    /// launch, do not take part, except on OpenCL, where every work-item of the
+    /// work-group must reach the call.
+    /// </remarks>
     [GroupIntrinsic]
     public static int BarrierPopCount(bool predicate) =>
         throw new InvalidKernelOperationException();
 
     /// <summary>
-    /// Executes a thread barrier and returns true if all threads in a block
-    /// fulfills the predicate.
+    /// Executes a thread barrier and returns true if the predicate evaluated to
+    /// true for all threads in the group.
     /// </summary>
     /// <param name="predicate">The predicate to check.</param>
-    /// <returns>True, if all threads in a block fulfills the predicate.</returns>
+    /// <returns>
+    /// True, if the predicate evaluated to true for all threads in the group.
+    /// </returns>
+    /// <remarks>
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Shared-memory writes made by the threads before the
+    /// call are visible to all threads of the group after it, and every thread
+    /// receives the same result. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically grouped
+    /// launch, do not take part, except on OpenCL, where every work-item of the
+    /// work-group must reach the call.
+    /// </remarks>
     [GroupIntrinsic]
     public static bool BarrierAnd(bool predicate) =>
         throw new InvalidKernelOperationException();
 
     /// <summary>
-    /// Executes a thread barrier and returns true if any thread in a block
-    /// fulfills the predicate.
+    /// Executes a thread barrier and returns true if the predicate evaluated to
+    /// true for any thread in the group.
     /// </summary>
     /// <param name="predicate">The predicate to check.</param>
-    /// <returns>True, if any thread in a block fulfills the predicate.</returns>
+    /// <returns>
+    /// True, if the predicate evaluated to true for any thread in the group.
+    /// </returns>
+    /// <remarks>
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Shared-memory writes made by the threads before the
+    /// call are visible to all threads of the group after it, and every thread
+    /// receives the same result. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically grouped
+    /// launch, do not take part, except on OpenCL, where every work-item of the
+    /// work-group must reach the call.
+    /// </remarks>
     [GroupIntrinsic]
     public static bool BarrierOr(bool predicate) =>
         throw new InvalidKernelOperationException();

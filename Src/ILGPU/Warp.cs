@@ -125,33 +125,61 @@ public static partial class Warp
     public static void Barrier() => throw new InvalidKernelOperationException();
 
     /// <summary>
-    /// Executes a thread barrier and returns the number of lanes for which
-    /// the predicate evaluated to true.
+    /// Executes a thread barrier in the scope of a warp and returns the number of
+    /// lanes for which the predicate evaluated to true.
     /// </summary>
     /// <param name="predicate">The predicate to check.</param>
     /// <returns>
     /// The number of lanes for which the predicate evaluated to true.
     /// </returns>
+    /// <remarks>
+    /// All lanes of the warp must call this function; other warps of the group are
+    /// not affected, as with <see cref="Barrier"/>. Shared-memory writes made by
+    /// the lanes before the call are visible to all lanes of the warp after it, and
+    /// every lane receives the same result. Lanes that have already returned from
+    /// the kernel do not take part, except on OpenCL, where every work-item of the
+    /// sub-group must reach the call.
+    /// </remarks>
     [WarpIntrinsic]
     public static int BarrierPopCount(bool predicate) =>
         throw new InvalidKernelOperationException();
 
     /// <summary>
-    /// Executes a thread barrier and returns true if all lanes in a block
-    /// fulfills the predicate.
+    /// Executes a thread barrier in the scope of a warp and returns true if the
+    /// predicate evaluated to true for all lanes in the warp.
     /// </summary>
     /// <param name="predicate">The predicate to check.</param>
-    /// <returns>True, if all lanes in a block fulfills the predicate.</returns>
+    /// <returns>
+    /// True, if the predicate evaluated to true for all lanes in the warp.
+    /// </returns>
+    /// <remarks>
+    /// All lanes of the warp must call this function; other warps of the group are
+    /// not affected, as with <see cref="Barrier"/>. Shared-memory writes made by
+    /// the lanes before the call are visible to all lanes of the warp after it, and
+    /// every lane receives the same result. Lanes that have already returned from
+    /// the kernel do not take part, except on OpenCL, where every work-item of the
+    /// sub-group must reach the call.
+    /// </remarks>
     [WarpIntrinsic]
     public static bool BarrierAnd(bool predicate) =>
         throw new InvalidKernelOperationException();
 
     /// <summary>
-    /// Executes a lanes barrier and returns true if any lanes in a block
-    /// fulfills the predicate.
+    /// Executes a thread barrier in the scope of a warp and returns true if the
+    /// predicate evaluated to true for any lane in the warp.
     /// </summary>
     /// <param name="predicate">The predicate to check.</param>
-    /// <returns>True, if any lanes in a block fulfills the predicate.</returns>
+    /// <returns>
+    /// True, if the predicate evaluated to true for any lane in the warp.
+    /// </returns>
+    /// <remarks>
+    /// All lanes of the warp must call this function; other warps of the group are
+    /// not affected, as with <see cref="Barrier"/>. Shared-memory writes made by
+    /// the lanes before the call are visible to all lanes of the warp after it, and
+    /// every lane receives the same result. Lanes that have already returned from
+    /// the kernel do not take part, except on OpenCL, where every work-item of the
+    /// sub-group must reach the call.
+    /// </remarks>
     [WarpIntrinsic]
     public static bool BarrierOr(bool predicate) =>
         throw new InvalidKernelOperationException();
