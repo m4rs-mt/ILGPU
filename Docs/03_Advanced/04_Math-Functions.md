@@ -83,6 +83,34 @@ are compiled with `-ffp-contract=off`), and the pragmas also apply when the runt
 CPU kernels never fuse multiplications and additions: they are C# code compiled by the .NET JIT, which does not
 fuse floating-point operations, so they match the host in both modes.
 
+### Integer Overflow
+
+Unchecked C# integer arithmetic wraps around on overflow, but the languages that the GPU backends compile to leave
+signed overflow undefined.
+By default, the native compilers of all GPU backends may therefore assume that additions, subtractions,
+multiplications, negations and left shifts never overflow, which helps them to optimize loops and index computations.
+A kernel whose arithmetic overflows may then compute different results than the host: for instance,
+`x + int.MaxValue < x` may be folded to `false`, and `-x > 0` may be true for `int.MinValue`.
+This also applies to `uint` and `ulong` arithmetic, such as hashes, as unsigned values are stored in signed variables.
+
+To make integer arithmetic wrap around like on the host, use `--signed-overflow Wrap`, for instance in the project
+file:
+
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>--signed-overflow Wrap</ILGPUCompilationOptions>
+</PropertyGroup>
+```
+
+or `SignedOverflowMode.Wrap` in the `CompilationProperties` passed to the compiler.
+ROCm kernels are then compiled with `-fwrapv`, while CUDA, OpenCL and Metal sources compute these operations in the
+unsigned type of the same size (in 32 bits for smaller types) and convert the result back, which also applies when the
+runtime compiles the embedded source.
+Without the assumption that overflow cannot happen, the native compilers may generate slower code for index
+computations.
+
+CPU kernels always wrap around: they are C# code, so they match the host in both modes.
+
 ### Forced 32-bit Math
 
 Your kernels might rely on third-party functions that are not under your control.
