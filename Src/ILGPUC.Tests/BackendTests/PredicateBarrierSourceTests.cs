@@ -107,8 +107,8 @@ public sealed class PredicateBarrierSourceTests
         BackendType.Metal,
         WarpPopCount,
         "= (" + MetalWarpBarrier + "(int)simd_sum((")]
-    [InlineData(BackendType.Metal, WarpAnd, "= (" + MetalWarpBarrier + "simd_all(")]
-    [InlineData(BackendType.Metal, WarpOr, "= (" + MetalWarpBarrier + "simd_any(")]
+    [InlineData(BackendType.Metal, WarpAnd, "= (" + MetalWarpBarrier + "simd_min((")]
+    [InlineData(BackendType.Metal, WarpOr, "= (" + MetalWarpBarrier + "simd_max((")]
     public void PredicateBarrier_EmitsNativeForm(
         BackendType backend,
         string kernelName,
