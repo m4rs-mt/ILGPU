@@ -77,6 +77,41 @@ HEALTH_TIMEOUT=30
 # Backends to build/pull/run (overridable via --backend).
 BACKENDS="cuda,rocm,opencl"
 
+# Self-healing. Docker only *marks* a container unhealthy; it never restarts
+# it. A hung service (seen with the amd64 images under Rosetta on Apple
+# Silicon) then makes every client request wait for its HTTP timeout. So
+# the health command below counts consecutive failed probes and, after
+# HEALTH_KILL_AFTER of them, SIGKILLs the service process. With --init,
+# docker-init is PID 1 and exits together with the service, and the restart
+# policy brings the container back up (RemoteCompilerManager retries
+# requests while the service restarts). docker-init also reaps orphaned
+# compiler processes. `--restart unless-stopped` additionally restarts the
+# containers after a Docker / VM restart.
+HEALTH_KILL_AFTER=3
+HEALTH_CMD='f=/tmp/.ilgpuc-health-failures
+if curl -fsS --max-time 10 -o /dev/null http://localhost:5000/api/v1/status; then
+    rm -f "$f"; exit 0
+fi
+n=$(( $(cat "$f" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$f"
+if [ "$n" -ge '"${HEALTH_KILL_AFTER}"' ]; then
+    rm -f "$f"
+    for s in /proc/[0-9]*/stat; do
+        read -r pid comm state ppid rest < "$s" 2>/dev/null || continue
+        [ "$ppid" = 1 ] && kill -KILL "$pid" 2>/dev/null
+    done
+fi
+exit 1'
+SERVICE_RUN_ARGS=(
+    --init
+    --restart unless-stopped
+    --health-cmd "${HEALTH_CMD}"
+    --health-interval 15s
+    --health-timeout 12s
+    --health-retries "${HEALTH_KILL_AFTER}"
+    --health-start-period 30s
+)
+
 # Mode flags. Mutually exclusive: at most one of --no-build / --pull may be
 # set; default (none set) is to build locally from the in-tree Dockerfiles.
 SKIP_BUILD=0
@@ -346,9 +381,18 @@ for backend in ${SELECTED}; do
 done
 
 for backend in ${SELECTED}; do
+    platform="$(backend_platform "${backend}")"
+    run_args=("${SERVICE_RUN_ARGS[@]}")
+    # .NET under x86-64 emulation on Apple Silicon (Rosetta / QEMU) is prone
+    # to hangs and crashes with W^X enabled; disable it for emulated
+    # containers.
+    if [[ "${NATIVE_PLATFORM}" == "linux/arm64" && "${platform}" == "linux/amd64" ]]; then
+        run_args+=(-e DOTNET_EnableWriteXorExecute=0 -e DOTNET_gcServer=0)
+    fi
     info "Launching $(backend_label "${backend}") container on host port $(backend_port "${backend}")"
     docker run -d \
-        --platform "$(backend_platform "${backend}")" \
+        --platform "${platform}" \
+        "${run_args[@]}" \
         -p "$(backend_port "${backend}"):5000" \
         --name "$(backend_name "${backend}")" \
         "$(backend_image "${backend}")" >/dev/null

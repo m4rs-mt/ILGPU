@@ -27,7 +27,29 @@ public sealed class RemoteCompilerManager : ICompilerManager
     private const string CompileEndpoint = "api/v1/compile";
     private const string CapabilitiesEndpoint = "api/v1/capabilities";
 
+    /// <summary>
+    /// Delays between retries of compile requests that failed at the transport
+    /// level (connection refused or reset). This rides through a restart of the
+    /// service container, e.g. after a failed health check (see Src/docker/run.sh).
+    /// </summary>
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(4),
+        TimeSpan.FromSeconds(8),
+        TimeSpan.FromSeconds(16),
+        TimeSpan.FromSeconds(30),
+    ];
+
     private readonly HttpClient _httpClient;
+
+    /// <summary>
+    /// Set once a request has exhausted all retries and cleared by the next
+    /// successful request. While set, requests are not retried so that an
+    /// unreachable service fails fast instead of delaying every request.
+    /// </summary>
+    private volatile bool _unreachable;
 
     /// <summary>
     /// Returns the base URL this manager forwards requests to.
@@ -64,8 +86,7 @@ public sealed class RemoteCompilerManager : ICompilerManager
 
         try
         {
-            var response = await _httpClient
-                .PostAsJsonAsync(CompileEndpoint, request, ct)
+            using var response = await PostWithRetryAsync(request, ct)
                 .ConfigureAwait(false);
 
             // A rejected request (such as INVALID_FLAGS) fails with the reason the
@@ -108,6 +129,33 @@ public sealed class RemoteCompilerManager : ICompilerManager
                 Target = request.Target,
                 OutputType = request.OutputType,
             };
+        }
+    }
+
+    private async Task<HttpResponseMessage> PostWithRetryAsync(
+        CompileRequest request,
+        CancellationToken ct)
+    {
+        for (int attempt = 0; ; ++attempt)
+        {
+            try
+            {
+                var response = await _httpClient
+                    .PostAsJsonAsync(CompileEndpoint, request, ct)
+                    .ConfigureAwait(false);
+                _unreachable = false;
+                return response;
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is null && !_unreachable)
+            {
+                // Compilation is idempotent, so retrying is safe
+                if (attempt >= RetryDelays.Length)
+                {
+                    _unreachable = true;
+                    throw;
+                }
+                await Task.Delay(RetryDelays[attempt], ct).ConfigureAwait(false);
+            }
         }
     }
 

@@ -259,6 +259,18 @@ CUDA or HIP code on a Mac**; you just can't `dotnet test --filter Cuda`
 against it (the test runner needs to *execute* the compiled kernels, which
 requires real GPU hardware on the remote machine).
 
+## Self-healing containers
+
+Docker only marks a container `unhealthy`; it never restarts it. `run.sh`
+therefore launches the services with `--init --restart unless-stopped` and a
+health command that kills the service after 3 consecutive failed
+`/api/v1/status` probes (15 s apart), so a hung service is restarted within
+about 70 s. `RemoteCompilerManager` retries compile requests that fail with
+connection errors for about a minute, so in-flight test runs ride through
+the restart. On Apple Silicon, the emulated `linux/amd64` containers also get
+`DOTNET_EnableWriteXorExecute=0` and `DOTNET_gcServer=0`, which avoid
+known hangs of .NET under Rosetta and reduce memory use.
+
 ## Smoke-testing the container
 
 The `/api/v1/status` endpoint always returns `{"status":"healthy",...}` and
