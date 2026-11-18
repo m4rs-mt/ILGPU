@@ -231,4 +231,18 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             ["Kernels.GroupBroadcastFirstLastKernel"],
             ["first mismatches 0", "last mismatches 0"]);
     }
+
+    [SkippableFact]
+    public async Task GroupPredicateBarrier_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.PredicateBarriers);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupPredicateBarrier.cs",
+            [
+                "Kernels.GroupPredicateBarrierKernel",
+                "Kernels.GroupPredicateBarrierExchangeKernel",
+                "Kernels.GroupPredicateBarrierLoopKernel",
+            ],
+            ["0", "0", "0", "0", "0", "0", "0", "0", "0"]);
+    }
 }
