@@ -42,10 +42,10 @@ namespace ILGPUC.IR.Transformations;
 /// </para>
 /// <para>
 /// Only the result of the first warp is complete: a last warp with fewer lanes
-/// than the group has warps reads only some of the slots. A group all-reduce
-/// and a group scan therefore let the first warp publish its results to a
-/// second set of slots, and every thread reads the slot of its warp after one
-/// more barrier.
+/// than the group has warps reads only some of the slots. A group all-reduce,
+/// a group scan and a group radix sort therefore let the first warp publish
+/// its results to a second set of slots, and every thread reads the slot of
+/// its warp after one more barrier.
 /// </para>
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
@@ -334,7 +334,9 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Allocates the shared memory of a group reduction or scan: one slot per
     /// warp, and if the first warp publishes its results, a second slot per warp
-    /// for them and a last slot that takes the stores of the other warps.
+    /// for them, a slot that takes the stores of the other warps, and
+    /// <paramref name="publishedTotals"/> slots for values that the first warp
+    /// publishes to all warps.
     /// </summary>
     /// <remarks>
     /// The slot count is a compile-time constant, so the backend emitters
@@ -347,11 +349,14 @@ sealed class LowerGroupCollectives(
         BasicBlockTransform transform,
         Location location,
         TypeValue elementType,
-        bool publishes)
+        bool publishes,
+        int publishedTotals = 0)
     {
         var slots = transform.CreatePrimitiveValue(
             location,
-            publishes ? 2 * _scratchSlots + 1 : _scratchSlots);
+            publishes
+                ? 2 * _scratchSlots + 1 + publishedTotals
+                : _scratchSlots);
         var sharedGlobal = transform.ModuleBuilder.CreateGlobal(
             location,
             elementType,
@@ -570,7 +575,9 @@ sealed class LowerGroupCollectives(
     /// WarpReduce + shared memory + barrier sequences (same pattern as
     /// <see cref="LowerScan"/> and <see cref="LowerReduce"/>), so
     /// <see cref="LowerWarpCollectives"/> can further lower them to
-    /// shuffle sequences.
+    /// shuffle sequences. They share one set of per-warp totals, from which the
+    /// first warp computes the prefix of every warp and the total, and
+    /// publishes both to all warps with one barrier.
     /// </para>
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -608,17 +615,37 @@ sealed class LowerGroupCollectives(
         var sharedData = transform.CreateNewView(
             location, sharedDataGlobal, groupDim).AsNotNull();
 
-        // --- Allocate shared scratch for scan/reduce (warp-count slots) ---
+        // --- Allocate shared scratch for scan/reduce ---
+        // The per-warp totals, the published prefix of every warp, the slot
+        // that the other warps store to, and the published total
         var intType = transform.ModuleBuilder.GetPrimitiveType(
             BasicValueType.Int32);
-        var slots = transform.CreatePrimitiveValue(location, _scratchSlots);
-        var sharedScratchGlobal = transform.ModuleBuilder.CreateGlobal(
+        var sharedScratch = CreateScratchView(
+            transform,
             location,
             intType,
-            MemoryAddressSpace.Shared,
-            slots);
-        var sharedScratch = transform.CreateNewView(
-            location, sharedScratchGlobal, slots).AsNotNull();
+            publishes: true,
+            publishedTotals: 1);
+        var unreadSlot = transform.CreatePrimitiveValue(
+            location,
+            2 * _scratchSlots);
+        var totalSlot = transform.CreatePrimitiveValue(
+            location,
+            2 * _scratchSlots + 1);
+        var isFirstWarp = transform.CreateCompare(
+            location,
+            warpIdx,
+            zero,
+            CompareKind.Equal).AsNotNull();
+        var storeTotalSlot = transform.CreatePredicate(
+            location,
+            isFirstWarp,
+            totalSlot,
+            unreadSlot).AsNotNull();
+        var storeTotalAddr = transform.CreateLoadElementAddress(
+            location, sharedScratch, storeTotalSlot).AsNotNull();
+        var readTotalAddr = transform.CreateLoadElementAddress(
+            location, sharedScratch, totalSlot).AsNotNull();
 
         var value = data;
 
@@ -646,10 +673,11 @@ sealed class LowerGroupCollectives(
             var isZero = transform.CreatePredicate(
                 location, keyIsZero, one, zero).AsNotNull();
 
-            // --- Step 3: Group exclusive scan of isZero (Add) ---
-            // Inlined group exclusive scan pattern (same as LowerScan):
+            // --- Step 3: Group exclusive scan and all-reduce of isZero (Add) ---
+            // Inlined group scan pattern (same as LowerScan):
             //   init scratch to 0, barrier, per-warp scan, store totals,
-            //   barrier, cross-warp prefix, combine
+            //   barrier, cross-warp prefix and total, which the first warp
+            //   publishes, combine
             var initScratchAddr = transform.CreateLoadElementAddress(
                 location, sharedScratch, laneIdx).AsNotNull();
             transform.CreateStore(location, initScratchAddr, zero);
@@ -666,6 +694,9 @@ sealed class LowerGroupCollectives(
             transform.CreateStore(location, storeScratchAddr, warpTotal);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
+            // Slots beyond the number of warps still hold 0 from the init. The
+            // first warp has a lane for every slot, so only its prefixes and its
+            // total are complete.
             var readScratchAddr = transform.CreateLoadElementAddress(
                 location, sharedScratch, laneIdx).AsNotNull();
             var warpTotals = transform.CreateLoad(
@@ -673,24 +704,27 @@ sealed class LowerGroupCollectives(
             var crossWarpPrefix = transform.CreateWarpScan(
                 location, warpTotals, BinaryArithmeticKind.Add,
                 ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
-            var myWarpPrefix = transform.CreateShuffle(
-                location, crossWarpPrefix, warpIdx,
-                ShuffleKind.Generic).AsNotNull();
+            var firstWarpTotal = transform.CreateWarpReduce(
+                location, warpTotals, BinaryArithmeticKind.Add,
+                ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
+
+            // --- Step 4: The first warp publishes the prefixes and the total ---
+            // Its lanes store the total to the total slot, the other warps to
+            // the slot that nobody reads. The barrier of the publish orders
+            // this store before the load of the total.
+            transform.CreateStore(location, storeTotalAddr, firstWarpTotal);
+            var myWarpPrefix = PublishFromFirstWarp(
+                transform,
+                location,
+                sharedScratch,
+                laneIdx,
+                warpIdx,
+                crossWarpPrefix);
+            var totalZeros = transform.CreateLoad(
+                location, readTotalAddr).AsNotNull();
             var rank0 = transform.CreateArithmetic(
                 location, myWarpPrefix, warpExclScan,
                 BinaryArithmeticKind.Add).AsNotNull();
-
-            // --- Step 4: Group all-reduce of isZero (Add) ---
-            // Inlined group all-reduce pattern (same as LowerReduce):
-            //   reuse scratch (already has warp totals from step 3),
-            //   read back and do final warp reduce
-            var readReduceAddr = transform.CreateLoadElementAddress(
-                location, sharedScratch, laneIdx).AsNotNull();
-            var reduceVal = transform.CreateLoad(
-                location, readReduceAddr).AsNotNull();
-            var totalZeros = transform.CreateWarpReduce(
-                location, reduceVal, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
 
             // --- Step 5: Compute target position ---
             // key==0: target = rank0
