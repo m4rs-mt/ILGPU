@@ -28,7 +28,8 @@ namespace ILGPUC.IR.Transformations;
 /// Must run after <see cref="AcceleratorSpecializer"/> (warp size known).
 ///
 /// <para>
-/// Algorithm (3 barriers, no conditional stores, no atomics):
+/// Algorithm of a group reduction (3 barriers, no conditional stores, no
+/// atomics):
 /// <list type="number">
 /// <item>Allocate shared[warpDim], init all to identity via benign race</item>
 /// <item>Barrier</item>
@@ -38,6 +39,12 @@ namespace ILGPUC.IR.Transformations;
 /// <item>Barrier</item>
 /// <item>Warp reduce across the results</item>
 /// </list>
+/// </para>
+/// <para>
+/// Only the result of the first warp is complete: a last warp with fewer lanes
+/// than the group has warps reads only some of the slots. A group all-reduce
+/// therefore lets the first warp publish its result to a second set of slots,
+/// and every thread reads the slot of its warp after one more barrier.
 /// </para>
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
@@ -244,18 +251,7 @@ sealed class LowerGroupCollectives(
         var warpIdx = transform.CreateSubGroupIndexValue(location);
 
         // --- Shared memory allocation ---
-        // Use a compile-time constant slot count so the backend emitters
-        // produce a fixed-size shared array declaration
-        // (e.g. `__shared__ int scratch[32]`). A runtime-sized length
-        // produces a scalar global on C-family backends, which then
-        // breaks the downstream GEP/Load/Store emission.
-        var slots = transform.CreatePrimitiveValue(location, _scratchSlots);
-        var sharedGlobal = transform.ModuleBuilder.CreateGlobal(
-            location,
-            data.Type,
-            MemoryAddressSpace.Shared,
-            slots);
-        var view = transform.CreateNewView(location, sharedGlobal, slots).AsNotNull();
+        var view = CreateScratchView(transform, location, data.Type, allReduce);
 
         // --- Step 0: Initialize all slots to identity ---
         // Each thread writes identity to shared[laneIdx].
@@ -285,28 +281,142 @@ sealed class LowerGroupCollectives(
         // Each thread reads shared[laneIdx]:
         //   laneIdx < numWarps → reads a real warp result
         //   laneIdx >= numWarps → reads identity (from step 0, not overwritten)
-        // WarpReduce combines them; identity in unused slots is neutral.
+        // WarpReduce combines them; identity in unused slots is neutral. The
+        // first warp has a lane for every slot, so only its result is complete.
         var readAddr = transform.CreateLoadElementAddress(
             location,
             view,
             laneIdx).AsNotNull();
         var val = transform.CreateLoad(location, readAddr).AsNotNull();
 
-        // The next reduce from this call site, such as in the next iteration of
-        // a loop, must not overwrite the slots before all warps have read them
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        if (!allReduce)
+        {
+            // The next reduce from this call site, such as in the next iteration
+            // of a loop, must not overwrite the slots before all warps have read
+            // them
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
-        var finalKind = allReduce
-            ? WarpReduceKind.AllReduce
-            : WarpReduceKind.Reduce;
-        var finalResult = transform.CreateWarpReduce(
+            // Only the first thread needs the result
+            return transform.CreateWarpReduce(
+                location,
+                val,
+                op,
+                flags,
+                WarpReduceKind.Reduce).AsNotNull();
+        }
+
+        var total = transform.CreateWarpReduce(
             location,
             val,
             op,
             flags,
-            finalKind).AsNotNull();
+            WarpReduceKind.AllReduce).AsNotNull();
 
-        return finalResult;
+        // --- Step 4: The first warp publishes the total to all warps ---
+        var result = PublishFromFirstWarp(
+            transform,
+            location,
+            view,
+            laneIdx,
+            warpIdx,
+            total);
+
+        // Keep the rule that a group reduction or scan ends with a barrier after
+        // its last read of its shared memory. The published slots alone would not
+        // need it: the next call from this call site stores to the per-warp slots
+        // after the publishing barrier of this call, and to the published slots
+        // after its own second barrier.
+        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        return result;
+    }
+
+    /// <summary>
+    /// Allocates the shared memory of a group reduction or scan: one slot per
+    /// warp, and if the first warp publishes its results, a second slot per warp
+    /// for them and a last slot that takes the stores of the other warps.
+    /// </summary>
+    /// <remarks>
+    /// The slot count is a compile-time constant, so the backend emitters
+    /// produce a fixed-size shared array declaration (e.g.
+    /// <c>__shared__ int scratch[32]</c>). A runtime-sized length produces a
+    /// scalar global on C-family backends, which then breaks the downstream
+    /// GEP/Load/Store emission.
+    /// </remarks>
+    private Value CreateScratchView(
+        BasicBlockTransform transform,
+        Location location,
+        TypeValue elementType,
+        bool publishes)
+    {
+        var slots = transform.CreatePrimitiveValue(
+            location,
+            publishes ? 2 * _scratchSlots + 1 : _scratchSlots);
+        var sharedGlobal = transform.ModuleBuilder.CreateGlobal(
+            location,
+            elementType,
+            MemoryAddressSpace.Shared,
+            slots);
+        return transform.CreateNewView(location, sharedGlobal, slots).AsNotNull();
+    }
+
+    /// <summary>
+    /// Publishes the values that the first warp computed from the per-warp slots
+    /// of <paramref name="view"/>, and returns the value for the warp of the
+    /// current thread.
+    /// </summary>
+    /// <remarks>
+    /// The other warps compute their values from the lanes they have, which miss
+    /// slots if the last warp has fewer lanes than the group has warps (for
+    /// example 33 threads in warps of 32). So lane i of the first warp stores
+    /// its value to the published slot of warp i, the other warps store theirs to
+    /// the last slot, which nobody reads, and after a barrier every thread loads
+    /// the published slot of its warp. No thread reads a slot that another
+    /// thread writes before the barrier.
+    /// </remarks>
+    private BasicBlockValue PublishFromFirstWarp(
+        BasicBlockTransform transform,
+        Location location,
+        Value view,
+        Value laneIdx,
+        Value warpIdx,
+        Value value)
+    {
+        var published = transform.CreatePrimitiveValue(location, _scratchSlots);
+        var isFirstWarp = transform.CreateCompare(
+            location,
+            warpIdx,
+            transform.CreatePrimitiveValue(location, 0),
+            CompareKind.Equal).AsNotNull();
+        var publishedSlot = transform.CreateArithmetic(
+            location,
+            laneIdx,
+            published,
+            BinaryArithmeticKind.Add).AsNotNull();
+        var unreadSlot = transform.CreatePrimitiveValue(
+            location,
+            2 * _scratchSlots);
+        var storeSlot = transform.CreatePredicate(
+            location,
+            isFirstWarp,
+            publishedSlot,
+            unreadSlot).AsNotNull();
+        var storeAddr = transform.CreateLoadElementAddress(
+            location,
+            view,
+            storeSlot).AsNotNull();
+        transform.CreateStore(location, storeAddr, value);
+        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+
+        var readSlot = transform.CreateArithmetic(
+            location,
+            warpIdx,
+            published,
+            BinaryArithmeticKind.Add).AsNotNull();
+        var readAddr = transform.CreateLoadElementAddress(
+            location,
+            view,
+            readSlot).AsNotNull();
+        return transform.CreateLoad(location, readAddr).AsNotNull();
     }
 
     /// <summary>
