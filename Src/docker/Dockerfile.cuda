@@ -80,6 +80,14 @@ ARG TARGETARCH
 # the ENV of the same name further down only covers later layers.
 ARG DEBIAN_FRONTEND=noninteractive
 
+# Optional exact version of the cuda-minimal-build-13-2 package (e.g.
+# "13.2.0-1", see `apt-cache madison cuda-minimal-build-13-2`). Empty (the
+# default) installs the newest 13.2.x of the repository, so the patch level of
+# nvcc/ptxas moves with every rebuild of the image, such as the monthly one of
+# docker-publish.yml. Pin it to build the same toolchain reproducibly; the
+# toolkit that an image contains is reported by `nvcc --version`.
+ARG CUDA_PACKAGE_VERSION=
+
 # OCI labels — auto-link the GHCR package back to the source repo (so it
 # appears under the repo's Packages tab) and tag it with the compound license
 # set that actually applies: ILGPU code is NCSA; the CUDA toolkit is governed
@@ -107,7 +115,8 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
  && dpkg -i /tmp/cuda-keyring.deb \
  && rm /tmp/cuda-keyring.deb \
  && apt-get update \
- && apt-get install -y --no-install-recommends cuda-minimal-build-13-2 \
+ && apt-get install -y --no-install-recommends \
+        "cuda-minimal-build-13-2${CUDA_PACKAGE_VERSION:+=${CUDA_PACKAGE_VERSION}}" \
  && ln -sfn /usr/local/cuda-13.2 /usr/local/cuda \
  && rm -rf /var/lib/apt/lists/*
 

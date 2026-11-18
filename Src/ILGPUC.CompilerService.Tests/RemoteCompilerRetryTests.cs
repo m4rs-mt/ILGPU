@@ -18,9 +18,10 @@ namespace ILGPUC.CompilerService.Tests;
 
 /// <summary>
 /// Pins which compile requests <see cref="RemoteCompilerManager"/> retries: requests
-/// that got no response (connection refused or reset) are retried, while every
-/// response of the service, such as 400 <c>INVALID_FLAGS</c>, is reported after a
-/// single request.
+/// that got no response (connection refused or reset) are retried a bounded number
+/// of times, while every response of the service, such as 400 <c>INVALID_FLAGS</c>,
+/// and every other transport failure, such as a DNS error, is reported after a single
+/// request. Once the retries are exhausted, requests fail fast for a limited time.
 /// </summary>
 public sealed class RemoteCompilerRetryTests
 {
@@ -44,6 +45,52 @@ public sealed class RemoteCompilerRetryTests
                 request));
         }
     }
+
+    /// <summary>
+    /// A clock that only advances when told to.
+    /// </summary>
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private long _timestamp = 1;
+
+        public override long TimestampFrequency => 1000;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _timestamp);
+
+        public void Advance(TimeSpan span) =>
+            Interlocked.Add(ref _timestamp, (long)(span.TotalSeconds * 1000));
+    }
+
+    private static readonly TimeSpan FailFastWindow = TimeSpan.FromSeconds(30);
+
+    private static HttpRequestException ConnectionRefused() => new(
+        HttpRequestError.ConnectionError,
+        "Connection refused");
+
+    private static HttpResponseMessage Success(HttpRequestMessage _) => new(
+        HttpStatusCode.OK)
+    {
+        Content = JsonContent.Create(new CompilationResult
+        {
+            Success = true,
+            Output = "AA==",
+            Target = CompilationTarget.Hip,
+            OutputType = default,
+        }),
+    };
+
+    /// <summary>
+    /// Creates a manager that retries twice without waiting.
+    /// </summary>
+    private static RemoteCompilerManager CreateManager(
+        HttpMessageHandler handler,
+        TimeProvider timeProvider) =>
+        new(
+            BaseUrl,
+            new HttpClient(handler),
+            [TimeSpan.Zero, TimeSpan.Zero],
+            FailFastWindow,
+            timeProvider);
 
     private static readonly Uri BaseUrl = new("http://compiler-service.test/");
 
@@ -114,11 +161,95 @@ public sealed class RemoteCompilerRetryTests
                     OutputType = request.OutputType,
                 }),
             });
-        var manager = new RemoteCompilerManager(BaseUrl, new HttpClient(handler));
+        var manager = CreateManager(handler, new ManualTimeProvider());
 
         var result = await manager.CompileAsync(request, CancellationToken.None);
 
         Assert.Equal(2, handler.RequestCount);
         Assert.True(result.Success, result.StdErr);
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.NameResolutionError)]
+    [InlineData(HttpRequestError.SecureConnectionError)]
+    [InlineData(HttpRequestError.Unknown)]
+    public async Task Compile_NonTransientTransportError_IsNotRetried(
+        HttpRequestError error)
+    {
+        var handler = new ScriptedHandler(
+            _ => throw new HttpRequestException(error, "failed"));
+        var manager = CreateManager(handler, new ManualTimeProvider());
+
+        var result = await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+
+        Assert.Equal(1, handler.RequestCount);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public async Task Compile_ConnectionErrorsExhaustRetries_FailsAfterAllAttempts()
+    {
+        var handler = new ScriptedHandler(_ => throw ConnectionRefused());
+        var manager = CreateManager(handler, new ManualTimeProvider());
+
+        var result = await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+
+        // The first attempt plus one retry per delay
+        Assert.Equal(3, handler.RequestCount);
+        Assert.False(result.Success);
+        Assert.StartsWith("Remote compiler service request failed: ", result.StdErr);
+    }
+
+    [Fact]
+    public async Task Compile_AfterExhaustedRetries_FailsFastForTheWindow()
+    {
+        var handler = new ScriptedHandler(_ => throw ConnectionRefused());
+        var time = new ManualTimeProvider();
+        var manager = CreateManager(handler, time);
+
+        await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+        Assert.Equal(3, handler.RequestCount);
+
+        time.Advance(FailFastWindow - TimeSpan.FromSeconds(1));
+        var result = await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+
+        Assert.Equal(4, handler.RequestCount);
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public async Task Compile_AfterTheFailFastWindow_RetriesAgain()
+    {
+        var handler = new ScriptedHandler(_ => throw ConnectionRefused());
+        var time = new ManualTimeProvider();
+        var manager = CreateManager(handler, time);
+
+        await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+        time.Advance(FailFastWindow + TimeSpan.FromSeconds(1));
+        await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+
+        Assert.Equal(6, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Compile_AfterSuccess_RetriesAgain()
+    {
+        var down = true;
+        var handler = new ScriptedHandler(
+            r => down ? throw ConnectionRefused() : Success(r));
+        var time = new ManualTimeProvider();
+        var manager = CreateManager(handler, time);
+
+        // Exhaust the retries, then let the service come back within the window
+        await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+        down = false;
+        var result = await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+        Assert.True(result.Success, result.StdErr);
+        Assert.Equal(4, handler.RequestCount);
+
+        // A later outage is retried in full again, although no time has passed
+        down = true;
+        await manager.CompileAsync(CreateRequest(), CancellationToken.None);
+        Assert.Equal(7, handler.RequestCount);
     }
 }

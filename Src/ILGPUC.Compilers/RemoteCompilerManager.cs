@@ -32,7 +32,7 @@ public sealed class RemoteCompilerManager : ICompilerManager
     /// level (connection refused or reset). This rides through a restart of the
     /// service container, e.g. after a failed health check (see Src/docker/run.sh).
     /// </summary>
-    private static readonly TimeSpan[] RetryDelays =
+    private static readonly TimeSpan[] DefaultRetryDelays =
     [
         TimeSpan.FromSeconds(1),
         TimeSpan.FromSeconds(2),
@@ -42,14 +42,27 @@ public sealed class RemoteCompilerManager : ICompilerManager
         TimeSpan.FromSeconds(30),
     ];
 
+    /// <summary>
+    /// The time after an exhausted retry sequence during which requests are not
+    /// retried, see <see cref="_unreachableUntil"/>.
+    /// </summary>
+    private static readonly TimeSpan DefaultFailFastWindow = TimeSpan.FromSeconds(30);
+
     private readonly HttpClient _httpClient;
+    private readonly TimeSpan[] _retryDelays;
+    private readonly TimeSpan _failFastWindow;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Set once a request has exhausted all retries and cleared by the next
-    /// successful request. While set, requests are not retried so that an
-    /// unreachable service fails fast instead of delaying every request.
+    /// The timestamp (see <see cref="TimeProvider.GetTimestamp"/>) until which the
+    /// service counts as unreachable, or 0. It is set when a request has exhausted
+    /// all retries and cleared by the next successful request. While it lies in the
+    /// future, requests are not retried so that an unreachable service fails fast
+    /// instead of delaying every request. The window ends by itself, so that a later
+    /// restart of the service is ridden through again even if no request succeeded
+    /// in between.
     /// </summary>
-    private volatile bool _unreachable;
+    private long _unreachableUntil;
 
     /// <summary>
     /// Returns the base URL this manager forwards requests to.
@@ -72,10 +85,41 @@ public sealed class RemoteCompilerManager : ICompilerManager
     /// <param name="baseUrl">The base URL of the remote compiler service.</param>
     /// <param name="httpClient">The HTTP client to use for requests.</param>
     public RemoteCompilerManager(Uri baseUrl, HttpClient httpClient)
+        : this(
+            baseUrl,
+            httpClient,
+            DefaultRetryDelays,
+            DefaultFailFastWindow,
+            TimeProvider.System)
+    { }
+
+    /// <summary>
+    /// Initializes a new <see cref="RemoteCompilerManager"/> with an explicit retry
+    /// policy.
+    /// </summary>
+    /// <param name="baseUrl">The base URL of the remote compiler service.</param>
+    /// <param name="httpClient">The HTTP client to use for requests.</param>
+    /// <param name="retryDelays">
+    /// The delays between the attempts of a request that fails at the transport level.
+    /// </param>
+    /// <param name="failFastWindow">
+    /// The time after an exhausted retry sequence during which requests are not
+    /// retried.
+    /// </param>
+    /// <param name="timeProvider">The clock that measures the fail-fast window.</param>
+    internal RemoteCompilerManager(
+        Uri baseUrl,
+        HttpClient httpClient,
+        TimeSpan[] retryDelays,
+        TimeSpan failFastWindow,
+        TimeProvider timeProvider)
     {
         BaseUrl = baseUrl;
         _httpClient = httpClient;
         _httpClient.BaseAddress = baseUrl;
+        _retryDelays = retryDelays;
+        _failFastWindow = failFastWindow;
+        _timeProvider = timeProvider;
     }
 
     /// <inheritdoc/>
@@ -134,7 +178,9 @@ public sealed class RemoteCompilerManager : ICompilerManager
 
     /// <summary>
     /// Posts the given compile request and retries it while it fails at the transport
-    /// level, waiting <see cref="RetryDelays"/> between the attempts.
+    /// level (see <see cref="HttpRequestError.ConnectionError"/> and
+    /// <see cref="HttpRequestError.ResponseEnded"/>), waiting the retry delays between
+    /// the attempts.
     /// </summary>
     /// <param name="request">The compile request to post.</param>
     /// <param name="ct">A token to cancel the operation.</param>
@@ -154,21 +200,39 @@ public sealed class RemoteCompilerManager : ICompilerManager
                 var response = await _httpClient
                     .PostAsJsonAsync(CompileEndpoint, request, ct)
                     .ConfigureAwait(false);
-                _unreachable = false;
+                Interlocked.Exchange(ref _unreachableUntil, 0);
                 return response;
             }
-            catch (HttpRequestException ex) when (ex.StatusCode is null && !_unreachable)
+            catch (HttpRequestException ex) when (
+                ex.HttpRequestError is HttpRequestError.ConnectionError
+                    or HttpRequestError.ResponseEnded &&
+                !IsUnreachable())
             {
-                // No response arrived (connection refused or reset). Compilation is
+                // No response arrived because the connection was refused, reset or
+                // cut off (other failures such as DNS or TLS errors do not heal by
+                // waiting, and timeouts are not retried either). Compilation is
                 // idempotent, so retrying is safe
-                if (attempt >= RetryDelays.Length)
+                if (attempt >= _retryDelays.Length)
                 {
-                    _unreachable = true;
+                    Interlocked.Exchange(
+                        ref _unreachableUntil,
+                        _timeProvider.GetTimestamp() +
+                        (long)(_failFastWindow.TotalSeconds *
+                            _timeProvider.TimestampFrequency));
                     throw;
                 }
-                await Task.Delay(RetryDelays[attempt], ct).ConfigureAwait(false);
+                await Task.Delay(_retryDelays[attempt], ct).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Returns true while the fail-fast window of an exhausted retry sequence runs.
+    /// </summary>
+    private bool IsUnreachable()
+    {
+        long until = Interlocked.Read(ref _unreachableUntil);
+        return until != 0 && _timeProvider.GetTimestamp() < until;
     }
 
     /// <summary>

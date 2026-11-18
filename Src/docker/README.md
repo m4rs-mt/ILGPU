@@ -267,9 +267,11 @@ health command that kills the service after 3 consecutive failed
 `/api/v1/status` probes (15 s apart), so a hung service is restarted within
 about 70 s. `RemoteCompilerManager` retries compile requests that fail with
 connection errors for about a minute, so in-flight test runs ride through
-the restart. On Apple Silicon, the emulated `linux/amd64` containers also get
-`DOTNET_EnableWriteXorExecute=0` and `DOTNET_gcServer=0`, which avoid
-known hangs of .NET under Rosetta and reduce memory use.
+the restart. If the service stays unreachable for longer, requests then
+fail fast for 30 s before they are retried again. On Apple Silicon, the
+emulated `linux/amd64` containers also get `DOTNET_EnableWriteXorExecute=0`
+and `DOTNET_gcServer=0`, which avoid known hangs of .NET under Rosetta and
+reduce memory use.
 
 ## Smoke-testing the container
 
@@ -312,6 +314,13 @@ images expose port 5000, you can swap the running image without touching the
 test command.
 
 ## Pinning rationale
+
+The CUDA image tag `13.2.0` names the CUDA 13.2 toolkit line, not an exact
+patch release: `cuda-minimal-build-13-2` installs the newest 13.2.x of NVIDIA's
+repository, so the monthly rebuild of the published image can move
+`nvcc`/`ptxas` within 13.2 (check with `nvcc --version`). To build exactly one
+toolchain, pass `--build-arg CUDA_PACKAGE_VERSION=<version>` (the version of
+`cuda-minimal-build-13-2`, listed by `apt-cache madison`).
 
 | Pin                                       | Why                                                                 |
 |-------------------------------------------|---------------------------------------------------------------------|
