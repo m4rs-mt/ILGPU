@@ -40,6 +40,7 @@ WORKDIR /src
 
 COPY global.json ./
 COPY Src/Directory.Build.props                                Src/
+COPY Src/TextTemplateInputs.targets                           Src/
 COPY Tools/CheckStyles/ILGPU.CheckStyles.targets              Tools/CheckStyles/
 
 # Project files + their imports (ILGPU.nuspec.targets is imported by ILGPU.csproj)
