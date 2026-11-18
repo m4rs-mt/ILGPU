@@ -216,7 +216,9 @@ fi
 # order, rejecting unknown names.
 SELECTED=""
 IFS=',' read -r -a requested <<< "${BACKENDS// /}"
-for backend in "${requested[@]}"; do
+# An empty list leaves the array unset in bash 3.2 (macOS), which "set -u" rejects
+# when it is expanded without the ${var+...} guard
+for backend in ${requested[@]+"${requested[@]}"}; do
     case "${backend}" in
         cuda|rocm|opencl) ;;
         "") continue ;;
@@ -224,7 +226,7 @@ for backend in "${requested[@]}"; do
     esac
 done
 for backend in cuda rocm opencl; do
-    for wanted in "${requested[@]}"; do
+    for wanted in ${requested[@]+"${requested[@]}"}; do
         if [[ "${wanted}" == "${backend}" ]]; then
             SELECTED="${SELECTED} ${backend}"
             break
