@@ -54,7 +54,9 @@ public sealed class CompileController : BaseApiController
     /// When <c>AsyncMode</c> is set on the request the method enqueues a
     /// background job and returns the job ID immediately. Otherwise the
     /// compilation runs synchronously and the result is returned directly,
-    /// served from cache when available.
+    /// served from cache when available. Extra flags that the native compiler of
+    /// the target may not get (see <see cref="CompilerFlagPolicy"/>) are rejected
+    /// with 400 <c>INVALID_FLAGS</c> in both modes.
     /// </remarks>
     /// <param name="request">The compilation request.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -73,6 +75,16 @@ public sealed class CompileController : BaseApiController
         if (!Enum.IsDefined(request.Target))
             return BadRequestResponse(
                 "INVALID_TARGET", $"Unknown target: {request.Target}");
+
+        // Reject flags the native compiler may not get before queueing a job
+        if (!CompilerFlagPolicy.TryValidate(
+            request.Target,
+            request.ExtraFlags,
+            out _,
+            out var flagsError))
+        {
+            return BadRequestResponse("INVALID_FLAGS", flagsError);
+        }
 
         // Async mode — enqueue and return job ID
         if (request.AsyncMode)

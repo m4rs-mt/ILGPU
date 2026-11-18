@@ -87,10 +87,12 @@ public sealed class CompileRequest
     public string[]? CompilerDirectives { get; init; }
 
     /// <summary>
-    /// Gets optional extra backend-specific flags forwarded verbatim to the underlying
-    /// compiler after sanitization. Used for things like nvcc's
-    /// <c>-gencode=arch=...,code=...</c>. <see cref="OptimizationLevel"/> is handled
-    /// separately and should not be specified here.
+    /// Gets optional extra backend-specific flags, separated by whitespace, forwarded
+    /// to the underlying compiler. Used for things like nvcc's
+    /// <c>-gencode=arch=...,code=...</c>. Only the flags that
+    /// <see cref="CompilerFlagPolicy"/> allows for the <see cref="Target"/> are
+    /// accepted. <see cref="OptimizationLevel"/> is handled separately and should not
+    /// be specified here.
     /// </summary>
     [JsonPropertyName("extraFlags")]
     public string? ExtraFlags { get; init; }

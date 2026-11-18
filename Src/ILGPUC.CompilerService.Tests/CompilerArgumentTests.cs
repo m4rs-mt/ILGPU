@@ -17,7 +17,8 @@ namespace ILGPUC.CompilerService.Tests;
 /// Pins that the extra flags, include paths and directives of a compile request reach
 /// the native compilers as whole arguments, and that extra flags cannot close the
 /// arguments they are embedded in (such as the <c>-options</c> string of
-/// <c>ocloc</c>) and add arguments of their own.
+/// <c>ocloc</c>) and add arguments of their own, and that the compilers reject the
+/// extra flags that are not allowed for their target before they start.
 /// </summary>
 public sealed class CompilerArgumentTests
 {
@@ -76,6 +77,61 @@ public sealed class CompilerArgumentTests
         "-fa\0-fb",
         "-fa\u001b-fb",
     ];
+
+    /// <summary>
+    /// Flags that write or read files, load code or change the input, output or
+    /// target of a native compiler, and malformed values of allowed flags. None is
+    /// allowed for any target.
+    /// </summary>
+    internal static readonly string[] DisallowedFlags =
+    [
+        // Output files and directories
+        "-o", "/tmp/x", "-o/tmp/x", "--output-file=/tmp/x", "-odir",
+        "--output-directory", "-out_dir", "-MD", "-MF/tmp/x", "-save-temps",
+        "-save-temps=obj", "--keep", "--keep-dir=/tmp", "-ftime-trace=/tmp/x",
+        "--dependency-output=/tmp/x",
+        // Input files and search paths
+        "-include", "--include=/etc/hosts", "-include-pch", "-I/etc", "-isystem/etc",
+        "--include-path=/etc", "-file", "@/etc/hosts", "-x", "-xc", "--input-file",
+        "-imacros", "--sysroot=/", "-resource-dir=/tmp",
+        // Loading code and passing arguments to other tools
+        "-fplugin=/tmp/x.so", "-fpass-plugin=/tmp/x.so", "-Xclang", "-load",
+        "-Xlinker", "-Wl,-rpath,/tmp", "--compiler-bindir=/tmp", "-ccbin",
+        "-Xcompiler", "--linker-options=x", "-mllvm", "-B/tmp",
+        // Other compilers' flags, targets and languages
+        "-target", "--target=x86_64-linux-gnu", "-cl-std=CL3.0", "-std=c++17",
+        "-device", "-spv_only", "-emit-llvm", "-c", "-E", "-v", "--help",
+        // Malformed values of allowed flags
+        "-O4", "-Ofast", "-Os", "-O٣", "-O", "-ffp-contract=", "-ffp-contract=fast2",
+        "--fmad=1", "--use_fast_math=true", "--offload-arch=gfx1100/x",
+        "--offload-arch=gfx1100,gfx90a", "--offload-arch=../gfx1100", "--offload-arch=",
+        "-gencode=arch=compute_80,code=compute_80,-o",
+        "-gencode=arch=compute_80,code=[compute_80,sm_80]", "-arch=sm_٨٠",
+        "-arch=sm_80/x", "-cl-fast-relaxed-math=1", "-cl-intel-greater-than-4GB-buffer",
+        "-ffast-math-x", "-fwrapv=1", "-SS", "-s",
+    ];
+
+    /// <summary>
+    /// Three flags of each compiler that ILGPU's backends emit.
+    /// </summary>
+    private static string[] GetAllowedFlags(string compilerName) => compilerName switch
+    {
+        "nvcc" =>
+        [
+            "-gencode=arch=compute_80,code=compute_80", "--use_fast_math", "--fmad=false",
+        ],
+        "hipcc" =>
+        [
+            "--offload-arch=gfx90a:sramecc+:xnack-", "-ffast-math", "-ffp-contract=off",
+        ],
+        "clang" => ["-cl-fast-relaxed-math", "-cl-denorms-are-zero", "-O3"],
+        "ocloc" =>
+        [
+            "-cl-fast-relaxed-math", "-cl-denorms-are-zero", "-cl-fast-relaxed-math",
+        ],
+        "metal" => ["-fno-fast-math", "-ffp-contract=off", "-O3"],
+        _ => throw new ArgumentOutOfRangeException(nameof(compilerName)),
+    };
 
     private static ICompiler CreateCompiler(string name, string path) => name switch
     {
@@ -196,25 +252,52 @@ public sealed class CompilerArgumentTests
     [MemberData(nameof(CompilerNames))]
     public async Task Flags_AreSeparateArguments(string compilerName)
     {
+        var flags = GetAllowedFlags(compilerName);
         var args = await GetArgumentsAsync(
             compilerName,
-            CreateRequest(compilerName, "  -fa   -fb=1,2\t-fc\n"));
+            CreateRequest(compilerName, $"  {flags[0]}   {flags[1]}\t{flags[2]}\n"));
 
         if (compilerName == "ocloc")
         {
             // ocloc takes the OpenCL build options as one argument
             int options = Array.IndexOf(args, "-options");
             Assert.True(options >= 0);
-            Assert.Equal("-cl-std=CL2.0 -fa -fb=1,2 -fc", args[options + 1]);
+            Assert.Equal(
+                $"-cl-std=CL2.0 {string.Join(' ', flags)}",
+                args[options + 1]);
         }
         else
         {
-            int first = Array.IndexOf(args, "-fa");
+            int first = Array.IndexOf(args, flags[0]);
             Assert.True(first >= 0, string.Join(" | ", args));
-            Assert.Equal(new[] { "-fa", "-fb=1,2", "-fc" }, args[first..(first + 3)]);
+            Assert.Equal(flags, args[first..(first + 3)]);
         }
         Assert.Single(args, arg => Path.GetFileNameWithoutExtension(arg) == "input");
         Assert.DoesNotContain(args, arg => arg.Length < 1 || arg.Trim() != arg);
+    }
+
+    /// <summary>
+    /// Flags that are not allowed for the target of the compiler, such as flags that
+    /// write or read files or load plugins, are rejected before the compiler starts.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CompilerNames))]
+    public async Task DisallowedFlags_AreRejected(string compilerName)
+    {
+        var compiler = CreateCompiler(compilerName, MissingCompiler);
+        foreach (var flag in DisallowedFlags)
+        {
+            var flags = $"{GetAllowedFlags(compilerName)[0]} {flag}";
+            var exception = await Assert.ThrowsAsync<ArgumentException>(
+                () => compiler.CompileAsync(
+                    CreateRequest(compilerName, flags),
+                    CancellationToken.None));
+            Assert.StartsWith(
+                $"Compiler flag '{flag}' is not allowed for target " +
+                $"{GetTarget(compilerName)}. Allowed flags: ",
+                exception.Message,
+                StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -249,7 +332,7 @@ public sealed class CompilerArgumentTests
             compilerName,
             CreateRequest(
                 compilerName,
-                "-fa",
+                null,
                 includePaths: ["/include dir/a"],
                 directives: ["NAME=a b"]));
 
@@ -270,7 +353,7 @@ public sealed class CompilerArgumentTests
             compilerName,
             CreateRequest(
                 compilerName,
-                "-fa",
+                null,
                 includePaths: ["C:\\inc\\\"quoted\""],
                 directives: ["NAME=\"a\\b\""]));
 

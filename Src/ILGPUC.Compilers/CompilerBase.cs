@@ -12,7 +12,6 @@
 
 // disable: max_line_length
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 
 namespace ILGPUC.Compilers;
 
@@ -249,39 +248,23 @@ public abstract partial class CompilerBase : ICompiler
             directive => $"-D{ValidateArgument(directive)}") ?? [];
 
     /// <summary>
-    /// Validates user-supplied compiler flags and splits them at whitespace into one
-    /// argument per flag. Flags have no quoting: quotes, backslashes and control
-    /// characters are rejected, so that no flag can join two arguments or end the
-    /// argument it is embedded in (such as the build options that <c>ocloc</c> takes
-    /// as one argument and parses again), and shell metacharacters stay rejected.
+    /// Validates user-supplied compiler flags against the flags allowed for the
+    /// target of this compiler (see <see cref="CompilerFlagPolicy"/>) and splits them
+    /// at whitespace into one argument per flag. Flags have no quoting: quotes,
+    /// backslashes, control characters and shell metacharacters are rejected, so that
+    /// no flag can join two arguments or end the argument it is embedded in (such as
+    /// the build options that <c>ocloc</c> takes as one argument and parses again).
     /// </summary>
     /// <param name="flags">The raw flags string from the compile request.</param>
     /// <returns>
     /// The flags, or none if <paramref name="flags"/> is <c>null</c> or whitespace.
     /// </returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="flags"/> contains disallowed characters.
+    /// Thrown when <paramref name="flags"/> contains disallowed characters or a flag
+    /// that is not allowed for the target.
     /// </exception>
-    protected static string[] SanitizeCompilerFlags(string? flags)
-    {
-        if (string.IsNullOrWhiteSpace(flags))
-            return [];
-
-        // Reject shell metacharacters, quotes, backslashes and control characters
-        if (DangerousCharsRegex().Match(flags) is { Success: true } match)
-        {
-            throw new ArgumentException(
-                "Compiler flags contain disallowed characters: " +
-                $"U+{(int)match.Value[0]:X4}");
-        }
-
-        return flags.Split(
-            (char[]?)null,
-            StringSplitOptions.RemoveEmptyEntries);
-    }
-
-    [GeneratedRegex(@"[;|&`$\(\){}!<>""'\\]|[\p{Cc}-[\t\n\v\f\r]]")]
-    private static partial Regex DangerousCharsRegex();
+    protected string[] SanitizeCompilerFlags(string? flags) =>
+        CompilerFlagPolicy.Validate(Target, flags);
 
     /// <summary>
     /// Validates an include path or a directive, which reaches the compiler as one

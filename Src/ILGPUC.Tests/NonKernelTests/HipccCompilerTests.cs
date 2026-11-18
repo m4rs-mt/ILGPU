@@ -168,7 +168,9 @@ public sealed class HipccCompilerTests : IDisposable
         return File.Exists(log) ? File.ReadAllLines(log) : [];
     }
 
-    private static string UniqueFlags() => $"-DHIPCC_TEST={Guid.NewGuid():N}";
+    // An allowed flag (the offload architecture, whose number is unique per call)
+    private static string UniqueFlags() =>
+        $"--offload-arch=gfx9{Random.Shared.Next(100000, 999999)}";
 
     /// <summary>
     /// The leading <c>#include</c> lines are the precompiled part: blank lines and
@@ -265,7 +267,7 @@ public sealed class HipccCompilerTests : IDisposable
         for (int i = 0; i <= HipccCompiler.MaxPrecompiledHeaders; ++i)
         {
             var result = await compiler.CompileAsync(
-                CreateRequest($"{flags} -DN={i}"),
+                CreateRequest($"{flags}{i:x}"),
                 default);
             Assert.True(result.Success, result.StdErr);
         }
