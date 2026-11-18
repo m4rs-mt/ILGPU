@@ -143,14 +143,14 @@ public sealed class RemoteCompilerRetryTests
         Assert.StartsWith("Remote compiler service request failed: ", result.StdErr);
     }
 
-    [Fact]
-    public async Task Compile_ConnectionError_IsRetried()
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError)]
+    [InlineData(HttpRequestError.ResponseEnded)]
+    public async Task Compile_ConnectionLevelError_IsRetried(HttpRequestError error)
     {
         var request = CreateRequest();
         var handler = new ScriptedHandler(
-            _ => throw new HttpRequestException(
-                HttpRequestError.ConnectionError,
-                "Connection refused"),
+            _ => throw new HttpRequestException(error, "Connection failed"),
             _ => new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new CompilationResult
