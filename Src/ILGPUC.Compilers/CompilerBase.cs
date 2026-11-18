@@ -233,7 +233,7 @@ public abstract partial class CompilerBase : ICompiler
     /// One <c>-Ipath</c> argument per include path, or none.
     /// </returns>
     protected static IEnumerable<string> BuildIncludeArgs(CompileRequest request) =>
-        request.IncludePaths?.Select(path => $"-I{SanitizeArgument(path)}") ?? [];
+        request.IncludePaths?.Select(path => $"-I{ValidateArgument(path)}") ?? [];
 
     /// <summary>
     /// Builds the <c>-D</c> preprocessor-directive arguments from the request.
@@ -246,7 +246,7 @@ public abstract partial class CompilerBase : ICompiler
     /// </returns>
     protected static IEnumerable<string> BuildDirectiveArgs(CompileRequest request) =>
         request.CompilerDirectives?.Select(
-            directive => $"-D{SanitizeArgument(directive)}") ?? [];
+            directive => $"-D{ValidateArgument(directive)}") ?? [];
 
     /// <summary>
     /// Validates user-supplied compiler flags and splits them at whitespace into one
@@ -283,12 +283,30 @@ public abstract partial class CompilerBase : ICompiler
     [GeneratedRegex(@"[;|&`$\(\){}!<>""'\\]|[\p{Cc}-[\t\n\v\f\r]]")]
     private static partial Regex DangerousCharsRegex();
 
-    private static string SanitizeArgument(string value)
+    /// <summary>
+    /// Validates an include path or a directive, which reaches the compiler as one
+    /// argument of its own through the argument list of the process, and returns it
+    /// unchanged: quotes and backslashes (such as those of a Windows path) are part of
+    /// the value. Control characters, which have no place in a path or a directive,
+    /// are rejected.
+    /// </summary>
+    /// <param name="value">The include path or the directive.</param>
+    /// <returns>The unchanged value.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="value"/> contains control characters.
+    /// </exception>
+    private static string ValidateArgument(string value)
     {
-        // Remove embedded quotes and backslashes as before; separate arguments no
-        // longer need it, but the paths and directives keep their former values
-        return value.Replace("\"", "", StringComparison.Ordinal)
-                    .Replace("\\", "", StringComparison.Ordinal);
+        foreach (var c in value)
+        {
+            if (char.IsControl(c))
+            {
+                throw new ArgumentException(
+                    "Include paths and compiler directives contain disallowed " +
+                    $"characters: U+{(int)c:X4}");
+            }
+        }
+        return value;
     }
 
     /// <summary>

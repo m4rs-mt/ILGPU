@@ -256,4 +256,52 @@ public sealed class CompilerArgumentTests
         Assert.Contains("-I/include dir/a", args);
         Assert.Contains("-DNAME=a b", args);
     }
+
+    /// <summary>
+    /// Include paths and directives reach the compiler unchanged, with their quotes
+    /// and backslashes (such as those of a Windows path).
+    /// </summary>
+    [UnixTheory]
+    [MemberData(nameof(CompilersWithIncludes))]
+    public async Task IncludesAndDirectives_KeepQuotesAndBackslashes(
+        string compilerName)
+    {
+        var args = await GetArgumentsAsync(
+            compilerName,
+            CreateRequest(
+                compilerName,
+                "-fa",
+                includePaths: ["C:\\inc\\\"quoted\""],
+                directives: ["NAME=\"a\\b\""]));
+
+        Assert.Contains("-IC:\\inc\\\"quoted\"", args);
+        Assert.Contains("-DNAME=\"a\\b\"", args);
+    }
+
+    /// <summary>
+    /// Include paths and directives with control characters are rejected before the
+    /// compiler starts.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CompilersWithIncludes))]
+    public async Task IncludesAndDirectives_WithControlCharacters_AreRejected(
+        string compilerName)
+    {
+        var compiler = CreateCompiler(compilerName, MissingCompiler);
+        foreach (var value in new[] { "a\nb", "a\0b", "a\u001bb" })
+        {
+            var includeException = await Assert.ThrowsAsync<ArgumentException>(
+                () => compiler.CompileAsync(
+                    CreateRequest(compilerName, null, includePaths: [value]),
+                    CancellationToken.None));
+            Assert.Contains(
+                "disallowed",
+                includeException.Message,
+                StringComparison.Ordinal);
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => compiler.CompileAsync(
+                    CreateRequest(compilerName, null, directives: [value]),
+                    CancellationToken.None));
+        }
+    }
 }

@@ -321,4 +321,32 @@ public sealed class HipccCompilerTests : IDisposable
             return false;
         }
     }
+
+    /// <summary>
+    /// One flag with a space and two flags have different keys of the precompiled
+    /// header, as the compiler receives them as different arguments.
+    /// </summary>
+    [Fact]
+    public void PrecompiledHeaderKey_DistinguishesFlagBoundaries()
+    {
+        const string Headers = "#include <hip/hip_runtime.h>\n";
+        Assert.NotEqual(
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc", ["-Ia b"], Headers),
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc", ["-Ia", "b"], Headers));
+    }
+
+    /// <summary>
+    /// The same compiler, flags and headers have the same key.
+    /// </summary>
+    [Fact]
+    public void PrecompiledHeaderKey_IsStable()
+    {
+        const string Headers = "#include <hip/hip_runtime.h>\n";
+        Assert.Equal(
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc", ["-O2", "-DA"], Headers),
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc", ["-O2", "-DA"], Headers));
+        Assert.NotEqual(
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc", ["-O2"], Headers),
+            HipccCompiler.GetPrecompiledHeaderKey("hipcc2", ["-O2"], Headers));
+    }
 }

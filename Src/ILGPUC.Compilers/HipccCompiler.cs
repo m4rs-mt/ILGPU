@@ -197,7 +197,7 @@ public sealed class HipccCompiler : CompilerBase
         if (headers.Length < 1)
             return null;
 
-        var key = $"{ExecutablePath}\n{string.Join(' ', flags)}\n{headers}";
+        var key = GetPrecompiledHeaderKey(ExecutablePath, flags, headers);
         Lazy<Task<string?>> entry;
         lock (s_precompiledHeaderLock)
         {
@@ -268,6 +268,20 @@ public sealed class HipccCompiler : CompilerBase
         Console.Error.WriteLine(
             $"hipcc: the HIP headers were not precompiled, compilations continue " +
             $"without a precompiled header: {reason}");
+
+    /// <summary>
+    /// Returns the key that identifies the precompiled header of the given compiler,
+    /// flags and headers. The flags are joined with a null character, which no flag
+    /// contains, so that the flags <c>-Ia b</c> and <c>-Ia</c>, <c>b</c> differ.
+    /// </summary>
+    /// <param name="executablePath">The path of the compiler.</param>
+    /// <param name="flags">The optimization, target and preprocessor flags.</param>
+    /// <param name="headers">The <c>#include</c> lines to precompile.</param>
+    internal static string GetPrecompiledHeaderKey(
+        string executablePath,
+        string[] flags,
+        string headers) =>
+        $"{executablePath}\n{string.Join('\0', flags)}\n{headers}";
 
     /// <summary>
     /// Precompiles <paramref name="headers"/> with the given flags. The build is not
