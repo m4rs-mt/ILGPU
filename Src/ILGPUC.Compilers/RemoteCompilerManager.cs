@@ -132,6 +132,17 @@ public sealed class RemoteCompilerManager : ICompilerManager
         }
     }
 
+    /// <summary>
+    /// Posts the given compile request and retries it while it fails at the transport
+    /// level, waiting <see cref="RetryDelays"/> between the attempts.
+    /// </summary>
+    /// <param name="request">The compile request to post.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>
+    /// The first response of the service, whatever its status code. Responses are
+    /// never retried: the service rejects the same request again for the same
+    /// reason, such as with 400 INVALID_FLAGS, so the caller reports it right away.
+    /// </returns>
     private async Task<HttpResponseMessage> PostWithRetryAsync(
         CompileRequest request,
         CancellationToken ct)
@@ -148,7 +159,8 @@ public sealed class RemoteCompilerManager : ICompilerManager
             }
             catch (HttpRequestException ex) when (ex.StatusCode is null && !_unreachable)
             {
-                // Compilation is idempotent, so retrying is safe
+                // No response arrived (connection refused or reset). Compilation is
+                // idempotent, so retrying is safe
                 if (attempt >= RetryDelays.Length)
                 {
                     _unreachable = true;
