@@ -43,8 +43,9 @@ namespace ILGPUC.IR.Transformations;
 /// <para>
 /// Only the result of the first warp is complete: a last warp with fewer lanes
 /// than the group has warps reads only some of the slots. A group all-reduce
-/// therefore lets the first warp publish its result to a second set of slots,
-/// and every thread reads the slot of its warp after one more barrier.
+/// and a group scan therefore let the first warp publish its results to a
+/// second set of slots, and every thread reads the slot of its warp after one
+/// more barrier.
 /// </para>
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
@@ -425,20 +426,23 @@ sealed class LowerGroupCollectives(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Algorithm (3 barriers):
+    /// Algorithm (4 barriers):
     /// <list type="number">
-    /// <item>Allocate shared[warpDim], init all to identity via benign
-    /// race</item>
+    /// <item>Allocate shared[2 * warpDim + 1], init the first warpDim slots to
+    /// identity via benign race</item>
     /// <item>Barrier</item>
     /// <item>Per-warp <see cref="WarpScan"/>(Inclusive) +
     /// <see cref="WarpReduce"/>(AllReduce) for per-warp total; all
     /// lanes store total to shared[warpIdx] (benign race)</item>
     /// <item>Barrier</item>
-    /// <item>Each thread loads shared[laneIdx] (per-warp totals)</item>
+    /// <item>Each thread loads shared[laneIdx] (per-warp totals) and computes
+    /// the cross-warp prefix with a <see cref="WarpScan"/>(Exclusive)</item>
+    /// <item>Lane i of the first warp stores the prefix of warp i to
+    /// shared[warpDim + i]; the other warps store to shared[2 * warpDim]</item>
     /// <item>Barrier</item>
-    /// <item><see cref="WarpScan"/>(Exclusive) for cross-warp prefix,
-    /// <see cref="Shuffle"/>(Generic) to extract this warp's prefix,
-    /// combine with per-warp scan result</item>
+    /// <item>Each thread loads shared[warpDim + warpIdx] (this warp's prefix)
+    /// and combines it with the per-warp scan result</item>
+    /// <item>Barrier</item>
     /// </list>
     /// </para>
     /// </remarks>
@@ -460,14 +464,7 @@ sealed class LowerGroupCollectives(
         var warpIdx = transform.CreateSubGroupIndexValue(location);
 
         // --- Shared memory allocation ---
-        var slots = transform.CreatePrimitiveValue(location, _scratchSlots);
-        var sharedGlobal = transform.ModuleBuilder.CreateGlobal(
-            location,
-            data.Type,
-            MemoryAddressSpace.Shared,
-            slots);
-        var view = transform.CreateNewView(
-            location, sharedGlobal, slots).AsNotNull();
+        var view = CreateScratchView(transform, location, data.Type, true);
 
         // --- Step 0: Initialize all slots to identity (benign race) ---
         var initAddr = transform.CreateLoadElementAddress(
@@ -514,11 +511,6 @@ sealed class LowerGroupCollectives(
             view,
             laneIdx).AsNotNull();
         var warpTotals = transform.CreateLoad(location, readAddr).AsNotNull();
-
-        // The next scan from this call site, such as in the next iteration of
-        // a loop, must not overwrite the slots before all warps have read them
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
-
         var exclusivePrefix = transform.CreateWarpScan(
             location,
             warpTotals,
@@ -527,13 +519,23 @@ sealed class LowerGroupCollectives(
             WarpScanKind.Exclusive,
             identity).AsNotNull();
 
-        // --- Step 4: Extract this warp's prefix ---
-        // All lanes in warp W have warpIdx == W (uniform).
-        var myWarpPrefix = transform.CreateShuffle(
+        // --- Step 4: The first warp publishes the prefix of every warp ---
+        // Lane W of the first warp holds the prefix of warp W. A last warp
+        // with fewer lanes than the group has warps has no lane W of its own.
+        var myWarpPrefix = PublishFromFirstWarp(
+            transform,
             location,
-            exclusivePrefix,
+            view,
+            laneIdx,
             warpIdx,
-            ShuffleKind.Generic).AsNotNull();
+            exclusivePrefix);
+
+        // Keep the rule that a group reduction or scan ends with a barrier after
+        // its last read of its shared memory. The published slots alone would not
+        // need it: the next call from this call site stores to the per-warp slots
+        // after the publishing barrier of this call, and to the published slots
+        // after its own second barrier.
+        transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         // --- Step 5: Combine prefix with per-warp result ---
         return transform.CreateArithmetic(
