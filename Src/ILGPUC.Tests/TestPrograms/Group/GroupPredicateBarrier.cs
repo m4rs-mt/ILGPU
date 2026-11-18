@@ -15,8 +15,9 @@
 // with a partial last warp, and 20 threads. The group size G is the
 // Group.Dimension of the first thread of a 4096-thread launch; the groups of a
 // launch are consecutive runs of G threads, of which only the last may be smaller.
-// Also checks that an unused Group.BarrierOr orders shared memory between the
-// warps of a group, and that all three work when a loop runs them repeatedly.
+// Also checks that a Group.BarrierOr whose result is only added to a stored value
+// orders shared memory between the warps of a group, and that all three work when
+// a loop runs them repeatedly.
 // Every line is a mismatch count, so the output is the same for every warp size
 // and group size.
 // Expected output: 0 0 0 0 0 0 0 0 0
@@ -50,14 +51,17 @@ static class Kernels
     {
         // The partner is in another warp of the same group if the group has more
         // than one warp. Predicate barriers order shared memory on every backend,
-        // as Group.Barrier does.
+        // as Group.Barrier does. The result of the barrier is used, so that the
+        // barrier is the group all-reduce of the predicate over the warps of the
+        // group, including a last warp with fewer lanes than the group has warps;
+        // the predicate is false, so that it adds nothing to the stored value.
         var values = Group.GetSharedMemoryPerThread<int>();
         int start = index.X / groupSize * groupSize;
         int size = Math.Min(groupSize, output.IntLength - start);
         int local = index.X - start;
         values[local] = index.X * 3 + 1;
-        Group.BarrierOr(false);
-        output[index] = values[(local + Warp.Dimension) % size];
+        bool any = Group.BarrierOr(false);
+        output[index] = values[(local + Warp.Dimension) % size] + (any ? 1 : 0);
     }
 
     public static void GroupPredicateBarrierLoopKernel(
