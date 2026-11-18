@@ -173,49 +173,85 @@ public sealed class BackendMathModeTests
     }
 
     /// <summary>
-    /// Returns the OpenCL options of the given math mode and flushing to zero.
-    /// </summary>
-    private static string? GetOpenCLOptions(MathMode mathMode, bool flushToZero) =>
-        (mathMode != MathMode.Default, flushToZero) switch
-        {
-            (true, true) => "-cl-fast-relaxed-math -cl-denorms-are-zero",
-            (true, false) => "-cl-fast-relaxed-math",
-            (false, true) => "-cl-denorms-are-zero",
-            _ => null,
-        };
-
-    /// <summary>
     /// Both offline compilers of OpenCL receive the fast relaxed math of the
     /// fast math modes and the permission to flush denormals to zero, which
-    /// the fast relaxed math does not imply. The fusion mode is a pragma of
-    /// the source and adds no option.
+    /// the fast relaxed math does not imply. With fusion turned off, the fast
+    /// math modes pass the parts of the fast relaxed math that do not allow
+    /// the compiler to fuse multiplications and additions (<c>mad</c>). The
+    /// expected options are literals, not computed like the backend does.
     /// </summary>
     [Theory]
-    [InlineData(MathMode.Default, false)]
-    [InlineData(MathMode.Default, true)]
-    [InlineData(MathMode.Fast, false)]
-    [InlineData(MathMode.Fast, true)]
-    [InlineData(MathMode.Fast32BitOnly, false)]
-    [InlineData(MathMode.Fast32BitOnly, true)]
-    public async Task OpenCL_SelectsCompilerOptions(MathMode mathMode, bool flushToZero)
+    [InlineData(MathMode.Default, FusedMultiplyAddMode.Fast, false, null)]
+    [InlineData(
+        MathMode.Default,
+        FusedMultiplyAddMode.Fast,
+        true,
+        "-cl-denorms-are-zero")]
+    [InlineData(MathMode.Default, FusedMultiplyAddMode.Off, false, null)]
+    [InlineData(
+        MathMode.Default,
+        FusedMultiplyAddMode.Off,
+        true,
+        "-cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Fast,
+        false,
+        "-cl-fast-relaxed-math")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Fast,
+        true,
+        "-cl-fast-relaxed-math -cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Off,
+        false,
+        "-cl-no-signed-zeros -cl-finite-math-only")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Off,
+        true,
+        "-cl-no-signed-zeros -cl-finite-math-only -cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Fast,
+        false,
+        "-cl-fast-relaxed-math")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Fast,
+        true,
+        "-cl-fast-relaxed-math -cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Off,
+        false,
+        "-cl-no-signed-zeros -cl-finite-math-only")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Off,
+        true,
+        "-cl-no-signed-zeros -cl-finite-math-only -cl-denorms-are-zero")]
+    public async Task OpenCL_SelectsCompilerOptions(
+        MathMode mathMode,
+        FusedMultiplyAddMode fusedMultiplyAdd,
+        bool flushToZero,
+        string? expected)
     {
-        var expected = GetOpenCLOptions(mathMode, flushToZero);
-        foreach (var fusedMultiplyAdd in Enum.GetValues<FusedMultiplyAddMode>())
-        {
-            var properties = GetProperties(mathMode, fusedMultiplyAdd, flushToZero);
-            Assert.Equal(
-                expected,
-                await GetCompilerFlagsAsync(
-                    BackendType.OpenCL,
-                    new OpenCLIntelBackend(2, 0),
-                    properties));
-            Assert.Equal(
-                expected,
-                await GetCompilerFlagsAsync(
-                    BackendType.OpenCL,
-                    new OpenCLAmdBackend(2, 0),
-                    properties));
-        }
+        var properties = GetProperties(mathMode, fusedMultiplyAdd, flushToZero);
+        Assert.Equal(
+            expected,
+            await GetCompilerFlagsAsync(
+                BackendType.OpenCL,
+                new OpenCLIntelBackend(2, 0),
+                properties));
+        Assert.Equal(
+            expected,
+            await GetCompilerFlagsAsync(
+                BackendType.OpenCL,
+                new OpenCLAmdBackend(2, 0),
+                properties));
     }
 
     /// <summary>
@@ -224,20 +260,58 @@ public sealed class BackendMathModeTests
     /// compilation.
     /// </summary>
     [Theory]
-    [InlineData(MathMode.Default, false, false)]
-    [InlineData(MathMode.Default, false, true)]
-    [InlineData(MathMode.Default, true, false)]
-    [InlineData(MathMode.Default, true, true)]
-    [InlineData(MathMode.Fast, false, false)]
-    [InlineData(MathMode.Fast, false, true)]
-    [InlineData(MathMode.Fast, true, false)]
-    [InlineData(MathMode.Fast32BitOnly, true, true)]
+    [InlineData(MathMode.Default, FusedMultiplyAddMode.Fast, false, false, null)]
+    [InlineData(MathMode.Default, FusedMultiplyAddMode.Fast, false, true, null)]
+    [InlineData(
+        MathMode.Default,
+        FusedMultiplyAddMode.Fast,
+        true,
+        false,
+        "-cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Default,
+        FusedMultiplyAddMode.Off,
+        true,
+        true,
+        "-cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Fast,
+        false,
+        false,
+        "-cl-fast-relaxed-math")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Fast,
+        false,
+        true,
+        "-cl-fast-relaxed-math")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Off,
+        false,
+        false,
+        "-cl-no-signed-zeros -cl-finite-math-only")]
+    [InlineData(
+        MathMode.Fast,
+        FusedMultiplyAddMode.Off,
+        true,
+        true,
+        "-cl-no-signed-zeros -cl-finite-math-only -cl-denorms-are-zero")]
+    [InlineData(
+        MathMode.Fast32BitOnly,
+        FusedMultiplyAddMode.Fast,
+        true,
+        true,
+        "-cl-fast-relaxed-math -cl-denorms-are-zero")]
     public void OpenCL_LauncherPassesBuildOptions(
         MathMode mathMode,
+        FusedMultiplyAddMode fusedMultiplyAdd,
         bool flushToZero,
-        bool embedBinary)
+        bool embedBinary,
+        string? options)
     {
-        var properties = GetProperties(mathMode, FusedMultiplyAddMode.Fast, flushToZero);
+        var properties = GetProperties(mathMode, fusedMultiplyAdd, flushToZero);
         using var helper = new CompilationHelper(BackendType.OpenCL);
         var module = helper.CompileToModule(Math, properties, BackendType.OpenCL);
         var optimizedModule = properties.OptimizationLevel.CreateTransformer()
@@ -258,7 +332,6 @@ public sealed class BackendMathModeTests
 
         // Without a binary, the source is passed to the base constructor
         Assert.Equal(!embedBinary, Regex.IsMatch(wrapper, @"\bKernelSource[,)]"));
-        var options = GetOpenCLOptions(mathMode, flushToZero);
         if (options is null)
         {
             Assert.DoesNotContain("buildOptions:", wrapper, StringComparison.Ordinal);

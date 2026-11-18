@@ -48,7 +48,10 @@ sealed class OpenCLCompiledKernelEmitter(
 
         // The runtime builds both source and SPIR-V programs, which take the
         // math options of the offline compilation again
-        var mathOptions = OpenCLBackend.GetMathOptions(ctx.MathMode, ctx.FlushToZero);
+        var mathOptions = OpenCLBackend.GetMathOptions(
+            ctx.MathMode,
+            ctx.FlushToZero,
+            ctx.FusedMultiplyAddMode);
         if (mathOptions is not null)
             args.Add($"buildOptions: \"{mathOptions}\"");
 

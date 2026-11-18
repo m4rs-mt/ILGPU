@@ -155,9 +155,9 @@ public enum FusedMultiplyAddMode
     /// compiler. OpenCL and Metal sources start with
     /// <c>#pragma OPENCL FP_CONTRACT OFF</c> and
     /// <c>#pragma STDC FP_CONTRACT OFF</c>, which also apply when the runtime
-    /// compiles the embedded source. The fast math modes keep fusion off, except
-    /// on OpenCL, where <c>-cl-fast-relaxed-math</c> allows the runtime compiler
-    /// of the device to use <c>mad</c>.
+    /// compiles the embedded source. The fast math modes keep fusion off. On
+    /// OpenCL, they pass <c>-cl-no-signed-zeros -cl-finite-math-only</c> instead
+    /// of <c>-cl-fast-relaxed-math</c>, which implies <c>-cl-mad-enable</c>.
     /// </remarks>
     Off,
 }

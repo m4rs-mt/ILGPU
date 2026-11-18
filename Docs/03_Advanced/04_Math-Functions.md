@@ -92,8 +92,9 @@ or with `FusedMultiplyAddMode.Off` in the `CompilationProperties` passed to the 
 This applies to all backends: CUDA kernels are compiled with `--fmad=false`, ROCm kernels with `-ffp-contract=off`,
 OpenCL sources start with `#pragma OPENCL FP_CONTRACT OFF` and Metal sources with `#pragma STDC FP_CONTRACT OFF` (and
 are compiled with `-ffp-contract=off`), and the pragmas also apply when the runtime compiles the embedded source.
-On OpenCL, the fast math modes may still fuse with `--fma Off`: they pass `-cl-fast-relaxed-math`, which allows the
-runtime compiler of the device to use `mad`, and this has not been checked on OpenCL devices yet.
+On OpenCL, the fast math modes with `--fma Off` pass `-cl-no-signed-zeros -cl-finite-math-only` instead of
+`-cl-fast-relaxed-math`, which would allow the runtime compiler of the device to use `mad`; this has not been checked
+on OpenCL devices yet.
 
 CPU kernels never fuse multiplications and additions: they are C# code compiled by the .NET JIT, which does not
 fuse floating-point operations, so they match the host in both modes.
