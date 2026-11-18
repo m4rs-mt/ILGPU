@@ -205,7 +205,7 @@ On Apple Silicon, enable Rosetta in Docker Desktop (`Settings → General`) for 
 
 #### CI uses these images without the HTTP service tier
 
-`.github/workflows/ci.yml` is the canonical CI pipeline (one workflow, twenty-five jobs). For the GPU compile-only test jobs, instead of running the CompilerService and reaching it over HTTP, the CI workflow `docker run`s the GHCR-published image directly with the prebuilt test binaries bind-mounted in, and executes `dotnet test --no-build` **inside** the container — where the local `nvcc`/`hipcc`/`ocloc` is on PATH. `CompilerManagerFactory` falls back to the local `CompilerManager` (`CompilerManagerFactory.GetLocalManager()`), which finds the compiler at the path `Src/ILGPUC.Compilers/CompilerOptions.cs` expects. No HTTP, no probe, no service tier active in CI — the same images that serve as a remote builder for dev also serve as test runners for CI.
+`.github/workflows/ci.yml` is the canonical CI pipeline (one workflow, twenty-six jobs). For the GPU compile-only test jobs, instead of running the CompilerService and reaching it over HTTP, the CI workflow `docker run`s the GHCR-published image directly with the prebuilt test binaries bind-mounted in, and executes `dotnet test --no-build` **inside** the container — where the local `nvcc`/`hipcc`/`ocloc` is on PATH. `CompilerManagerFactory` falls back to the local `CompilerManager` (`CompilerManagerFactory.GetLocalManager()`), which finds the compiler at the path `Src/ILGPUC.Compilers/CompilerOptions.cs` expects. No HTTP, no probe, no service tier active in CI — the same images that serve as a remote builder for dev also serve as test runners for CI.
 
 ## Critical Pitfalls
 
