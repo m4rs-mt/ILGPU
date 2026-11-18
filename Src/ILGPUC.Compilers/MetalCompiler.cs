@@ -75,9 +75,11 @@ public sealed class MetalCompiler(
             // it into a .metallib, which saves a separate metallib process per
             // kernel. Metal's `metal` driver is a clang-derived front-end and
             // accepts the standard -O<N> flag spelling.
-            var compileArgs =
-                $"-sdk {sdk} metal \"{inputFile}\" -o \"{metalLibFile}\"" +
-                $" {optFlag} {extraFlags}{includes}{directives}";
+            string[] compileArgs =
+            [
+                "-sdk", sdk, "metal", inputFile, "-o", metalLibFile,
+                optFlag, .. extraFlags, .. includes, .. directives,
+            ];
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,
                 compileArgs,
@@ -123,7 +125,7 @@ public sealed class MetalCompiler(
         {
             var (_, stdout, _) = await RunProcessAsync(
                 ExecutablePath,
-                $"-sdk {sdk} metal --version",
+                ["-sdk", sdk, "metal", "--version"],
                 workingDirectory: null,
                 ct).ConfigureAwait(false);
             return stdout.Trim().Split('\n')[0];

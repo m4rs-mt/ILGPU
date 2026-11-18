@@ -36,7 +36,9 @@ public sealed class NvccCompilerTests
     public void OptimizationFlags_ReachHostAndDeviceCompilers(
         NativeOptimizationLevel level,
         string expected) =>
-        Assert.Equal(expected, NvccCompiler.GetOptimizationFlags(level));
+        Assert.Equal(
+            expected,
+            string.Join(' ', NvccCompiler.GetOptimizationFlags(level)));
 
     /// <summary>
     /// The compilation passes the optimization flags to the nvcc executable.
@@ -56,7 +58,7 @@ public sealed class NvccCompilerTests
             File.WriteAllText(
                 nvcc,
                 "#!/bin/sh\n" +
-                $"echo \"$@\" > '{argsFile}'\n" +
+                $"printf '%s\\n' \"$@\" > '{argsFile}'\n" +
                 "while [ $# -gt 0 ]; do\n" +
                 "  if [ \"$1\" = \"-o\" ]; then echo output > \"$2\"; fi\n" +
                 "  shift\n" +
@@ -80,7 +82,8 @@ public sealed class NvccCompilerTests
 
             Assert.True(result.Success, result.StdErr);
             var args = await File.ReadAllTextAsync(argsFile);
-            Assert.Contains(" -O3 -Xptxas -O3 ", args);
+            // One argument each: nvcc reads a flag with spaces as one option
+            Assert.Contains("\n-O3\n-Xptxas\n-O3\n", args);
             Assert.Contains("-gencode=arch=compute_80,code=compute_80", args);
         }
         finally

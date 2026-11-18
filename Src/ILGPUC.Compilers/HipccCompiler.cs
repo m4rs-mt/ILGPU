@@ -119,8 +119,8 @@ public sealed class HipccCompiler : CompilerBase
             var includes = BuildIncludeArgs(request);
             var directives = BuildDirectiveArgs(request);
             var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
-            var flags = $"{optFlag} {extraFlags}{includes}{directives}".Trim();
-            var args = $"--genco -o \"{outputFile}\" \"{inputFile}\" {flags}";
+            string[] flags = [optFlag, .. extraFlags, .. includes, .. directives];
+            string[] args = ["--genco", "-o", outputFile, inputFile, .. flags];
 
             var precompiledHeader = await GetPrecompiledHeaderAsync(
                 request.SourceCode,
@@ -130,7 +130,7 @@ public sealed class HipccCompiler : CompilerBase
                 ExecutablePath,
                 precompiledHeader is null
                     ? args
-                    : $"{args} -include-pch \"{precompiledHeader}\"",
+                    : [.. args, "-include-pch", precompiledHeader],
                 tempDir,
                 ct).ConfigureAwait(false);
 
@@ -190,14 +190,14 @@ public sealed class HipccCompiler : CompilerBase
     /// </param>
     private async Task<string?> GetPrecompiledHeaderAsync(
         string sourceCode,
-        string flags,
+        string[] flags,
         CancellationToken ct)
     {
         var headers = GetLeadingIncludes(sourceCode);
         if (headers.Length < 1)
             return null;
 
-        var key = $"{ExecutablePath}\n{flags}\n{headers}";
+        var key = $"{ExecutablePath}\n{string.Join(' ', flags)}\n{headers}";
         Lazy<Task<string?>> entry;
         lock (s_precompiledHeaderLock)
         {
@@ -284,7 +284,7 @@ public sealed class HipccCompiler : CompilerBase
     private async Task<string?> BuildPrecompiledHeaderAsync(
         string key,
         string headers,
-        string flags)
+        string[] flags)
     {
         using var timeout = new CancellationTokenSource(_precompiledHeaderTimeout);
         try
@@ -299,8 +299,10 @@ public sealed class HipccCompiler : CompilerBase
             // precompiled header instead of handing an object to the linker.
             var (exitCode, _, stderr) = await RunProcessAsync(
                 ExecutablePath,
-                $"--genco -x hip -S -Xclang -emit-pch -o \"{outputFile}\" " +
-                $"\"{headerFile}\" {flags}",
+                [
+                    "--genco", "-x", "hip", "-S", "-Xclang", "-emit-pch",
+                    "-o", outputFile, headerFile, .. flags,
+                ],
                 directory,
                 timeout.Token).ConfigureAwait(false);
             if (exitCode == 0 && File.Exists(outputFile))

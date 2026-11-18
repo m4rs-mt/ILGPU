@@ -48,7 +48,7 @@ public sealed class NvccCompiler : CompilerBase
     /// Returns the nvcc flags for the optimization level.
     /// </summary>
     /// <param name="level">The requested optimization level.</param>
-    /// <returns>The host and device optimization flags.</returns>
+    /// <returns>The host and device optimization flags, one argument each.</returns>
     /// <remarks>
     /// nvcc's <c>-O&lt;N&gt;</c> optimizes the host code only, so the same level
     /// is also passed to <c>ptxas</c> (<c>-Xptxas -O&lt;N&gt;</c>), which
@@ -58,8 +58,8 @@ public sealed class NvccCompiler : CompilerBase
     /// <c>ptxas</c> does not run, and the CUDA driver optimizes the PTX when it
     /// JIT-compiles it at module-load time.
     /// </remarks>
-    internal static string GetOptimizationFlags(NativeOptimizationLevel level) =>
-        $"-O{(int)level} -Xptxas -O{(int)level}";
+    internal static string[] GetOptimizationFlags(NativeOptimizationLevel level) =>
+        [$"-O{(int)level}", "-Xptxas", $"-O{(int)level}"];
 
     /// <summary>
     /// Compiles the CUDA source code in <paramref name="request"/> to either PTX text
@@ -102,17 +102,19 @@ public sealed class NvccCompiler : CompilerBase
                     break;
             }
 
-            var optFlag = GetOptimizationFlags(request.OptimizationLevel);
+            var optFlags = GetOptimizationFlags(request.OptimizationLevel);
             var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
             var includes = BuildIncludeArgs(request);
             var directives = BuildDirectiveArgs(request);
-            var args =
-                $"{outputFlag} -o \"{outputFile}\" \"{inputFile}\"" +
-                $" {optFlag} {extraFlags}{includes}{directives}";
+            string[] args =
+            [
+                outputFlag, "-o", outputFile, inputFile,
+                .. optFlags, .. extraFlags, .. includes, .. directives,
+            ];
 
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,
-                args.Trim(),
+                args,
                 tempDir,
                 ct).ConfigureAwait(false);
 

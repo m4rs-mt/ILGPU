@@ -12,7 +12,6 @@
 
 // disable: max_line_length
 using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ILGPUC.Compilers;
@@ -71,7 +70,7 @@ public abstract partial class CompilerBase : ICompiler
         {
             var (_, stdout, _) = await RunProcessAsync(
                 _executablePath,
-                "--version",
+                ["--version"],
                 workingDirectory: null,
                 ct).ConfigureAwait(false);
             return stdout.Trim().Split('\n')[0];
@@ -120,7 +119,11 @@ public abstract partial class CompilerBase : ICompiler
     /// Launches an external process and captures its stdout and stderr.
     /// </summary>
     /// <param name="fileName">The executable to run.</param>
-    /// <param name="arguments">The command-line arguments to pass.</param>
+    /// <param name="arguments">
+    /// The arguments to pass, each as one argument of the process: they are not
+    /// joined into a command line that the process start would split again, so no
+    /// space, quote or backslash in them can change the argument boundaries.
+    /// </param>
     /// <param name="workingDirectory">
     /// The working directory for the process, or <c>null</c> to inherit the current one.
     /// </param>
@@ -131,7 +134,7 @@ public abstract partial class CompilerBase : ICompiler
     protected static async Task<(int exitCode, string stdout, string stderr)>
         RunProcessAsync(
         string fileName,
-        string arguments,
+        IEnumerable<string> arguments,
         string? workingDirectory,
         CancellationToken ct)
     {
@@ -139,13 +142,14 @@ public abstract partial class CompilerBase : ICompiler
         process.StartInfo = new ProcessStartInfo
         {
             FileName = fileName,
-            Arguments = arguments,
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        foreach (var argument in arguments)
+            process.StartInfo.ArgumentList.Add(argument);
 
         process.Start();
 
@@ -220,84 +224,69 @@ public abstract partial class CompilerBase : ICompiler
     }
 
     /// <summary>
-    /// Builds the <c>-I"…"</c> include-path arguments from the request.
+    /// Builds the <c>-I</c> include-path arguments from the request.
     /// </summary>
     /// <param name="request">
     /// The compile request containing optional include paths.
     /// </param>
     /// <returns>
-    /// A string of space-separated <c>-I"path"</c> flags, or an empty string if none.
+    /// One <c>-Ipath</c> argument per include path, or none.
     /// </returns>
-    protected static string BuildIncludeArgs(CompileRequest request)
-    {
-        if (request.IncludePaths is not { Length: > 0 })
-            return string.Empty;
-
-        var sb = new StringBuilder();
-        foreach (var path in request.IncludePaths)
-        {
-            var sanitized = SanitizeArgument(path);
-            sb.Append($" -I\"{sanitized}\"");
-        }
-
-        return sb.ToString();
-    }
+    protected static IEnumerable<string> BuildIncludeArgs(CompileRequest request) =>
+        request.IncludePaths?.Select(path => $"-I{SanitizeArgument(path)}") ?? [];
 
     /// <summary>
-    /// Builds the <c>-D"…"</c> preprocessor-directive arguments from the request.
+    /// Builds the <c>-D</c> preprocessor-directive arguments from the request.
     /// </summary>
     /// <param name="request">
     /// The compile request containing optional compiler directives.
     /// </param>
     /// <returns>
-    /// A string of space-separated <c>-D"directive"</c> flags, or an empty string if
-    /// none.
+    /// One <c>-Ddirective</c> argument per directive, or none.
     /// </returns>
-    protected static string BuildDirectiveArgs(CompileRequest request)
-    {
-        if (request.CompilerDirectives is not { Length: > 0 })
-            return string.Empty;
-
-        var sb = new StringBuilder();
-        foreach (var directive in request.CompilerDirectives)
-        {
-            var sanitized = SanitizeArgument(directive);
-            sb.Append($" -D\"{sanitized}\"");
-        }
-
-        return sb.ToString();
-    }
+    protected static IEnumerable<string> BuildDirectiveArgs(CompileRequest request) =>
+        request.CompilerDirectives?.Select(
+            directive => $"-D{SanitizeArgument(directive)}") ?? [];
 
     /// <summary>
-    /// Validates and returns user-supplied compiler flags, rejecting any that contain
-    /// shell metacharacters that could enable command injection.
+    /// Validates user-supplied compiler flags and splits them at whitespace into one
+    /// argument per flag. Flags have no quoting: quotes, backslashes and control
+    /// characters are rejected, so that no flag can join two arguments or end the
+    /// argument it is embedded in (such as the build options that <c>ocloc</c> takes
+    /// as one argument and parses again), and shell metacharacters stay rejected.
     /// </summary>
     /// <param name="flags">The raw flags string from the compile request.</param>
     /// <returns>
-    /// The original <paramref name="flags"/> value if it is safe, or an empty string if
-    /// <paramref name="flags"/> is <c>null</c> or whitespace.
+    /// The flags, or none if <paramref name="flags"/> is <c>null</c> or whitespace.
     /// </returns>
     /// <exception cref="ArgumentException">
     /// Thrown when <paramref name="flags"/> contains disallowed characters.
     /// </exception>
-    protected static string SanitizeCompilerFlags(string? flags)
+    protected static string[] SanitizeCompilerFlags(string? flags)
     {
         if (string.IsNullOrWhiteSpace(flags))
-            return string.Empty;
+            return [];
 
-        // Reject flags containing shell metacharacters
-        if (DangerousCharsRegex().IsMatch(flags))
-            throw new ArgumentException("Compiler flags contain disallowed characters");
+        // Reject shell metacharacters, quotes, backslashes and control characters
+        if (DangerousCharsRegex().Match(flags) is { Success: true } match)
+        {
+            throw new ArgumentException(
+                "Compiler flags contain disallowed characters: " +
+                $"U+{(int)match.Value[0]:X4}");
+        }
 
-        return flags;
+        return flags.Split(
+            (char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries);
     }
 
-    [GeneratedRegex(@"[;|&`$\(\){}!<>]")]
+    [GeneratedRegex(@"[;|&`$\(\){}!<>""'\\]|[\p{Cc}-[\t\n\v\f\r]]")]
     private static partial Regex DangerousCharsRegex();
 
     private static string SanitizeArgument(string value)
     {
-        // Remove embedded quotes and backslashes that could break out of quoting
+        // Remove embedded quotes and backslashes as before; separate arguments no
+        // longer need it, but the paths and directives keep their former values
         return value.Replace("\"", "", StringComparison.Ordinal)
                     .Replace("\\", "", StringComparison.Ordinal);
     }
