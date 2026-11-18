@@ -46,6 +46,8 @@ public sealed class CompilerFlagPolicyTests
         { CompilationTarget.Hip, "--offload-arch=gfx90a:sramecc+:xnack-" },
         { CompilationTarget.Hip, "--offload-arch=gfx11-generic" },
         { CompilationTarget.Hip, "--offload-arch=gfx10-3-generic" },
+        { CompilationTarget.Hip, "--offload-arch=gfx90a" },
+        { CompilationTarget.Hip, "--offload-arch=gfx942:xnack+" },
         {
             CompilationTarget.Hip,
             "--offload-arch=gfx1100 -ffast-math -fgpu-flush-denormals-to-zero " +
@@ -63,6 +65,12 @@ public sealed class CompilerFlagPolicyTests
         { CompilationTarget.OpenCLIntel, "-cl-fast-relaxed-math -cl-denorms-are-zero" },
         { CompilationTarget.OpenCLAmd, "-cl-fast-relaxed-math -cl-denorms-are-zero" },
         { CompilationTarget.OpenCLAmd, "-cl-denorms-are-zero -O3" },
+        // The fast math modes of OpenCL with fusion turned off
+        {
+            CompilationTarget.OpenCLIntel,
+            "-cl-no-signed-zeros -cl-finite-math-only -cl-denorms-are-zero"
+        },
+        { CompilationTarget.OpenCLAmd, "-cl-no-signed-zeros -cl-finite-math-only" },
     };
 
     /// <summary>
@@ -77,6 +85,9 @@ public sealed class CompilerFlagPolicyTests
         { CompilationTarget.Hip, "--use_fast_math" },
         { CompilationTarget.Hip, "-gencode=arch=compute_80,code=compute_80" },
         { CompilationTarget.Hip, "-cl-denorms-are-zero" },
+        { CompilationTarget.Hip, "--offload-arch=gfx1100-o" },
+        { CompilationTarget.Hip, "--offload-arch=gfxfoo-bar" },
+        { CompilationTarget.Hip, "--offload-arch=gfx" },
         { CompilationTarget.Metal, "-fwrapv" },
         { CompilationTarget.Metal, "-fgpu-flush-denormals-to-zero" },
         { CompilationTarget.Metal, "-S" },

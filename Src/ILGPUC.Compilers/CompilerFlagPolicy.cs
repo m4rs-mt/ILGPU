@@ -55,6 +55,15 @@ public static partial class CompilerFlagPolicy
     /// </summary>
     private const int MaxQuotedFlagLength = 80;
 
+    /// <summary>
+    /// The pattern of the processors of hipcc: the numbers of the GFX version with
+    /// the hexadecimal digits of its steppings (<c>gfx90a</c>, <c>gfx1100</c>), the
+    /// generic targets (<c>gfx10-3-generic</c>) and optional target features
+    /// (<c>gfx90a:sramecc+:xnack-</c>).
+    /// </summary>
+    private const string OffloadArchPattern =
+        "gfx[0-9]+[0-9a-f]*(-[0-9]+)*(-generic)?(:[0-9a-z_]+[+-])*";
+
     private static readonly Rule OptimizationLevel = new("-O[0-3]", "-O0 to -O3");
 
     /// <summary>
@@ -85,7 +94,7 @@ public static partial class CompilerFlagPolicy
     private static readonly Rule[] HipRules =
     [
         new(
-            "--offload-arch=gfx[0-9a-z]+(-[0-9a-z]+)*(:[0-9a-z_]+[+-])*",
+            $"--offload-arch={OffloadArchPattern}",
             "--offload-arch=gfx<ID>[:<feature>+|-]..."),
         new("-f(no-)?fast-math", "-ffast-math, -fno-fast-math"),
         new(
@@ -111,8 +120,9 @@ public static partial class CompilerFlagPolicy
     /// The OpenCL build options of the math modes and flushing to zero.
     /// </summary>
     private static readonly Rule OpenCLMathOptions = new(
-        "-cl-(fast-relaxed-math|denorms-are-zero)",
-        "-cl-fast-relaxed-math, -cl-denorms-are-zero");
+        "-cl-(fast-relaxed-math|denorms-are-zero|no-signed-zeros|finite-math-only)",
+        "-cl-fast-relaxed-math, -cl-denorms-are-zero, -cl-no-signed-zeros, " +
+        "-cl-finite-math-only");
 
     /// <summary>
     /// The build options of ocloc, whose OpenCL front-end rejects <c>-O</c> levels.
@@ -124,6 +134,14 @@ public static partial class CompilerFlagPolicy
     /// </summary>
     private static readonly Rule[] OpenCLAmdRules =
         [OpenCLMathOptions, OptimizationLevel];
+
+    /// <summary>
+    /// Returns true if the given processor, such as <c>gfx1100</c> or
+    /// <c>gfx90a:sramecc+</c>, is allowed in the <c>--offload-arch</c> flag of hipcc.
+    /// </summary>
+    /// <param name="architecture">The ROCm architecture.</param>
+    public static bool IsValidOffloadArch(string architecture) =>
+        OffloadArchRegex().IsMatch(architecture);
 
     /// <summary>
     /// Validates the extra flags of a compile request for the given target and
@@ -208,6 +226,9 @@ public static partial class CompilerFlagPolicy
         CompilationTarget.OpenCLAmd => OpenCLAmdRules,
         _ => null,
     };
+
+    [GeneratedRegex($"^{OffloadArchPattern}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex OffloadArchRegex();
 
     [GeneratedRegex(@"[;|&`$\(\){}!<>""'\\]|[\p{Cc}-[\t\n\v\f\r]]")]
     private static partial Regex DisallowedCharsRegex();

@@ -387,4 +387,42 @@ public sealed class CompilerArgumentTests
                     CancellationToken.None));
         }
     }
+
+    /// <summary>
+    /// The compiler manager reports rejected flags as a failed result with the
+    /// reason, like the compiler service does, and not as an exception.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CompilerNames))]
+    public async Task Manager_ReportsRejectedFlagsAsFailedResult(string compilerName)
+    {
+        var compiler = new AvailableCompiler(
+            CreateCompiler(compilerName, MissingCompiler));
+        var manager = new CompilerManager([compiler]);
+
+        var result = await manager.CompileAsync(
+            CreateRequest(compilerName, "-o /tmp/x"),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(-1, result.ExitCode);
+        Assert.Contains("is not allowed for target", result.StdErr);
+    }
+
+    /// <summary>
+    /// Presents a compiler as available, so that the manager passes it the request.
+    /// </summary>
+    private sealed class AvailableCompiler(ICompiler inner) : ICompiler
+    {
+        public CompilationTarget Target => inner.Target;
+
+        public bool IsAvailable => true;
+
+        public Task<CompilationResult> CompileAsync(
+            CompileRequest request,
+            CancellationToken ct) => inner.CompileAsync(request, ct);
+
+        public Task<string?> GetVersionAsync(CancellationToken ct) =>
+            inner.GetVersionAsync(ct);
+    }
 }

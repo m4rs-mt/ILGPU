@@ -87,7 +87,23 @@ public sealed class CompilerManager(IEnumerable<ICompiler> compilers) : ICompile
             };
         }
 
-        return await compiler.CompileAsync(request, ct).ConfigureAwait(false);
+        try
+        {
+            return await compiler.CompileAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            // The compiler rejects the flags of the request before it starts a
+            // process; the reason is a failed result, like the one of the service
+            return new CompilationResult
+            {
+                Success = false,
+                StdErr = $"Compiler flags of the request were rejected: {ex.Message}",
+                ExitCode = -1,
+                Target = request.Target,
+                OutputType = request.OutputType,
+            };
+        }
     }
 
     /// <summary>
