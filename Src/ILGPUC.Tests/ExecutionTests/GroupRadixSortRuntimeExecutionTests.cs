@@ -52,6 +52,27 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Group radix sort over groups whose last warp has fewer lanes than the
+    /// group has warps, over groups of full warps and over every group size up
+    /// to the maximum, ascending, descending, with duplicates and in a loop.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortPartialWarps_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortPartialWarps.cs",
+            ["Kernels.GroupRadixSortPartialWarpsKernel"],
+            [
+                "group 33: ascending 0 descending 0 duplicates 0 loop 0",
+                "group 65: ascending 0 descending 0 duplicates 0 loop 0",
+                "group 97: ascending 0 descending 0 duplicates 0 loop 0",
+                "group 130: ascending 0 descending 0 duplicates 0 loop 0",
+                "full warps: ascending 0 descending 0 duplicates 0 loop 0",
+                "all sizes: wrong 0",
+            ]);
+    }
+
+    /// <summary>
     /// Float keys sort negative values by magnitude before positive ones, including
     /// keys that differ only in their lowest bit and -0 before +0.
     /// </summary>
