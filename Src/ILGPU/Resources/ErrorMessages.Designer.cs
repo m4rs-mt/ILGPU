@@ -1528,6 +1528,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; runs more than {1} group collectives in sequence, such as {2}, which is not supported for a warp size unknown at compile time, as on the generic OpenCL target. Run the collectives in a loop instead of unrolling them, or compile for an OpenCL target with a known sub-group size..
+        /// </summary>
+        internal static string KernelDiagnosticTooManyCollectivesInSequence {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticTooManyCollectivesInSequence", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
         /// </summary>
         internal static string KernelDiagnosticUnsupportedNumericOperation {

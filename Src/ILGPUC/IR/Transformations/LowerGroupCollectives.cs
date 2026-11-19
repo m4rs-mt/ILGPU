@@ -180,6 +180,8 @@ sealed class LowerGroupCollectives(
     /// compile time, the loops over the rounds split the block of a collective,
     /// so every pass over the module lowers the first collective of every block,
     /// and the next pass the collectives that its split moved to a new block.
+    /// A block with more collectives in sequence than <see cref="MaxSitePasses"/>
+    /// is rejected.
     /// </summary>
     protected override Module TransformInternal(Module module)
     {
@@ -187,8 +189,10 @@ sealed class LowerGroupCollectives(
             return base.TransformInternal(module);
 
         var current = module;
-        for (int i = 0; i < MaxSitePasses && HasSites(current); ++i)
+        for (int pass = 0; FindSite(current) is { } site; ++pass)
         {
+            if (pass == MaxSitePasses)
+                throw CollectiveDiagnostics.TooManyInSequence(site, MaxSitePasses);
             current = Transformer.Create(
                 transformArgs => new LowerGroupCollectiveSites(transformArgs, this))
                 .Apply(Properties, TypeInformationManager, current);
@@ -197,9 +201,10 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
-    /// Returns true if the module contains a collective to lower.
+    /// Returns the first collective to lower in the module, or null if there is
+    /// none.
     /// </summary>
-    private bool HasSites(Module module)
+    private BasicBlockValue? FindSite(Module module)
     {
         foreach (var method in module.Methods)
         {
@@ -207,12 +212,12 @@ sealed class LowerGroupCollectives(
             {
                 foreach (var value in block.Values)
                 {
-                    if (IsSite(value))
-                        return true;
+                    if (value is BasicBlockValue site && IsSite(site))
+                        return site;
                 }
             }
         }
-        return false;
+        return null;
     }
 
     /// <summary>
