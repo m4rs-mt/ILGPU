@@ -35,7 +35,7 @@ namespace ILGPUC.Tests.IRTests;
 /// of 8 or 16 lanes on OpenCL devices. No local device runs such groups, so the
 /// tests run the lowered IR of every thread of a group on a small simulator of
 /// lockstep warps and group barriers, which also fails on shared memory accesses
-/// out of bounds and on races between warps.
+/// out of bounds, on races between warps and on branches that split a warp.
 /// </summary>
 public sealed class GroupCollectiveSlotCountIRTests
 {
@@ -82,14 +82,16 @@ public sealed class GroupCollectiveSlotCountIRTests
 
     /// <summary>
     /// A target to lower for: the warp size of the specification (null if
-    /// unknown at compile time), the largest group, and the warp size of the
-    /// simulated device.
+    /// unknown at compile time), the largest group, the warp size of the
+    /// simulated device, and whether the warp dimension of a short last warp is
+    /// its number of lanes, as the sub-group size of OpenCL is.
     /// </summary>
     public sealed record Target(
         string Name,
         int? WarpSize,
         int MaxNumThreadsPerGroup,
-        int DeviceWarpSize);
+        int DeviceWarpSize,
+        bool ShortLastWarpDimension = false);
 
     private static readonly Target[] Targets =
     [
@@ -104,6 +106,13 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("UnknownMax512Device8", null, 512, 8),
         new("UnknownMax512Device16", null, 512, 16),
         new("UnknownMax512Device32", null, 512, 32),
+        // The generic OpenCL target on devices with sub-groups of 8 to 64 lanes,
+        // and of a size that is no power of two
+        new("UnknownMax1024Device8", null, 1024, 8, true),
+        new("UnknownMax512Device12", null, 512, 12, true),
+        new("UnknownMax1024Device16", null, 1024, 16, true),
+        new("UnknownMax1024Device32", null, 1024, 32, true),
+        new("UnknownMax1024Device64", null, 1024, 64, true),
     ];
 
     public static TheoryData<string, string> Cases()
@@ -115,7 +124,16 @@ public sealed class GroupCollectiveSlotCountIRTests
         foreach (var kernel in kernels)
         {
             foreach (var target in Targets)
+            {
+                // Group broadcasts are lowered on CUDA, ROCm and Metal only, whose
+                // warps have the same warp dimension
+                if (kernel == nameof(SlotCountKernels.GroupBroadcast) &&
+                    target.ShortLastWarpDimension)
+                {
+                    continue;
+                }
                 data.Add(kernel, target.Name);
+            }
         }
         return data;
     }
@@ -252,6 +270,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                     method,
                     groupSize,
                     target.DeviceWarpSize,
+                    target.ShortLastWarpDimension,
                     specification,
                     reverseWarps);
                 var actual = simulator.Run(
@@ -281,6 +300,11 @@ public sealed class GroupCollectiveSlotCountIRTests
     private readonly record struct SharedView(Global Global, long Length);
 
     /// <summary>
+    /// The address of a local variable of a thread.
+    /// </summary>
+    private readonly record struct LocalAddress(Alloca Alloca);
+
+    /// <summary>
     /// The state of a shared memory element between two barriers.
     /// </summary>
     private sealed class Cell
@@ -293,37 +317,56 @@ public sealed class GroupCollectiveSlotCountIRTests
     }
 
     /// <summary>
-    /// Runs a method without control flow for every thread of a group: the warps
-    /// run one after the other between two group barriers, and the lanes of a
-    /// warp run in lockstep.
+    /// Runs a method for every thread of a group: the warps run one after the
+    /// other between two group barriers, and the lanes of a warp run in lockstep
+    /// and take the same branches.
     /// </summary>
     private sealed class GroupSimulator
     {
+        /// <summary>
+        /// The largest number of operations that a warp runs between two
+        /// barriers.
+        /// </summary>
+        private const int MaxOperationsPerPhase = 1_000_000;
+
         private readonly Method _method;
         private readonly int _groupSize;
         private readonly int _warpSize;
+        private readonly bool _shortLastWarpDimension;
         private readonly ArchitectureSpecification _specification;
         private readonly bool _reverseWarps;
-        private readonly Dictionary<Value, object>[] _values;
+        private readonly Dictionary<Value, object>[] _results;
+        private readonly Dictionary<Value, object>[] _pureValues;
+        private readonly Dictionary<Alloca, long>[] _locals;
+        private readonly Dictionary<BasicBlock, List<Value>> _operations = [];
         private readonly Dictionary<Global, long[]> _memory = [];
         private readonly Dictionary<Address, Cell> _cells = [];
         private Func<int, int, long> _parameters = (_, _) => 0;
+        private int _operation;
 
         public GroupSimulator(
             Method method,
             int groupSize,
             int warpSize,
+            bool shortLastWarpDimension,
             ArchitectureSpecification specification,
             bool reverseWarps)
         {
             _method = method;
             _groupSize = groupSize;
             _warpSize = warpSize;
+            _shortLastWarpDimension = shortLastWarpDimension;
             _specification = specification;
             _reverseWarps = reverseWarps;
-            _values = new Dictionary<Value, object>[groupSize];
+            _results = new Dictionary<Value, object>[groupSize];
+            _pureValues = new Dictionary<Value, object>[groupSize];
+            _locals = new Dictionary<Alloca, long>[groupSize];
             for (int i = 0; i < groupSize; ++i)
-                _values[i] = [];
+            {
+                _results[i] = [];
+                _pureValues[i] = [];
+                _locals[i] = [];
+            }
         }
 
         private int NumWarps => (_groupSize + _warpSize - 1) / _warpSize;
@@ -332,56 +375,125 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             _parameters = parameters;
 
-            // Collect the values of the blocks, which branch unconditionally
-            var operations = new List<Value>();
-            var block = _method.EntryBlock;
+            // Run the warps between two group barriers, which every warp must
+            // reach, until every warp returns
+            var positions = Enumerable.Range(0, NumWarps)
+                .Select(_ => (Block: _method.EntryBlock, Index: 0))
+                .ToArray();
+            var warps = Enumerable.Range(0, NumWarps).ToArray();
+            if (_reverseWarps)
+                Array.Reverse(warps);
             while (true)
             {
-                foreach (var (value, _) in block.BasicBlockValues)
-                    operations.Add(value);
-                if (block.TerminationKind == BlockTerminationKind.Return)
-                    break;
-                Assert.Equal(BlockTerminationKind.Unconditional, block.TerminationKind);
-                block = block.Successors[0];
-            }
-            var returnValue = block.TerminationValue!;
-
-            // Run the warps between two group barriers
-            var phase = new List<int>();
-            for (int i = 0; i <= operations.Count; ++i)
-            {
-                if (i < operations.Count && operations[i] is not Barrier)
-                {
-                    phase.Add(i);
-                    continue;
-                }
-                if (i < operations.Count)
-                {
-                    Assert.Equal(
-                        BarrierKind.GroupLevel,
-                        ((Barrier)operations[i]).Kind);
-                }
-
-                var warps = Enumerable.Range(0, NumWarps);
-                foreach (int warp in _reverseWarps ? warps.Reverse() : warps)
-                {
-                    foreach (int operation in phase)
-                        RunOperation(operations[operation], operation, warp);
-                }
-                phase.Clear();
+                var barriers = warps
+                    .Select(warp => RunWarp(warp, ref positions[warp]))
+                    .ToArray();
                 _cells.Clear();
+                Assert.True(
+                    barriers.All(barrier => barrier == barriers[0]),
+                    "the warps reach different barriers, or some of them return " +
+                    "before a barrier");
+                if (barriers[0] is null)
+                    break;
             }
 
             var results = new long[_groupSize];
             for (int thread = 0; thread < _groupSize; ++thread)
-                results[thread] = AsLong(Evaluate(returnValue, thread));
+            {
+                var block = positions[thread / _warpSize].Block;
+                results[thread] = AsLong(Evaluate(block.TerminationValue!, thread));
+            }
             return results;
+        }
+
+        /// <summary>
+        /// Runs a warp from its position to the next barrier, which it returns,
+        /// or to its return, for which it returns null.
+        /// </summary>
+        private Barrier? RunWarp(int warp, ref (BasicBlock Block, int Index) position)
+        {
+            var (block, index) = position;
+            var lanes = GetLanes(warp).ToArray();
+            for (int count = 0; ; ++count)
+            {
+                Assert.True(
+                    count < MaxOperationsPerPhase,
+                    $"warp {warp} runs more than {MaxOperationsPerPhase} " +
+                    "operations between two barriers");
+                var operations = GetOperations(block);
+                if (index < operations.Count)
+                {
+                    var value = operations[index++];
+                    if (value is Barrier barrier)
+                    {
+                        Assert.Equal(BarrierKind.GroupLevel, barrier.Kind);
+                        position = (block, index);
+                        return barrier;
+                    }
+                    RunOperation(value, _operation++, warp);
+                    continue;
+                }
+
+                switch (block.TerminationKind)
+                {
+                    case BlockTerminationKind.Return:
+                        position = (block, index);
+                        return null;
+                    case BlockTerminationKind.Unconditional:
+                        block = block.Successors[0];
+                        break;
+                    case BlockTerminationKind.Conditional:
+                        var conditions = lanes
+                            .Select(thread =>
+                                AsLong(Evaluate(block.TerminationValue!, thread)) != 0)
+                            .Distinct()
+                            .ToArray();
+                        Assert.True(
+                            conditions.Length == 1,
+                            $"the lanes of warp {warp} take different branches");
+                        block = block.Successors[conditions[0] ? 0 : 1];
+                        break;
+                    default:
+                        throw new NotSupportedException(
+                            $"cannot simulate {block.TerminationKind} terminations");
+                }
+
+                // The values of the next block may differ from their last run
+                index = 0;
+                foreach (int thread in lanes)
+                    _pureValues[thread].Clear();
+            }
+        }
+
+        private List<Value> GetOperations(BasicBlock block)
+        {
+            if (!_operations.TryGetValue(block, out var operations))
+            {
+                operations = [];
+                foreach (var (value, _) in block.BasicBlockValues)
+                {
+                    Assert.False(
+                        value is PhiValue,
+                        $"cannot simulate phi value {value}");
+                    operations.Add(value);
+                }
+                _operations.Add(block, operations);
+            }
+            return operations;
         }
 
         private IEnumerable<int> GetLanes(int warp)
         {
             int first = warp * _warpSize;
             return Enumerable.Range(first, Math.Min(_warpSize, _groupSize - first));
+        }
+
+        private long GetWarpDimension(int thread)
+        {
+            int first = thread / _warpSize * _warpSize;
+            return _shortLastWarpDimension
+                ? Math.Min(_warpSize, _groupSize - first)
+                : _warpSize;
         }
 
         private static long AsLong(object value) => (long)value;
@@ -454,19 +566,32 @@ public sealed class GroupCollectiveSlotCountIRTests
             var lanes = GetLanes(warp).ToArray();
             switch (value)
             {
+                case Alloca alloca:
+                    foreach (int thread in lanes)
+                        _results[thread][alloca] = new LocalAddress(alloca);
+                    break;
                 case Load load:
                     foreach (int thread in lanes)
                     {
-                        var address = (Address)Evaluate(load.Source, thread);
-                        _values[thread][load] = Read(address, warp, thread);
+                        _results[thread][load] = Evaluate(load.Source, thread) switch
+                        {
+                            LocalAddress local => _locals[thread][local.Alloca],
+                            var address => Read((Address)address, warp, thread),
+                        };
                     }
                     break;
                 case Store store:
                     var stores = lanes.Select(thread => (
-                        (Address)Evaluate(store.Target, thread),
-                        AsLong(Evaluate(store.Value, thread)))).ToArray();
-                    foreach (var (address, stored) in stores)
-                        Write(address, stored, warp, operation);
+                        Thread: thread,
+                        Target: Evaluate(store.Target, thread),
+                        Value: AsLong(Evaluate(store.Value, thread)))).ToArray();
+                    foreach (var (thread, target, stored) in stores)
+                    {
+                        if (target is LocalAddress local)
+                            _locals[thread][local.Alloca] = stored;
+                        else
+                            Write((Address)target, stored, warp, operation);
+                    }
                     break;
                 case WarpReduce reduce:
                 {
@@ -480,7 +605,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                     for (int i = 0; i < lanes.Length; ++i)
                     {
                         // Only the first lane gets the result of a reduction
-                        _values[lanes[i]][reduce] =
+                        _results[lanes[i]][reduce] =
                             reduce.Kind == WarpReduceKind.AllReduce || i == 0
                                 ? total
                                 : 0x5EED;
@@ -499,7 +624,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                         long inclusive = prefix is null
                             ? data
                             : Apply(op, scan.BasicValueType, AsLong(prefix), data);
-                        _values[thread][scan] = scan.Kind == WarpScanKind.Exclusive
+                        _results[thread][scan] = scan.Kind == WarpScanKind.Exclusive
                             ? AsLong(prefix!)
                             : inclusive;
                         prefix = inclusive;
@@ -515,7 +640,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                     foreach (int thread in lanes)
                     {
                         int source = (int)AsLong(Evaluate(shuffle.Origin, thread));
-                        _values[thread][shuffle] = data.TryGetValue(
+                        _results[thread][shuffle] = data.TryGetValue(
                             source,
                             out long shuffled) ? shuffled : 0x5EED;
                     }
@@ -529,7 +654,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                             arguments.Add((int)AsLong(Evaluate(argument, thread)));
                         var source = call.Target.Source!;
                         var result = source.Invoke(null, [.. arguments]);
-                        _values[thread][call] = Convert.ToInt64(result);
+                        _results[thread][call] = Convert.ToInt64(result);
                     }
                     break;
                 default:
@@ -540,7 +665,15 @@ public sealed class GroupCollectiveSlotCountIRTests
 
         private object Evaluate(Value value, int thread)
         {
-            var values = _values[thread];
+            if (value is BasicBlockValue)
+            {
+                Assert.True(
+                    _results[thread].TryGetValue(value, out var basicBlockResult),
+                    $"thread {thread} uses {value} before it runs");
+                return basicBlockResult;
+            }
+
+            var values = _pureValues[thread];
             if (values.TryGetValue(value, out var result))
                 return result;
             result = value switch
@@ -554,7 +687,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                 GroupDimensionValue => (long)_groupSize,
                 SubGroupLaneIndexValue => (long)(thread % _warpSize),
                 SubGroupIndexValue => (long)(thread / _warpSize),
-                SubGroupDimensionValue => (long)_warpSize,
+                SubGroupDimensionValue => GetWarpDimension(thread),
                 BinaryArithmeticValue binary => Apply(
                     binary.Kind,
                     binary.BasicValueType,
