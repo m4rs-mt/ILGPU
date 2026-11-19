@@ -80,16 +80,17 @@ sealed record class ArchitectureSpecification(
 
     /// <summary>
     /// True if the kernel is launched with an explicit group configuration, in
-    /// which every thread of a group runs the kernel and must reach its group
-    /// collectives.
+    /// which every thread of a group starts the kernel.
     /// </summary>
     public bool GroupedLaunch { get; init; }
 
     /// <summary>
-    /// Returns true if every thread of a group reaches the group collectives of
-    /// the kernel, as in explicitly grouped launches. In implicitly grouped
-    /// launches, the threads beyond the extent return before the kernel body on
-    /// CUDA, ROCm and OpenCL, so their warps may reach no collective.
+    /// Returns true if every thread of a group starts the kernel body and
+    /// reaches the group collectives that no divergent branch of the kernel,
+    /// such as an early return, skips, as in explicitly grouped launches. In
+    /// implicitly grouped launches, the threads beyond the extent return before
+    /// the kernel body on CUDA, ROCm and OpenCL, so their warps may reach no
+    /// collective.
     /// </summary>
     public bool AllThreadsReachGroupCollectives => GroupedLaunch;
 }

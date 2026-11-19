@@ -11,6 +11,7 @@
 
 using ILGPU.Runtime;
 using ILGPU.Util;
+using ILGPUC.IR.Analyses;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
@@ -42,11 +43,14 @@ namespace ILGPUC.IR.Transformations;
 /// <item>Barrier</item>
 /// <item>Warp reduce across the results</item>
 /// </list>
-/// If every thread of a group reaches the collective
+/// If every thread of a group starts the kernel
 /// (<see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>),
-/// every warp of the group stores its slot, so the init and its barrier are
-/// left out, and the loads replace the slots of the warps beyond the group by
-/// the identity (see <see cref="PrepareWarpSlots"/>): 2 barriers.
+/// and no branch that may differ between the threads of a group, such as an
+/// early return, decides whether a thread reaches the collective
+/// (<see cref="GroupDivergence"/>), every warp of the group stores its slot,
+/// so the init and its barrier are left out, and the loads replace the slots of
+/// the warps beyond the group by the identity (see
+/// <see cref="PrepareWarpSlots"/>): 2 barriers.
 /// </para>
 /// <para>
 /// A group can have more warps than a warp has lanes, such as 1024 threads in
@@ -158,12 +162,22 @@ sealed class LowerGroupCollectives(
     private readonly bool _singleWarp = specification.SingleWarpGroups;
 
     /// <summary>
-    /// True if every thread of a group reaches the group collectives, so that
-    /// every warp of the group stores its per-warp slot, and the slots of the
-    /// warps beyond the group need no initialization (see
-    /// <see cref="PrepareWarpSlots"/>).
+    /// True if every thread of a group starts the kernel, so that every warp of
+    /// the group stores its per-warp slot of a collective that no divergent
+    /// branch skips, and the slots of the warps beyond the group need no
+    /// initialization (see <see cref="PrepareWarpSlots"/>).
     /// </summary>
     private readonly bool _initFree = specification.AllThreadsReachGroupCollectives;
+
+    /// <summary>
+    /// The entry point of the module whose collectives are lowered.
+    /// </summary>
+    private Method? _entryPoint;
+
+    /// <summary>
+    /// The divergence analysis of <see cref="_entryPoint"/>, created on demand.
+    /// </summary>
+    private GroupDivergence? _divergence;
 
     /// <summary>
     /// Returns the number of lanes of a warp that combine the per-warp slots.
@@ -214,18 +228,51 @@ sealed class LowerGroupCollectives(
     protected override Module TransformInternal(Module module)
     {
         if (!_loopsOverRounds)
+        {
+            SetModule(module);
             return base.TransformInternal(module);
+        }
 
         var current = module;
         for (int pass = 0; FindSite(current) is { } site; ++pass)
         {
             if (pass == MaxSitePasses)
                 throw CollectiveDiagnostics.TooManyInSequence(site, MaxSitePasses);
+            SetModule(current);
             current = Transformer.Create(
                 transformArgs => new LowerGroupCollectiveSites(transformArgs, this))
                 .Apply(Properties, TypeInformationManager, current);
         }
         return current;
+    }
+
+    /// <summary>
+    /// Sets the module whose collectives are lowered next.
+    /// </summary>
+    private void SetModule(Module module)
+    {
+        _entryPoint = module.EntryPoint;
+        _divergence = null;
+    }
+
+    /// <summary>
+    /// Returns true if the per-warp slots of the given collective need no
+    /// initialization: every thread of a group starts the kernel, and every
+    /// thread that starts it reaches the collective as often as the others, as
+    /// no branch that may differ between the threads of a group, such as an
+    /// early return of the threads beyond an extent, decides whether it reaches
+    /// the collective. A collective in a method other than the kernel, which may
+    /// be called by some threads only, keeps the initialization.
+    /// </summary>
+    private bool IsInitFree(BasicBlockValue site)
+    {
+        if (!_initFree)
+            return false;
+        var method = site.BasicBlock.Method;
+        if (method != _entryPoint)
+            return false;
+        _divergence ??= new GroupDivergence(method);
+        return _divergence.IsReachedByAllThreads(site.BasicBlock);
     }
 
     /// <summary>
@@ -385,7 +432,8 @@ sealed class LowerGroupCollectives(
             identity,
             reduce.IntrinsicOp!.Value,
             reduce.IntrinsicFlags,
-            reduce.Kind == GroupReduceKind.AllReduce);
+            reduce.Kind == GroupReduceKind.AllReduce,
+            reduce);
 
         // The warp reduction of a group of one warp does not use the identity: one
         // that is not the neutral element of the operation is applied once, to the
@@ -459,7 +507,8 @@ sealed class LowerGroupCollectives(
             identity,
             op,
             ArithmeticFlags.None,
-            allReduce: true);
+            allReduce: true,
+            barrier);
 
         return barrier.PredicateKind == PredicateBarrierPredicateKind.PopCount
             ? result
@@ -482,7 +531,8 @@ sealed class LowerGroupCollectives(
         Value identity,
         BinaryArithmeticKind op,
         ArithmeticFlags flags,
-        bool allReduce)
+        bool allReduce,
+        BasicBlockValue site)
     {
         if (_singleWarp)
         {
@@ -514,7 +564,8 @@ sealed class LowerGroupCollectives(
             location,
             view,
             laneIdx,
-            identity);
+            identity,
+            site);
 
         // --- Step 1: Per-warp AllReduce ---
         // All lanes in each warp get their warp's aggregated result.
@@ -789,14 +840,16 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Prepares the per-warp slots of a group collective before the warps store
-    /// to them. If every thread of a group reaches the collective, every warp
-    /// of the group stores its slot, so the slots need no initialization: the
-    /// loads replace the slots of the warps beyond the group by the identity.
-    /// This saves the stores of the identity and a barrier, and returns the
-    /// number of warps of the group, which bounds the slots to load. Otherwise,
-    /// the warps of the threads beyond the extent of an implicitly grouped
-    /// launch may store no slot, so every thread stores the identity to the
-    /// slots of its lane, followed by a barrier, and this returns null.
+    /// to them. If every thread of a group reaches the collective (see
+    /// <see cref="IsInitFree"/>), every warp of the group stores its slot, so
+    /// the slots need no initialization: the loads replace the slots of the
+    /// warps beyond the group by the identity. This saves the stores of the
+    /// identity and a barrier, and returns the number of warps of the group,
+    /// which bounds the slots to load. Otherwise, the warps of the threads beyond
+    /// the extent of an implicitly grouped launch, or of the threads that return
+    /// before the collective, may store no slot, so every thread stores the
+    /// identity to the slots of its lane, followed by a barrier, and this returns
+    /// null.
     /// </summary>
     /// <remarks>
     /// Multiple warps write the same value to the same slot, which is a benign
@@ -807,9 +860,10 @@ sealed class LowerGroupCollectives(
         Location location,
         Value view,
         Value laneIdx,
-        Value identity)
+        Value identity,
+        BasicBlockValue site)
     {
-        if (!_initFree)
+        if (!IsInitFree(site))
         {
             InitializeWarpSlots(ref transform, location, view, laneIdx, identity);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
@@ -1321,7 +1375,8 @@ sealed class LowerGroupCollectives(
             location,
             view,
             laneIdx,
-            identity);
+            identity,
+            scan);
 
         // --- Step 1: Per-warp scan ---
         // Use the requested scan kind directly. LowerWarpCollectives
@@ -1558,7 +1613,13 @@ sealed class LowerGroupCollectives(
         // Once for all bits: every bit stores only to the slots of the warps,
         // so the slots beyond the number of warps keep the 0
         var numWarps = numBits > 0
-            ? PrepareWarpSlots(ref transform, location, sharedScratch, laneIdx, zero)
+            ? PrepareWarpSlots(
+                ref transform,
+                location,
+                sharedScratch,
+                laneIdx,
+                zero,
+                sort)
             : null;
 
         var element = data;

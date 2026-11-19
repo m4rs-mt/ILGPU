@@ -89,6 +89,100 @@ public sealed class GroupCollectiveBarrierIRTests
         {
             data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
         }
+
+        public static void GroupReduceEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.Reduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupInclusiveScanEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.InclusiveScan(data[index], int.MaxValue, XMath.Min);
+        }
+
+        public static void GroupBarrierPopCountEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.BarrierPopCount(data[index] != 0);
+        }
+
+        public static void GroupRadixSortEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
+        }
+
+        public static void GroupAllReduceInBranchKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index < count)
+                data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceUniformReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (count == 0)
+                return;
+            data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceDivergentStoreKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+            if ((index & 1) == 0)
+                data[index] = x;
+        }
+
+        public static void GroupAllReduceUniformLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            int x = data[index];
+            for (int k = 0; k < count; ++k)
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+            data[index] = x;
+        }
+
+        public static void GroupAllReduceDivergentLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = data[index];
+            for (int k = 0; k < (x & 7); ++k)
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+            data[index] = x;
+        }
+
+        public static void GroupAllReduceReturnInLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = data[index];
+            for (int k = 0; k < 8; ++k)
+            {
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+                if (x == index)
+                    return;
+            }
+            data[index] = x;
+        }
     }
 
     /// <summary>
@@ -136,7 +230,8 @@ public sealed class GroupCollectiveBarrierIRTests
         AcceleratorCapabilities capabilities,
         int warpSize = 32,
         int maxNumThreadsPerGroup = 1024,
-        bool groupedLaunch = false)
+        bool groupedLaunch = false,
+        bool ssa = false)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(RegressionKernels).GetMethod(
@@ -144,6 +239,18 @@ public sealed class GroupCollectiveBarrierIRTests
             BindingFlags.Public | BindingFlags.Static)!;
         var properties = new CompilationProperties();
         var module = helper.CompileToModule(kernel, properties);
+        if (ssa)
+        {
+            // Promote locals, such as loop counters, to SSA values
+            var builder = Transformer.CreateBuilder();
+            builder.Add(static args => new SimplifyControlFlow(args));
+            builder.Add(static args => new SSAConstruction(args));
+            builder.Add(static args => new SSACleanup(args));
+            module = builder.ToTransformer().Apply(
+                properties,
+                helper.TypeManager,
+                module);
+        }
 
         var specification = new ArchitectureSpecification(
             capabilities,
@@ -265,6 +372,42 @@ public sealed class GroupCollectiveBarrierIRTests
             kernelName,
             new MetalAcceleratorCapabilities(),
             groupedLaunch: true);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+    }
+
+    /// <summary>
+    /// In an explicitly grouped launch, the warps of the threads that return
+    /// before a collective, or that a branch whose condition differs between
+    /// the threads of a group leads around it, store no per-warp slot, so the
+    /// collective keeps the init of its slots and its barrier: one barrier more
+    /// than <see cref="GroupCollective_GroupedLaunch_HasNoInitBarrier"/>.
+    /// Branches whose condition is the same for all threads of a group, such as
+    /// on a parameter of the kernel or in a loop of a fixed trip count, and
+    /// divergent branches after the collective keep the init-free form.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortEarlyReturnKernel), 97)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceInBranchKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentLoopKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceReturnInLoopKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceUniformReturnKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentStoreKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceUniformLoopKernel), 2)]
+    public void GroupCollective_GroupedLaunch_KeepsInitIfThreadsSkipIt(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            new MetalAcceleratorCapabilities(),
+            groupedLaunch: true,
+            ssa: true);
         Assert.Equal(
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
