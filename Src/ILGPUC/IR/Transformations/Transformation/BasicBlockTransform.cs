@@ -68,6 +68,11 @@ sealed class BasicBlockTransform :
         Last = oldBlock?.LastValue;
     }
 
+    /// <summary>
+    /// Returns the parent method transform, which creates new blocks.
+    /// </summary>
+    internal MethodTransform MethodTransform => _parent;
+
     /// <inheritdoc/>
     BasicBlock IBasicBlockRewriter.BasicBlock => BasicBlock;
 
