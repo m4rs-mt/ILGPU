@@ -162,10 +162,10 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Group reductions, all-reduces, scans and predicate barriers, each in a
-    /// loop of 32 calls from one call site whose next input is the result of the
-    /// previous call, in groups of one thread, of one warp, of a short last warp
-    /// and of as many threads as the device allows.
+    /// Group reductions, all-reduces, scans, predicate barriers and broadcasts,
+    /// each in a loop of 32 calls from one call site whose next input is the
+    /// result of the previous call, in groups of one thread, of one warp, of a
+    /// short last warp and of as many threads as the device allows.
     /// </summary>
     [SkippableFact]
     public async Task GroupCollectivesLoopGroupSizes_ProducesCorrectOutput()
@@ -181,9 +181,10 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.GroupBarrierPopCountLoopKernel",
                 "Kernels.GroupBarrierAndLoopKernel",
                 "Kernels.GroupBarrierOrLoopKernel",
+                "Kernels.GroupBroadcastLoopKernel",
             ],
             sizes.Select(size =>
                 $"group {size}: reduce 0 all 0 inclusive 0 exclusive 0 " +
-                "popcount 0 and 0 or 0").ToArray());
+                "popcount 0 and 0 or 0 broadcast 0").ToArray());
     }
 }

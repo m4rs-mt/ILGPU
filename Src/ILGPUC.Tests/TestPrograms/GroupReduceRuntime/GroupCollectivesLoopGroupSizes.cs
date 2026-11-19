@@ -11,13 +11,14 @@
 
 // disable: max_line_length
 // Test program: GroupCollectivesLoopGroupSizes
-// Group reductions, all-reduces, scans and predicate barriers, each alone in a
-// loop of 32 calls from one call site whose next input depends on the result
-// of the previous call, in groups of one thread, of a single warp, of a full
-// and a short last warp, and of as many threads as the device allows. Group
-// sizes are clamped to the maximum group size of the device.
+// Group reductions, all-reduces, scans, predicate barriers and broadcasts,
+// each alone in a loop of 32 calls from one call site whose next input
+// depends on the result of the previous call, in groups of one thread, of a
+// single warp, of a full and a short last warp, and of as many threads as the
+// device allows. Group sizes are clamped to the maximum group size of the
+// device.
 // Expected output: one "group N: reduce 0 all 0 inclusive 0 exclusive 0
-// popcount 0 and 0 or 0" line per requested group size.
+// popcount 0 and 0 or 0 broadcast 0" line per requested group size.
 
 using System;
 using ILGPU;
@@ -26,7 +27,7 @@ using ILGPU.Runtime;
 static class Kernels
 {
     public const int Iterations = 32;
-    public const int Count = 7;
+    public const int Count = 8;
 
     static int Add(int first, int second) => first + second;
 
@@ -121,6 +122,19 @@ static class Kernels
             x = (Group.BarrierOr(((x + i) & 31) == t % 64) ? 3 : 1) + x % 1000 + i;
         output[g * Count + 6] = x;
     }
+
+    public static void GroupBroadcastLoopKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int t = index.GroupIndex;
+        int g = (int)index.GridIndex * Group.Dimension + t;
+        int x = input[g];
+        for (int i = 0; i < Iterations; ++i)
+            x = Group.Broadcast(x, (i * 7 + 3) % Group.Dimension) + t + i;
+        output[g * Count + 7] = x;
+    }
 }
 
 static class Program
@@ -174,6 +188,12 @@ static class Program
                     for (int t = 0; t < n; ++t) x[t] = (all ? 2 : 1) + x[t] + t + i;
                     break;
                 }
+                case 7:
+                {
+                    int value = x[(i * 7 + 3) % n];
+                    for (int t = 0; t < n; ++t) x[t] = value + t + i;
+                    break;
+                }
                 default:
                 {
                     bool any = false;
@@ -204,6 +224,7 @@ static class Program
         stream.Launch(config, index => Kernels.GroupBarrierPopCountLoopKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.GroupBarrierAndLoopKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.GroupBarrierOrLoopKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.GroupBroadcastLoopKernel(index, input.View, output.View));
         stream.Synchronize();
         var r = output.GetAsArray1D();
 
@@ -237,7 +258,8 @@ static class Program
         Console.WriteLine(
             $"group {requestedGroupDim}: reduce {mismatches[0]} all {mismatches[1]} " +
             $"inclusive {mismatches[2]} exclusive {mismatches[3]} " +
-            $"popcount {mismatches[4]} and {mismatches[5]} or {mismatches[6]}");
+            $"popcount {mismatches[4]} and {mismatches[5]} or {mismatches[6]} " +
+            $"broadcast {mismatches[7]}");
     }
 
     static void Main()
