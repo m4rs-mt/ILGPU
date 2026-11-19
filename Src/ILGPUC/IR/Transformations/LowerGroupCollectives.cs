@@ -558,13 +558,17 @@ sealed class LowerGroupCollectives(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Algorithm (per bit, fully unrolled over NumBits):
+    /// Algorithm (1 barrier, then 3 barriers per bit, fully unrolled over
+    /// NumBits):
     /// <list type="number">
-    /// <item>Store elements to shared data array, barrier</item>
-    /// <item>Extract current bit from each element</item>
+    /// <item>Init the per-warp slots of the scratch to 0 via benign race,
+    /// barrier (once for all bits)</item>
+    /// <item>Extract the current bit from the element of each thread</item>
+    /// <item>Per-warp scan and total of the isZero flags; all lanes store the
+    /// total to scratch[warpIdx], barrier</item>
     /// <item>Group exclusive scan of isZero flags (rank among 0-keyed
-    /// elements)</item>
-    /// <item>Group all-reduce of isZero flags (total count of zeros)</item>
+    /// elements) and the total count of zeros, which the first warp publishes,
+    /// barrier</item>
     /// <item>Compute target: key==0 → rank0, key==1 → totalZeros +
     /// (threadIdx - rank0)</item>
     /// <item>Scatter through shared memory, barrier, read back</item>
@@ -578,6 +582,30 @@ sealed class LowerGroupCollectives(
     /// shuffle sequences. They share one set of per-warp totals, from which the
     /// first warp computes the prefix of every warp and the total, and
     /// publishes both to all warps with one barrier.
+    /// </para>
+    /// <para>
+    /// The ranks of a bit are a permutation of the threads, so the scatter
+    /// stores to the slot of every thread, and each thread reads back only its
+    /// own slot. The element of the next bit is therefore the value read back,
+    /// and the threads never store their elements to the shared data array
+    /// before a scatter. Every store to the shared memory of the sort has a
+    /// barrier between it and every access of another thread to the same slot:
+    /// <list type="bullet">
+    /// <item>The scatter of a bit and its read-back are separated by the
+    /// scatter barrier, the read-back and the scatter of the next bit by the
+    /// two barriers of the next bit.</item>
+    /// <item>The per-warp slots are stored after the init barrier and after
+    /// the barrier of the published values of the previous bit, which follows
+    /// every load of them. Slots beyond the number of warps keep the 0 of the
+    /// init, as no warp stores to them.</item>
+    /// <item>The published slots are stored after the per-warp barrier of the
+    /// bit, which follows the scatter barrier of the previous bit and so every
+    /// load of the published slots.</item>
+    /// <item>The next call from the same call site, such as in the next
+    /// iteration of a loop, stores the init after the scatter barrier of the
+    /// last bit, which follows every load of the scratch, and scatters after
+    /// its own first three barriers.</item>
+    /// </list>
     /// </para>
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -646,22 +674,30 @@ sealed class LowerGroupCollectives(
             location, sharedScratch, storeTotalSlot).AsNotNull();
         var readTotalAddr = transform.CreateLoadElementAddress(
             location, sharedScratch, totalSlot).AsNotNull();
+        var readBackAddr = transform.CreateLoadElementAddress(
+            location, sharedData, threadIdx).AsNotNull();
 
-        var value = data;
+        // --- Step 1: Init the per-warp slots to 0 (benign race) ---
+        // Once for all bits: every bit stores only to the slots of the warps,
+        // so the slots beyond the number of warps keep the 0
+        if (numBits > 0)
+        {
+            var initScratchAddr = transform.CreateLoadElementAddress(
+                location, sharedScratch, laneIdx).AsNotNull();
+            transform.CreateStore(location, initScratchAddr, zero);
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        }
+
+        var element = data;
 
         // Outer loop: one bit at a time (fully unrolled)
         for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
         {
             var bitIdxValue = transform.CreatePrimitiveValue(location, bitIdx);
 
-            // --- Step 1: Store to shared data array ---
-            var storeAddr = transform.CreateLoadElementAddress(
-                location, sharedData, threadIdx).AsNotNull();
-            transform.CreateStore(location, storeAddr, value);
-            transform.CreateBarrier(location, BarrierKind.GroupLevel);
-
-            // --- Step 2: Read and extract bit ---
-            var element = transform.CreateLoad(location, storeAddr).AsNotNull();
+            // --- Step 2: Extract bit ---
+            // The element of a thread is the value that it read back from its
+            // own slot after the previous scatter, so it needs no store
             var callBuilder = transform.CreateCall(location, extractTarget);
             callBuilder.Add(element);
             callBuilder.Add(bitIdxValue);
@@ -674,15 +710,11 @@ sealed class LowerGroupCollectives(
                 location, keyIsZero, one, zero).AsNotNull();
 
             // --- Step 3: Group exclusive scan and all-reduce of isZero (Add) ---
-            // Inlined group scan pattern (same as LowerScan):
-            //   init scratch to 0, barrier, per-warp scan, store totals,
-            //   barrier, cross-warp prefix and total, which the first warp
-            //   publishes, combine
-            var initScratchAddr = transform.CreateLoadElementAddress(
-                location, sharedScratch, laneIdx).AsNotNull();
-            transform.CreateStore(location, initScratchAddr, zero);
-            transform.CreateBarrier(location, BarrierKind.GroupLevel);
-
+            // Inlined group scan pattern (same as LowerScan, with the init
+            // above): per-warp scan, store totals, barrier, cross-warp prefix
+            // and total, which the first warp publishes, combine. The stores
+            // to the per-warp slots follow the publish barrier of the previous
+            // bit, after which no thread loads them.
             var warpExclScan = transform.CreateWarpScan(
                 location, isZero, BinaryArithmeticKind.Add,
                 ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
@@ -711,7 +743,9 @@ sealed class LowerGroupCollectives(
             // --- Step 4: The first warp publishes the prefixes and the total ---
             // Its lanes store the total to the total slot, the other warps to
             // the slot that nobody reads. The barrier of the publish orders
-            // this store before the load of the total.
+            // this store before the load of the total. These stores follow the
+            // per-warp barrier of this bit, and so the scatter barrier of the
+            // previous bit, which follows its loads of the published slots.
             transform.CreateStore(location, storeTotalAddr, firstWarpTotal);
             var myWarpPrefix = PublishFromFirstWarp(
                 transform,
@@ -739,19 +773,21 @@ sealed class LowerGroupCollectives(
                 location, keyIsZero, rank0, rank1Offset).AsNotNull();
 
             // --- Step 6: Scatter through shared memory ---
+            // The targets are a permutation of the threads, so every slot that
+            // a thread reads back is stored here. The scatter follows the two
+            // barriers of this bit, and so the read-backs of the previous bit.
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
             transform.CreateStore(location, targetAddr, element);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
             // --- Step 7: Read back sorted element ---
-            value = transform.CreateLoad(location, storeAddr).AsNotNull();
-
-            // Barrier before next iteration (shared data reused)
-            if (bitIdx < numBits - 1)
-                transform.CreateBarrier(location, BarrierKind.GroupLevel);
+            // No barrier before the next bit: it stores to the scratch only
+            // after the publish barrier of this bit, and to the shared data
+            // array only after its own two barriers
+            element = transform.CreateLoad(location, readBackAddr).AsNotNull();
         }
 
-        return value;
+        return element;
     }
 }
