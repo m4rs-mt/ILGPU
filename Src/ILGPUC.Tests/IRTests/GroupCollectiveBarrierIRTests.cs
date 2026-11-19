@@ -135,7 +135,8 @@ public sealed class GroupCollectiveBarrierIRTests
         string kernelName,
         AcceleratorCapabilities capabilities,
         int warpSize = 32,
-        int maxNumThreadsPerGroup = 1024)
+        int maxNumThreadsPerGroup = 1024,
+        bool groupedLaunch = false)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(RegressionKernels).GetMethod(
@@ -149,7 +150,10 @@ public sealed class GroupCollectiveBarrierIRTests
             warpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            maxNumThreadsPerGroup);
+            maxNumThreadsPerGroup)
+        {
+            GroupedLaunch = groupedLaunch,
+        };
         var transformer = Transformer.Create(
             args => new LowerGroupCollectives(args, specification));
         var lowered = transformer.Apply(properties, helper.TypeManager, module);
@@ -225,6 +229,9 @@ public sealed class GroupCollectiveBarrierIRTests
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "ROCm", 3)]
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Metal", 3)]
     [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Cuda", 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "ROCm", 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Metal", 97)]
     public void GroupCollective_HasGroupBarriers(
         string kernelName,
         string backend,
@@ -235,6 +242,32 @@ public sealed class GroupCollectiveBarrierIRTests
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
         Assert.DoesNotContain(values, value => value is PredicateBarrier);
+    }
+
+    /// <summary>
+    /// In an explicitly grouped launch, every thread of a group reaches the
+    /// collective and every warp stores its per-warp slot, so the init of the
+    /// slots and its barrier are left out, here and in a radix sort, which then
+    /// has 3 barriers per bit.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 96)]
+    public void GroupCollective_GroupedLaunch_HasNoInitBarrier(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            new MetalAcceleratorCapabilities(),
+            groupedLaunch: true);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
     }
 
     /// <summary>

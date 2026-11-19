@@ -316,7 +316,8 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// </summary>
     private static (ArchitectureSpecification, Method) Lower(
         string kernelName,
-        Target target)
+        Target target,
+        bool groupedLaunch = false)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(SlotCountKernels).GetMethod(
@@ -337,7 +338,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             target.WarpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            target.MaxNumThreadsPerGroup);
+            target.MaxNumThreadsPerGroup)
+        {
+            GroupedLaunch = groupedLaunch,
+        };
         var lowered = AssertionRecorder.Run(() =>
         {
             var module = helper.CompileToModule(kernel, properties);
@@ -426,11 +430,31 @@ public sealed class GroupCollectiveSlotCountIRTests
     [MemberData(nameof(Cases))]
     public void GroupCollective_TwoCallsFromOneCallSite_DoNotRace(
         string kernelName,
-        string targetName)
+        string targetName) =>
+        RunTwoCalls(kernelName, targetName, groupedLaunch: false);
+
+    /// <summary>
+    /// Runs every collective of an explicitly grouped launch, whose per-warp
+    /// slots need no initialization, twice on the same shared memory, as
+    /// <see cref="GroupCollective_TwoCallsFromOneCallSite_DoNotRace"/> does. The
+    /// first call reads the slots of the warps beyond the group before any
+    /// thread stored to them.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void GroupCollective_GroupedLaunch_TwoCallsFromOneCallSite_DoNotRace(
+        string kernelName,
+        string targetName) =>
+        RunTwoCalls(kernelName, targetName, groupedLaunch: true);
+
+    private static void RunTwoCalls(
+        string kernelName,
+        string targetName,
+        bool groupedLaunch)
     {
         const int Calls = 2;
         var target = Targets.Single(t => t.Name == targetName);
-        var (specification, method) = Lower(kernelName, target);
+        var (specification, method) = Lower(kernelName, target, groupedLaunch);
 
         foreach (int groupSize in GetGroupSizes(kernelName, target))
         {
