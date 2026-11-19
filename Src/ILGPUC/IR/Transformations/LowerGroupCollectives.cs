@@ -14,6 +14,7 @@ using ILGPU.Util;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Runtime.CompilerServices;
 
 namespace ILGPUC.IR.Transformations;
@@ -31,14 +32,23 @@ namespace ILGPUC.IR.Transformations;
 /// Algorithm of a group reduction (3 barriers, no conditional stores, no
 /// atomics):
 /// <list type="number">
-/// <item>Allocate shared[warpDim], init all to identity via benign race</item>
+/// <item>Allocate a slot for every warp of the largest group, init all to
+/// identity via benign race</item>
 /// <item>Barrier</item>
 /// <item>Per-warp AllReduce; all lanes store result to shared[warpIdx]</item>
 /// <item>Barrier</item>
-/// <item>Each thread reads shared[laneIdx]</item>
+/// <item>Each lane combines the slots laneIdx, laneIdx + warpDim, ...</item>
 /// <item>Barrier</item>
 /// <item>Warp reduce across the results</item>
 /// </list>
+/// </para>
+/// <para>
+/// A group can have more warps than a warp has lanes, such as 1024 threads in
+/// warps of 8 or 16 lanes on OpenCL devices, so every lane combines one slot per
+/// round, and the slots of all rounds cover the warps of the largest group of
+/// the target. If the warp size is unknown at compile time, the rounds assume
+/// warps of at least <see cref="MinUnknownWarpSize"/> lanes, and further lanes
+/// take part with the identity.
 /// </para>
 /// <para>
 /// Only the result of the first warp is complete: a last warp with fewer lanes
@@ -61,14 +71,53 @@ sealed class LowerGroupCollectives(
     ArchitectureSpecification specification) : Transformation(args)
 {
     /// <summary>
-    /// Fallback scratchpad slot count when the target warp size is unknown
-    /// (e.g., OpenCL compile-time unknown sub_group_size). 32 covers every
-    /// supported backend's per-group warp count upper bound.
+    /// The number of lanes of a warp that the lowering assumes if the warp size
+    /// is unknown at compile time, such as the sub-group size of an OpenCL
+    /// device, which its driver picks: the smallest sub-group size of the Intel
+    /// GPUs.
     /// </summary>
-    private const int FallbackScratchSlots = 32;
+    private const int MinUnknownWarpSize = 8;
 
+    /// <summary>
+    /// The number of lanes of a warp that combine the per-warp slots.
+    /// </summary>
+    private readonly int _lanes = GetLanes(specification);
+
+    /// <summary>
+    /// True if the warp size is unknown at compile time, so that a warp may
+    /// have more lanes than <see cref="_lanes"/>.
+    /// </summary>
+    private readonly bool _masksLanes = !specification.WarpSize.HasValue;
+
+    /// <summary>
+    /// The number of per-warp slots that every lane combines.
+    /// </summary>
+    private readonly int _rounds = GetRounds(specification);
+
+    /// <summary>
+    /// The number of per-warp slots: one per lane and round, which covers every
+    /// warp of the largest group of the target.
+    /// </summary>
     private readonly int _scratchSlots =
-        specification.WarpSize ?? FallbackScratchSlots;
+        GetRounds(specification) * GetLanes(specification);
+
+    /// <summary>
+    /// Returns the number of lanes of a warp that combine the per-warp slots.
+    /// </summary>
+    private static int GetLanes(ArchitectureSpecification specification) =>
+        specification.WarpSize ?? MinUnknownWarpSize;
+
+    /// <summary>
+    /// Returns the number of per-warp slots that every lane combines, so that
+    /// the lanes of a warp cover every warp of the largest group of the target.
+    /// </summary>
+    private static int GetRounds(ArchitectureSpecification specification)
+    {
+        int lanes = GetLanes(specification);
+        int maxWarps =
+            (specification.MaxNumThreadsPerGroup + lanes - 1) / lanes;
+        return Math.Max((maxWarps + lanes - 1) / lanes, 1);
+    }
 
     /// <summary>
     /// Maps IR values that need lowering.
@@ -255,12 +304,11 @@ sealed class LowerGroupCollectives(
         var view = CreateScratchView(transform, location, data.Type, allReduce);
 
         // --- Step 0: Initialize all slots to identity ---
-        // Each thread writes identity to shared[laneIdx].
+        // Each thread writes identity to the slots of its lane.
         // Multiple warps write the same value to the same slot = benign
         // race on SIMT architectures (all writers agree on value).
-        var initAddr = transform.CreateLoadElementAddress(
-            location, view, laneIdx).AsNotNull();
-        transform.CreateStore(location, initAddr, identity);
+        var laneSlot = CreateLaneSlot(transform, location, laneIdx);
+        InitializeWarpSlots(transform, location, view, laneSlot, identity);
         transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         // --- Step 1: Per-warp AllReduce ---
@@ -279,16 +327,28 @@ sealed class LowerGroupCollectives(
         transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         // --- Step 3: Final reduce across per-warp results ---
-        // Each thread reads shared[laneIdx]:
-        //   laneIdx < numWarps → reads a real warp result
-        //   laneIdx >= numWarps → reads identity (from step 0, not overwritten)
+        // Each thread combines the slots of its lane:
+        //   slot < numWarps → reads a real warp result
+        //   slot >= numWarps → reads identity (from step 0, not overwritten)
         // WarpReduce combines them; identity in unused slots is neutral. The
         // first warp has a lane for every slot, so only its result is complete.
-        var readAddr = transform.CreateLoadElementAddress(
+        var slots = LoadWarpSlots(
+            transform,
             location,
             view,
-            laneIdx).AsNotNull();
-        var val = transform.CreateLoad(location, readAddr).AsNotNull();
+            laneIdx,
+            laneSlot,
+            identity);
+        var val = slots[0];
+        for (int round = 1; round < slots.Length; ++round)
+        {
+            val = transform.CreateArithmetic(
+                location,
+                val,
+                slots[round],
+                op,
+                flags).AsNotNull();
+        }
 
         if (!allReduce)
         {
@@ -314,13 +374,16 @@ sealed class LowerGroupCollectives(
             WarpReduceKind.AllReduce).AsNotNull();
 
         // --- Step 4: The first warp publishes the total to all warps ---
+        var totals = new Value[_rounds];
+        Array.Fill(totals, total);
         var result = PublishFromFirstWarp(
             transform,
             location,
             view,
             laneIdx,
+            laneSlot,
             warpIdx,
-            total);
+            totals);
 
         // Keep the rule that a group reduction or scan ends with a barrier after
         // its last read of its shared memory. The published slots alone would not
@@ -333,8 +396,9 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Allocates the shared memory of a group reduction or scan: one slot per
-    /// warp, and if the first warp publishes its results, a second slot per warp
-    /// for them, a slot that takes the stores of the other warps, and
+    /// lane and round, which covers every warp of the largest group, and if the
+    /// first warp publishes its results, a second set of slots for them, a slot
+    /// that takes the stores of the other warps, and
     /// <paramref name="publishedTotals"/> slots for values that the first warp
     /// publishes to all warps.
     /// </summary>
@@ -366,26 +430,192 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Returns the per-warp slot that the current lane combines in the first
+    /// round. Lanes beyond <see cref="_lanes"/> of a warp whose size is unknown
+    /// at compile time share the slots of the lanes below it.
+    /// </summary>
+    private Value CreateLaneSlot(
+        BasicBlockTransform transform,
+        Location location,
+        Value laneIdx) =>
+        _masksLanes
+            ? transform.CreateArithmetic(
+                location,
+                laneIdx,
+                transform.CreatePrimitiveValue(location, _lanes),
+                BinaryArithmeticKind.Rem).AsNotNull()
+            : laneIdx;
+
+    /// <summary>
+    /// Returns the slot <paramref name="offset"/> slots after the slot that the
+    /// current lane combines in the first round.
+    /// </summary>
+    private static Value CreateSlot(
+        BasicBlockTransform transform,
+        Location location,
+        Value laneSlot,
+        int offset) =>
+        offset == 0
+            ? laneSlot
+            : transform.CreateArithmetic(
+                location,
+                laneSlot,
+                transform.CreatePrimitiveValue(location, offset),
+                BinaryArithmeticKind.Add).AsNotNull();
+
+    /// <summary>
+    /// Returns true if the current lane is one of the <see cref="_lanes"/> lanes
+    /// that combine the per-warp slots, or null if every lane is.
+    /// </summary>
+    private Value? CreateIsCombiningLane(
+        BasicBlockTransform transform,
+        Location location,
+        Value laneIdx) =>
+        _masksLanes
+            ? transform.CreateCompare(
+                location,
+                laneIdx,
+                transform.CreatePrimitiveValue(location, _lanes),
+                CompareKind.LessThan).AsNotNull()
+            : null;
+
+    /// <summary>
+    /// Stores <paramref name="value"/> to the per-warp slots of the current
+    /// lane in every round.
+    /// </summary>
+    private void InitializeWarpSlots(
+        BasicBlockTransform transform,
+        Location location,
+        Value view,
+        Value laneSlot,
+        Value value)
+    {
+        for (int round = 0; round < _rounds; ++round)
+        {
+            var slot = CreateSlot(transform, location, laneSlot, round * _lanes);
+            var address = transform.CreateLoadElementAddress(
+                location,
+                view,
+                slot).AsNotNull();
+            transform.CreateStore(location, address, value);
+        }
+    }
+
+    /// <summary>
+    /// Loads the per-warp slots of the current lane, one per round: the slots
+    /// laneIdx, laneIdx + lanes, laneIdx + 2 * lanes and so on. Lanes beyond
+    /// <see cref="_lanes"/> of a warp whose size is unknown at compile time get
+    /// <paramref name="identity"/>.
+    /// </summary>
+    private Value[] LoadWarpSlots(
+        BasicBlockTransform transform,
+        Location location,
+        Value view,
+        Value laneIdx,
+        Value laneSlot,
+        Value identity)
+    {
+        var isCombiningLane = CreateIsCombiningLane(transform, location, laneIdx);
+        var slots = new Value[_rounds];
+        for (int round = 0; round < _rounds; ++round)
+        {
+            var slot = CreateSlot(transform, location, laneSlot, round * _lanes);
+            var address = transform.CreateLoadElementAddress(
+                location,
+                view,
+                slot).AsNotNull();
+            Value value = transform.CreateLoad(location, address).AsNotNull();
+            if (isCombiningLane is not null)
+            {
+                value = transform.CreatePredicate(
+                    location,
+                    isCombiningLane,
+                    value,
+                    identity).AsNotNull();
+            }
+            slots[round] = value;
+        }
+        return slots;
+    }
+
+    /// <summary>
+    /// Computes the exclusive prefix of every per-warp slot that the current lane
+    /// loaded, one per round, and optionally the total of all slots. The rounds
+    /// cover consecutive warps, so the total of the earlier rounds is the prefix
+    /// of a round.
+    /// </summary>
+    private static (Value[] Prefixes, Value? Total) CreateCrossWarpScan(
+        BasicBlockTransform transform,
+        Location location,
+        Value[] slots,
+        BinaryArithmeticKind op,
+        ArithmeticFlags flags,
+        Value identity,
+        bool computesTotal)
+    {
+        var prefixes = new Value[slots.Length];
+        Value? total = null;
+        for (int round = 0; round < slots.Length; ++round)
+        {
+            var prefix = transform.CreateWarpScan(
+                location,
+                slots[round],
+                op,
+                flags,
+                WarpScanKind.Exclusive,
+                identity).AsNotNull();
+            prefixes[round] = total is null
+                ? prefix
+                : transform.CreateArithmetic(
+                    location,
+                    total,
+                    prefix,
+                    op,
+                    flags).AsNotNull();
+
+            if (round + 1 == slots.Length && !computesTotal)
+                break;
+            var roundTotal = transform.CreateWarpReduce(
+                location,
+                slots[round],
+                op,
+                flags,
+                WarpReduceKind.AllReduce).AsNotNull();
+            total = total is null
+                ? roundTotal
+                : transform.CreateArithmetic(
+                    location,
+                    total,
+                    roundTotal,
+                    op,
+                    flags).AsNotNull();
+        }
+        return (prefixes, total);
+    }
+
+    /// <summary>
     /// Publishes the values that the first warp computed from the per-warp slots
-    /// of <paramref name="view"/>, and returns the value for the warp of the
-    /// current thread.
+    /// of <paramref name="view"/>, one per round, and returns the value for the
+    /// warp of the current thread.
     /// </summary>
     /// <remarks>
     /// The other warps compute their values from the lanes they have, which miss
     /// slots if the last warp has fewer lanes than the group has warps (for
     /// example 33 threads in warps of 32). So lane i of the first warp stores
-    /// its value to the published slot of warp i, the other warps store theirs to
-    /// the last slot, which nobody reads, and after a barrier every thread loads
-    /// the published slot of its warp. No thread reads a slot that another
-    /// thread writes before the barrier.
+    /// its value of every round to the published slot of the warp of the per-warp
+    /// slot it combined, the other warps store theirs to the last slot, which
+    /// nobody reads, and after a barrier every thread loads the published slot of
+    /// its warp. No thread reads a slot that another thread writes before the
+    /// barrier.
     /// </remarks>
     private BasicBlockValue PublishFromFirstWarp(
         BasicBlockTransform transform,
         Location location,
         Value view,
         Value laneIdx,
+        Value laneSlot,
         Value warpIdx,
-        Value value)
+        Value[] values)
     {
         var published = transform.CreatePrimitiveValue(location, _scratchSlots);
         var isFirstWarp = transform.CreateCompare(
@@ -393,24 +623,42 @@ sealed class LowerGroupCollectives(
             warpIdx,
             transform.CreatePrimitiveValue(location, 0),
             CompareKind.Equal).AsNotNull();
-        var publishedSlot = transform.CreateArithmetic(
-            location,
-            laneIdx,
-            published,
-            BinaryArithmeticKind.Add).AsNotNull();
-        var unreadSlot = transform.CreatePrimitiveValue(
-            location,
-            2 * _scratchSlots);
-        var storeSlot = transform.CreatePredicate(
-            location,
-            isFirstWarp,
-            publishedSlot,
-            unreadSlot).AsNotNull();
-        var storeAddr = transform.CreateLoadElementAddress(
-            location,
-            view,
-            storeSlot).AsNotNull();
-        transform.CreateStore(location, storeAddr, value);
+        var isCombiningLane = CreateIsCombiningLane(transform, location, laneIdx);
+        for (int round = 0; round < values.Length; ++round)
+        {
+            var publishedSlot = round == 0
+                ? transform.CreateArithmetic(
+                    location,
+                    laneSlot,
+                    published,
+                    BinaryArithmeticKind.Add).AsNotNull()
+                : CreateSlot(
+                    transform,
+                    location,
+                    laneSlot,
+                    _scratchSlots + round * _lanes);
+            var unreadSlot = transform.CreatePrimitiveValue(
+                location,
+                2 * _scratchSlots);
+            var storeSlot = transform.CreatePredicate(
+                location,
+                isFirstWarp,
+                publishedSlot,
+                unreadSlot).AsNotNull();
+            if (isCombiningLane is not null)
+            {
+                storeSlot = transform.CreatePredicate(
+                    location,
+                    isCombiningLane,
+                    storeSlot,
+                    unreadSlot).AsNotNull();
+            }
+            var storeAddr = transform.CreateLoadElementAddress(
+                location,
+                view,
+                storeSlot).AsNotNull();
+            transform.CreateStore(location, storeAddr, values[round]);
+        }
         transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         var readSlot = transform.CreateArithmetic(
@@ -433,20 +681,24 @@ sealed class LowerGroupCollectives(
     /// <para>
     /// Algorithm (4 barriers):
     /// <list type="number">
-    /// <item>Allocate shared[2 * warpDim + 1], init the first warpDim slots to
-    /// identity via benign race</item>
+    /// <item>Allocate a slot for every warp of the largest group, as many
+    /// published slots and one more, init the per-warp slots to identity via
+    /// benign race</item>
     /// <item>Barrier</item>
     /// <item>Per-warp <see cref="WarpScan"/>(Inclusive) +
     /// <see cref="WarpReduce"/>(AllReduce) for per-warp total; all
     /// lanes store total to shared[warpIdx] (benign race)</item>
     /// <item>Barrier</item>
-    /// <item>Each thread loads shared[laneIdx] (per-warp totals) and computes
-    /// the cross-warp prefix with a <see cref="WarpScan"/>(Exclusive)</item>
-    /// <item>Lane i of the first warp stores the prefix of warp i to
-    /// shared[warpDim + i]; the other warps store to shared[2 * warpDim]</item>
+    /// <item>Each thread loads the per-warp totals of its lane, one per round
+    /// (shared[laneIdx], shared[laneIdx + warpDim], ...), and computes the
+    /// cross-warp prefix of each with a <see cref="WarpScan"/>(Exclusive)
+    /// plus the totals of the earlier rounds</item>
+    /// <item>Lane i of the first warp stores the prefix of warp i (and of
+    /// warps i + warpDim, ...) to its published slot; the other warps store to
+    /// the last slot</item>
     /// <item>Barrier</item>
-    /// <item>Each thread loads shared[warpDim + warpIdx] (this warp's prefix)
-    /// and combines it with the per-warp scan result</item>
+    /// <item>Each thread loads the published slot of its warp (this warp's
+    /// prefix) and combines it with the per-warp scan result</item>
     /// <item>Barrier</item>
     /// </list>
     /// </para>
@@ -460,7 +712,7 @@ sealed class LowerGroupCollectives(
 
         var location = scan.Location;
         var data = transform.Rewrite(scan.Variable).AsNotNull();
-        var identity = transform.Rewrite(scan.Identity);
+        var identity = transform.Rewrite(scan.Identity).AsNotNull();
         var op = scan.IntrinsicOp!.Value;
         var flags = scan.IntrinsicFlags;
 
@@ -472,11 +724,8 @@ sealed class LowerGroupCollectives(
         var view = CreateScratchView(transform, location, data.Type, true);
 
         // --- Step 0: Initialize all slots to identity (benign race) ---
-        var initAddr = transform.CreateLoadElementAddress(
-            location,
-            view,
-            laneIdx).AsNotNull();
-        transform.CreateStore(location, initAddr, identity);
+        var laneSlot = CreateLaneSlot(transform, location, laneIdx);
+        InitializeWarpSlots(transform, location, view, laneSlot, identity);
         transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         // --- Step 1: Per-warp scan ---
@@ -511,18 +760,21 @@ sealed class LowerGroupCollectives(
 
         // --- Step 3: Cross-warp exclusive prefix ---
         // Slots beyond numWarps still hold identity from Step 0.
-        var readAddr = transform.CreateLoadElementAddress(
+        var warpTotals = LoadWarpSlots(
+            transform,
             location,
             view,
-            laneIdx).AsNotNull();
-        var warpTotals = transform.CreateLoad(location, readAddr).AsNotNull();
-        var exclusivePrefix = transform.CreateWarpScan(
+            laneIdx,
+            laneSlot,
+            identity);
+        var (exclusivePrefixes, _) = CreateCrossWarpScan(
+            transform,
             location,
             warpTotals,
             op,
             flags,
-            WarpScanKind.Exclusive,
-            identity).AsNotNull();
+            identity,
+            computesTotal: false);
 
         // --- Step 4: The first warp publishes the prefix of every warp ---
         // Lane W of the first warp holds the prefix of warp W. A last warp
@@ -532,8 +784,9 @@ sealed class LowerGroupCollectives(
             location,
             view,
             laneIdx,
+            laneSlot,
             warpIdx,
-            exclusivePrefix);
+            exclusivePrefixes);
 
         // Keep the rule that a group reduction or scan ends with a barrier after
         // its last read of its shared memory. The published slots alone would not
@@ -654,6 +907,7 @@ sealed class LowerGroupCollectives(
             intType,
             publishes: true,
             publishedTotals: 1);
+        var laneSlot = CreateLaneSlot(transform, location, laneIdx);
         var unreadSlot = transform.CreatePrimitiveValue(
             location,
             2 * _scratchSlots);
@@ -682,9 +936,7 @@ sealed class LowerGroupCollectives(
         // so the slots beyond the number of warps keep the 0
         if (numBits > 0)
         {
-            var initScratchAddr = transform.CreateLoadElementAddress(
-                location, sharedScratch, laneIdx).AsNotNull();
-            transform.CreateStore(location, initScratchAddr, zero);
+            InitializeWarpSlots(transform, location, sharedScratch, laneSlot, zero);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
         }
 
@@ -729,16 +981,11 @@ sealed class LowerGroupCollectives(
             // Slots beyond the number of warps still hold 0 from the init. The
             // first warp has a lane for every slot, so only its prefixes and its
             // total are complete.
-            var readScratchAddr = transform.CreateLoadElementAddress(
-                location, sharedScratch, laneIdx).AsNotNull();
-            var warpTotals = transform.CreateLoad(
-                location, readScratchAddr).AsNotNull();
-            var crossWarpPrefix = transform.CreateWarpScan(
-                location, warpTotals, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
-            var firstWarpTotal = transform.CreateWarpReduce(
-                location, warpTotals, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
+            var warpTotals = LoadWarpSlots(
+                transform, location, sharedScratch, laneIdx, laneSlot, zero);
+            var (crossWarpPrefixes, firstWarpTotal) = CreateCrossWarpScan(
+                transform, location, warpTotals, BinaryArithmeticKind.Add,
+                ArithmeticFlags.None, zero, computesTotal: true);
 
             // --- Step 4: The first warp publishes the prefixes and the total ---
             // Its lanes store the total to the total slot, the other warps to
@@ -746,14 +993,18 @@ sealed class LowerGroupCollectives(
             // this store before the load of the total. These stores follow the
             // per-warp barrier of this bit, and so the scatter barrier of the
             // previous bit, which follows its loads of the published slots.
-            transform.CreateStore(location, storeTotalAddr, firstWarpTotal);
+            transform.CreateStore(
+                location,
+                storeTotalAddr,
+                firstWarpTotal.AsNotNull());
             var myWarpPrefix = PublishFromFirstWarp(
                 transform,
                 location,
                 sharedScratch,
                 laneIdx,
+                laneSlot,
                 warpIdx,
-                crossWarpPrefix);
+                crossWarpPrefixes);
             var totalZeros = transform.CreateLoad(
                 location, readTotalAddr).AsNotNull();
             var rank0 = transform.CreateArithmetic(
