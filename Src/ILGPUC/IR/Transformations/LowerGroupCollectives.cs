@@ -513,28 +513,12 @@ sealed class LowerGroupCollectives(
             WarpReduceKind.AllReduce).AsNotNull();
 
         // --- Step 4: The first warp publishes the total to all warps ---
-        BasicBlockValue result;
-        if (_loopsOverRounds)
-        {
-            result = PublishTotalFromFirstWarp(
-                transform,
-                location,
-                view,
-                warpIdx,
-                total);
-        }
-        else
-        {
-            var totals = new Value[_rounds];
-            Array.Fill(totals, total);
-            result = PublishFromFirstWarp(
-                transform,
-                location,
-                view,
-                laneIdx,
-                warpIdx,
-                totals);
-        }
+        var result = PublishTotalFromFirstWarp(
+            transform,
+            location,
+            view,
+            warpIdx,
+            total);
 
         // Keep the rule that a group reduction or scan ends with a barrier after
         // its last read of its shared memory. The published slots alone would not
