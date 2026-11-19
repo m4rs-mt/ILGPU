@@ -225,9 +225,11 @@ public sealed class GroupCollectiveSlotCountIRTests
         int max = target.MaxNumThreadsPerGroup;
         int warp = target.DeviceWarpSize;
 
-        // A radix sort runs a scan for every bit, so it simulates fewer sizes
+        // A radix sort runs a scan for every bit, so it simulates fewer sizes. It
+        // still simulates a partial and a single-lane warp, which are the only
+        // partial groups of a target whose largest group is one warp.
         int[] sizes = kernelName == nameof(SlotCountKernels.GroupRadixSort)
-            ? [max, max - warp - 1, 2 * warp + 1]
+            ? [max, max - warp - 1, 2 * warp + 1, warp - 1, 1]
             : [max, max - 1, max - warp - 1, max / 2 + 3, 2 * warp + 1, warp, 1];
         return sizes
             .Where(size => size > 0 && size <= max)
