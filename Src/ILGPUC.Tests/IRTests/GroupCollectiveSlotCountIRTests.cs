@@ -1030,9 +1030,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                 Predicate predicate => AsLong(Evaluate(predicate.Condition, thread)) != 0
                     ? Evaluate(predicate.TrueValue, thread)
                     : Evaluate(predicate.FalseValue, thread),
-                ConvertValue convert => Truncate(
+                ConvertValue convert => ConvertInteger(
+                    convert.Value.BasicValueType,
                     convert.BasicValueType,
-                    AsLong(Evaluate(convert.Value, thread))),
+                    AsLong(Evaluate(convert.Value, thread)),
+                    convert.IsSourceUnsigned),
                 NewView view => new SharedView(
                     (Global)view.Pointer,
                     AsLong(Evaluate(view.Length, thread))),
@@ -1057,6 +1059,29 @@ public sealed class GroupCollectiveSlotCountIRTests
                 $"thread {thread} accesses element {index} of shared memory " +
                 $"with {Math.Min(view.Length, length)} elements");
             return new Address(view.Global, index);
+        }
+
+        /// <summary>
+        /// Converts a value of an integer type to another integer type: an unsigned
+        /// source is zero-extended, a signed one sign-extended, and the result is
+        /// truncated to the target type. Conversions that involve floats are not
+        /// modelled.
+        /// </summary>
+        private static long ConvertInteger(
+            BasicValueType source,
+            BasicValueType target,
+            long value,
+            bool sourceUnsigned)
+        {
+            if (source is BasicValueType.Float32 or BasicValueType.Float64 ||
+                target is BasicValueType.Float32 or BasicValueType.Float64)
+            {
+                throw new NotSupportedException(
+                    $"cannot simulate the conversion of {source} to {target}");
+            }
+            return Truncate(
+                target,
+                sourceUnsigned ? (long)ToUnsigned(source, value) : value);
         }
 
         private static long Truncate(BasicValueType type, long value) =>
@@ -1121,10 +1146,18 @@ public sealed class GroupCollectiveSlotCountIRTests
                 BinaryArithmeticKind.Add => left + right,
                 BinaryArithmeticKind.Sub => left - right,
                 BinaryArithmeticKind.Mul => left * right,
-                BinaryArithmeticKind.Div => left / right,
-                BinaryArithmeticKind.Rem => left % right,
-                BinaryArithmeticKind.Min => Math.Min(left, right),
-                BinaryArithmeticKind.Max => Math.Max(left, right),
+                BinaryArithmeticKind.Div => unsigned
+                    ? (long)(ToUnsigned(type, left) / ToUnsigned(type, right))
+                    : left / right,
+                BinaryArithmeticKind.Rem => unsigned
+                    ? (long)(ToUnsigned(type, left) % ToUnsigned(type, right))
+                    : left % right,
+                BinaryArithmeticKind.Min => unsigned
+                    ? (long)Math.Min(ToUnsigned(type, left), ToUnsigned(type, right))
+                    : Math.Min(left, right),
+                BinaryArithmeticKind.Max => unsigned
+                    ? (long)Math.Max(ToUnsigned(type, left), ToUnsigned(type, right))
+                    : Math.Max(left, right),
                 BinaryArithmeticKind.And => left & right,
                 BinaryArithmeticKind.Or => left | right,
                 BinaryArithmeticKind.Xor => left ^ right,
