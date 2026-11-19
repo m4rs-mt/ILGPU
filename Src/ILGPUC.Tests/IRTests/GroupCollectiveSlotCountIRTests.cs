@@ -26,6 +26,7 @@ using ILGPUC.Tests.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using Xunit;
 
@@ -80,7 +81,47 @@ public sealed class GroupCollectiveSlotCountIRTests
 
         public static int GroupBroadcast(int value, int origin) =>
             Group.Broadcast(value, origin);
+
+        private static float AddFloat(float first, float second) => first + second;
+
+        private static long AddLong(long first, long second) => first + second;
+
+        public static float GroupAllReduceAddFloat(float value) =>
+            Group.AllReduce(value, 0.0f, AddFloat);
+
+        public static float GroupExclusiveScanMaxFloat(float value) =>
+            Group.ExclusiveScan(value, float.MinValue, XMath.Max);
+
+        public static long GroupInclusiveScanAddLong(long value) =>
+            Group.InclusiveScan(value, 0L, AddLong);
+
+        public static long GroupAllReduceMinLong(long value) =>
+            Group.AllReduce(value, long.MaxValue, XMath.Min);
     }
+
+    /// <summary>
+    /// The element type of a kernel, whose values the simulator holds as 64-bit
+    /// integers: the integer itself, or the bits of a floating-point value.
+    /// </summary>
+    private enum ElementKind { Int32, Int64, Float32 }
+
+    private static ElementKind GetElementKind(string kernelName) =>
+        kernelName switch
+        {
+            nameof(SlotCountKernels.GroupAllReduceAddFloat) or
+            nameof(SlotCountKernels.GroupExclusiveScanMaxFloat) =>
+                ElementKind.Float32,
+            nameof(SlotCountKernels.GroupInclusiveScanAddLong) or
+            nameof(SlotCountKernels.GroupAllReduceMinLong) =>
+                ElementKind.Int64,
+            _ => ElementKind.Int32,
+        };
+
+    private static long FromFloat(float value) =>
+        BitConverter.SingleToInt32Bits(value);
+
+    private static float ToFloat(long value) =>
+        BitConverter.Int32BitsToSingle((int)value);
 
     /// <summary>
     /// A target to lower for: the warp size of the specification (null if
@@ -146,6 +187,22 @@ public sealed class GroupCollectiveSlotCountIRTests
     private static int GetInput(int thread) => (thread * 37 + 11) % 101 - 50;
 
     /// <summary>
+    /// Returns the inputs of a group in the representation of the simulator:
+    /// floats are halves of small integers, whose sums are exact in any order,
+    /// and longs exceed the 32-bit range.
+    /// </summary>
+    private static long[] GetInputs(string kernelName, int groupSize)
+    {
+        var inputs = Enumerable.Range(0, groupSize).Select(GetInput);
+        return GetElementKind(kernelName) switch
+        {
+            ElementKind.Float32 => [.. inputs.Select(i => FromFloat(i / 2.0f))],
+            ElementKind.Int64 => [.. inputs.Select(i => i * 3_000_000_011L)],
+            _ => [.. inputs.Select(i => (long)i)],
+        };
+    }
+
+    /// <summary>
     /// Returns the group sizes to simulate: full and partial last warps, the
     /// largest group, and a single warp.
     /// </summary>
@@ -168,7 +225,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// Returns the expected result of every thread of a group, or null for a
     /// thread whose result is undefined.
     /// </summary>
-    private static long?[] GetExpected(string kernelName, int[] inputs, int origin)
+    private static long?[] GetExpected(string kernelName, long[] inputs, int origin)
     {
         int n = inputs.Length;
         var result = new long?[n];
@@ -184,18 +241,18 @@ public sealed class GroupCollectiveSlotCountIRTests
                 Array.Fill(result, inputs.Min());
                 break;
             case nameof(SlotCountKernels.GroupInclusiveScanAdd):
-                for (int i = 0, sum = 0; i < n; ++i)
-                    result[i] = sum += inputs[i];
+                for (int i = 0; i < n; ++i)
+                    result[i] = (i > 0 ? result[i - 1] : 0) + inputs[i];
                 break;
             case nameof(SlotCountKernels.GroupExclusiveScanAdd):
-                for (int i = 0, sum = 0; i < n; sum += inputs[i++])
-                    result[i] = sum;
+                for (int i = 0; i < n; ++i)
+                    result[i] = i > 0 ? result[i - 1] + inputs[i - 1] : 0;
                 break;
             case nameof(SlotCountKernels.GroupExclusiveScanMax):
                 for (int i = 0, max = int.MinValue; i < n; ++i)
                 {
                     result[i] = max;
-                    max = Math.Max(max, inputs[i]);
+                    max = Math.Max(max, (int)inputs[i]);
                 }
                 break;
             case nameof(SlotCountKernels.GroupRadixSort):
@@ -211,6 +268,25 @@ public sealed class GroupCollectiveSlotCountIRTests
                 break;
             case nameof(SlotCountKernels.GroupBroadcast):
                 Array.Fill(result, inputs[origin]);
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceAddFloat):
+                Array.Fill(result, FromFloat(inputs.Sum(i => ToFloat(i))));
+                break;
+            case nameof(SlotCountKernels.GroupExclusiveScanMaxFloat):
+                for (int i = 0; i < n; ++i)
+                {
+                    result[i] = i > 0
+                        ? FromFloat(Math.Max(ToFloat(result[i - 1]!.Value),
+                            ToFloat(inputs[i - 1])))
+                        : FromFloat(float.MinValue);
+                }
+                break;
+            case nameof(SlotCountKernels.GroupInclusiveScanAddLong):
+                for (int i = 0; i < n; ++i)
+                    result[i] = (i > 0 ? result[i - 1] : 0) + inputs[i];
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceMinLong):
+                Array.Fill(result, inputs.Min());
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kernelName));
@@ -261,9 +337,22 @@ public sealed class GroupCollectiveSlotCountIRTests
         }
         Assert.NotNull(method);
 
+        AssertSimulatedResults(method, kernelName, target, specification);
+    }
+
+    /// <summary>
+    /// Runs the method for groups of several sizes on the simulator, with the
+    /// warps in either order, and checks the result of every thread.
+    /// </summary>
+    private static void AssertSimulatedResults(
+        Method method,
+        string kernelName,
+        Target target,
+        ArchitectureSpecification specification)
+    {
         foreach (int groupSize in GetGroupSizes(kernelName, target))
         {
-            var inputs = Enumerable.Range(0, groupSize).Select(GetInput).ToArray();
+            var inputs = GetInputs(kernelName, groupSize);
             int origin = groupSize * 2 / 3;
             var expected = GetExpected(kernelName, inputs, origin);
             foreach (bool reverseWarps in new[] { false, true })
@@ -289,6 +378,105 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The OpenCL targets that run the whole optimizer and backend pipeline: the
+    /// warp size of the backend (null if unknown at compile time, as on the
+    /// generic target) and the sub-group size of the simulated device.
+    /// </summary>
+    private static readonly Target[] OpenCLTargets =
+    [
+        new("OpenCLWarps8", 8, 1024, 8),
+        new("OpenCLWarps16", 16, 1024, 16),
+        new("OpenCLWarps32", 32, 1024, 32),
+        new("OpenCLUnknownDevice8", null, 1024, 8, true),
+        new("OpenCLUnknownDevice12", null, 1024, 12, true),
+        new("OpenCLUnknownDevice16", null, 1024, 16, true),
+        new("OpenCLUnknownDevice32", null, 1024, 32, true),
+        new("OpenCLUnknownDevice64", null, 1024, 64, true),
+    ];
+
+    public static TheoryData<string, string> OpenCLCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var method in typeof(SlotCountKernels)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static))
+        {
+            // The group-level predicate barriers and broadcasts are not lowered
+            // on OpenCL
+            if (method.Name is
+                nameof(SlotCountKernels.GroupBarrierPopCount) or
+                nameof(SlotCountKernels.GroupBarrierAnd) or
+                nameof(SlotCountKernels.GroupBroadcast))
+            {
+                continue;
+            }
+            foreach (var target in OpenCLTargets)
+                data.Add(method.Name, target.Name);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// Runs the whole optimizer and OpenCL backend pipeline, which lowers the
+    /// warp collectives of the group lowering a second time, builds the loops
+    /// over the rounds for an unknown warp size and promotes the locals to phis,
+    /// and runs the final IR that the code generator receives on the simulator.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(OpenCLCases))]
+    public void GroupCollective_FinalOpenCLIR_ComputesResultsOfGroupsWithManyWarps(
+        string kernelName,
+        string targetName)
+    {
+        var target = OpenCLTargets.Single(t => t.Name == targetName);
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var kernel = typeof(SlotCountKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+        var properties = new CompilationProperties();
+        var backend = new OpenCLBackend(2, 0, CLVendor.Intel, target.WarpSize);
+        var specification = new ArchitectureSpecification(
+            backend.Capabilities,
+            target.WarpSize,
+            new AcceleratorArchitecture(0, 0),
+            SupportsViews: false,
+            target.MaxNumThreadsPerGroup);
+        var final = AssertionRecorder.Run(() =>
+        {
+            var module = helper.CompileToModule(kernel, properties);
+            module = properties.OptimizationLevel.CreateTransformer().Apply(
+                properties,
+                helper.TypeManager,
+                module);
+            return backend.CreateBackendTransformer(properties).Apply(
+                properties,
+                helper.TypeManager,
+                module);
+        });
+        Method? method = null;
+        foreach (var candidate in final.Methods)
+        {
+            if (candidate.HasImplementation && candidate.Source?.Name == kernelName)
+                method = candidate;
+        }
+        Assert.NotNull(method);
+
+        // The simulator does not run the native work-group reductions and
+        // scans of OpenCL yet. Every other value it cannot simulate still
+        // fails the test.
+        bool hasNativeGroupCollective = false;
+        foreach (var block in method.Blocks)
+        {
+            foreach (var (value, _) in block.BasicBlockValues)
+                hasNativeGroupCollective |= value is GroupReduce or GroupScan;
+        }
+        Skip.If(
+            hasNativeGroupCollective,
+            "native work-group reductions and scans are not simulated yet");
+
+        AssertSimulatedResults(method, kernelName, target, specification);
     }
 
     /// <summary>
@@ -437,6 +625,7 @@ public sealed class GroupCollectiveSlotCountIRTests
         private readonly Dictionary<Value, object>[] _pureValues;
         private readonly Dictionary<Alloca, long>[] _locals;
         private readonly Dictionary<BasicBlock, List<Value>> _operations = [];
+        private readonly Dictionary<BasicBlock, List<PhiValue>> _phis = [];
         private readonly Dictionary<Global, long[]> _memory = [];
         private readonly Dictionary<Address, Cell> _cells = [];
         private Func<int, int, long> _parameters = (_, _) => 0;
@@ -532,6 +721,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                     continue;
                 }
 
+                var previous = block;
                 switch (block.TerminationKind)
                 {
                     case BlockTerminationKind.Return:
@@ -556,10 +746,21 @@ public sealed class GroupCollectiveSlotCountIRTests
                             $"cannot simulate {block.TerminationKind} terminations");
                 }
 
-                // The values of the next block may differ from their last run
+                // The phis of the next block take the values from the block that
+                // branched to it, all at once, before the values of the next block
+                // are computed again
+                var phis = GetPhis(block);
+                var phiValues = phis
+                    .SelectMany(phi => lanes.Select(thread => (
+                        Phi: phi,
+                        Thread: thread,
+                        Value: Evaluate(GetPhiArgument(phi, previous), thread))))
+                    .ToArray();
                 index = 0;
                 foreach (int thread in lanes)
                     _pureValues[thread].Clear();
+                foreach (var (phi, thread, value) in phiValues)
+                    _results[thread][phi] = value;
             }
         }
 
@@ -570,14 +771,38 @@ public sealed class GroupCollectiveSlotCountIRTests
                 operations = [];
                 foreach (var (value, _) in block.BasicBlockValues)
                 {
-                    Assert.False(
-                        value is PhiValue,
-                        $"cannot simulate phi value {value}");
-                    operations.Add(value);
+                    if (value is not PhiValue)
+                        operations.Add(value);
                 }
                 _operations.Add(block, operations);
             }
             return operations;
+        }
+
+        private List<PhiValue> GetPhis(BasicBlock block)
+        {
+            if (!_phis.TryGetValue(block, out var phis))
+            {
+                phis = [];
+                foreach (var (value, _) in block.BasicBlockValues)
+                {
+                    if (value is PhiValue phi)
+                        phis.Add(phi);
+                }
+                _phis.Add(block, phis);
+            }
+            return phis;
+        }
+
+        private static Value GetPhiArgument(PhiValue phi, BasicBlock source)
+        {
+            for (int i = 0; i < phi.NumSources; ++i)
+            {
+                if (phi.Sources[i] == source)
+                    return phi.Arguments[i];
+            }
+            throw new InvalidOperationException(
+                $"{phi} has no argument for the branch from {source}");
         }
 
         private IEnumerable<int> GetLanes(int warp)
@@ -776,10 +1001,14 @@ public sealed class GroupCollectiveSlotCountIRTests
                 return result;
             result = value switch
             {
-                PrimitiveValue primitive =>
-                    primitive.BasicValueType == BasicValueType.Int1
-                        ? primitive.Int1Value ? 1L : 0L
-                        : primitive.Int64Value,
+                PrimitiveValue primitive => primitive.BasicValueType switch
+                {
+                    BasicValueType.Int1 => primitive.Int1Value ? 1L : 0L,
+                    BasicValueType.Float32 => FromFloat(primitive.Float32Value),
+                    BasicValueType.Float64 => BitConverter.DoubleToInt64Bits(
+                        primitive.Float64Value),
+                    _ => primitive.Int64Value,
+                },
                 Parameter parameter => _parameters(thread, parameter.Index),
                 GroupIndexValue => (long)thread,
                 GroupDimensionValue => (long)_groupSize,
@@ -790,11 +1019,14 @@ public sealed class GroupCollectiveSlotCountIRTests
                     binary.Kind,
                     binary.BasicValueType,
                     AsLong(Evaluate(binary.Left, thread)),
-                    AsLong(Evaluate(binary.Right, thread))),
+                    AsLong(Evaluate(binary.Right, thread)),
+                    binary.IsUnsigned),
                 CompareValue compare => Compare(
                     compare.Kind,
+                    compare.Left.BasicValueType,
                     AsLong(Evaluate(compare.Left, thread)),
-                    AsLong(Evaluate(compare.Right, thread))) ? 1L : 0L,
+                    AsLong(Evaluate(compare.Right, thread)),
+                    compare.IsUnsignedOrUnordered) ? 1L : 0L,
                 Predicate predicate => AsLong(Evaluate(predicate.Condition, thread)) != 0
                     ? Evaluate(predicate.TrueValue, thread)
                     : Evaluate(predicate.FalseValue, thread),
@@ -830,6 +1062,7 @@ public sealed class GroupCollectiveSlotCountIRTests
         private static long Truncate(BasicValueType type, long value) =>
             type switch
             {
+                BasicValueType.Float32 or BasicValueType.Float64 => value,
                 BasicValueType.Int1 => value != 0 ? 1 : 0,
                 BasicValueType.Int8 => (sbyte)value,
                 BasicValueType.Int16 => (short)value,
@@ -842,7 +1075,47 @@ public sealed class GroupCollectiveSlotCountIRTests
             BinaryArithmeticKind kind,
             BasicValueType type,
             long left,
-            long right) =>
+            long right,
+            bool unsigned = false)
+        {
+            switch (type)
+            {
+                case BasicValueType.Float32:
+                    return FromFloat((float)ApplyFloat(
+                        kind,
+                        ToFloat(left),
+                        ToFloat(right)));
+                case BasicValueType.Float64:
+                    return BitConverter.DoubleToInt64Bits(ApplyFloat(
+                        kind,
+                        BitConverter.Int64BitsToDouble(left),
+                        BitConverter.Int64BitsToDouble(right)));
+                default:
+                    return ApplyInt(kind, type, left, right, unsigned);
+            }
+        }
+
+        private static double ApplyFloat(
+            BinaryArithmeticKind kind,
+            double left,
+            double right) =>
+            kind switch
+            {
+                BinaryArithmeticKind.Add => left + right,
+                BinaryArithmeticKind.Sub => left - right,
+                BinaryArithmeticKind.Mul => left * right,
+                BinaryArithmeticKind.Div => left / right,
+                BinaryArithmeticKind.Min => Math.Min(left, right),
+                BinaryArithmeticKind.Max => Math.Max(left, right),
+                _ => throw new NotSupportedException($"cannot simulate float {kind}"),
+            };
+
+        private static long ApplyInt(
+            BinaryArithmeticKind kind,
+            BasicValueType type,
+            long left,
+            long right,
+            bool unsigned) =>
             Truncate(type, kind switch
             {
                 BinaryArithmeticKind.Add => left + right,
@@ -855,10 +1128,45 @@ public sealed class GroupCollectiveSlotCountIRTests
                 BinaryArithmeticKind.And => left & right,
                 BinaryArithmeticKind.Or => left | right,
                 BinaryArithmeticKind.Xor => left ^ right,
+                BinaryArithmeticKind.Shl => left << (int)right,
+                BinaryArithmeticKind.Shr => unsigned
+                    ? (long)(ToUnsigned(type, left) >> (int)right)
+                    : left >> (int)right,
                 _ => throw new NotSupportedException($"cannot simulate {kind}"),
             });
 
-        private static bool Compare(CompareKind kind, long left, long right) =>
+        private static ulong ToUnsigned(BasicValueType type, long value) =>
+            type switch
+            {
+                BasicValueType.Int8 => (byte)value,
+                BasicValueType.Int16 => (ushort)value,
+                BasicValueType.Int32 => (uint)value,
+                _ => (ulong)value,
+            };
+
+        private static bool Compare(
+            CompareKind kind,
+            BasicValueType type,
+            long left,
+            long right,
+            bool unsigned)
+        {
+            if (type == BasicValueType.Float32)
+                return CompareValues(kind, ToFloat(left), ToFloat(right));
+            if (type == BasicValueType.Float64)
+            {
+                return CompareValues(
+                    kind,
+                    BitConverter.Int64BitsToDouble(left),
+                    BitConverter.Int64BitsToDouble(right));
+            }
+            return unsigned
+                ? CompareValues(kind, ToUnsigned(type, left), ToUnsigned(type, right))
+                : CompareValues(kind, left, right);
+        }
+
+        private static bool CompareValues<T>(CompareKind kind, T left, T right)
+            where T : IComparisonOperators<T, T, bool> =>
             kind switch
             {
                 CompareKind.Equal => left == right,
