@@ -74,6 +74,12 @@ public sealed class GroupCollectiveBarrierIRTests
         {
             data[index] = Group.BarrierPopCount(data[index] != 0);
         }
+
+        public static void GroupBroadcastKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.Broadcast(data[index], data[0]);
+        }
     }
 
     /// <summary>
@@ -136,6 +142,27 @@ public sealed class GroupCollectiveBarrierIRTests
         return values;
     }
 
+    /// <summary>
+    /// Returns the shared memory globals that the given values reach through
+    /// their operands.
+    /// </summary>
+    private static HashSet<Global> GetSharedGlobals(List<Value> values)
+    {
+        var globals = new HashSet<Global>();
+        var visited = new HashSet<Value>();
+        var worklist = new Stack<Value>(values);
+        while (worklist.TryPop(out var current))
+        {
+            if (!visited.Add(current) || current is Method)
+                continue;
+            if (current is Global { AddressSpace: MemoryAddressSpace.Shared } global)
+                globals.Add(global);
+            foreach (var operand in current.Values)
+                worklist.Push(operand);
+        }
+        return globals;
+    }
+
     [Fact]
     public void GroupReduce_EndsWithBarrierAfterItsLastSharedRead()
     {
@@ -171,5 +198,25 @@ public sealed class GroupCollectiveBarrierIRTests
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
         Assert.DoesNotContain(values, value => value is PredicateBarrier);
+    }
+
+    /// <summary>
+    /// A group broadcast on Metal, CUDA and ROCm stores the value of the origin
+    /// thread to one of two slots, without a shuffle in every warp, and keeps
+    /// its two group barriers: after the store, and after the load, before the
+    /// next call from the same call site stores again.
+    /// </summary>
+    [Fact]
+    public void GroupBroadcast_StoresOnlyTheValueOfTheOrigin()
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupBroadcastKernel),
+            new MetalAcceleratorCapabilities());
+        Assert.Equal(
+            2,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.DoesNotContain(values, value => value is Shuffle or Broadcast);
+        var shared = GetSharedGlobals(values);
+        Assert.Equal(2, Assert.Single(shared).ArrayLength?.Int32Value);
     }
 }
