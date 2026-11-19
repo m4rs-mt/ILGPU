@@ -145,6 +145,8 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("Warps16Max1024", 16, 1024, 16),
         // CUDA and Metal: as many warps as lanes
         new("Warps32Max1024", 32, 1024, 32),
+        // The CPU: every group is one warp
+        new("SingleWarp8", 8, 8, 8),
         // A sub-group size unknown at compile time, which the driver picks
         new("UnknownMax512Device8", null, 512, 8),
         new("UnknownMax512Device16", null, 512, 16),

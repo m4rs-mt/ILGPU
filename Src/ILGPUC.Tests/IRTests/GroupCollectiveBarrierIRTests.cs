@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.Cuda;
@@ -82,6 +83,12 @@ public sealed class GroupCollectiveBarrierIRTests
         {
             data[index] = Group.Broadcast(data[index], data[0]);
         }
+
+        public static void GroupRadixSortKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
+        }
     }
 
     /// <summary>
@@ -120,12 +127,15 @@ public sealed class GroupCollectiveBarrierIRTests
     }
 
     /// <summary>
-    /// Lowers the collectives of the given kernel for groups of several warps of
-    /// 32 threads and returns the values of the lowered kernel in order.
+    /// Lowers the collectives of the given kernel for groups of up to the given
+    /// number of threads in warps of the given size, by default several warps of
+    /// 32 threads, and returns the values of the lowered kernel in order.
     /// </summary>
     private static List<Value> LowerKernel(
         string kernelName,
-        AcceleratorCapabilities capabilities)
+        AcceleratorCapabilities capabilities,
+        int warpSize = 32,
+        int maxNumThreadsPerGroup = 1024)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(RegressionKernels).GetMethod(
@@ -136,10 +146,10 @@ public sealed class GroupCollectiveBarrierIRTests
 
         var specification = new ArchitectureSpecification(
             capabilities,
-            WarpSize: 32,
+            warpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            MaxNumThreadsPerGroup: 1024);
+            maxNumThreadsPerGroup);
         var transformer = Transformer.Create(
             args => new LowerGroupCollectives(args, specification));
         var lowered = transformer.Apply(properties, helper.TypeManager, module);
@@ -248,5 +258,37 @@ public sealed class GroupCollectiveBarrierIRTests
         Assert.DoesNotContain(values, value => value is Shuffle or Broadcast);
         var shared = GetSharedGlobals(values);
         Assert.Equal(2, Assert.Single(shared).ArrayLength?.Int32Value);
+    }
+
+    /// <summary>
+    /// If every group is one warp, as on the CPU, a group reduction, all-reduce
+    /// and scan are the warp collective and one group barrier, and use no shared
+    /// memory; a group radix sort moves the elements through shared memory with
+    /// one group barrier per bit and no per-warp slots.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 32)]
+    public void GroupCollective_SingleWarpGroups_LowersToWarpCollective(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            CPUAcceleratorCapabilities.Default,
+            warpSize: 8,
+            maxNumThreadsPerGroup: 8);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.Contains(values, value => value is WarpReduce or WarpScan);
+        var shared = GetSharedGlobals(values);
+        if (kernelName == nameof(RegressionKernels.GroupRadixSortKernel))
+            Assert.Equal(GlobalArrayScale.GroupThreads, Assert.Single(shared).ArrayScale);
+        else
+            Assert.Empty(shared);
     }
 }

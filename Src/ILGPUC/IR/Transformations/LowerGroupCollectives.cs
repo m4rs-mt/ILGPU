@@ -66,6 +66,12 @@ namespace ILGPUC.IR.Transformations;
 /// its warp after one more barrier.
 /// </para>
 /// <para>
+/// If every group of the target is one warp
+/// (<see cref="ArchitectureSpecification.SingleWarpGroups"/>), such as on the
+/// CPU, a group reduction, scan or radix sort is the warp collective with one
+/// group barrier, so that the kernel still synchronizes its groups.
+/// </para>
+/// <para>
 /// Each call site allocates its own shared global, which the next call from
 /// the same call site, such as in the next iteration of a loop, reuses. The
 /// final barrier of a group reduction keeps a fast warp from storing the
@@ -139,6 +145,12 @@ sealed class LowerGroupCollectives(
     /// </summary>
     private readonly int _scratchSlots =
         GetRounds(specification) * GetLanes(specification);
+
+    /// <summary>
+    /// True if every group of the target is one warp, so that the group
+    /// collectives are warp collectives.
+    /// </summary>
+    private readonly bool _singleWarp = specification.SingleWarpGroups;
 
     /// <summary>
     /// Returns the number of lanes of a warp that combine the per-warp slots.
@@ -341,6 +353,18 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Emits the group barrier of a group collective of a target whose groups
+    /// are one warp. The warp collective needs no barrier, as the lanes of the
+    /// warp run in lockstep, but the barrier keeps the kernel a kernel that
+    /// synchronizes its groups, which on the CPU limits a group to the lanes of
+    /// one call and costs nothing.
+    /// </summary>
+    private static void CreateSingleWarpBarrier(
+        BasicBlockTransform transform,
+        Location location) =>
+        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+
+    /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
     /// + barrier sequences.
     /// </summary>
@@ -351,14 +375,32 @@ sealed class LowerGroupCollectives(
         if (!reduce.HasIntrinsicOperation)
             throw CollectiveDiagnostics.UnsupportedOperation(reduce);
 
-        return CreateGroupReduce(
+        var data = transform.Rewrite(reduce.Variable).AsNotNull();
+        var identity = transform.Rewrite(reduce.Identity).AsNotNull();
+        var result = CreateGroupReduce(
             ref transform,
             reduce.Location,
-            transform.Rewrite(reduce.Variable).AsNotNull(),
-            transform.Rewrite(reduce.Identity).AsNotNull(),
+            data,
+            identity,
             reduce.IntrinsicOp!.Value,
             reduce.IntrinsicFlags,
             reduce.Kind == GroupReduceKind.AllReduce);
+
+        // The warp reduction of a group of one warp does not use the identity: one
+        // that is not the neutral element of the operation is applied once, to the
+        // result, which every thread of an all-reduce has
+        return _singleWarp && !NeutralElements.IsNeutral(
+            identity,
+            reduce.IntrinsicOp!.Value,
+            reduce.BasicValueType,
+            reduce.IsUnsigned)
+            ? transform.CreateArithmetic(
+                reduce.Location,
+                identity,
+                result,
+                reduce.IntrinsicOp!.Value,
+                reduce.IntrinsicFlags).AsNotNull()
+            : result;
     }
 
     /// <summary>
@@ -441,6 +483,19 @@ sealed class LowerGroupCollectives(
         ArithmeticFlags flags,
         bool allReduce)
     {
+        if (_singleWarp)
+        {
+            var singleWarpResult = transform.CreateWarpReduce(
+                location,
+                data,
+                op,
+                flags,
+                allReduce ? WarpReduceKind.AllReduce : WarpReduceKind.Reduce)
+                .AsNotNull();
+            CreateSingleWarpBarrier(transform, location);
+            return singleWarpResult;
+        }
+
         // Obtain thread indices
         var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
         var warpIdx = transform.CreateSubGroupIndexValue(location);
@@ -1113,6 +1168,22 @@ sealed class LowerGroupCollectives(
         var identity = transform.Rewrite(scan.Identity).AsNotNull();
         var op = scan.IntrinsicOp!.Value;
         var flags = scan.IntrinsicFlags;
+        var warpScanKind = scan.Kind == GroupScanKind.Inclusive
+            ? WarpScanKind.Inclusive
+            : WarpScanKind.Exclusive;
+
+        if (_singleWarp)
+        {
+            var singleWarpResult = transform.CreateWarpScan(
+                location,
+                data,
+                op,
+                flags,
+                warpScanKind,
+                identity).AsNotNull();
+            CreateSingleWarpBarrier(transform, location);
+            return singleWarpResult;
+        }
 
         // Obtain thread indices
         var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
@@ -1128,9 +1199,6 @@ sealed class LowerGroupCollectives(
         // --- Step 1: Per-warp scan ---
         // Use the requested scan kind directly. LowerWarpCollectives
         // handles the Inclusive→Exclusive conversion internally.
-        var warpScanKind = scan.Kind == GroupScanKind.Inclusive
-            ? WarpScanKind.Inclusive
-            : WarpScanKind.Exclusive;
         var perWarpResult = transform.CreateWarpScan(
             location,
             data,
@@ -1303,6 +1371,20 @@ sealed class LowerGroupCollectives(
             GlobalArrayScale.GroupThreads);
         var sharedData = transform.CreateNewView(
             location, sharedDataGlobal, groupDim).AsNotNull();
+        var readBackAddr = transform.CreateLoadElementAddress(
+            location, sharedData, threadIdx).AsNotNull();
+
+        if (_singleWarp)
+        {
+            return LowerSingleWarpRadixSort(
+                transform,
+                location,
+                data,
+                extractTarget,
+                numBits,
+                sharedData,
+                readBackAddr);
+        }
 
         // --- Allocate shared scratch for scan/reduce ---
         // The per-warp totals, the published prefix of every warp, the slot
@@ -1335,8 +1417,6 @@ sealed class LowerGroupCollectives(
             location, sharedScratch, storeTotalSlot).AsNotNull();
         var readTotalAddr = transform.CreateLoadElementAddress(
             location, sharedScratch, totalSlot).AsNotNull();
-        var readBackAddr = transform.CreateLoadElementAddress(
-            location, sharedData, threadIdx).AsNotNull();
 
         // --- Step 1: Init the per-warp slots to 0 (benign race) ---
         // Once for all bits: every bit stores only to the slots of the warps,
@@ -1466,6 +1546,63 @@ sealed class LowerGroupCollectives(
             element = transform.CreateLoad(location, readBackAddr).AsNotNull();
         }
 
+        return element;
+    }
+
+    /// <summary>
+    /// Lowers a <see cref="GroupRadixSort"/> of a target whose groups are one
+    /// warp: per bit, the rank of an element among the elements with a zero bit
+    /// is a warp exclusive scan, and their number a warp all-reduce, so the sort
+    /// needs no per-warp slots. The elements move through shared memory with one
+    /// group barrier per bit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// </summary>
+    private static Value LowerSingleWarpRadixSort(
+        BasicBlockTransform transform,
+        Location location,
+        Value data,
+        Method extractTarget,
+        int numBits,
+        Value sharedData,
+        Value readBackAddr)
+    {
+        var threadIdx = transform.CreateGroupIndexValue(location);
+        var zero = transform.CreatePrimitiveValue(location, 0);
+        var one = transform.CreatePrimitiveValue(location, 1);
+        var element = data;
+        for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
+        {
+            var callBuilder = transform.CreateCall(location, extractTarget);
+            callBuilder.Add(element);
+            callBuilder.Add(transform.CreatePrimitiveValue(location, bitIdx));
+            callBuilder.Add(one);
+            Value key = callBuilder.Seal();
+            var keyIsZero = transform.CreateCompare(
+                location, key, zero, CompareKind.Equal);
+            var isZero = transform.CreatePredicate(
+                location, keyIsZero, one, zero).AsNotNull();
+
+            // key==0: target = rank0; key==1: target = totalZeros + rank1
+            var rank0 = transform.CreateWarpScan(
+                location, isZero, BinaryArithmeticKind.Add,
+                ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
+            var totalZeros = transform.CreateWarpReduce(
+                location, isZero, BinaryArithmeticKind.Add,
+                ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
+            var rank1 = transform.CreateArithmetic(
+                location, threadIdx, rank0,
+                BinaryArithmeticKind.Sub).AsNotNull();
+            var rank1Offset = transform.CreateArithmetic(
+                location, totalZeros, rank1,
+                BinaryArithmeticKind.Add).AsNotNull();
+            var target = transform.CreatePredicate(
+                location, keyIsZero, rank0, rank1Offset).AsNotNull();
+
+            var targetAddr = transform.CreateLoadElementAddress(
+                location, sharedData, target).AsNotNull();
+            transform.CreateStore(location, targetAddr, element);
+            CreateSingleWarpBarrier(transform, location);
+            element = transform.CreateLoad(location, readBackAddr).AsNotNull();
+        }
         return element;
     }
 }
