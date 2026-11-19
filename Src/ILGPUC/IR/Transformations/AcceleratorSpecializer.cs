@@ -69,6 +69,14 @@ sealed record class ArchitectureSpecification(
     bool AlwaysFlushesToZero = false)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
+
+    /// <summary>
+    /// Returns true if every group of the target is one warp, whose lanes run in
+    /// lockstep, such as the SIMD lanes of one call of a kernel on the CPU, so
+    /// that a group collective is a warp collective.
+    /// </summary>
+    public bool SingleWarpGroups =>
+        WarpSize is int warpSize && MaxNumThreadsPerGroup <= warpSize;
 }
 
 /// <summary>
