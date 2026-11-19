@@ -68,8 +68,11 @@ namespace ILGPUC.IR.Transformations;
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
 /// the same call site, such as in the next iteration of a loop, reuses. The
-/// final barrier keeps a fast warp from storing the identity of that call to
-/// a slot that a slower warp has not read yet.
+/// final barrier of a group reduction keeps a fast warp from storing the
+/// identity of that call to a slot that a slower warp has not read yet. A
+/// group all-reduce, a group scan and a group radix sort need no final
+/// barrier: the next call stores to a slot only after a barrier that follows
+/// every load of it in this call.
 /// </para>
 /// </summary>
 /// <param name="args">The transformation args.</param>
@@ -376,9 +379,8 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Lowers a group-level <see cref="PredicateBarrier"/> on backends without
-    /// a native group vote (Metal) to a group all-reduce over the predicate,
-    /// which ends with a barrier. A predicate barrier whose result is unused is
-    /// lowered to the barrier alone.
+    /// a native group vote (Metal) to a group all-reduce over the predicate. A
+    /// predicate barrier whose result is unused is lowered to the barrier alone.
     /// </summary>
     private Value? LowerPredicateBarrier(
         ref BasicBlockTransform transform,
@@ -411,8 +413,10 @@ sealed class LowerGroupCollectives(
                 (BinaryArithmeticKind.Min, one),
             _ => (BinaryArithmeticKind.Max, zero),
         };
-        // The barrier that ends the group reduction synchronizes all threads of
-        // the group, as a predicate barrier does
+        // Every thread reaches the first barrier of the group all-reduce after
+        // its earlier memory operations, and the result after the last barrier,
+        // so the all-reduce synchronizes all threads of the group, as a
+        // predicate barrier does
         var result = CreateGroupReduce(
             ref transform,
             location,
@@ -520,12 +524,11 @@ sealed class LowerGroupCollectives(
             warpIdx,
             total);
 
-        // Keep the rule that a group reduction or scan ends with a barrier after
-        // its last read of its shared memory. The published slots alone would not
-        // need it: the next call from this call site stores to the per-warp slots
-        // after the publishing barrier of this call, and to the published slots
-        // after its own second barrier.
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        // No barrier after the load of the published total: the next call from
+        // this call site, such as in the next iteration of a loop, stores to the
+        // per-warp slots only after the publishing barrier of this call, which
+        // follows every load of them, and to the published slots only after its
+        // own per-warp barrier, which follows every load of the published total
         return result;
     }
 
@@ -1079,7 +1082,7 @@ sealed class LowerGroupCollectives(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Algorithm (4 barriers):
+    /// Algorithm (3 barriers):
     /// <list type="number">
     /// <item>Allocate a slot for every warp of the largest group, as many
     /// published slots and one more, init the per-warp slots to identity via
@@ -1099,7 +1102,6 @@ sealed class LowerGroupCollectives(
     /// <item>Barrier</item>
     /// <item>Each thread loads the published slot of its warp (this warp's
     /// prefix) and combines it with the per-warp scan result</item>
-    /// <item>Barrier</item>
     /// </list>
     /// </para>
     /// <para>
@@ -1204,12 +1206,8 @@ sealed class LowerGroupCollectives(
                 exclusivePrefixes);
         }
 
-        // Keep the rule that a group reduction or scan ends with a barrier after
-        // its last read of its shared memory. The published slots alone would not
-        // need it: the next call from this call site stores to the per-warp slots
-        // after the publishing barrier of this call, and to the published slots
-        // after its own second barrier.
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        // No barrier after the load of the published prefix, as for a group
+        // all-reduce (see CreateGroupReduce)
 
         // --- Step 5: Combine prefix with per-warp result ---
         return transform.CreateArithmetic(
