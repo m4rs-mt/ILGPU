@@ -200,4 +200,23 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 $"group {size}: reduce 0 all 0 inclusive 0 exclusive 0 " +
                 "popcount 0 and 0 or 0 broadcast 0").ToArray());
     }
+
+    /// <summary>
+    /// Group all-reduces, scans and predicate barriers in implicitly grouped
+    /// launches whose last group has fewer threads than the others, which keep
+    /// the init of their per-warp slots: a minimum would read the slot of a warp
+    /// beyond the extent otherwise.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesImplicitPartialGroup_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesImplicitPartialGroup.cs",
+            ["Kernels.GroupCollectivesImplicitKernel"],
+            [
+                "extent 37: all 0 min 0 inclusive 0 popcount 0 loop 0",
+                "extent 3109: all 0 min 0 inclusive 0 popcount 0 loop 0",
+                "extent 6117: all 0 min 0 inclusive 0 popcount 0 loop 0",
+            ]);
+    }
 }

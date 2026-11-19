@@ -77,6 +77,21 @@ sealed record class ArchitectureSpecification(
     /// </summary>
     public bool SingleWarpGroups =>
         WarpSize is int warpSize && MaxNumThreadsPerGroup <= warpSize;
+
+    /// <summary>
+    /// True if the kernel is launched with an explicit group configuration, in
+    /// which every thread of a group runs the kernel and must reach its group
+    /// collectives.
+    /// </summary>
+    public bool GroupedLaunch { get; init; }
+
+    /// <summary>
+    /// Returns true if every thread of a group reaches the group collectives of
+    /// the kernel, as in explicitly grouped launches. In implicitly grouped
+    /// launches, the threads beyond the extent return before the kernel body on
+    /// CUDA, ROCm and OpenCL, so their warps may reach no collective.
+    /// </summary>
+    public bool AllThreadsReachGroupCollectives => GroupedLaunch;
 }
 
 /// <summary>

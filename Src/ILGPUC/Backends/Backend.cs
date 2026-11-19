@@ -129,13 +129,21 @@ abstract class Backend(
     /// Creates a backend transformer to transform a given module into the right IR shape.
     /// </summary>
     /// <param name="properties">The compilation properties to use.</param>
+    /// <param name="launch">
+    /// How the entry point of the module is launched, if known.
+    /// </param>
     /// <returns>The transformer to be used.</returns>
-    public Transformer CreateBackendTransformer(CompilationProperties properties)
+    public Transformer CreateBackendTransformer(
+        CompilationProperties properties,
+        EntryPointLaunch? launch = null)
     {
         var builder = Transformer.CreateBuilder();
 
-        // Specialize for this accelerator
-        builder.AddAcceleratorSpecializer(GetArchitectureSpecification());
+        // Specialize for this accelerator and launch
+        builder.AddAcceleratorSpecializer(GetArchitectureSpecification() with
+        {
+            GroupedLaunch = launch?.IsGrouped ?? false,
+        });
 
         // Add general optimizations
         builder.AddBasicOptimizations();
@@ -194,7 +202,8 @@ abstract class Backend(
         IRPrinterFormat dumpFormat = IRPrinterFormat.ILGPU,
         EntryPointLaunch? launch = null)
     {
-        var transformer = CreateBackendTransformer(properties);
+        var entryPointLaunch = EntryPointLaunch.Resolve(module, launch);
+        var transformer = CreateBackendTransformer(properties, entryPointLaunch);
         var finalModule = transformer.Apply(properties, typeInformationManager, module);
 
         if (dumpWriter is not null)
@@ -221,7 +230,7 @@ abstract class Backend(
             VerifyNoRecursion(finalModule);
         ArrayBufferVerifier.Verify(finalModule);
 
-        return GenerateCode(finalModule, EntryPointLaunch.Resolve(module, launch));
+        return GenerateCode(finalModule, entryPointLaunch);
     }
 
     /// <summary>
