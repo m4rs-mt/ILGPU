@@ -160,4 +160,30 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "group 130: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
             ]);
     }
+
+    /// <summary>
+    /// Group reductions, all-reduces, scans and predicate barriers, each in a
+    /// loop of 32 calls from one call site whose next input is the result of the
+    /// previous call, in groups of one thread, of one warp, of a short last warp
+    /// and of as many threads as the device allows.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesLoopGroupSizes_ProducesCorrectOutput()
+    {
+        int[] sizes = [1, 5, 8, 32, 33, 64, 100, 256, 1000, 1024];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesLoopGroupSizes.cs",
+            [
+                "Kernels.GroupReduceLoopKernel",
+                "Kernels.GroupAllReduceLoopKernel",
+                "Kernels.GroupInclusiveScanLoopKernel",
+                "Kernels.GroupExclusiveScanLoopKernel",
+                "Kernels.GroupBarrierPopCountLoopKernel",
+                "Kernels.GroupBarrierAndLoopKernel",
+                "Kernels.GroupBarrierOrLoopKernel",
+            ],
+            sizes.Select(size =>
+                $"group {size}: reduce 0 all 0 inclusive 0 exclusive 0 " +
+                "popcount 0 and 0 or 0").ToArray());
+    }
 }
