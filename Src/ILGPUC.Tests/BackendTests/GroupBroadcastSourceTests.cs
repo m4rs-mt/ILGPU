@@ -50,17 +50,17 @@ public sealed class GroupBroadcastSourceTests
     }
 
     /// <summary>
-    /// Matches the broadcast of the value of the first thread: the shuffle or
-    /// broadcast of the thread index reads the source thread 0.
+    /// Matches the broadcast of the value of the first thread: the thread index
+    /// is exchanged from the source thread 0 (through shared memory).
     /// </summary>
     private static string FirstThreadPattern(BackendType backend) => backend switch
     {
         BackendType.Cuda =>
-            @"__shfl_sync\(ilgpu_warp_mask\(\), \(int\)threadIdx\.x, 0\)",
-        BackendType.ROCm => @"__shfl\(\(int\)hipThreadIdx_x, 0\)",
+            @"\(int\)threadIdx\.x == 0 \?",
+        BackendType.ROCm => @"\(int\)hipThreadIdx_x == 0 \?",
         BackendType.OpenCL =>
             @"work_group_broadcast\(\(int\)get_local_id\(0\), 0\)",
-        _ => @"simd_shuffle\(\(int\)thread_position_in_threadgroup\.x, 0\)",
+        _ => @"\(int\)thread_position_in_threadgroup\.x == 0 \?",
     };
 
     /// <summary>
@@ -69,12 +69,14 @@ public sealed class GroupBroadcastSourceTests
     /// </summary>
     private static string LastThreadPattern(BackendType backend) => backend switch
     {
-        BackendType.Cuda => @"\(int\)blockDim\.x - 1;",
-        BackendType.ROCm => @"\(int\)hipBlockDim_x - 1;",
+        BackendType.Cuda =>
+            @"\(int\)threadIdx\.x == \(int\)blockDim\.x - 1 \?",
+        BackendType.ROCm =>
+            @"\(int\)hipThreadIdx_x == \(int\)hipBlockDim_x - 1 \?",
         BackendType.OpenCL =>
             @"work_group_broadcast\(\(int\)get_local_id\(0\), " +
             @"\(int\)get_enqueued_local_size\(0\) - 1\)",
-        _ => @"\(int\)threads_per_threadgroup\.x - 1;",
+        _ => @"== \(int\)threads_per_threadgroup\.x - 1 \?",
     };
 
     [Theory]
