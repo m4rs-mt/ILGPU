@@ -170,8 +170,7 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task GroupCollectivesLoopGroupSizes_ProducesCorrectOutput()
     {
-        int[] sizes = [1, 5, 8, 32, 33, 64, 100, 256, 1000, 1024];
-        await VerifyProgramOutputAsync(
+        var result = await RunProgramAsync(
             "TestPrograms/GroupReduceRuntime/GroupCollectivesLoopGroupSizes.cs",
             [
                 "Kernels.GroupReduceLoopKernel",
@@ -182,7 +181,21 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.GroupBarrierAndLoopKernel",
                 "Kernels.GroupBarrierOrLoopKernel",
                 "Kernels.GroupBroadcastLoopKernel",
-            ],
+            ]);
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+
+        // The program prints the group sizes it ran first, and then the mismatches
+        // of each of them
+        Assert.NotEmpty(result.StdOutLines);
+        Assert.StartsWith("sizes ", result.StdOutLines[0]);
+        var sizes = result.StdOutLines[0]["sizes ".Length..]
+            .Split(' ')
+            .Select(int.Parse)
+            .ToArray();
+        Assert.NotEmpty(sizes);
+        OutputVerifier.Verify(
+            result.StdOutLines[1..],
             sizes.Select(size =>
                 $"group {size}: reduce 0 all 0 inclusive 0 exclusive 0 " +
                 "popcount 0 and 0 or 0 broadcast 0").ToArray());

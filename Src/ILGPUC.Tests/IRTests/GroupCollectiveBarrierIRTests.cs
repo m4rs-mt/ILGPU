@@ -12,7 +12,9 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.ROCm;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
@@ -81,6 +83,20 @@ public sealed class GroupCollectiveBarrierIRTests
             data[index] = Group.Broadcast(data[index], data[0]);
         }
     }
+
+    /// <summary>
+    /// Returns the capabilities of the GPU backend with the given name: CUDA, ROCm
+    /// or Metal.
+    /// </summary>
+    private static AcceleratorCapabilities GetGpuCapabilities(string backend) =>
+        backend switch
+        {
+            "Cuda" => CudaAcceleratorCapabilities.FromArchitecture(
+                CudaArchitecture.SM_80),
+            "ROCm" => ROCmAcceleratorCapabilities.FromArchitectureString("gfx1100"),
+            "Metal" => new MetalAcceleratorCapabilities(),
+            _ => throw new System.ArgumentOutOfRangeException(nameof(backend)),
+        };
 
     /// <summary>
     /// Returns true if the given value reaches a shared memory global through
@@ -186,14 +202,25 @@ public sealed class GroupCollectiveBarrierIRTests
     /// after the first warp published its results.
     /// </summary>
     [Theory]
-    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 3)]
-    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 3)]
-    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 3)]
-    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 3)]
-    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 3)]
-    public void GroupCollective_HasGroupBarriers(string kernelName, int barriers)
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), "Metal", 3)]
+    public void GroupCollective_HasGroupBarriers(
+        string kernelName,
+        string backend,
+        int barriers)
     {
-        var values = LowerKernel(kernelName, new MetalAcceleratorCapabilities());
+        var values = LowerKernel(kernelName, GetGpuCapabilities(backend));
         Assert.Equal(
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
@@ -206,12 +233,15 @@ public sealed class GroupCollectiveBarrierIRTests
     /// its two group barriers: after the store, and after the load, before the
     /// next call from the same call site stores again.
     /// </summary>
-    [Fact]
-    public void GroupBroadcast_StoresOnlyTheValueOfTheOrigin()
+    [Theory]
+    [InlineData("Cuda")]
+    [InlineData("ROCm")]
+    [InlineData("Metal")]
+    public void GroupBroadcast_StoresOnlyTheValueOfTheOrigin(string backend)
     {
         var values = LowerKernel(
             nameof(RegressionKernels.GroupBroadcastKernel),
-            new MetalAcceleratorCapabilities());
+            GetGpuCapabilities(backend));
         Assert.Equal(
             2,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));

@@ -17,8 +17,9 @@
 // single warp, of a full and a short last warp, and of as many threads as the
 // device allows. Group sizes are clamped to the maximum group size of the
 // device.
-// Expected output: one "group N: reduce 0 all 0 inclusive 0 exclusive 0
-// popcount 0 and 0 or 0 broadcast 0" line per requested group size.
+// Expected output: a line "sizes N1 N2 ..." with the requested group sizes, then one
+// "group N: reduce 0 all 0 inclusive 0 exclusive 0 popcount 0 and 0 or 0 broadcast 0"
+// line per requested group size.
 
 using System;
 using ILGPU;
@@ -28,6 +29,11 @@ static class Kernels
 {
     public const int Iterations = 32;
     public const int Count = 8;
+
+    /// <summary>
+    /// The requested group sizes, which the program prints first.
+    /// </summary>
+    public static readonly int[] GroupSizes = [1, 5, 8, 32, 33, 64, 100, 256, 1000, 1024];
 
     static int Add(int first, int second) => first + second;
 
@@ -269,7 +275,8 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        foreach (int groupDim in new[] { 1, 5, 8, 32, 33, 64, 100, 256, 1000, 1024 })
+        Console.WriteLine($"sizes {string.Join(' ', Kernels.GroupSizes)}");
+        foreach (int groupDim in Kernels.GroupSizes)
             Run(stream, groupDim);
     }
 }
