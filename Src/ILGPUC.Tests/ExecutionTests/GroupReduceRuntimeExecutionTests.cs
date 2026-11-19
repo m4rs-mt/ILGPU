@@ -219,4 +219,21 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "extent 6117: all 0 min 0 inclusive 0 popcount 0 loop 0",
             ]);
     }
+
+    /// <summary>
+    /// Group collectives in an explicitly grouped launch whose threads beyond a
+    /// count return before the collectives, so that whole warps of the last
+    /// group store no per-warp slot: the collectives keep the init of their
+    /// slots, which a minimum would read otherwise.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesGroupedEarlyReturn_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesGroupedEarlyReturn.cs",
+            ["Kernels.GroupCollectivesEarlyReturnKernel"],
+            new[] { "whole warps", "one warp", "partial warp", "no return" }.Select(
+                name => $"{name}: reduce 0 all 0 min 0 inclusive 0 exclusive 0 " +
+                "broadcast 0 popcount 0 loop 0").ToArray());
+    }
 }

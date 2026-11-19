@@ -43,6 +43,29 @@ public sealed class GroupCollectiveLaunchSourceTests
             data[i] = Group.AllReduce(data[i], 0, (a, b) => a + b);
         }
 
+        public static void GroupedEarlyReturnAllReduceKernel(
+            KernelIndex index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            int count)
+        {
+            int i = (int)index.GridIndex * Group.Dimension + index.GroupIndex;
+            if (i >= count)
+                return;
+            data[i] = Group.AllReduce(data[i], 0, (a, b) => a + b);
+        }
+
+        public static void GroupedLoopAllReduceKernel(
+            KernelIndex index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int t = index.GroupIndex;
+            int i = (int)index.GridIndex * Group.Dimension + t;
+            int x = data[i];
+            for (int k = 0; k < 32; ++k)
+                x = Group.AllReduce(x, 0, (a, b) => a + b) + t * 7 + k;
+            data[i] = x;
+        }
+
         public static void ImplicitAllReduceKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -92,6 +115,24 @@ public sealed class GroupCollectiveLaunchSourceTests
             CountBarriers(backend, kernelName, barrier);
         Assert.Equal(2, Count(nameof(LaunchKernels.GroupedAllReduceKernel)));
         Assert.Equal(3, Count(nameof(LaunchKernels.ImplicitAllReduceKernel)));
+    }
+
+    /// <summary>
+    /// A group all-reduce of an explicitly grouped kernel keeps the init of its
+    /// slots and its barrier if the threads beyond a count return before it,
+    /// whose warps store no slot, and leaves them out in a loop whose trip count
+    /// is the same for all threads.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Barriers))]
+    public void GroupAllReduce_GroupedLaunch_KeepsTheInitAfterAnEarlyReturn(
+        BackendType backend,
+        string barrier)
+    {
+        int Count(string kernelName) =>
+            CountBarriers(backend, kernelName, barrier);
+        Assert.Equal(3, Count(nameof(LaunchKernels.GroupedEarlyReturnAllReduceKernel)));
+        Assert.Equal(2, Count(nameof(LaunchKernels.GroupedLoopAllReduceKernel)));
     }
 
     /// <summary>
