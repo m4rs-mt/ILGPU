@@ -12,23 +12,28 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Metal;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 
 namespace ILGPUC.Tests.IRTests;
 
 /// <summary>
-/// Tests that <see cref="LowerGroupCollectives"/> ends a group reduction and a
-/// group scan with a group barrier after its last read of its shared memory, so
-/// that the next call from the same call site, such as in the next iteration of
-/// a loop, cannot overwrite a slot that a slower warp has not read. The kernels
-/// use method groups, which the frontend recognizes without inlining.
+/// Tests the group barriers that <see cref="LowerGroupCollectives"/> emits: a
+/// group reduction ends with a group barrier after its last read of its shared
+/// memory, so that the next call from the same call site, such as in the next
+/// iteration of a loop, cannot overwrite a slot that a slower warp has not read,
+/// while a group all-reduce and a group scan need no such barrier (see
+/// <see cref="GroupCollectiveSlotCountIRTests"/> for two calls from one call
+/// site). The kernels use method groups, which the frontend recognizes without
+/// inlining.
 /// </summary>
 public sealed class GroupCollectiveBarrierIRTests
 {
@@ -63,6 +68,12 @@ public sealed class GroupCollectiveBarrierIRTests
         {
             data[index] = Group.ExclusiveScan(data[index], int.MinValue, XMath.Max);
         }
+
+        public static void GroupBarrierPopCountKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.BarrierPopCount(data[index] != 0);
+        }
     }
 
     /// <summary>
@@ -86,13 +97,13 @@ public sealed class GroupCollectiveBarrierIRTests
         return false;
     }
 
-    [Theory]
-    [InlineData(nameof(RegressionKernels.GroupReduceKernel))]
-    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel))]
-    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel))]
-    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel))]
-    public void GroupCollective_EndsWithBarrierAfterItsLastSharedRead(
-        string kernelName)
+    /// <summary>
+    /// Lowers the collectives of the given kernel for groups of several warps of
+    /// 32 threads and returns the values of the lowered kernel in order.
+    /// </summary>
+    private static List<Value> LowerKernel(
+        string kernelName,
+        AcceleratorCapabilities capabilities)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(RegressionKernels).GetMethod(
@@ -101,9 +112,8 @@ public sealed class GroupCollectiveBarrierIRTests
         var properties = new CompilationProperties();
         var module = helper.CompileToModule(kernel, properties);
 
-        // Groups of several warps of 32 threads
         var specification = new ArchitectureSpecification(
-            CPUAcceleratorCapabilities.Default,
+            capabilities,
             WarpSize: 32,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
@@ -123,11 +133,43 @@ public sealed class GroupCollectiveBarrierIRTests
                     values.Add(value);
             }
         }
+        return values;
+    }
+
+    [Fact]
+    public void GroupReduce_EndsWithBarrierAfterItsLastSharedRead()
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupReduceKernel),
+            CPUAcceleratorCapabilities.Default);
         int lastRead = values.FindLastIndex(
             value => value is Load load && UsesSharedMemory(load.Source));
         Assert.True(lastRead >= 0, "expected a load of shared memory");
         Assert.Contains(
             values.GetRange(lastRead + 1, values.Count - lastRead - 1),
             value => value is Barrier { Kind: BarrierKind.GroupLevel });
+    }
+
+    /// <summary>
+    /// A group reduction has 3 group barriers: after the init of the per-warp
+    /// slots, after the stores of the per-warp results, and after the loads of
+    /// the per-warp results. A group all-reduce and a group scan, and a predicate
+    /// barrier on Metal, which is a group all-reduce, have no barrier after their
+    /// last load: after the init, after the stores of the per-warp results and
+    /// after the first warp published its results.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 3)]
+    public void GroupCollective_HasGroupBarriers(string kernelName, int barriers)
+    {
+        var values = LowerKernel(kernelName, new MetalAcceleratorCapabilities());
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.DoesNotContain(values, value => value is PredicateBarrier);
     }
 }
