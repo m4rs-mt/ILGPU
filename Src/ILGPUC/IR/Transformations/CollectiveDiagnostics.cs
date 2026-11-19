@@ -13,6 +13,7 @@ using ILGPU.Resources;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.Roslyn.Analysis;
+using ILGPUC.Util;
 
 namespace ILGPUC.IR.Transformations;
 
@@ -44,6 +45,7 @@ static class CollectiveDiagnostics
             WarpScan scan => $"Warp.{scan.Kind}Scan",
             GroupReduce reduce => $"Group.{reduce.Kind}",
             GroupScan scan => $"Group.{scan.Kind}Scan",
+            GroupRadixSort => "Group.RadixSort",
             _ => collective.ToString(),
         };
 
@@ -80,4 +82,33 @@ static class CollectiveDiagnostics
                 GetName(collective),
                 TypeDisplay.Format(type)),
             collective.Location);
+
+    /// <summary>
+    /// Creates the error for a block with more group collectives in sequence than
+    /// the passes that lower them for a warp size unknown at compile time, each of
+    /// which lowers the first collective of every block.
+    /// </summary>
+    /// <param name="collective">The first collective that is left.</param>
+    /// <param name="maxCollectives">The number of passes.</param>
+    /// <returns>The error to throw.</returns>
+    public static KernelCompilationException TooManyInSequence(
+        BasicBlockValue collective,
+        int maxCollectives)
+    {
+        var method = collective.BasicBlock.Method;
+        var name = collective switch
+        {
+            ThreadValue thread => GetName(thread),
+            PredicateBarrier barrier => $"Group.Barrier{barrier.PredicateKind}",
+            _ => collective.ToString(),
+        };
+        return new(
+            KernelDiagnostic.UnsupportedConstructId,
+            string.Format(
+                ErrorMessages.KernelDiagnosticTooManyCollectivesInSequence,
+                method.Source?.GetDisplayName() ?? method.Name,
+                maxCollectives,
+                name),
+            collective.Location);
+    }
 }

@@ -14,6 +14,8 @@ using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.Metal;
+using ILGPUC.Backends;
+using ILGPUC.Backends.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
@@ -287,6 +289,102 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Kernels with 256 and 257 group reductions in sequence: as many as and one
+    /// more than the passes that lower the collectives of a block for a warp size
+    /// unknown at compile time. Every helper runs the one before it twice.
+    /// </summary>
+    private static class SequenceKernels
+    {
+        private static int Add(int first, int second) => first + second;
+
+        private static int Reduce1(int value) => Group.Reduce(value, 0, Add);
+
+        private static int Reduce2(int value) => Reduce1(Reduce1(value));
+
+        private static int Reduce4(int value) => Reduce2(Reduce2(value));
+
+        private static int Reduce8(int value) => Reduce4(Reduce4(value));
+
+        private static int Reduce16(int value) => Reduce8(Reduce8(value));
+
+        private static int Reduce32(int value) => Reduce16(Reduce16(value));
+
+        private static int Reduce64(int value) => Reduce32(Reduce32(value));
+
+        private static int Reduce128(int value) => Reduce64(Reduce64(value));
+
+        private static int Reduce256(int value) => Reduce128(Reduce128(value));
+
+        public static void GroupReduce256Kernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Reduce256(data[index]);
+
+        public static void GroupReduce257Kernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Reduce1(Reduce256(data[index]));
+    }
+
+    /// <summary>
+    /// Generates the code of the given kernel for the generic OpenCL target,
+    /// whose sub-group size the driver picks.
+    /// </summary>
+    private static CodeGenerationResult GenerateGenericOpenCL(string kernelName)
+    {
+        var kernel = typeof(SequenceKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var properties = new CompilationProperties();
+        var module = helper.CompileToModule(kernel, properties);
+        module = properties.OptimizationLevel.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            module);
+        return new OpenCLBackend(2, 0).GenerateCode(
+            properties,
+            helper.TypeManager,
+            module);
+    }
+
+    /// <summary>
+    /// A block with as many group collectives in sequence as the passes that
+    /// lower them for a warp size unknown at compile time is lowered: every
+    /// reduction to its 3 barriers.
+    /// </summary>
+    [Fact]
+    public void GroupCollectivesInSequence_UpToThePassCap_AreLowered()
+    {
+        var source = GenerateGenericOpenCL(
+            nameof(SequenceKernels.GroupReduce256Kernel)).SourceCode;
+        Assert.Equal(
+            3 * 256,
+            source.Split("barrier(CLK_LOCAL_MEM_FENCE").Length - 1);
+    }
+
+    /// <summary>
+    /// A block with more group collectives in sequence than the passes that lower
+    /// them for a warp size unknown at compile time is rejected with a diagnostic
+    /// that names its method, instead of failing in the code generator.
+    /// </summary>
+    [Fact]
+    public void GroupCollectivesInSequence_BeyondThePassCap_AreRejected()
+    {
+        var exception = Assert.Throws<KernelCompilationException>(
+            () => GenerateGenericOpenCL(
+                nameof(SequenceKernels.GroupReduce257Kernel)));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Equal(
+            "Method 'GroupReduce257Kernel' runs more than 256 group collectives " +
+            "in sequence, such as Group.Reduce, which is not supported for a " +
+            "warp size unknown at compile time, as on the generic OpenCL target. " +
+            "Run the collectives in a loop instead of unrolling them, or compile " +
+            "for an OpenCL target with a known sub-group size.",
+            exception.Message);
     }
 
     /// <summary>
