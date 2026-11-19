@@ -353,18 +353,6 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
-    /// Emits the group barrier of a group collective of a target whose groups
-    /// are one warp. The warp collective needs no barrier, as the lanes of the
-    /// warp run in lockstep, but the barrier keeps the kernel a kernel that
-    /// synchronizes its groups, which on the CPU limits a group to the lanes of
-    /// one call and costs nothing.
-    /// </summary>
-    private static void CreateSingleWarpBarrier(
-        BasicBlockTransform transform,
-        Location location) =>
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
-
-    /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
     /// + barrier sequences.
     /// </summary>
@@ -492,7 +480,11 @@ sealed class LowerGroupCollectives(
                 flags,
                 allReduce ? WarpReduceKind.AllReduce : WarpReduceKind.Reduce)
                 .AsNotNull();
-            CreateSingleWarpBarrier(transform, location);
+            // The warp collective needs no barrier, as the lanes of the warp run
+            // in lockstep, but the group barrier keeps the kernel a kernel that
+            // synchronizes its groups, which on the CPU limits a group to the
+            // lanes of one call and costs nothing
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
             return singleWarpResult;
         }
 
@@ -1181,7 +1173,11 @@ sealed class LowerGroupCollectives(
                 flags,
                 warpScanKind,
                 identity).AsNotNull();
-            CreateSingleWarpBarrier(transform, location);
+            // The warp collective needs no barrier, as the lanes of the warp run
+            // in lockstep, but the group barrier keeps the kernel a kernel that
+            // synchronizes its groups, which on the CPU limits a group to the
+            // lanes of one call and costs nothing
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
             return singleWarpResult;
         }
 
@@ -1554,7 +1550,7 @@ sealed class LowerGroupCollectives(
     /// warp: per bit, the rank of an element among the elements with a zero bit
     /// is a warp exclusive scan, and their number a warp all-reduce, so the sort
     /// needs no per-warp slots. The elements move through shared memory with one
-    /// group barrier per bit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// group barrier per bit.
     /// </summary>
     private static Value LowerSingleWarpRadixSort(
         BasicBlockTransform transform,
@@ -1600,7 +1596,7 @@ sealed class LowerGroupCollectives(
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
             transform.CreateStore(location, targetAddr, element);
-            CreateSingleWarpBarrier(transform, location);
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
             element = transform.CreateLoad(location, readBackAddr).AsNotNull();
         }
         return element;
