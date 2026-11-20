@@ -2305,6 +2305,10 @@ sealed class LowerGroupCollectives(
     /// If every group of the target is one warp, these are warp collectives over
     /// the bytes of an int, and the elements move through shared memory with
     /// one group barrier per digit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// A byte holds the counts of warps of up to 256 lanes (a count of 256 is
+    /// the only count of the warp, and its carry reaches only the fields of
+    /// digit values without elements), so wider warps, such as on the CPU with
+    /// more SIMD lanes, use the 16-bit fields of a long.
     /// </para>
     /// <para>
     /// If the target has native group reductions and scans
@@ -2316,7 +2320,7 @@ sealed class LowerGroupCollectives(
     /// read-backs.
     /// </para>
     /// </remarks>
-    private static Value LowerRankedRadixSort(
+    private Value LowerRankedRadixSort(
         BasicBlockTransform transform,
         Location location,
         Value data,
@@ -2326,20 +2330,21 @@ sealed class LowerGroupCollectives(
         Value readBackAddr,
         bool native)
     {
-        // A field per digit value: bytes of an int in a warp, 16 bits of a long
-        // in a group
-        int fieldBits = native ? 16 : 8;
+        // A field per digit value: bytes of an int in a warp of up to 256 lanes,
+        // 16 bits of a long in a group or a wider warp
+        bool wide = native || _lanes > 256;
+        int fieldBits = wide ? 16 : 8;
         long fieldMask = (1L << fieldBits) - 1;
-        Value zero = native
+        Value zero = wide
             ? transform.CreatePrimitiveValue(location, 0L)
             : transform.CreatePrimitiveValue(location, 0);
-        Value one = native
+        Value one = wide
             ? transform.CreatePrimitiveValue(location, 1L)
             : transform.CreatePrimitiveValue(location, 1);
 
         // A multiplication by ones in every field but the first sums the fields
         // below every field (the counts of the smaller digit values)
-        Value belowFactor = native
+        Value belowFactor = wide
             ? transform.CreatePrimitiveValue(location, 0x0001_0001_0001_0000L)
             : transform.CreatePrimitiveValue(location, 0x0101_0100);
 
@@ -2356,9 +2361,9 @@ sealed class LowerGroupCollectives(
             Value fieldShift = transform.CreateArithmetic(
                 location,
                 digit,
-                transform.CreatePrimitiveValue(location, native ? 4 : 3),
+                transform.CreatePrimitiveValue(location, wide ? 4 : 3),
                 BinaryArithmeticKind.Shl).AsNotNull();
-            if (native)
+            if (wide)
             {
                 fieldShift = transform.CreateConvertToInt64(location, fieldShift)
                     .AsNotNull();
@@ -2393,7 +2398,7 @@ sealed class LowerGroupCollectives(
                 ExtractField(transform, location, below, fieldShift, fieldMask),
                 ExtractField(transform, location, ranks, fieldShift, fieldMask),
                 BinaryArithmeticKind.Add).AsNotNull();
-            if (native)
+            if (wide)
                 target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
             if (native && shift > 0)
