@@ -17,8 +17,9 @@ namespace ILGPUC.Tests.Kernels;
 
 /// <summary>
 /// Group reductions and scans of the operations and types that OpenCL has
-/// native work-group functions for, and of one that it has none for, so that
-/// every backend's native compiler checks the emitted calls.
+/// native work-group functions for, and of ones that it does not use them for
+/// (a product, an exclusive maximum of floats), so that every backend's native
+/// compiler checks the emitted calls.
 /// </summary>
 static class GroupCollectiveTypeKernels
 {
@@ -41,6 +42,13 @@ static class GroupCollectiveTypeKernels
     public static void GroupExclusiveScanAddFloatKernel(
         Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
         data[index] = Group.ExclusiveScan(data[index], 0.0f, (a, b) => a + b);
+
+    public static void GroupExclusiveScanMaxFloatKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = Group.ExclusiveScan(
+            data[index],
+            float.NegativeInfinity,
+            XMath.Max);
 
     public static void GroupAllReduceMinFloatKernel(
         Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>

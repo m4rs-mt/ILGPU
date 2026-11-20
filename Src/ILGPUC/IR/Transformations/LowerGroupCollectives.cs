@@ -432,7 +432,8 @@ sealed class LowerGroupCollectives(
     /// addition, a minimum or a maximum of 32- and 64-bit integers and of
     /// floats (half and double ones need the extensions that their kernels
     /// require anyway). Other operations and smaller integers keep the generic
-    /// lowering.
+    /// lowering, and so do exclusive minimum and maximum scans of floats (see
+    /// <see cref="IsNativeExclusiveIdentity"/>).
     /// </summary>
     private bool HasNativeGroupCollective(
         GroupCollectiveFeatures feature,
@@ -474,7 +475,8 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Returns true if the given group scan stays a node for the backend, which
     /// emits a native group scan. An exclusive scan only if its identity is the
-    /// one that the native scan gives the first thread.
+    /// one that the native scan gives the first thread, and an exclusive
+    /// minimum or maximum only of integers.
     /// </summary>
     private bool KeepsNativeScan(GroupScan scan) =>
         HasNativeGroupCollective(
@@ -491,8 +493,10 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Returns true if the given identity is the value that a native exclusive
     /// scan gives the first thread: 0 for an addition, the largest value of the
-    /// type (infinity for floats) for a minimum, and the smallest value (minus
-    /// infinity for floats) for a maximum.
+    /// type for a minimum, and the smallest value for a maximum. Exclusive
+    /// minimums and maximums of floats are never native: the value that the
+    /// native scan gives the first thread (presumably infinity or minus
+    /// infinity) has not been verified on hardware yet.
     /// </summary>
     private static bool IsNativeExclusiveIdentity(
         Value identity,
@@ -520,18 +524,6 @@ sealed class LowerGroupCollectives(
                 value.Int32Value == (isUnsigned ? 0 : int.MinValue),
             (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
                 value.Int64Value == (isUnsigned ? 0 : long.MinValue),
-            (BinaryArithmeticKind.Min, BasicValueType.Float16) =>
-                value.Float16Value == Half.PositiveInfinity,
-            (BinaryArithmeticKind.Min, BasicValueType.Float32) =>
-                value.Float32Value == float.PositiveInfinity,
-            (BinaryArithmeticKind.Min, BasicValueType.Float64) =>
-                value.Float64Value == double.PositiveInfinity,
-            (BinaryArithmeticKind.Max, BasicValueType.Float16) =>
-                value.Float16Value == Half.NegativeInfinity,
-            (BinaryArithmeticKind.Max, BasicValueType.Float32) =>
-                value.Float32Value == float.NegativeInfinity,
-            (BinaryArithmeticKind.Max, BasicValueType.Float64) =>
-                value.Float64Value == double.NegativeInfinity,
             _ => false,
         };
     }
