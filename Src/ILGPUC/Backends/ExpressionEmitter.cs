@@ -309,10 +309,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             WarpReduce reduce => EmitWarpReduce(reduce),
             WarpScan scan => EmitWarpScan(scan),
             PredicateBarrier barrier => EmitPredicateBarrier(barrier),
-            GroupReduce => throw new NotSupportedException(
-                "GroupReduce must be lowered before codegen"),
-            GroupScan => throw new NotSupportedException(
-                "GroupScan must be lowered before codegen"),
+            GroupReduce reduce => EmitGroupReduce(reduce),
+            GroupScan scan => EmitGroupScan(scan),
             WarpRadixSort => throw new NotSupportedException(
                 "WarpRadixSort must be lowered before codegen"),
             GroupRadixSort => throw new NotSupportedException(
@@ -2204,6 +2202,42 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             : $"{bits} | ({typeName})({signBits})";
         return IntrinsicEmitter.EmitIntAsFloat(
             $"({typeName})({combined})", bitsType, type);
+    }
+
+    /// <summary>
+    /// Emits a group reduce operation via language-specific intrinsics. Only
+    /// reached for the group reductions that the group collectives lowering
+    /// keeps on backends with native group reductions.
+    /// </summary>
+    private Emitted EmitGroupReduce(GroupReduce reduce)
+    {
+        var variable = Emit(reduce.Variable).Text;
+        var text = IntrinsicEmitter.EmitGroupReduce(
+            variable,
+            reduce.IntrinsicOp
+                ?? throw new NotSupportedException(
+                    "Custom group reduce operations must be lowered before codegen"),
+            reduce.Kind,
+            reduce.BasicValueType.GetArithmeticBasicValueType(reduce.IsUnsigned));
+        return new Emitted(text, Prec.Postfix);
+    }
+
+    /// <summary>
+    /// Emits a group scan operation via language-specific intrinsics. Only
+    /// reached for the group scans that the group collectives lowering keeps
+    /// on backends with native group scans.
+    /// </summary>
+    private Emitted EmitGroupScan(GroupScan scan)
+    {
+        var variable = Emit(scan.Variable).Text;
+        var text = IntrinsicEmitter.EmitGroupScan(
+            variable,
+            scan.IntrinsicOp
+                ?? throw new NotSupportedException(
+                    "Custom group scan operations must be lowered before codegen"),
+            scan.Kind,
+            scan.BasicValueType.GetArithmeticBasicValueType(scan.IsUnsigned));
+        return new Emitted(text, Prec.Postfix);
     }
 
     /// <summary>

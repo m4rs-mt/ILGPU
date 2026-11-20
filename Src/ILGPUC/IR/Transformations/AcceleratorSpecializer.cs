@@ -15,10 +15,35 @@ using ILGPU.Runtime;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Roslyn.Analysis;
+using System;
 using System.Diagnostics;
 using System.Globalization;
 
 namespace ILGPUC.IR.Transformations;
+
+/// <summary>
+/// The native group collectives of a target, which the lowering of group
+/// collectives uses instead of its generic forms.
+/// </summary>
+[Flags]
+enum GroupCollectiveFeatures
+{
+    /// <summary>
+    /// No native group collectives.
+    /// </summary>
+    None = 0,
+
+    /// <summary>
+    /// Work-group reductions: OpenCL <c>work_group_reduce_{add,min,max}</c>.
+    /// </summary>
+    WorkGroupReduce = 1 << 0,
+
+    /// <summary>
+    /// Work-group scans: OpenCL
+    /// <c>work_group_scan_{inclusive,exclusive}_{add,min,max}</c>.
+    /// </summary>
+    WorkGroupScan = 1 << 1,
+}
 
 /// <summary>
 /// Specifies an architecture.
@@ -56,6 +81,7 @@ namespace ILGPUC.IR.Transformations;
 /// True if this accelerator flushes denormals to zero in every math mode, so
 /// that <see cref="XMath.FlushToZero"/> is always true.
 /// </param>
+/// <param name="GroupFeatures">The native group collectives of the target.</param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
@@ -66,7 +92,8 @@ sealed record class ArchitectureSpecification(
     long? MaxConstantMemoryBytes = null,
     bool SupportsProgramScopeGlobals = true,
     bool FastMathFlushesToZero = false,
-    bool AlwaysFlushesToZero = false)
+    bool AlwaysFlushesToZero = false,
+    GroupCollectiveFeatures GroupFeatures = GroupCollectiveFeatures.None)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 
@@ -93,6 +120,12 @@ sealed record class ArchitectureSpecification(
     /// collective.
     /// </summary>
     public bool AllThreadsReachGroupCollectives => GroupedLaunch;
+
+    /// <summary>
+    /// Returns true if the target has all of the given native group collectives.
+    /// </summary>
+    public bool HasGroupFeatures(GroupCollectiveFeatures features) =>
+        (GroupFeatures & features) == features;
 }
 
 /// <summary>
