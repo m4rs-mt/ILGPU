@@ -1579,6 +1579,165 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Returns the number of bits of the given integer type, or 0 for any other
+    /// type.
+    /// </summary>
+    private static int GetIntBits(BasicValueType type) =>
+        type switch
+        {
+            BasicValueType.Int1 => 1,
+            BasicValueType.Int8 => 8,
+            BasicValueType.Int16 => 16,
+            BasicValueType.Int32 => 32,
+            BasicValueType.Int64 => 64,
+            _ => 0,
+        };
+
+    /// <summary>
+    /// Returns the neutral element of the given operation and type: 0 for an
+    /// addition (-0.0 for floats), an or and an exclusive or, 1 for a
+    /// multiplication, all bits set for an and, the largest value of the type
+    /// for a minimum and the smallest for a maximum, or null if the operation
+    /// has none for the type.
+    /// </summary>
+    private static PrimitiveValueBox? GetNeutralElement(
+        BinaryArithmeticKind operation,
+        BasicValueType type,
+        bool isUnsigned)
+    {
+        if (type is BasicValueType.Float16 or BasicValueType.Float32 or
+            BasicValueType.Float64)
+        {
+            double? value = operation switch
+            {
+                BinaryArithmeticKind.Add => -0.0,
+                BinaryArithmeticKind.Mul => 1.0,
+                BinaryArithmeticKind.Min => double.PositiveInfinity,
+                BinaryArithmeticKind.Max => double.NegativeInfinity,
+                _ => null,
+            };
+            return value is not double neutral
+                ? null
+                : new PrimitiveValueBox(type, type switch
+                {
+                    BasicValueType.Float16 =>
+                        BitConverter.HalfToUInt16Bits((Half)neutral),
+                    BasicValueType.Float32 =>
+                        BitConverter.SingleToInt32Bits((float)neutral),
+                    _ => BitConverter.DoubleToInt64Bits(neutral),
+                });
+        }
+
+        int bits = GetIntBits(type);
+        if (bits == 0 || bits == 1 && operation is
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul)
+        {
+            return null;
+        }
+        // Raw values are sign-extended to long, and a bool is unsigned
+        long largest = bits == 1 ? 1 : long.MaxValue >> (64 - bits);
+        long? raw = operation switch
+        {
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor => 0,
+            BinaryArithmeticKind.Mul => 1,
+            BinaryArithmeticKind.And => bits == 1 ? 1 : -1,
+            BinaryArithmeticKind.Min => isUnsigned && bits > 1 ? -1 : largest,
+            BinaryArithmeticKind.Max => isUnsigned || bits == 1 ? 0 : ~largest,
+            _ => null,
+        };
+        return raw is long rawValue ? new PrimitiveValueBox(type, rawValue) : null;
+    }
+
+    /// <summary>
+    /// Returns the identity of the warp scans, reductions and per-warp slots
+    /// that a group scan is lowered to: the identity of the scan if it is the
+    /// neutral element of its operation (either zero for a float addition), and
+    /// the neutral element otherwise, so that a non-neutral identity of the scan
+    /// is not applied once per warp scan (see
+    /// <see cref="SelectFirstThreadIdentity"/>).
+    /// </summary>
+    private static Value CreateInnerScanIdentity(
+        BasicBlockTransform transform,
+        GroupScan scan,
+        Value scanIdentity)
+    {
+        if (GetNeutralElement(
+            scan.IntrinsicOp!.Value,
+            scan.BasicValueType,
+            scan.IsUnsigned) is not PrimitiveValueBox neutral)
+        {
+            return scanIdentity;
+        }
+        if (scanIdentity is PrimitiveValue value)
+        {
+            int shift = 64 - GetIntBits(neutral.BasicValueType);
+            bool isNeutral = neutral.BasicValueType switch
+            {
+                // Compares -0.0 and +0.0 as equal
+                BasicValueType.Float16 => value.Float16Value == neutral.Float16Value,
+                BasicValueType.Float32 => value.Float32Value == neutral.Float32Value,
+                BasicValueType.Float64 => value.Float64Value == neutral.Float64Value,
+                BasicValueType.Int1 => value.Int1Value == neutral.Int1Value,
+                _ => value.RawValue << shift == neutral.RawValue << shift,
+            };
+            if (isNeutral)
+                return scanIdentity;
+        }
+        return transform.CreatePrimitiveValue(scan.Location, neutral);
+    }
+
+    /// <summary>
+    /// Returns the result of a lowered group scan whose inner scans started at
+    /// the neutral element instead of its identity (see
+    /// <see cref="CreateInnerScanIdentity"/>): an exclusive scan gives the first
+    /// thread of the group the identity, and every other thread the combination
+    /// of the values of the threads before it, as the generic warp scans do. An
+    /// inclusive scan, like the native group and warp scans, does not use its
+    /// identity.
+    /// </summary>
+    /// <param name="transform">The current transform.</param>
+    /// <param name="scan">The group scan.</param>
+    /// <param name="scanIdentity">The identity of the scan.</param>
+    /// <param name="identity">The identity of the inner scans.</param>
+    /// <param name="result">The result of the inner scans.</param>
+    /// <param name="laneIdx">The lane index, if the lowering has one.</param>
+    /// <param name="warpIdx">The warp index, or null if a group is one warp.</param>
+    private static Value SelectFirstThreadIdentity(
+        BasicBlockTransform transform,
+        GroupScan scan,
+        Value scanIdentity,
+        Value identity,
+        Value result,
+        Value? laneIdx = null,
+        Value? warpIdx = null)
+    {
+        if (identity == scanIdentity || scan.Kind == GroupScanKind.Inclusive)
+            return result;
+
+        var location = scan.Location;
+        var threadIdx = laneIdx ?? transform.CreateSubGroupLaneIndexValue(location);
+        if (warpIdx is not null)
+        {
+            threadIdx = transform.CreateArithmetic(
+                location,
+                warpIdx,
+                threadIdx,
+                BinaryArithmeticKind.Or).AsNotNull();
+        }
+        var isFirstThread = transform.CreateCompare(
+            location,
+            threadIdx,
+            transform.CreatePrimitiveValue(location, 0),
+            CompareKind.Equal).AsNotNull();
+        return transform.CreatePredicate(
+            location,
+            isFirstThread,
+            scanIdentity,
+            result).AsNotNull();
+    }
+
+    /// <summary>
     /// Lowers a <see cref="GroupScan"/> to shared memory + warp scan
     /// + warp reduce + barrier + shuffle sequences.
     /// </summary>
@@ -1622,7 +1781,8 @@ sealed class LowerGroupCollectives(
 
         var location = scan.Location;
         var data = transform.Rewrite(scan.Variable).AsNotNull();
-        var identity = transform.Rewrite(scan.Identity).AsNotNull();
+        var scanIdentity = transform.Rewrite(scan.Identity).AsNotNull();
+        var identity = CreateInnerScanIdentity(transform, scan, scanIdentity);
         var op = scan.IntrinsicOp!.Value;
         var flags = scan.IntrinsicFlags;
         var warpScanKind = scan.Kind == GroupScanKind.Inclusive
@@ -1643,7 +1803,12 @@ sealed class LowerGroupCollectives(
             // synchronizes its groups, which on the CPU limits a group to the
             // lanes of one call and costs nothing
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
-            return singleWarpResult;
+            return SelectFirstThreadIdentity(
+                transform,
+                scan,
+                scanIdentity,
+                identity,
+                singleWarpResult);
         }
 
         // Obtain thread indices
@@ -1743,12 +1908,20 @@ sealed class LowerGroupCollectives(
         // all-reduce (see CreateGroupReduce)
 
         // --- Step 5: Combine prefix with per-warp result ---
-        return transform.CreateArithmetic(
+        var result = transform.CreateArithmetic(
             location,
             myWarpPrefix,
             perWarpResult,
             op,
-            flags);
+            flags).AsNotNull();
+        return SelectFirstThreadIdentity(
+            transform,
+            scan,
+            scanIdentity,
+            identity,
+            result,
+            laneIdx,
+            warpIdx);
     }
 
     /// <summary>

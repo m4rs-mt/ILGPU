@@ -472,7 +472,11 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
+    /// value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -480,6 +484,11 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
+    /// <remarks>
+    /// The identity must be the neutral element of the operation. The result of a
+    /// thread does not contain it, also if it is any other value: it combines the
+    /// values of the first thread up to this thread.
+    /// </remarks>
     [GroupIntrinsic]
     public static T InclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>
@@ -496,7 +505,11 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
+    /// value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -504,6 +517,11 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
+    /// <remarks>
+    /// The identity must be the neutral element of the operation. The first thread
+    /// receives any other value, too, but every other thread then receives the
+    /// combination of the values of the threads before it, without the identity.
+    /// </remarks>
     [GroupIntrinsic]
     public static T ExclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>
