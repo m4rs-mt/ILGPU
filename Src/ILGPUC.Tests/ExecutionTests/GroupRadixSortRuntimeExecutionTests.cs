@@ -131,4 +131,25 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
             ["Kernels.GroupRadixSortUnmaskedDigitKernel"],
             sizes.Select(size => $"group {size}: unmasked 0").ToArray());
     }
+
+    /// <summary>
+    /// Group radix sorts of 8-, 16-, 32- and 64-bit keys, signed and unsigned,
+    /// ascending and descending, in groups of one and of several warps.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortKeyWidths_ProducesCorrectOutput()
+    {
+        int[] sizes = [1, 8, 32, 33, 96, 257, 1024];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortKeyWidths.cs",
+            [
+                "Kernels.GroupRadixSortInt8Kernel",
+                "Kernels.GroupRadixSortInt16Kernel",
+                "Kernels.GroupRadixSortUInt32Kernel",
+                "Kernels.GroupRadixSortInt64Kernel",
+                "Kernels.GroupRadixSortUInt64Kernel",
+            ],
+            sizes.Select(size =>
+                $"group {size}: int8 0 int16 0 uint32 0 int64 0 uint64 0").ToArray());
+    }
 }

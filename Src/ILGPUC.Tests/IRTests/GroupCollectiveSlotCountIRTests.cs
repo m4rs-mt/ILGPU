@@ -604,6 +604,58 @@ public sealed class GroupCollectiveSlotCountIRTests
     }
 
     /// <summary>
+    /// The targets of groups with more than one warp, whose radix sorts scan the
+    /// counts of the warps, as names.
+    /// </summary>
+    public static TheoryData<string> MultiWarpTargets() =>
+        new(Targets
+            .Where(target => target.MaxNumThreadsPerGroup > target.DeviceWarpSize)
+            .Select(target => target.Name));
+
+    /// <summary>
+    /// Only the first warp of a group radix sort scans the counts of the warps:
+    /// every other warp runs the two warp collectives per digit that rank its
+    /// elements and count its digit values, and waits at the barrier while the
+    /// first warp scans.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MultiWarpTargets))]
+    public void GroupRadixSort_OnlyTheFirstWarpScansTheCountsOfTheWarps(
+        string targetName)
+    {
+        // 16 digits of 2 bits
+        const int WarpCollectivesPerWarp = 2 * 16;
+        var target = Targets.Single(t => t.Name == targetName);
+        foreach (bool groupedLaunch in new[] { false, true })
+        {
+            var (specification, method) = Lower(
+                nameof(SlotCountKernels.GroupRadixSort),
+                target,
+                groupedLaunch);
+            int groupSize = target.MaxNumThreadsPerGroup;
+            var simulator = new GroupSimulator(
+                method,
+                groupSize,
+                target.DeviceWarpSize,
+                target.ShortLastWarpDimension,
+                specification,
+                reverseWarps: false);
+            simulator.Run((thread, _) => GetInput(thread));
+            var counts = simulator.WarpCollectives;
+            Assert.True(
+                counts[0] > WarpCollectivesPerWarp,
+                $"the first warp ran {counts[0]} warp collectives");
+            for (int warp = 1; warp < counts.Length; ++warp)
+            {
+                Assert.True(
+                    counts[warp] == WarpCollectivesPerWarp,
+                    $"warp {warp} of {counts.Length} ran {counts[warp]} warp " +
+                    $"collectives instead of {WarpCollectivesPerWarp}");
+            }
+        }
+    }
+
+    /// <summary>
     /// Kernels with 256 and 257 group reductions in sequence: as many as and one
     /// more than the passes that lower the collectives of a block for a warp size
     /// unknown at compile time. Every helper runs the one before it twice.
@@ -798,6 +850,11 @@ public sealed class GroupCollectiveSlotCountIRTests
         /// </summary>
         public int PoisonSign { get; init; }
 
+        /// <summary>
+        /// The number of warp reductions and scans that every warp ran.
+        /// </summary>
+        public int[] WarpCollectives { get; private set; } = [];
+
         public long[] Run(Func<int, int, long> parameters) =>
             RunCalls((_, thread, index) => parameters(thread, index))[0];
 
@@ -810,6 +867,7 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             _parameters = parameters;
             _calls = new int[NumWarps];
+            WarpCollectives = new int[NumWarps];
             _callResults = new long[Calls][];
             for (int call = 0; call < Calls; ++call)
                 _callResults[call] = new long[_groupSize];
@@ -1088,6 +1146,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                     break;
                 case WarpReduce reduce:
                 {
+                    ++WarpCollectives[warp];
                     var data = lanes.Select(
                         thread => AsLong(Evaluate(reduce.Variable, thread))).ToArray();
                     long total = data.Aggregate((left, right) => Apply(
@@ -1107,6 +1166,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
                 case WarpScan scan:
                 {
+                    ++WarpCollectives[warp];
                     var op = scan.IntrinsicOp!.Value;
                     object? prefix = scan.Kind == WarpScanKind.Exclusive
                         ? Evaluate(scan.Identity!, lanes[0])
