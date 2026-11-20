@@ -26,7 +26,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// <summary>
 /// Checks that the OpenCL backends emit the native work-group reductions and
 /// scans for additions, minimums and maximums of 32- and 64-bit integers and of
-/// floats, keep the generic lowering for other operations and types, and require
+/// floats, except for exclusive minimum and maximum scans of floats, keep the
+/// generic lowering for other operations, types and identities, and require
 /// the work-group collective functions, which OpenCL C 3.0 makes optional, of
 /// every kernel that uses one.
 /// </summary>
@@ -64,12 +65,16 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
             data[index] = Group.ExclusiveScan(data[index], 0.0f, (a, b) => a + b);
 
-        public static void ExclusiveScanMaxFloat(
+        public static void ExclusiveScanMaxInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(data[index], int.MinValue, XMath.Max);
+
+        public static void InclusiveScanMinFloat(
             Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(
+            data[index] = Group.InclusiveScan(
                 data[index],
-                float.NegativeInfinity,
-                XMath.Max);
+                float.PositiveInfinity,
+                XMath.Min);
 
         public static void AllReduceMaxDouble(
             Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
@@ -95,6 +100,36 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         public static void ExclusiveScanMaxIntZeroIdentity(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.ExclusiveScan(data[index], 0, XMath.Max);
+
+        // Generic lowering: exclusive minimums and maximums of floats, as the
+        // value that the native scan gives the first work-item is unverified
+        public static void ExclusiveScanMaxFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(
+                data[index],
+                float.NegativeInfinity,
+                XMath.Max);
+
+        public static void ExclusiveScanMinFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(
+                data[index],
+                float.PositiveInfinity,
+                XMath.Min);
+
+        public static void ExclusiveScanMinDouble(
+            Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(
+                data[index],
+                double.PositiveInfinity,
+                XMath.Min);
+
+        public static void ExclusiveScanMaxHalf(
+            Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(
+                data[index],
+                Half.NegativeInfinity,
+                XMath.Max);
 
         public static void RadixSortInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
@@ -178,8 +213,12 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
                 "work_group_scan_exclusive_add("
             ),
             (
-                nameof(WorkGroupKernels.ExclusiveScanMaxFloat),
+                nameof(WorkGroupKernels.ExclusiveScanMaxInt),
                 "work_group_scan_exclusive_max("
+            ),
+            (
+                nameof(WorkGroupKernels.InclusiveScanMinFloat),
+                "work_group_scan_inclusive_min("
             ),
             (nameof(WorkGroupKernels.AllReduceMaxDouble), "work_group_reduce_max("),
             (nameof(WorkGroupKernels.AllReduceAddHalf), "work_group_reduce_add("),
@@ -204,13 +243,16 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     {
         // The generic target has no warp reduction of a product (it needs the
         // warp size), so only the targets with a known sub-group size lower one
-        string[] kernels = target == "source"
-            ? [nameof(WorkGroupKernels.ExclusiveScanMaxIntZeroIdentity)]
-            :
-            [
-                nameof(WorkGroupKernels.AllReduceMulInt),
-                nameof(WorkGroupKernels.ExclusiveScanMaxIntZeroIdentity),
-            ];
+        string[] kernels =
+        [
+            nameof(WorkGroupKernels.ExclusiveScanMaxIntZeroIdentity),
+            nameof(WorkGroupKernels.ExclusiveScanMaxFloat),
+            nameof(WorkGroupKernels.ExclusiveScanMinFloat),
+            nameof(WorkGroupKernels.ExclusiveScanMinDouble),
+            nameof(WorkGroupKernels.ExclusiveScanMaxHalf),
+        ];
+        if (target != "source")
+            kernels = [nameof(WorkGroupKernels.AllReduceMulInt), .. kernels];
         foreach (var kernel in kernels)
         {
             var source = GenerateSource(kernel, target);
