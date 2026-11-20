@@ -1898,7 +1898,12 @@ sealed class LowerGroupCollectives(
         // 1 of every warp, the slot that nobody reads, the totals of the digit
         // values 0 and 1 and of 2 and 3 (if the warp size is unknown), and the
         // published offsets (or prefixes) of the digit values 2 and 3 of every
-        // warp, in 16-bit fields
+        // warp, in 16-bit fields. The slot that nobody reads stays in the layout
+        // of the radix sort although it never reads it: the layout is that of the
+        // scratch view of the reductions and scans that publish (the warps that
+        // have nothing to publish store to the slot that nobody reads), so dropping
+        // it would move the slots after it and change the slot counts that the
+        // slot count tests pin.
         var intType = transform.ModuleBuilder.GetPrimitiveType(
             BasicValueType.Int32);
         var sharedScratch = CreateScratchView(
