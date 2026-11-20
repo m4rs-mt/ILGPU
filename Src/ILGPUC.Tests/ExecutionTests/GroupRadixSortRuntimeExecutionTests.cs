@@ -117,4 +117,18 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
             ["Kernels.GroupRadixSortOddBitsKernel"],
             sizes.Select(size => $"group {size}: bits31 0 bits7 0 bits2 0").ToArray());
     }
+
+    /// <summary>
+    /// A group radix sort whose operation returns digits with bits beyond the bit
+    /// mask it is given: the sort masks the digits.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortUnmaskedDigit_ProducesCorrectOutput()
+    {
+        int[] sizes = [1, 5, 8, 32, 33, 100, 257, 1024];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortUnmaskedDigit.cs",
+            ["Kernels.GroupRadixSortUnmaskedDigitKernel"],
+            sizes.Select(size => $"group {size}: unmasked 0").ToArray());
+    }
 }
