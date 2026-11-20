@@ -48,10 +48,10 @@ public abstract class GroupScanRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Group scans with identities that are not the neutral element of the
-    /// operation, in groups of one warp, of a full and a short last warp and of
-    /// several warps: an exclusive scan gives the identity to the first thread
-    /// only, and an inclusive scan does not use it.
+    /// Group scans with identities that are and are not the neutral element of
+    /// the operation, in groups of one warp, of a full and a short last warp and
+    /// of several warps: a scan applies its identity exactly once, also to the
+    /// result of an inclusive scan and of every thread of an exclusive scan.
     /// </summary>
     [SkippableFact]
     public async Task GroupScanIdentity_Runtime_AppliesTheIdentityOnce()
@@ -67,9 +67,16 @@ public abstract class GroupScanRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.ExclusiveMaxZeroKernel",
                 "Kernels.ExclusiveFloatAddHalfKernel",
                 "Kernels.ExclusiveFloatMinKernel",
+                "Kernels.InclusiveMaxThirtyKernel",
+                "Kernels.InclusiveFloatAddHalfKernel",
+                "Kernels.InclusiveXorSixKernel",
+                "Kernels.ExclusiveOrSixteenKernel",
+                "Kernels.InclusiveAndMinusTwoKernel",
+                "Kernels.InclusiveMaxUniformKernel",
             ],
             sizes.Select(size =>
                 $"group {size}: exclusive five 0 inclusive five 0 exclusive zero 0 " +
-                "inclusive zero 0 max 0 float 0 float min 0").ToArray());
+                "inclusive zero 0 max 0 float 0 float min 0 inclusive max 0 " +
+                "inclusive float 0 xor 0 or 0 and 0 uniform max 0").ToArray());
     }
 }

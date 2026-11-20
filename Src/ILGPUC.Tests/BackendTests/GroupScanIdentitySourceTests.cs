@@ -15,6 +15,7 @@ using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Reflection;
+using Regex = System.Text.RegularExpressions.Regex;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -22,8 +23,8 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Checks that lowered group scans with an identity that is not the neutral
-/// element of the operation scan their warps from the neutral element and give
-/// the identity to the first thread only, and that the neutral elements of every
+/// element of the operation scan their warps from the neutral element and apply
+/// the identity once to the result, and that the neutral elements of every
 /// operation and type compile with the native compiler of every backend.
 /// </summary>
 public sealed class GroupScanIdentitySourceTests
@@ -81,29 +82,42 @@ public sealed class GroupScanIdentitySourceTests
 
     /// <summary>
     /// The CPU, whose groups are one warp, scans the warp from the neutral
-    /// element instead of the identity.
+    /// element and applies the identity once to the result.
     /// </summary>
     [Theory]
     [InlineData(
         nameof(IdentityKernels.ExclusiveAddFiveInt),
         "WarpScanExclusiveAdd<int>(",
-        "unchecked((int)(0))",
-        "unchecked((int)(5))")]
+        ", unchecked((int)(0)));",
+        "5",
+        "Add")]
+    [InlineData(
+        nameof(IdentityKernels.InclusiveAddFiveInt),
+        "WarpScanInclusiveAdd<int>(",
+        ", activeMask);",
+        "5",
+        "Add")]
     [InlineData(
         nameof(IdentityKernels.ExclusiveMaxZeroInt),
         "WarpScanExclusiveMax<int>(",
-        "unchecked((int)(-2147483648))",
-        "unchecked((int)(0))")]
+        ", unchecked((int)(-2147483648)));",
+        "0",
+        "Max")]
     public void Cpu_NonNeutralIdentity_ScansFromNeutralElement(
         string kernel,
         string call,
-        string neutral,
-        string identity)
+        string callEnd,
+        string identity,
+        string operation)
     {
         var source = GenerateSource(BackendType.CPU, kernel);
-        Assert.Contains(call, source);
-        Assert.Contains(neutral, source);
-        Assert.DoesNotContain(identity, source);
+        var scan = Assert.Single(
+            Regex.Matches(source, Regex.Escape(call) + "[^\\n]*"));
+        Assert.EndsWith(callEnd, scan.Value);
+        Assert.Matches(
+            $@"Broadcast<int>\([^,]+, {identity}\);\s*" +
+                $@"CPUMathIntrinsics\.{operation}<int>\(",
+            source);
     }
 
     /// <summary>

@@ -12,6 +12,7 @@
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.IR.Transformations;
 
 namespace ILGPUC.IR.BasicBlockValues.Construction;
 
@@ -496,9 +497,18 @@ partial class BasicBlockBuilder
         if (data is null || identity is null) return null;
         VerifyIdentity(location, data, identity);
 
+        // An inclusive scan of a value that is the same in every thread is the
+        // value, unless the identity, which the scan applies once, is not the
+        // neutral element
         if (kind == GroupScanKind.Inclusive
             && IsShuffleOrBroadcastConstant(data, groupLevel: true)
-            && IsIdempotentOperation(intrinsicOp))
+            && IsIdempotentOperation(intrinsicOp)
+            && LowerGroupCollectives.IsNeutralElement(
+                identity,
+                intrinsicOp,
+                data.BasicValueType,
+                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
+                    == ArithmeticFlags.Unsigned))
         {
             return data;
         }

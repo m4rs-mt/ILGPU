@@ -91,15 +91,35 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             Index1D index, ArrayView1D<short, Stride1D.Dense> data) =>
             data[index] = Group.AllReduce(data[index], short.MinValue, XMath.Max);
 
-        // Generic lowering: no native operation, an exclusive identity that is
-        // not the native one
+        // Generic lowering: no native operation
         public static void AllReduceMulInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.AllReduce(data[index], 1, Mul);
 
+        // Native scans of the neutral element, which the identity is applied to
         public static void ExclusiveScanMaxIntZeroIdentity(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.ExclusiveScan(data[index], 0, XMath.Max);
+
+        public static void InclusiveScanAddIntFiveIdentity(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.InclusiveScan(data[index], 5, Add);
+
+        public static void ExclusiveScanAddIntFiveIdentity(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(data[index], 5, Add);
+
+        public static void InclusiveScanMinFloatOneIdentity(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.InclusiveScan(data[index], 1.0f, XMath.Min);
+
+        public static void ExclusiveScanAddFloatHalfIdentity(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(data[index], 0.5f, (a, b) => a + b);
+
+        public static void InclusiveScanAddLongRuntimeIdentity(
+            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
+            data[index] = Group.InclusiveScan(data[index], data[0], (a, b) => a + b);
 
         // Generic lowering: exclusive minimums and maximums of floats, as the
         // value that the native scan gives the first work-item is unverified
@@ -245,7 +265,6 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         // warp size), so only the targets with a known sub-group size lower one
         string[] kernels =
         [
-            nameof(WorkGroupKernels.ExclusiveScanMaxIntZeroIdentity),
             nameof(WorkGroupKernels.ExclusiveScanMaxFloat),
             nameof(WorkGroupKernels.ExclusiveScanMinFloat),
             nameof(WorkGroupKernels.ExclusiveScanMinDouble),
@@ -261,6 +280,65 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
                 source.Contains("work_group_scan", StringComparison.Ordinal),
                 $"{kernel}: unexpected work-group function in\n{source}");
             Assert.True(CountGroupBarriers(source) >= 3, $"{kernel}: expected barriers");
+        }
+    }
+
+    /// <summary>
+    /// A native scan applies an identity that is not the neutral element of the
+    /// operation once, to the result of the work-group scan of the neutral
+    /// element, which does not use an identity: no generic lowering, no barrier.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void NonNeutralScanIdentities_ApplyTheIdentityToTheNativeScan(
+        string target)
+    {
+        // The result of the native scan, which the identity is applied to
+        (string Kernel, string Call, string Applied)[] cases =
+        [
+            (
+                nameof(WorkGroupKernels.ExclusiveScanMaxIntZeroIdentity),
+                "work_group_scan_exclusive_max(",
+                @"max\(\1, 0\)"
+            ),
+            (
+                nameof(WorkGroupKernels.InclusiveScanAddIntFiveIdentity),
+                "work_group_scan_inclusive_add(",
+                @"\1 \+ 5"
+            ),
+            (
+                nameof(WorkGroupKernels.ExclusiveScanAddIntFiveIdentity),
+                "work_group_scan_exclusive_add(",
+                @"\1 \+ 5"
+            ),
+            (
+                nameof(WorkGroupKernels.InclusiveScanMinFloatOneIdentity),
+                "work_group_scan_inclusive_min(",
+                @"fmin\(\1, 1\.0f\)"
+            ),
+            (
+                nameof(WorkGroupKernels.ExclusiveScanAddFloatHalfIdentity),
+                "work_group_scan_exclusive_add(",
+                @"\1 \+ 0\.5f"
+            ),
+            (
+                nameof(WorkGroupKernels.InclusiveScanAddLongRuntimeIdentity),
+                "work_group_scan_inclusive_add(",
+                @"\w+ \+ \1"
+            ),
+        ];
+        foreach (var (kernel, call, applied) in cases)
+        {
+            var source = GenerateSource(kernel, target);
+            Assert.True(
+                Regex.Matches(source, Regex.Escape(call)).Count == 1 &&
+                    Regex.IsMatch(
+                        source,
+                        $@"(\w+) = {Regex.Escape(call)}\w+\);\s*[^;]*{applied}"),
+                $"{kernel}: expected {call} and {applied} in\n{source}");
+            Assert.True(
+                CountGroupBarriers(source) == 0,
+                $"{kernel}: unexpected group barrier in\n{source}");
         }
     }
 
