@@ -27,9 +27,11 @@ namespace ILGPUC.IR.Analyses;
 /// <remarks>
 /// The analysis is conservative: a condition is the same for all threads of a
 /// group only if it depends on constants, the parameters of the kernel after
-/// its index, the grid index, the grid and group dimensions, and the values of
-/// phis that only such values and branches reach. Every other value, such as a
-/// thread index, a load or a call, may differ.
+/// its index, the grid index (<c>Grid.Index</c> and the grid index of a
+/// <c>KernelIndex</c> parameter), the grid and group dimensions, and the values
+/// of phis that only such values and branches reach. Every other value, such as
+/// a thread index (including the group index of a <c>KernelIndex</c>), a load or
+/// a call, may differ.
 /// </remarks>
 sealed class GroupDivergence
 {
@@ -195,6 +197,10 @@ sealed class GroupDivergence
                 // The first parameter of a kernel may be the index of the thread
                 return parameter.Index < 1 ||
                     parameter.Type is not (PrimitiveType or ViewType);
+            case GetField getField:
+                // The grid index of the kernel index is the index of the group
+                // that all of its threads share
+                return !IsGridIndexOfKernelIndex(getField);
             case PhiValue phi when _joinBlocks.Contains(phi.BasicBlock):
                 return true;
             case UnaryArithmeticValue or BinaryArithmeticValue or
@@ -210,4 +216,18 @@ sealed class GroupDivergence
                 return true;
         }
     }
+
+    /// <summary>
+    /// Returns true if the given field access reads the grid index of the
+    /// <c>KernelIndex</c> parameter of the kernel, which is the same for all
+    /// threads of a group (unlike its group index). The parameter has the shape
+    /// of <c>ILGPU.KernelIndex</c>, <c>{ long GridIndex, int GroupIndex }</c>.
+    /// </summary>
+    private static bool IsGridIndexOfKernelIndex(GetField getField) =>
+        getField.Source is Parameter { Index: 0, Type: StructureType type } &&
+        type.NumFields == 2 &&
+        type.Fields[0] is PrimitiveType { BasicValueType: BasicValueType.Int64 } &&
+        type.Fields[1] is PrimitiveType { BasicValueType: BasicValueType.Int32 } &&
+        getField.FieldSpan.Index == 0 &&
+        getField.FieldSpan.Span == 1;
 }
