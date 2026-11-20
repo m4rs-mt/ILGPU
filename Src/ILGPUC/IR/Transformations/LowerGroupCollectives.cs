@@ -2057,9 +2057,9 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Extracts the digit of the given number of bits from the given bit on of
-    /// the key of an element.
+    /// the key of an element, and masks it to those bits.
     /// </summary>
-    private static MethodCall ExtractRadixDigit(
+    private static Value ExtractRadixDigit(
         BasicBlockTransform transform,
         Location location,
         Method extractTarget,
@@ -2067,11 +2067,19 @@ sealed class LowerGroupCollectives(
         int shift,
         int bits)
     {
+        var mask = transform.CreatePrimitiveValue(location, (1 << bits) - 1);
         var callBuilder = transform.CreateCall(location, extractTarget);
         callBuilder.Add(element);
         callBuilder.Add(transform.CreatePrimitiveValue(location, shift));
-        callBuilder.Add(transform.CreatePrimitiveValue(location, (1 << bits) - 1));
-        return callBuilder.Seal();
+        callBuilder.Add(mask);
+
+        // The operation of the user is only told the mask: a digit with bits
+        // beyond it would corrupt the counts and the ranks, so the digit is masked
+        return transform.CreateArithmetic(
+            location,
+            callBuilder.Seal(),
+            mask,
+            BinaryArithmeticKind.And).AsNotNull();
     }
 
     /// <summary>
