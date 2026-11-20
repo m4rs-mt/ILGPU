@@ -46,6 +46,12 @@ class OpenCLBackend(
         new OpenCLCompiledKernelEmitter(clcMajor, clcMinor);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// OpenCL C 2.0 has the work-group reductions and scans; OpenCL C 3.0 makes
+    /// them optional, so kernels that use them require
+    /// <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/> (see
+    /// <see cref="OpenCLCompiledKernelEmitter"/>).
+    /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
             Capabilities,
@@ -60,7 +66,11 @@ class OpenCLBackend(
             MaxConstantMemoryBytes: 64 * 1024,
             // Arrays in the global address space at program scope need OpenCL C 2.x;
             // C 1.x does not have them and C 3.0 makes them an optional feature
-            SupportsProgramScopeGlobals: clcMajor == 2);
+            SupportsProgramScopeGlobals: clcMajor == 2,
+            GroupFeatures: clcMajor >= 2
+                ? GroupCollectiveFeatures.WorkGroupReduce |
+                    GroupCollectiveFeatures.WorkGroupScan
+                : GroupCollectiveFeatures.None);
 
     /// <summary>
     /// Returns the OpenCL build options of the math mode, flushing denormals to

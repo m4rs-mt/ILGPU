@@ -301,7 +301,9 @@ sealed class LowerGroupCollectives(
     internal bool IsSite(Value value) =>
         value switch
         {
-            GroupReduce or GroupScan or GroupRadixSort => true,
+            GroupReduce reduce => !KeepsNativeReduce(reduce),
+            GroupScan scan => !KeepsNativeScan(scan),
+            GroupRadixSort => true,
             PredicateBarrier barrier => LowersPredicateBarrier(barrier),
             Broadcast broadcast => LowersBroadcast(broadcast),
             _ => false,
@@ -413,6 +415,128 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Emits the group barrier of a group collective of a target whose groups
+    /// are one warp. The warp collective needs no barrier, as the lanes of the
+    /// warp run in lockstep, but the barrier keeps the kernel a kernel that
+    /// synchronizes its groups, which on the CPU limits a group to the lanes of
+    /// one call and costs nothing.
+    /// </summary>
+    private static void CreateSingleWarpBarrier(
+        BasicBlockTransform transform,
+        Location location) =>
+        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+
+    /// <summary>
+    /// Returns true if the target reduces or scans a group natively with the
+    /// given operation and type, as the OpenCL work-group functions do for an
+    /// addition, a minimum or a maximum of 32- and 64-bit integers and of
+    /// floats (half and double ones need the extensions that their kernels
+    /// require anyway). Other operations and smaller integers keep the generic
+    /// lowering.
+    /// </summary>
+    private bool HasNativeGroupCollective(
+        GroupCollectiveFeatures feature,
+        BinaryArithmeticKind? operation,
+        BasicValueType type) =>
+        !_singleWarp &&
+        specification.HasGroupFeatures(feature) &&
+        operation is BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
+            BinaryArithmeticKind.Max &&
+        type is BasicValueType.Int32 or BasicValueType.Int64 or
+            BasicValueType.Float16 or BasicValueType.Float32 or
+            BasicValueType.Float64;
+
+    /// <summary>
+    /// Returns true if the given group reduction stays a node for the backend,
+    /// which emits a native group reduction. Its result is valid in every
+    /// thread, so it also serves a reduction whose result only the first
+    /// thread uses.
+    /// </summary>
+    private bool HasNativeReduce(GroupReduce reduce) =>
+        HasNativeGroupCollective(
+            GroupCollectiveFeatures.WorkGroupReduce,
+            reduce.IntrinsicOp,
+            reduce.BasicValueType);
+
+    /// <summary>
+    /// Returns true if the given group reduction stays a node for the backend,
+    /// which emits a native group reduction: if its identity is the neutral
+    /// element of the operation, as the native reduction does not use the identity.
+    /// </summary>
+    private bool KeepsNativeReduce(GroupReduce reduce) =>
+        HasNativeReduce(reduce) &&
+        NeutralElements.IsNeutral(
+            reduce.Identity,
+            reduce.IntrinsicOp!.Value,
+            reduce.BasicValueType,
+            reduce.IsUnsigned);
+
+    /// <summary>
+    /// Returns true if the given group scan stays a node for the backend, which
+    /// emits a native group scan. An exclusive scan only if its identity is the
+    /// one that the native scan gives the first thread.
+    /// </summary>
+    private bool KeepsNativeScan(GroupScan scan) =>
+        HasNativeGroupCollective(
+            GroupCollectiveFeatures.WorkGroupScan,
+            scan.IntrinsicOp,
+            scan.BasicValueType) &&
+        (scan.Kind == GroupScanKind.Inclusive ||
+            IsNativeExclusiveIdentity(
+                scan.Identity,
+                scan.IntrinsicOp!.Value,
+                scan.BasicValueType,
+                scan.IsUnsigned));
+
+    /// <summary>
+    /// Returns true if the given identity is the value that a native exclusive
+    /// scan gives the first thread: 0 for an addition, the largest value of the
+    /// type (infinity for floats) for a minimum, and the smallest value (minus
+    /// infinity for floats) for a maximum.
+    /// </summary>
+    private static bool IsNativeExclusiveIdentity(
+        Value identity,
+        BinaryArithmeticKind operation,
+        BasicValueType type,
+        bool isUnsigned)
+    {
+        if (identity is not PrimitiveValue value)
+            return false;
+        return (operation, type) switch
+        {
+            (BinaryArithmeticKind.Add, BasicValueType.Int32) => value.Int32Value == 0,
+            (BinaryArithmeticKind.Add, BasicValueType.Int64) => value.Int64Value == 0,
+            (BinaryArithmeticKind.Add, BasicValueType.Float16) =>
+                BitConverter.HalfToInt16Bits(value.Float16Value) == 0,
+            (BinaryArithmeticKind.Add, BasicValueType.Float32) =>
+                BitConverter.SingleToInt32Bits(value.Float32Value) == 0,
+            (BinaryArithmeticKind.Add, BasicValueType.Float64) =>
+                BitConverter.DoubleToInt64Bits(value.Float64Value) == 0,
+            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
+                value.Int32Value == (isUnsigned ? -1 : int.MaxValue),
+            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
+                value.Int64Value == (isUnsigned ? -1 : long.MaxValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
+                value.Int32Value == (isUnsigned ? 0 : int.MinValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
+                value.Int64Value == (isUnsigned ? 0 : long.MinValue),
+            (BinaryArithmeticKind.Min, BasicValueType.Float16) =>
+                value.Float16Value == Half.PositiveInfinity,
+            (BinaryArithmeticKind.Min, BasicValueType.Float32) =>
+                value.Float32Value == float.PositiveInfinity,
+            (BinaryArithmeticKind.Min, BasicValueType.Float64) =>
+                value.Float64Value == double.PositiveInfinity,
+            (BinaryArithmeticKind.Max, BasicValueType.Float16) =>
+                value.Float16Value == Half.NegativeInfinity,
+            (BinaryArithmeticKind.Max, BasicValueType.Float32) =>
+                value.Float32Value == float.NegativeInfinity,
+            (BinaryArithmeticKind.Max, BasicValueType.Float64) =>
+                value.Float64Value == double.NegativeInfinity,
+            _ => false,
+        };
+    }
+
+    /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
     /// + barrier sequences.
     /// </summary>
@@ -422,6 +546,30 @@ sealed class LowerGroupCollectives(
     {
         if (!reduce.HasIntrinsicOperation)
             throw CollectiveDiagnostics.UnsupportedOperation(reduce);
+        if (KeepsNativeReduce(reduce))
+            return reduce;
+        if (HasNativeReduce(reduce) &&
+            NeutralElements.Get(
+                reduce.IntrinsicOp!.Value,
+                reduce.BasicValueType,
+                reduce.IsUnsigned) is PrimitiveValueBox neutral)
+        {
+            // The native reduction of the neutral element, with the identity applied
+            // once to its result, which every thread of an all-reduce has
+            var nativeResult = transform.CreateGroupReduce(
+                reduce.Location,
+                transform.Rewrite(reduce.Variable).AsNotNull(),
+                reduce.IntrinsicOp!.Value,
+                reduce.IntrinsicFlags,
+                reduce.Kind,
+                transform.CreatePrimitiveValue(reduce.Location, neutral)).AsNotNull();
+            return transform.CreateArithmetic(
+                reduce.Location,
+                transform.Rewrite(reduce.Identity).AsNotNull(),
+                nativeResult,
+                reduce.IntrinsicOp!.Value,
+                reduce.IntrinsicFlags).AsNotNull();
+        }
 
         var data = transform.Rewrite(reduce.Variable).AsNotNull();
         var identity = transform.Rewrite(reduce.Identity).AsNotNull();
@@ -1342,6 +1490,8 @@ sealed class LowerGroupCollectives(
     {
         if (!scan.HasIntrinsicOperation)
             throw CollectiveDiagnostics.UnsupportedOperation(scan);
+        if (KeepsNativeScan(scan))
+            return scan;
 
         var location = scan.Location;
         var data = transform.Rewrite(scan.Variable).AsNotNull();
@@ -1574,14 +1724,29 @@ sealed class LowerGroupCollectives(
 
         if (_singleWarp)
         {
-            return LowerSingleWarpRadixSort(
+            return LowerRankedRadixSort(
                 transform,
                 location,
                 data,
                 extractTarget,
                 numBits,
                 sharedData,
-                readBackAddr);
+                readBackAddr,
+                native: false);
+        }
+        if (specification.HasGroupFeatures(
+            GroupCollectiveFeatures.WorkGroupReduce |
+            GroupCollectiveFeatures.WorkGroupScan))
+        {
+            return LowerRankedRadixSort(
+                transform,
+                location,
+                data,
+                extractTarget,
+                numBits,
+                sharedData,
+                readBackAddr,
+                native: true);
         }
 
         // --- Allocate shared scratch for scan/reduce ---
@@ -1753,20 +1918,34 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
-    /// Lowers a <see cref="GroupRadixSort"/> of a target whose groups are one
-    /// warp: per bit, the rank of an element among the elements with a zero bit
-    /// is a warp exclusive scan, and their number a warp all-reduce, so the sort
-    /// needs no per-warp slots. The elements move through shared memory with one
-    /// group barrier per bit.
+    /// Lowers a <see cref="GroupRadixSort"/> whose ranks need no per-warp slots:
+    /// per bit, the rank of an element among the elements with a zero bit is an
+    /// exclusive scan, and their number an all-reduce, of the zero flags.
     /// </summary>
-    private static Value LowerSingleWarpRadixSort(
+    /// <remarks>
+    /// <para>
+    /// If every group of the target is one warp, these are warp collectives,
+    /// and the elements move through shared memory with one group barrier per
+    /// bit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// </para>
+    /// <para>
+    /// If the target has native group reductions and scans
+    /// (<paramref name="native"/>), these are group collectives that the
+    /// backend emits natively, which do not order shared memory: a barrier
+    /// before the scatter of every bit but the first keeps it from overwriting
+    /// an element that another thread has not read back, and the barrier after
+    /// the scatter orders it before the read-backs.
+    /// </para>
+    /// </remarks>
+    private static Value LowerRankedRadixSort(
         BasicBlockTransform transform,
         Location location,
         Value data,
         Method extractTarget,
         int numBits,
         Value sharedData,
-        Value readBackAddr)
+        Value readBackAddr,
+        bool native)
     {
         var threadIdx = transform.CreateGroupIndexValue(location);
         var zero = transform.CreatePrimitiveValue(location, 0);
@@ -1785,12 +1964,20 @@ sealed class LowerGroupCollectives(
                 location, keyIsZero, one, zero).AsNotNull();
 
             // key==0: target = rank0; key==1: target = totalZeros + rank1
-            var rank0 = transform.CreateWarpScan(
-                location, isZero, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
-            var totalZeros = transform.CreateWarpReduce(
-                location, isZero, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
+            var rank0 = native
+                ? transform.CreateGroupScan(
+                    location, isZero, BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None, GroupScanKind.Exclusive, zero).AsNotNull()
+                : transform.CreateWarpScan(
+                    location, isZero, BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
+            var totalZeros = native
+                ? transform.CreateGroupReduce(
+                    location, isZero, BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None, GroupReduceKind.AllReduce, zero).AsNotNull()
+                : transform.CreateWarpReduce(
+                    location, isZero, BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
             var rank1 = transform.CreateArithmetic(
                 location, threadIdx, rank0,
                 BinaryArithmeticKind.Sub).AsNotNull();
@@ -1800,6 +1987,8 @@ sealed class LowerGroupCollectives(
             var target = transform.CreatePredicate(
                 location, keyIsZero, rank0, rank1Offset).AsNotNull();
 
+            if (native && bitIdx > 0)
+                transform.CreateBarrier(location, BarrierKind.GroupLevel);
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
             transform.CreateStore(location, targetAddr, element);

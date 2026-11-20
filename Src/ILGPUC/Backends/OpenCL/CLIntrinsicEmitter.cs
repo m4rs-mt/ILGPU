@@ -457,6 +457,8 @@ sealed class CLIntrinsicEmitter(
         var (prefix, barrier) = kind == PredicateBarrierKind.GroupLevel
             ? ("work_group", EmitBarrier())
             : ("sub_group", EmitWarpBarrier());
+        if (kind == PredicateBarrierKind.GroupLevel)
+            Require(KernelFeatures.WorkGroupCollectives);
         var vote = predicateKind switch
         {
             PredicateBarrierPredicateKind.PopCount =>
@@ -519,6 +521,8 @@ sealed class CLIntrinsicEmitter(
         // OpenCL supports both sub-group (warp) and work-group level broadcasts
         if (kind == BroadcastKind.WarpLevel)
             Require(KernelFeatures.SubGroups);
+        else
+            Require(KernelFeatures.WorkGroupCollectives);
         return kind switch
         {
             BroadcastKind.WarpLevel => $"sub_group_broadcast({variable}, {origin})",
@@ -564,6 +568,51 @@ sealed class CLIntrinsicEmitter(
             ArithmeticBasicValueType.UInt64 => $"(ulong)({variable})",
             _ => variable
         };
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A group reduction whose result only the first thread uses is the same
+    /// work-group reduction, whose result is valid in every work-item.
+    /// </remarks>
+    public override string EmitGroupReduce(
+        string variable,
+        BinaryArithmeticKind operation,
+        GroupReduceKind kind,
+        ArithmeticBasicValueType type)
+    {
+        Require(KernelFeatures.WorkGroupCollectives);
+        var intrinsic = operation switch
+        {
+            BinaryArithmeticKind.Add => "work_group_reduce_add",
+            BinaryArithmeticKind.Min => "work_group_reduce_min",
+            BinaryArithmeticKind.Max => "work_group_reduce_max",
+            _ => throw new NotSupportedException(
+                $"Group reduce operation {operation} is not supported on OpenCL")
+        };
+        return $"{intrinsic}({EmitUnsignedOperand(variable, type)})";
+    }
+
+    /// <inheritdoc/>
+    public override string EmitGroupScan(
+        string variable,
+        BinaryArithmeticKind operation,
+        GroupScanKind kind,
+        ArithmeticBasicValueType type)
+    {
+        Require(KernelFeatures.WorkGroupCollectives);
+        var prefix = kind == GroupScanKind.Inclusive
+            ? "work_group_scan_inclusive"
+            : "work_group_scan_exclusive";
+        var intrinsic = operation switch
+        {
+            BinaryArithmeticKind.Add => $"{prefix}_add",
+            BinaryArithmeticKind.Min => $"{prefix}_min",
+            BinaryArithmeticKind.Max => $"{prefix}_max",
+            _ => throw new NotSupportedException(
+                $"Group scan operation {operation} is not supported on OpenCL")
+        };
+        return $"{intrinsic}({EmitUnsignedOperand(variable, type)})";
+    }
 
     /// <inheritdoc/>
     public override string EmitWarpScan(
