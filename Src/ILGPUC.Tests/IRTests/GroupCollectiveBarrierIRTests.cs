@@ -130,6 +130,24 @@ public sealed class GroupCollectiveBarrierIRTests
             data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
         }
 
+        public static void GroupAllReduceGridIndexReturnKernel(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index.GridIndex >= count)
+                return;
+            data[index.GroupIndex] =
+                Group.AllReduce(data[index.GroupIndex], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceGroupIndexReturnKernel(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index.GroupIndex >= count)
+                return;
+            data[index.GroupIndex] =
+                Group.AllReduce(data[index.GroupIndex], int.MinValue, XMath.Max);
+        }
+
         public static void GroupAllReduceInBranchKernel(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
         {
@@ -241,8 +259,10 @@ public sealed class GroupCollectiveBarrierIRTests
         var module = helper.CompileToModule(kernel, properties);
         if (ssa)
         {
-            // Promote locals, such as loop counters, to SSA values
+            // Inline the accessors of structures, such as the kernel index, and
+            // promote locals, such as loop counters, to SSA values
             var builder = Transformer.CreateBuilder();
+            builder.Add(static args => new Inliner(args));
             builder.Add(static args => new SimplifyControlFlow(args));
             builder.Add(static args => new SSAConstruction(args));
             builder.Add(static args => new SSACleanup(args));
@@ -384,7 +404,8 @@ public sealed class GroupCollectiveBarrierIRTests
     /// collective keeps the init of its slots and its barrier: one barrier more
     /// than <see cref="GroupCollective_GroupedLaunch_HasNoInitBarrier"/>.
     /// Branches whose condition is the same for all threads of a group, such as
-    /// on a parameter of the kernel or in a loop of a fixed trip count, and
+    /// on a parameter of the kernel, the grid index of a <c>KernelIndex</c> or
+    /// a loop of a fixed trip count, and
     /// divergent branches after the collective keep the init-free form.
     /// </summary>
     [Theory]
@@ -397,6 +418,8 @@ public sealed class GroupCollectiveBarrierIRTests
     [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentLoopKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceReturnInLoopKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceUniformReturnKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceGridIndexReturnKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceGroupIndexReturnKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentStoreKernel), 2)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceUniformLoopKernel), 2)]
     public void GroupCollective_GroupedLaunch_KeepsInitIfThreadsSkipIt(
