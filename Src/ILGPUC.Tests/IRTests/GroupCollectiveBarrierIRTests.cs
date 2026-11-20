@@ -356,9 +356,9 @@ public sealed class GroupCollectiveBarrierIRTests
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "ROCm", 3)]
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Metal", 3)]
     [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), "Metal", 3)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Cuda", 97)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "ROCm", 97)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Metal", 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Cuda", 49)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "ROCm", 49)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Metal", 49)]
     public void GroupCollective_HasGroupBarriers(
         string kernelName,
         string backend,
@@ -375,7 +375,7 @@ public sealed class GroupCollectiveBarrierIRTests
     /// In an explicitly grouped launch, every thread of a group reaches the
     /// collective and every warp stores its per-warp slot, so the init of the
     /// slots and its barrier are left out, here and in a radix sort, which then
-    /// has 3 barriers per bit.
+    /// has 3 barriers per 2-bit digit.
     /// </summary>
     [Theory]
     [InlineData(nameof(RegressionKernels.GroupReduceKernel), 2)]
@@ -383,7 +383,7 @@ public sealed class GroupCollectiveBarrierIRTests
     [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 2)]
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 2)]
     [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 2)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 96)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 48)]
     public void GroupCollective_GroupedLaunch_HasNoInitBarrier(
         string kernelName,
         int barriers)
@@ -413,7 +413,7 @@ public sealed class GroupCollectiveBarrierIRTests
     [InlineData(nameof(RegressionKernels.GroupAllReduceEarlyReturnKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupInclusiveScanEarlyReturnKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupBarrierPopCountEarlyReturnKernel), 3)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortEarlyReturnKernel), 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortEarlyReturnKernel), 49)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceInBranchKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentLoopKernel), 3)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceReturnInLoopKernel), 3)]
@@ -463,14 +463,14 @@ public sealed class GroupCollectiveBarrierIRTests
     /// If every group is one warp, as on the CPU, a group reduction, all-reduce
     /// and scan are the warp collective and one group barrier, and use no shared
     /// memory; a group radix sort moves the elements through shared memory with
-    /// one group barrier per bit and no per-warp slots.
+    /// one group barrier per 2-bit digit and no per-warp slots.
     /// </summary>
     [Theory]
     [InlineData(nameof(RegressionKernels.GroupReduceKernel), 1)]
     [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 1)]
     [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 1)]
     [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 1)]
-    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 32)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 16)]
     public void GroupCollective_SingleWarpGroups_LowersToWarpCollective(
         string kernelName,
         int barriers)

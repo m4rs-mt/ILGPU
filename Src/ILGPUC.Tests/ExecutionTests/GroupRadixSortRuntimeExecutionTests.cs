@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -101,5 +102,19 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
             [
                 "3.5", "1.0000001", "1", "0", "-0", "-1", "-1.0000001", "-100.25"
             ]);
+    }
+
+    /// <summary>
+    /// Group radix sorts by 31, 7 and 2 key bits: an odd number of bits ends with
+    /// a pass by one bit.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortOddBits_ProducesCorrectOutput()
+    {
+        int[] sizes = [1, 5, 8, 32, 33, 100, 257, 1024];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortOddBits.cs",
+            ["Kernels.GroupRadixSortOddBitsKernel"],
+            sizes.Select(size => $"group {size}: bits31 0 bits7 0 bits2 0").ToArray());
     }
 }

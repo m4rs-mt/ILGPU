@@ -126,6 +126,14 @@ sealed class LowerGroupCollectives(
     private const int MinUnknownWarpSize = 8;
 
     /// <summary>
+    /// The number of key bits that a pass of a group radix sort sorts by: a
+    /// digit of 2 bits has 4 values, whose counts fit into the four bytes of an
+    /// int per warp and into two 16-bit fields of two ints per group. A last
+    /// pass of an odd number of bits sorts by one bit.
+    /// </summary>
+    private const int RadixDigitBits = 2;
+
+    /// <summary>
     /// The largest number of passes over the module that lower the collectives
     /// of a warp size unknown at compile time, one collective per block and pass.
     /// </summary>
@@ -784,9 +792,10 @@ sealed class LowerGroupCollectives(
     /// Allocates the shared memory of a group reduction or scan: one slot per
     /// lane and round, which covers every warp of the largest group, and if the
     /// first warp publishes its results, a second set of slots for them, a slot
-    /// that takes the stores of the other warps, and
+    /// that takes the stores of the other warps,
     /// <paramref name="publishedTotals"/> slots for values that the first warp
-    /// publishes to all warps.
+    /// publishes to all warps, and <paramref name="publishedSets"/> - 1 more
+    /// sets of published slots after them.
     /// </summary>
     /// <remarks>
     /// The slot count is a compile-time constant, so the backend emitters
@@ -800,12 +809,13 @@ sealed class LowerGroupCollectives(
         Location location,
         TypeValue elementType,
         bool publishes,
-        int publishedTotals = 0)
+        int publishedTotals = 0,
+        int publishedSets = 1)
     {
         var slots = transform.CreatePrimitiveValue(
             location,
             publishes
-                ? 2 * _scratchSlots + 1 + publishedTotals
+                ? (1 + publishedSets) * _scratchSlots + 1 + publishedTotals
                 : _scratchSlots);
         var sharedGlobal = transform.ModuleBuilder.CreateGlobal(
             location,
@@ -1250,77 +1260,114 @@ sealed class LowerGroupCollectives(
         Value identity,
         Value? numWarps,
         BinaryArithmeticKind op,
-        ArithmeticFlags flags)
+        ArithmeticFlags flags) =>
+        ScanSplitWarpSlotsInRounds(
+            ref transform,
+            location,
+            view,
+            warpIdx,
+            identity,
+            numWarps,
+            op,
+            flags,
+            (_, value) => [value],
+            [_scratchSlots])[0];
+
+    /// <summary>
+    /// Emits a loop over the rounds of the per-warp slots for a warp size unknown
+    /// at compile time, which splits every per-warp slot into parts, computes the
+    /// exclusive prefix of every part, and in which the lanes of the first warp
+    /// store the prefixes of part i to the published slots from
+    /// <paramref name="publishedBases"/>[i] on.
+    /// </summary>
+    /// <returns>The totals of the parts of all per-warp slots.</returns>
+    private Value[] ScanSplitWarpSlotsInRounds(
+        ref BasicBlockTransform transform,
+        Location location,
+        Value view,
+        Value warpIdx,
+        Value identity,
+        Value? numWarps,
+        BinaryArithmeticKind op,
+        ArithmeticFlags flags,
+        Func<BasicBlockTransform, Value, Value[]> split,
+        int[] publishedBases)
     {
         var isFirstWarp = transform.CreateCompare(
             location,
             warpIdx,
             transform.CreatePrimitiveValue(location, 0),
             CompareKind.Equal).AsNotNull();
+        var initial = new Value[publishedBases.Length];
+        Array.Fill(initial, identity);
         return CreateRoundLoop(
             ref transform,
             location,
-            [identity],
+            initial,
             (loop, slot, hasSlot, carried) =>
             {
-                var value = LoadRoundSlot(
+                var parts = split(
                     loop,
-                    location,
-                    view,
-                    slot,
-                    hasSlot,
-                    identity,
-                    numWarps);
-                var prefix = loop.CreateArithmetic(
-                    location,
-                    carried[0],
-                    loop.CreateWarpScan(
+                    LoadRoundSlot(
+                        loop,
                         location,
-                        value,
+                        view,
+                        slot,
+                        hasSlot,
+                        identity,
+                        numWarps));
+                var unreadSlot = loop.CreatePrimitiveValue(location, 2 * _scratchSlots);
+                var next = new Value[parts.Length];
+                for (int i = 0; i < parts.Length; ++i)
+                {
+                    var prefix = loop.CreateArithmetic(
+                        location,
+                        carried[i],
+                        loop.CreateWarpScan(
+                            location,
+                            parts[i],
+                            op,
+                            flags,
+                            WarpScanKind.Exclusive,
+                            identity).AsNotNull(),
+                        op,
+                        flags).AsNotNull();
+
+                    var publishedSlot = loop.CreateArithmetic(
+                        location,
+                        slot,
+                        loop.CreatePrimitiveValue(location, publishedBases[i]),
+                        BinaryArithmeticKind.Add).AsNotNull();
+                    var storeSlot = loop.CreatePredicate(
+                        location,
+                        hasSlot,
+                        loop.CreatePredicate(
+                            location,
+                            isFirstWarp,
+                            publishedSlot,
+                            unreadSlot).AsNotNull(),
+                        unreadSlot).AsNotNull();
+                    var storeAddr = loop.CreateLoadElementAddress(
+                        location,
+                        view,
+                        storeSlot).AsNotNull();
+                    loop.CreateStore(location, storeAddr, prefix);
+
+                    var roundTotal = loop.CreateWarpReduce(
+                        location,
+                        parts[i],
                         op,
                         flags,
-                        WarpScanKind.Exclusive,
-                        identity).AsNotNull(),
-                    op,
-                    flags).AsNotNull();
-
-                var unreadSlot = loop.CreatePrimitiveValue(location, 2 * _scratchSlots);
-                var publishedSlot = loop.CreateArithmetic(
-                    location,
-                    slot,
-                    loop.CreatePrimitiveValue(location, _scratchSlots),
-                    BinaryArithmeticKind.Add).AsNotNull();
-                var storeSlot = loop.CreatePredicate(
-                    location,
-                    hasSlot,
-                    loop.CreatePredicate(
+                        WarpReduceKind.AllReduce).AsNotNull();
+                    next[i] = loop.CreateArithmetic(
                         location,
-                        isFirstWarp,
-                        publishedSlot,
-                        unreadSlot).AsNotNull(),
-                    unreadSlot).AsNotNull();
-                var storeAddr = loop.CreateLoadElementAddress(
-                    location,
-                    view,
-                    storeSlot).AsNotNull();
-                loop.CreateStore(location, storeAddr, prefix);
-
-                var roundTotal = loop.CreateWarpReduce(
-                    location,
-                    value,
-                    op,
-                    flags,
-                    WarpReduceKind.AllReduce).AsNotNull();
-                return
-                [
-                    loop.CreateArithmetic(
-                        location,
-                        carried[0],
+                        carried[i],
                         roundTotal,
                         op,
-                        flags).AsNotNull(),
-                ];
-            })[0];
+                        flags).AsNotNull();
+                }
+                return next;
+            });
     }
 
     /// <summary>
@@ -1346,7 +1393,37 @@ sealed class LowerGroupCollectives(
         Value warpIdx,
         Value[] values)
     {
-        var published = transform.CreatePrimitiveValue(location, _scratchSlots);
+        StoreFromFirstWarp(
+            transform,
+            location,
+            view,
+            laneIdx,
+            warpIdx,
+            values,
+            _scratchSlots);
+        return LoadPublishedSlot(
+            transform,
+            location,
+            view,
+            warpIdx,
+            transform.CreatePrimitiveValue(location, _scratchSlots));
+    }
+
+    /// <summary>
+    /// Stores the values of the lanes of the first warp, one per round, to the
+    /// published slots from <paramref name="publishedBase"/> on, and those of
+    /// the other warps to the slot that nobody reads (see
+    /// <see cref="PublishFromFirstWarp"/>).
+    /// </summary>
+    private void StoreFromFirstWarp(
+        BasicBlockTransform transform,
+        Location location,
+        Value view,
+        Value laneIdx,
+        Value warpIdx,
+        Value[] values,
+        int publishedBase)
+    {
         var isFirstWarp = transform.CreateCompare(
             location,
             warpIdx,
@@ -1354,17 +1431,11 @@ sealed class LowerGroupCollectives(
             CompareKind.Equal).AsNotNull();
         for (int round = 0; round < values.Length; ++round)
         {
-            var publishedSlot = round == 0
-                ? transform.CreateArithmetic(
-                    location,
-                    laneIdx,
-                    published,
-                    BinaryArithmeticKind.Add).AsNotNull()
-                : CreateSlot(
-                    transform,
-                    location,
-                    laneIdx,
-                    _scratchSlots + round * _lanes);
+            var publishedSlot = CreateSlot(
+                transform,
+                location,
+                laneIdx,
+                publishedBase + round * _lanes);
             var unreadSlot = transform.CreatePrimitiveValue(
                 location,
                 2 * _scratchSlots);
@@ -1379,7 +1450,6 @@ sealed class LowerGroupCollectives(
                 storeSlot).AsNotNull();
             transform.CreateStore(location, storeAddr, values[round]);
         }
-        return LoadPublishedSlot(transform, location, view, warpIdx, published);
     }
 
     /// <summary>
@@ -1430,9 +1500,11 @@ sealed class LowerGroupCollectives(
         Location location,
         Value view,
         Value warpIdx,
-        Value published)
+        Value published,
+        bool barrier = true)
     {
-        transform.CreateBarrier(location, BarrierKind.GroupLevel);
+        if (barrier)
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
         var readSlot = transform.CreateArithmetic(
             location,
@@ -1621,62 +1693,68 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Lowers a <see cref="GroupRadixSort"/> into a shared-memory-based
-    /// radix sort using group-wide exclusive scans and reductions to compute
-    /// target positions, with shared memory scatter for the data exchange.
+    /// least significant digit radix sort with digits of
+    /// <see cref="RadixDigitBits"/> bits, using warp scans and reductions of
+    /// packed digit counts to compute target positions, with shared memory
+    /// scatter for the data exchange.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Algorithm (1 barrier, then 3 barriers per bit, fully unrolled over
-    /// NumBits):
+    /// Algorithm (1 barrier, then 3 barriers per digit, fully unrolled over
+    /// NumBits, whose last digit has 1 bit if NumBits is odd):
     /// <list type="number">
     /// <item>Init the per-warp slots of the scratch to 0 via benign race,
-    /// barrier (once for all bits), unless every thread of a group reaches the
-    /// sort and the loads mask the slots instead (see
+    /// barrier (once for all digits), unless every thread of a group reaches
+    /// the sort and the loads mask the slots instead (see
     /// <see cref="PrepareWarpSlots"/>)</item>
-    /// <item>Extract the current bit from the element of each thread</item>
-    /// <item>Per-warp scan and total of the isZero flags; all lanes store the
-    /// total to scratch[warpIdx], barrier</item>
-    /// <item>Group exclusive scan of isZero flags (rank among 0-keyed
-    /// elements) and the total count of zeros, which the first warp publishes,
-    /// barrier</item>
-    /// <item>Compute target: key==0 → rank0, key==1 → totalZeros +
-    /// (threadIdx - rank0)</item>
+    /// <item>Extract the current digit from the element of each thread</item>
+    /// <item>Per-warp exclusive scan and total of a flag with one byte per
+    /// digit value: the rank of an element among the elements of its digit
+    /// value in its warp, and the counts of the digit values of the warp; all
+    /// lanes store the counts to scratch[warpIdx], barrier</item>
+    /// <item>The first warp splits the counts of every warp into two ints of
+    /// two 16-bit fields (the counts of a group need more than a byte), scans
+    /// both across the warps, and publishes the prefixes of every warp and the
+    /// totals of the digit values, barrier</item>
+    /// <item>Compute target: the totals of the smaller digit values plus the
+    /// prefix of the digit value in the warps before plus the rank in the
+    /// warp</item>
     /// <item>Scatter through shared memory, barrier, read back</item>
     /// </list>
+    /// A rank in the warp and the warps in order keep every pass stable.
     /// </para>
     /// <para>
-    /// The group exclusive scan and all-reduce are inlined as WarpScan +
-    /// WarpReduce + shared memory + barrier sequences (same pattern as
-    /// <see cref="LowerScan"/> and <see cref="LowerReduce"/>), so
-    /// <see cref="LowerWarpCollectives"/> can further lower them to
-    /// shuffle sequences. They share one set of per-warp totals, from which the
-    /// first warp computes the prefix of every warp and the total, and
-    /// publishes both to all warps with one barrier. If the warp size is
-    /// unknown at compile time, the init and the cross-warp scan of every bit
-    /// are loops over the rounds.
+    /// The scans and reductions are inlined as WarpScan + WarpReduce + shared
+    /// memory + barrier sequences (same pattern as <see cref="LowerScan"/> and
+    /// <see cref="LowerReduce"/>), so <see cref="LowerWarpCollectives"/> can
+    /// further lower them to shuffle sequences. If the warp size is unknown at
+    /// compile time, the init and the cross-warp scans of every digit are loops
+    /// over the rounds.
     /// </para>
     /// <para>
-    /// The ranks of a bit are a permutation of the threads, so the scatter
+    /// The targets of a digit are a permutation of the threads, so the scatter
     /// stores to the slot of every thread, and each thread reads back only its
-    /// own slot. The element of the next bit is therefore the value read back,
-    /// and the threads never store their elements to the shared data array
-    /// before a scatter. Every store to the shared memory of the sort has a
-    /// barrier between it and every access of another thread to the same slot:
+    /// own slot. The element of the next digit is therefore the value read
+    /// back, and the threads never store their elements to the shared data
+    /// array before a scatter. Every store to the shared memory of the sort has
+    /// a barrier between it and every access of another thread to the same
+    /// slot:
     /// <list type="bullet">
-    /// <item>The scatter of a bit and its read-back are separated by the
-    /// scatter barrier, the read-back and the scatter of the next bit by the
-    /// two barriers of the next bit.</item>
+    /// <item>The scatter of a digit and its read-back are separated by the
+    /// scatter barrier, the read-back and the scatter of the next digit by the
+    /// two barriers of the next digit.</item>
     /// <item>The per-warp slots are stored after the init barrier and after
-    /// the barrier of the published values of the previous bit, which follows
-    /// every load of them. Slots beyond the number of warps keep the 0 of the
-    /// init, as no warp stores to them, or are masked at the loads.</item>
-    /// <item>The published slots are stored after the per-warp barrier of the
-    /// bit, which follows the scatter barrier of the previous bit and so every
-    /// load of the published slots.</item>
+    /// the barrier of the published values of the previous digit, which
+    /// follows every load of them. Slots beyond the number of warps keep the 0
+    /// of the init, as no warp stores to them, or are masked at the
+    /// loads.</item>
+    /// <item>The published slots and totals are stored after the per-warp
+    /// barrier of the digit, which follows the scatter barrier of the previous
+    /// digit and so every load of them.</item>
     /// <item>The next call from the same call site, such as in the next
     /// iteration of a loop, stores the init or its first per-warp slots after
-    /// the scatter barrier of the last bit, which follows every load of the
-    /// scratch, and scatters after its own barriers of the first bit.</item>
+    /// the scatter barrier of the last digit, which follows every load of the
+    /// scratch, and scatters after its own barriers of the first digit.</item>
     /// </list>
     /// </para>
     /// </remarks>
@@ -1697,7 +1775,6 @@ sealed class LowerGroupCollectives(
         var threadIdx = transform.CreateGroupIndexValue(location);
         var zero = transform.CreatePrimitiveValue(location, 0);
         var one = transform.CreatePrimitiveValue(location, 1);
-        var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
         var extractTarget = (Method)extractMethod;
 
         // --- Allocate shared data array (group dimension elements) ---
@@ -1745,8 +1822,11 @@ sealed class LowerGroupCollectives(
         }
 
         // --- Allocate shared scratch for scan/reduce ---
-        // The per-warp totals, the published prefix of every warp, the slot
-        // that the other warps store to, and the published total
+        // The per-warp counts of the digit values, packed into the four bytes of
+        // an int, the published offsets of the digit values 0 and 1 of every
+        // warp, the slot that the other warps store to, the totals of the digit
+        // values 0 and 1 and of 2 and 3, and the published offsets of the digit
+        // values 2 and 3 of every warp, in 16-bit fields
         var intType = transform.ModuleBuilder.GetPrimitiveType(
             BasicValueType.Int32);
         var sharedScratch = CreateScratchView(
@@ -1754,30 +1834,47 @@ sealed class LowerGroupCollectives(
             location,
             intType,
             publishes: true,
-            publishedTotals: 1);
+            publishedTotals: 2,
+            publishedSets: 2);
+        int lowBase = _scratchSlots;
+        int highBase = 2 * _scratchSlots + 3;
         var unreadSlot = transform.CreatePrimitiveValue(
             location,
             2 * _scratchSlots);
-        var totalSlot = transform.CreatePrimitiveValue(
+        var totalLowSlot = transform.CreatePrimitiveValue(
             location,
             2 * _scratchSlots + 1);
+        var totalHighSlot = transform.CreatePrimitiveValue(
+            location,
+            2 * _scratchSlots + 2);
         var isFirstWarp = transform.CreateCompare(
             location,
             warpIdx,
             zero,
             CompareKind.Equal).AsNotNull();
-        var storeTotalSlot = transform.CreatePredicate(
+        var storeTotalLowAddr = transform.CreateLoadElementAddress(
             location,
-            isFirstWarp,
-            totalSlot,
-            unreadSlot).AsNotNull();
-        var storeTotalAddr = transform.CreateLoadElementAddress(
-            location, sharedScratch, storeTotalSlot).AsNotNull();
-        var readTotalAddr = transform.CreateLoadElementAddress(
-            location, sharedScratch, totalSlot).AsNotNull();
+            sharedScratch,
+            transform.CreatePredicate(
+                location,
+                isFirstWarp,
+                totalLowSlot,
+                unreadSlot).AsNotNull()).AsNotNull();
+        var storeTotalHighAddr = transform.CreateLoadElementAddress(
+            location,
+            sharedScratch,
+            transform.CreatePredicate(
+                location,
+                isFirstWarp,
+                totalHighSlot,
+                unreadSlot).AsNotNull()).AsNotNull();
+        var readTotalLowAddr = transform.CreateLoadElementAddress(
+            location, sharedScratch, totalLowSlot).AsNotNull();
+        var readTotalHighAddr = transform.CreateLoadElementAddress(
+            location, sharedScratch, totalHighSlot).AsNotNull();
 
         // --- Step 1: Init the per-warp slots to 0 (benign race), or mask them ---
-        // Once for all bits: every bit stores only to the slots of the warps,
+        // Once for all passes: every pass stores only to the slots of the warps,
         // so the slots beyond the number of warps keep the 0
         var numWarps = numBits > 0
             ? PrepareWarpSlots(
@@ -1791,55 +1888,63 @@ sealed class LowerGroupCollectives(
 
         var element = data;
 
-        // Outer loop: one bit at a time (fully unrolled)
-        for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
+        // Outer loop: one digit at a time (fully unrolled)
+        for (int shift = 0; shift < numBits; shift += RadixDigitBits)
         {
-            var bitIdxValue = transform.CreatePrimitiveValue(location, bitIdx);
-
-            // --- Step 2: Extract bit ---
+            // --- Step 2: Extract the digit ---
             // The element of a thread is the value that it read back from its
             // own slot after the previous scatter, so it needs no store
-            var callBuilder = transform.CreateCall(location, extractTarget);
-            callBuilder.Add(element);
-            callBuilder.Add(bitIdxValue);
-            callBuilder.Add(bitMaskOne);
-            Value key = callBuilder.Seal();
+            var digit = ExtractRadixDigit(
+                transform,
+                location,
+                extractTarget,
+                element,
+                shift,
+                Math.Min(RadixDigitBits, numBits - shift));
 
-            var keyIsZero = transform.CreateCompare(
-                location, key, zero, CompareKind.Equal);
-            var isZero = transform.CreatePredicate(
-                location, keyIsZero, one, zero).AsNotNull();
-
-            // --- Step 3: Group exclusive scan and all-reduce of isZero (Add) ---
-            // Inlined group scan pattern (same as LowerScan, with the init
-            // above): per-warp scan, store totals, barrier, cross-warp prefix
-            // and total, which the first warp publishes, combine. The stores
-            // to the per-warp slots follow the publish barrier of the previous
-            // bit, after which no thread loads them.
-            var warpExclScan = transform.CreateWarpScan(
-                location, isZero, BinaryArithmeticKind.Add,
+            // --- Step 3: Rank in the warp and counts of the warp ---
+            // One byte per digit value: the warp exclusive scan of the flags
+            // ranks every element among the elements of its digit value in its
+            // warp, and the warp all-reduce counts the elements of every digit
+            // value. The stores to the per-warp slots follow the publish barrier
+            // of the previous pass, after which no thread loads them.
+            var byteShift = transform.CreateArithmetic(
+                location,
+                digit,
+                transform.CreatePrimitiveValue(location, 3),
+                BinaryArithmeticKind.Shl).AsNotNull();
+            var flag = transform.CreateArithmetic(
+                location,
+                one,
+                byteShift,
+                BinaryArithmeticKind.Shl).AsNotNull();
+            var warpRanks = transform.CreateWarpScan(
+                location, flag, BinaryArithmeticKind.Add,
                 ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
-            var warpTotal = transform.CreateWarpReduce(
-                location, isZero, BinaryArithmeticKind.Add,
+            var warpCounts = transform.CreateWarpReduce(
+                location, flag, BinaryArithmeticKind.Add,
                 ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
+            var rank = ExtractField(transform, location, warpRanks, byteShift, 0xFF);
             var storeScratchAddr = transform.CreateLoadElementAddress(
                 location, sharedScratch, warpIdx).AsNotNull();
-            transform.CreateStore(location, storeScratchAddr, warpTotal);
+            transform.CreateStore(location, storeScratchAddr, warpCounts);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
             // Slots beyond the number of warps still hold 0 from the init, or
             // are masked. The first warp has a lane for every slot, so only its
-            // prefixes and its total are complete.
-            // --- Step 4: The first warp publishes the prefixes and the total ---
-            // Its lanes store the total to the total slot, the other warps to
-            // the slot that nobody reads. The barrier of the publish orders
-            // this store before the load of the total. These stores follow the
-            // per-warp barrier of this bit, and so the scatter barrier of the
-            // previous bit, which follows its loads of the published slots.
-            BasicBlockValue myWarpPrefix;
+            // prefixes and its totals are complete.
+            // --- Step 4: The first warp publishes the offsets and the totals ---
+            // The counts of a group need 16 bits, so the first warp splits the
+            // counts of a warp into the counts of the digit values 0 and 1 and of
+            // 2 and 3 and scans both. Its lanes store the totals to the total
+            // slots, the other warps to the slot that nobody reads. The barrier
+            // of the publish orders these stores before the loads of the totals.
+            // These stores follow the per-warp barrier of this pass, and so the
+            // scatter barrier of the previous pass, which follows its loads of
+            // the published slots.
             if (_loopsOverRounds)
             {
-                var firstWarpTotal = ScanWarpSlotsInRounds(
+                var totals = ScanSplitWarpSlotsInRounds(
                     ref transform,
                     location,
                     sharedScratch,
@@ -1847,64 +1952,102 @@ sealed class LowerGroupCollectives(
                     zero,
                     numWarps,
                     BinaryArithmeticKind.Add,
-                    ArithmeticFlags.None);
-                transform.CreateStore(location, storeTotalAddr, firstWarpTotal);
-                myWarpPrefix = LoadPublishedSlot(
-                    transform,
-                    location,
-                    sharedScratch,
-                    warpIdx,
-                    transform.CreatePrimitiveValue(location, _scratchSlots));
+                    ArithmeticFlags.None,
+                    (loop, counts) => SplitDigitCounts(loop, location, counts),
+                    [lowBase, highBase]);
+                transform.CreateStore(location, storeTotalLowAddr, totals[0]);
+                transform.CreateStore(location, storeTotalHighAddr, totals[1]);
             }
             else
             {
-                var warpTotals = LoadWarpSlots(
+                var counts = LoadWarpSlots(
                     transform, location, sharedScratch, laneIdx, zero, numWarps);
-                var (crossWarpPrefixes, firstWarpTotal) = CreateCrossWarpScan(
-                    transform, location, warpTotals, BinaryArithmeticKind.Add,
+                var lowCounts = new Value[counts.Length];
+                var highCounts = new Value[counts.Length];
+                for (int round = 0; round < counts.Length; ++round)
+                {
+                    var parts = SplitDigitCounts(transform, location, counts[round]);
+                    lowCounts[round] = parts[0];
+                    highCounts[round] = parts[1];
+                }
+                var (lowPrefixes, lowTotal) = CreateCrossWarpScan(
+                    transform, location, lowCounts, BinaryArithmeticKind.Add,
+                    ArithmeticFlags.None, zero, computesTotal: true);
+                var (highPrefixes, highTotal) = CreateCrossWarpScan(
+                    transform, location, highCounts, BinaryArithmeticKind.Add,
                     ArithmeticFlags.None, zero, computesTotal: true);
                 transform.CreateStore(
                     location,
-                    storeTotalAddr,
-                    firstWarpTotal.AsNotNull());
-                myWarpPrefix = PublishFromFirstWarp(
+                    storeTotalLowAddr,
+                    lowTotal.AsNotNull());
+                transform.CreateStore(
+                    location,
+                    storeTotalHighAddr,
+                    highTotal.AsNotNull());
+                StoreFromFirstWarp(
                     transform,
                     location,
                     sharedScratch,
                     laneIdx,
                     warpIdx,
-                    crossWarpPrefixes);
+                    lowPrefixes,
+                    lowBase);
+                StoreFromFirstWarp(
+                    transform,
+                    location,
+                    sharedScratch,
+                    laneIdx,
+                    warpIdx,
+                    highPrefixes,
+                    highBase);
             }
-            var totalZeros = transform.CreateLoad(
-                location, readTotalAddr).AsNotNull();
-            var rank0 = transform.CreateArithmetic(
-                location, myWarpPrefix, warpExclScan,
-                BinaryArithmeticKind.Add).AsNotNull();
+            var lowPrefix = LoadPublishedSlot(
+                transform,
+                location,
+                sharedScratch,
+                warpIdx,
+                transform.CreatePrimitiveValue(location, lowBase));
+            var highPrefix = LoadPublishedSlot(
+                transform,
+                location,
+                sharedScratch,
+                warpIdx,
+                transform.CreatePrimitiveValue(location, highBase),
+                barrier: false);
+            var lowTotals = transform.CreateLoad(
+                location, readTotalLowAddr).AsNotNull();
+            var highTotals = transform.CreateLoad(
+                location, readTotalHighAddr).AsNotNull();
 
             // --- Step 5: Compute target position ---
-            // key==0: target = rank0
-            // key==1: target = totalZeros + (threadIdx - rank0)
-            var rank1 = transform.CreateArithmetic(
-                location, threadIdx, rank0,
-                BinaryArithmeticKind.Sub).AsNotNull();
-            var rank1Offset = transform.CreateArithmetic(
-                location, totalZeros, rank1,
+            // The offset of the digit value of the element in its warp: the
+            // number of elements with smaller digit values in the group plus the
+            // number of elements with its digit value in the warps before
+            var target = transform.CreateArithmetic(
+                location,
+                GetDigitOffset(
+                    transform,
+                    location,
+                    digit,
+                    lowPrefix,
+                    highPrefix,
+                    lowTotals,
+                    highTotals),
+                rank,
                 BinaryArithmeticKind.Add).AsNotNull();
-            var target = transform.CreatePredicate(
-                location, keyIsZero, rank0, rank1Offset).AsNotNull();
 
             // --- Step 6: Scatter through shared memory ---
             // The targets are a permutation of the threads, so every slot that
             // a thread reads back is stored here. The scatter follows the two
-            // barriers of this bit, and so the read-backs of the previous bit.
+            // barriers of this pass, and so the read-backs of the previous pass.
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
             transform.CreateStore(location, targetAddr, element);
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
             // --- Step 7: Read back sorted element ---
-            // No barrier before the next bit: it stores to the scratch only
-            // after the publish barrier of this bit, and to the shared data
+            // No barrier before the next pass: it stores to the scratch only
+            // after the publish barrier of this pass, and to the shared data
             // array only after its own two barriers
             element = transform.CreateLoad(location, readBackAddr).AsNotNull();
         }
@@ -1913,23 +2056,173 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Extracts the digit of the given number of bits from the given bit on of
+    /// the key of an element.
+    /// </summary>
+    private static MethodCall ExtractRadixDigit(
+        BasicBlockTransform transform,
+        Location location,
+        Method extractTarget,
+        Value element,
+        int shift,
+        int bits)
+    {
+        var callBuilder = transform.CreateCall(location, extractTarget);
+        callBuilder.Add(element);
+        callBuilder.Add(transform.CreatePrimitiveValue(location, shift));
+        callBuilder.Add(transform.CreatePrimitiveValue(location, (1 << bits) - 1));
+        return callBuilder.Seal();
+    }
+
+    /// <summary>
+    /// Returns the field of the given width (a mask of ones) from the given bit
+    /// on.
+    /// </summary>
+    private static Value ExtractField(
+        BasicBlockTransform transform,
+        Location location,
+        Value value,
+        Value shift,
+        long mask) =>
+        transform.CreateArithmetic(
+            location,
+            transform.CreateArithmetic(
+                location,
+                value,
+                shift,
+                BinaryArithmeticKind.Shr).AsNotNull(),
+            value.BasicValueType == BasicValueType.Int64
+                ? transform.CreatePrimitiveValue(location, mask)
+                : transform.CreatePrimitiveValue(location, (int)mask),
+            BinaryArithmeticKind.And).AsNotNull();
+
+    /// <summary>
+    /// Splits the counts of the four digit values of a warp, one per byte, into
+    /// the counts of the digit values 0 and 1 and of 2 and 3, in the two 16-bit
+    /// fields of two ints, so that the sums of the counts of all warps fit.
+    /// </summary>
+    private static Value[] SplitDigitCounts(
+        BasicBlockTransform transform,
+        Location location,
+        Value counts)
+    {
+        Value And(Value value, int mask) =>
+            transform.CreateArithmetic(
+                location,
+                value,
+                transform.CreatePrimitiveValue(location, mask),
+                BinaryArithmeticKind.And).AsNotNull();
+        Value Shift(Value value, int bits, BinaryArithmeticKind kind) =>
+            transform.CreateArithmetic(
+                location,
+                value,
+                transform.CreatePrimitiveValue(location, bits),
+                kind).AsNotNull();
+        Value Or(Value left, Value right) =>
+            transform.CreateArithmetic(
+                location,
+                left,
+                right,
+                BinaryArithmeticKind.Or).AsNotNull();
+
+        // low = c0 | c1 << 16, high = c2 | c3 << 16; the counts are at most the
+        // number of lanes, so no sign bit is set
+        var low = Or(
+            And(counts, 0xFF),
+            Shift(And(counts, 0xFF00), 8, BinaryArithmeticKind.Shl));
+        var high = Or(
+            And(Shift(counts, 16, BinaryArithmeticKind.Shr), 0xFF),
+            And(Shift(counts, 8, BinaryArithmeticKind.Shr), 0xFF0000));
+        return [low, high];
+    }
+
+    /// <summary>
+    /// Returns the offset of the given digit value in the warp of the current
+    /// thread: the sum of the totals of the smaller digit values plus the
+    /// published prefix of its digit value, from the 16-bit fields of the
+    /// published prefixes and totals of the digit values 0 and 1 and of 2 and 3.
+    /// </summary>
+    private static Value GetDigitOffset(
+        BasicBlockTransform transform,
+        Location location,
+        Value digit,
+        Value lowPrefix,
+        Value highPrefix,
+        Value lowTotals,
+        Value highTotals)
+    {
+        Value Add(Value left, Value right) =>
+            transform.CreateArithmetic(
+                location,
+                left,
+                right,
+                BinaryArithmeticKind.Add).AsNotNull();
+        Value Field(Value value, int shift) =>
+            ExtractField(
+                transform,
+                location,
+                value,
+                transform.CreatePrimitiveValue(location, shift),
+                0xFFFF);
+        Value Shl16(Value value) =>
+            transform.CreateArithmetic(
+                location,
+                value,
+                transform.CreatePrimitiveValue(location, 16),
+                BinaryArithmeticKind.Shl).AsNotNull();
+
+        // The totals of the digit values below 1, below 2 and below 3
+        var below1 = Field(lowTotals, 0);
+        var below2 = Add(below1, Field(lowTotals, 16));
+        var below3 = Add(below2, Field(highTotals, 0));
+
+        // The offsets of all four digit values, in the 16-bit fields of the
+        // published prefixes: at most 1024 + 1024, which keeps the fields apart
+        var lowOffsets = Add(lowPrefix, Shl16(below1));
+        var highOffsets = Add(highPrefix, Add(below2, Shl16(below3)));
+        var isHigh = transform.CreateCompare(
+            location,
+            digit,
+            transform.CreatePrimitiveValue(location, 2),
+            CompareKind.GreaterEqual).AsNotNull();
+        var offsets = transform.CreatePredicate(
+            location,
+            isHigh,
+            highOffsets,
+            lowOffsets).AsNotNull();
+        var fieldShift = transform.CreateArithmetic(
+            location,
+            transform.CreateArithmetic(
+                location,
+                digit,
+                transform.CreatePrimitiveValue(location, 1),
+                BinaryArithmeticKind.And).AsNotNull(),
+            transform.CreatePrimitiveValue(location, 4),
+            BinaryArithmeticKind.Shl).AsNotNull();
+        return ExtractField(transform, location, offsets, fieldShift, 0xFFFF);
+    }
+
+    /// <summary>
     /// Lowers a <see cref="GroupRadixSort"/> whose ranks need no per-warp slots:
-    /// per bit, the rank of an element among the elements with a zero bit is an
-    /// exclusive scan, and their number an all-reduce, of the zero flags.
+    /// per digit, an exclusive scan of a flag of the digit value of every
+    /// element, which has one field per digit value, ranks the element among
+    /// the elements of its digit value, and an all-reduce of the flags counts
+    /// the elements of every digit value.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// If every group of the target is one warp, these are warp collectives,
-    /// and the elements move through shared memory with one group barrier per
-    /// bit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// If every group of the target is one warp, these are warp collectives over
+    /// the bytes of an int, and the elements move through shared memory with
+    /// one group barrier per digit (see <see cref="CreateSingleWarpBarrier"/>).
     /// </para>
     /// <para>
     /// If the target has native group reductions and scans
-    /// (<paramref name="native"/>), these are group collectives that the
-    /// backend emits natively, which do not order shared memory: a barrier
-    /// before the scatter of every bit but the first keeps it from overwriting
-    /// an element that another thread has not read back, and the barrier after
-    /// the scatter orders it before the read-backs.
+    /// (<paramref name="native"/>), these are group collectives over the 16-bit
+    /// fields of a long, which the backend emits natively, and which do not
+    /// order shared memory: a barrier before the scatter of every digit but the
+    /// first keeps it from overwriting an element that another thread has not
+    /// read back, and the barrier after the scatter orders it before the
+    /// read-backs.
     /// </para>
     /// </remarks>
     private static Value LowerRankedRadixSort(
@@ -1942,47 +2235,77 @@ sealed class LowerGroupCollectives(
         Value readBackAddr,
         bool native)
     {
-        var threadIdx = transform.CreateGroupIndexValue(location);
-        var zero = transform.CreatePrimitiveValue(location, 0);
-        var one = transform.CreatePrimitiveValue(location, 1);
-        var element = data;
-        for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
-        {
-            var callBuilder = transform.CreateCall(location, extractTarget);
-            callBuilder.Add(element);
-            callBuilder.Add(transform.CreatePrimitiveValue(location, bitIdx));
-            callBuilder.Add(one);
-            Value key = callBuilder.Seal();
-            var keyIsZero = transform.CreateCompare(
-                location, key, zero, CompareKind.Equal);
-            var isZero = transform.CreatePredicate(
-                location, keyIsZero, one, zero).AsNotNull();
+        // A field per digit value: bytes of an int in a warp, 16 bits of a long
+        // in a group
+        int fieldBits = native ? 16 : 8;
+        long fieldMask = (1L << fieldBits) - 1;
+        Value zero = native
+            ? transform.CreatePrimitiveValue(location, 0L)
+            : transform.CreatePrimitiveValue(location, 0);
+        Value one = native
+            ? transform.CreatePrimitiveValue(location, 1L)
+            : transform.CreatePrimitiveValue(location, 1);
 
-            // key==0: target = rank0; key==1: target = totalZeros + rank1
-            var rank0 = native
+        // A multiplication by ones in every field but the first sums the fields
+        // below every field (the counts of the smaller digit values)
+        Value belowFactor = native
+            ? transform.CreatePrimitiveValue(location, 0x0001_0001_0001_0000L)
+            : transform.CreatePrimitiveValue(location, 0x0101_0100);
+
+        var element = data;
+        for (int shift = 0; shift < numBits; shift += RadixDigitBits)
+        {
+            var digit = ExtractRadixDigit(
+                transform,
+                location,
+                extractTarget,
+                element,
+                shift,
+                Math.Min(RadixDigitBits, numBits - shift));
+            Value fieldShift = transform.CreateArithmetic(
+                location,
+                digit,
+                transform.CreatePrimitiveValue(location, native ? 4 : 3),
+                BinaryArithmeticKind.Shl).AsNotNull();
+            if (native)
+            {
+                fieldShift = transform.CreateConvertToInt64(location, fieldShift)
+                    .AsNotNull();
+            }
+            var flag = transform.CreateArithmetic(
+                location,
+                one,
+                fieldShift,
+                BinaryArithmeticKind.Shl).AsNotNull();
+
+            var ranks = native
                 ? transform.CreateGroupScan(
-                    location, isZero, BinaryArithmeticKind.Add,
+                    location, flag, BinaryArithmeticKind.Add,
                     ArithmeticFlags.None, GroupScanKind.Exclusive, zero).AsNotNull()
                 : transform.CreateWarpScan(
-                    location, isZero, BinaryArithmeticKind.Add,
+                    location, flag, BinaryArithmeticKind.Add,
                     ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
-            var totalZeros = native
+            var counts = native
                 ? transform.CreateGroupReduce(
-                    location, isZero, BinaryArithmeticKind.Add,
+                    location, flag, BinaryArithmeticKind.Add,
                     ArithmeticFlags.None, GroupReduceKind.AllReduce, zero).AsNotNull()
                 : transform.CreateWarpReduce(
-                    location, isZero, BinaryArithmeticKind.Add,
+                    location, flag, BinaryArithmeticKind.Add,
                     ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
-            var rank1 = transform.CreateArithmetic(
-                location, threadIdx, rank0,
-                BinaryArithmeticKind.Sub).AsNotNull();
-            var rank1Offset = transform.CreateArithmetic(
-                location, totalZeros, rank1,
+            var below = transform.CreateArithmetic(
+                location,
+                counts,
+                belowFactor,
+                BinaryArithmeticKind.Mul).AsNotNull();
+            Value target = transform.CreateArithmetic(
+                location,
+                ExtractField(transform, location, below, fieldShift, fieldMask),
+                ExtractField(transform, location, ranks, fieldShift, fieldMask),
                 BinaryArithmeticKind.Add).AsNotNull();
-            var target = transform.CreatePredicate(
-                location, keyIsZero, rank0, rank1Offset).AsNotNull();
+            if (native)
+                target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
-            if (native && bitIdx > 0)
+            if (native && shift > 0)
                 transform.CreateBarrier(location, BarrierKind.GroupLevel);
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
