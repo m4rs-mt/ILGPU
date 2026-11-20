@@ -70,6 +70,16 @@ public sealed class GroupCollectiveSlotCountIRTests
         public static int GroupExclusiveScanMax(int value) =>
             Group.ExclusiveScan(value, int.MinValue, XMath.Max);
 
+        // Identities that are not the neutral element of the operation
+        public static int GroupInclusiveScanAddFive(int value) =>
+            Group.InclusiveScan(value, 5, Add);
+
+        public static int GroupExclusiveScanAddFive(int value) =>
+            Group.ExclusiveScan(value, 5, Add);
+
+        public static int GroupExclusiveScanMaxZero(int value) =>
+            Group.ExclusiveScan(value, 0, XMath.Max);
+
         public static int GroupRadixSort(int value) =>
             Group.RadixSort<int, AscendingInt32>(value);
 
@@ -275,6 +285,26 @@ public sealed class GroupCollectiveSlotCountIRTests
                 {
                     result[i] = max;
                     max = Math.Max(max, (int)inputs[i]);
+                }
+                break;
+            // An inclusive scan does not use its identity, and an exclusive scan
+            // gives it to the first thread only
+            case nameof(SlotCountKernels.GroupInclusiveScanAddFive):
+                long inclusiveSum = 0;
+                for (int i = 0; i < n; ++i)
+                    result[i] = inclusiveSum += inputs[i];
+                break;
+            case nameof(SlotCountKernels.GroupExclusiveScanAddFive):
+                long exclusiveSum = 0;
+                for (int i = 0; i < n; exclusiveSum += inputs[i++])
+                    result[i] = i == 0 ? 5 : exclusiveSum;
+                break;
+            case nameof(SlotCountKernels.GroupExclusiveScanMaxZero):
+                long runningMax = int.MinValue;
+                for (int i = 0; i < n; ++i)
+                {
+                    result[i] = i == 0 ? 0 : runningMax;
+                    runningMax = Math.Max(runningMax, inputs[i]);
                 }
                 break;
             case nameof(SlotCountKernels.GroupRadixSort):

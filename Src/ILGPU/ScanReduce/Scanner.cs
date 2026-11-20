@@ -104,7 +104,11 @@ public static partial class Scanner
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from.</param>
     /// <param name="target">The target view to write to.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The scan
+    /// combines it with the elements several times, so any other value gives
+    /// unspecified results.
+    /// </param>
     /// <param name="operation">The binary scan operation.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
@@ -131,7 +135,11 @@ public static partial class Scanner
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from.</param>
     /// <param name="target">The target view to write to.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The scan
+    /// combines it with the elements several times, so any other value gives
+    /// unspecified results.
+    /// </param>
     /// <param name="operation">The binary scan operation.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
@@ -158,7 +166,11 @@ public static partial class Scanner
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from.</param>
     /// <param name="target">The target view to write to.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The scan
+    /// combines it with the elements several times, so any other value gives
+    /// unspecified results.
+    /// </param>
     /// <param name="operation">The binary scan operation.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
@@ -185,7 +197,11 @@ public static partial class Scanner
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from.</param>
     /// <param name="target">The target view to write to.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The scan
+    /// combines it with the elements several times, so any other value gives
+    /// unspecified results.
+    /// </param>
     /// <param name="operation">The binary scan operation.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
