@@ -11,15 +11,19 @@
 
 // disable: max_line_length
 // Test program: GroupScanIdentityRuntime
-// Group scans with the identities 5 and 0 of an addition, 0 of a maximum, 0.5
-// of a float addition and 100 of a float minimum, in explicitly grouped
-// launches of 8, 32, 33, 64, 65 and 256 threads (clamped to the maximum group size of the device). An
-// exclusive scan gives the identity to the first thread of a group only, and
-// every other thread the combination of the values of the threads before it;
-// an inclusive scan does not use its identity.
+// Group scans with identities that are and are not the neutral element of the
+// operation (int additions from 5 and 0, int maximums from 0 and 30, int
+// exclusive ors from 6, ors from 16 and ands from -2, float additions from 0.5
+// and a float minimum from 100, and a maximum from 300 of the group size, which
+// is the same in every thread), in explicitly grouped launches of 8, 32, 33,
+// 64, 65 and 256 threads (clamped to the maximum group size of the device). A
+// scan applies its identity exactly once: thread i of an inclusive scan gets
+// identity op x[0] op ... op x[i], the first thread of an exclusive scan the
+// identity and thread i > 0 identity op x[0] op ... op x[i - 1].
 // Expected output: one "group N: exclusive five 0 inclusive five 0 exclusive
-// zero 0 inclusive zero 0 max 0 float 0 float min 0" line per requested group
-// size, which counts the mismatches.
+// zero 0 inclusive zero 0 max 0 float 0 float min 0 inclusive max 0 inclusive
+// float 0 xor 0 or 0 and 0 uniform max 0" line per requested group size, which
+// counts the mismatches.
 
 using System;
 using ILGPU;
@@ -27,7 +31,7 @@ using ILGPU.Runtime;
 
 static class Kernels
 {
-    public const int Count = 7;
+    public const int Count = 13;
 
     static int Add(int first, int second) => first + second;
 
@@ -98,33 +102,106 @@ static class Kernels
         float scan = Group.ExclusiveScan((float)input[g], 100.0f, XMath.Min);
         output[g * Count + 6] = (int)scan;
     }
+
+    public static void InclusiveMaxThirtyKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 7] = Group.InclusiveScan(input[g], 30, XMath.Max);
+    }
+
+    public static void InclusiveFloatAddHalfKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        float scan = Group.InclusiveScan((float)input[g], 0.5f, (a, b) => a + b);
+        output[g * Count + 8] = (int)(scan * 2.0f);
+    }
+
+    public static void InclusiveXorSixKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 9] = Group.InclusiveScan(input[g], 6, (a, b) => a ^ b);
+    }
+
+    public static void ExclusiveOrSixteenKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 10] = Group.ExclusiveScan(input[g], 16, (a, b) => a | b);
+    }
+
+    public static void InclusiveAndMinusTwoKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 11] = Group.InclusiveScan(input[g], -2, (a, b) => a & b);
+    }
+
+    // The same value in every thread of the group
+    public static void InclusiveMaxUniformKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 12] = Group.InclusiveScan(Group.Dimension, 300, XMath.Max);
+    }
 }
 
 static class Program
 {
+    static readonly string[] Names =
+    [
+        "exclusive five", "inclusive five", "exclusive zero", "inclusive zero", "max",
+        "float", "float min", "inclusive max", "inclusive float", "xor", "or", "and",
+        "uniform max",
+    ];
+
+    // The identity, whether the scan is inclusive, and the operation of a kernel
+    static (int Identity, bool Inclusive, Func<int, int, int> Op) Describe(
+        int[] x,
+        int kernel) =>
+        kernel switch
+        {
+            0 => (5, false, (a, b) => a + b),
+            1 => (5, true, (a, b) => a + b),
+            2 => (0, false, (a, b) => a + b),
+            3 => (0, true, (a, b) => a + b),
+            4 => (0, false, Math.Max),
+            // Float additions from 0.5, scaled by 2 (exact for these values)
+            5 => (1, false, (a, b) => a + 2 * b),
+            6 => (100, false, Math.Min),
+            7 => (30, true, Math.Max),
+            8 => (1, true, (a, b) => a + 2 * b),
+            9 => (6, true, (a, b) => a ^ b),
+            10 => (16, false, (a, b) => a | b),
+            11 => (-2, true, (a, b) => a & b),
+            // The value of every thread is the group size
+            _ => (300, true, (a, b) => Math.Max(a, x.Length)),
+        };
+
     static int[] Expect(int[] x, int kernel)
     {
-        int n = x.Length;
-        var result = new int[n];
-        int prefix = kernel switch { 4 => int.MinValue, 6 => int.MaxValue, _ => 0 };
-        for (int t = 0; t < n; ++t)
+        var (identity, inclusive, op) = Describe(x, kernel);
+        var result = new int[x.Length];
+        int prefix = identity;
+        for (int t = 0; t < x.Length; ++t)
         {
-            int inclusive = kernel switch
-            {
-                4 => Math.Max(prefix, x[t]),
-                6 => Math.Min(prefix, x[t]),
-                _ => prefix + x[t],
-            };
-            result[t] = kernel switch
-            {
-                0 => t == 0 ? 5 : prefix,
-                1 or 3 => inclusive,
-                2 => prefix,
-                4 => t == 0 ? 0 : prefix,
-                5 => t == 0 ? 1 : 2 * prefix,
-                _ => t == 0 ? 100 : prefix,
-            };
-            prefix = inclusive;
+            int next = op(prefix, x[t]);
+            result[t] = inclusive ? next : prefix;
+            prefix = next;
         }
         return result;
     }
@@ -148,6 +225,12 @@ static class Program
         stream.Launch(config, index => Kernels.ExclusiveMaxZeroKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.ExclusiveFloatAddHalfKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.ExclusiveFloatMinKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.InclusiveMaxThirtyKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.InclusiveFloatAddHalfKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.InclusiveXorSixKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.ExclusiveOrSixteenKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.InclusiveAndMinusTwoKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.InclusiveMaxUniformKernel(index, input.View, output.View));
         stream.Synchronize();
         var r = output.GetAsArray1D();
 
@@ -166,11 +249,10 @@ static class Program
                 }
             }
         }
-        Console.WriteLine(
-            $"group {requestedGroupDim}: exclusive five {mismatches[0]} " +
-            $"inclusive five {mismatches[1]} exclusive zero {mismatches[2]} " +
-            $"inclusive zero {mismatches[3]} max {mismatches[4]} float {mismatches[5]} " +
-            $"float min {mismatches[6]}");
+        var counts = new string[Kernels.Count];
+        for (int kernel = 0; kernel < Kernels.Count; ++kernel)
+            counts[kernel] = $"{Names[kernel]} {mismatches[kernel]}";
+        Console.WriteLine($"group {requestedGroupDim}: {string.Join(" ", counts)}");
     }
 
     static void Main()

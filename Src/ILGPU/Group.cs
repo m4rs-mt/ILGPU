@@ -473,7 +473,8 @@ public static partial class Group
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
     /// <param name="identity">
-    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// The initial value of the scan, which the scan applies exactly once, usually
+    /// the neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
     /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
     /// value of the type for a minimum or a maximum.
     /// </param>
@@ -485,9 +486,13 @@ public static partial class Group
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
     /// <remarks>
-    /// The identity must be the neutral element of the operation. The result of a
-    /// thread does not contain it, also if it is any other value: it combines the
-    /// values of the first thread up to this thread.
+    /// Thread <c>i</c> of the group receives
+    /// <c>identity op value[0] op ... op value[i]</c>, where <c>value[j]</c> is the
+    /// value of thread <c>j</c>: the identity is applied exactly once, also if it is
+    /// not the neutral element of the operation, as the initial value of a CUB
+    /// block scan or of <c>std::inclusive_scan</c>. With the neutral element, a
+    /// thread receives the combination of the values alone. Floats may be
+    /// combined in any order.
     /// </remarks>
     [GroupIntrinsic]
     public static T InclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
@@ -506,7 +511,8 @@ public static partial class Group
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
     /// <param name="identity">
-    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// The initial value of the scan, which the scan applies exactly once, usually
+    /// the neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
     /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
     /// value of the type for a minimum or a maximum.
     /// </param>
@@ -518,9 +524,13 @@ public static partial class Group
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
     /// <remarks>
-    /// The identity must be the neutral element of the operation. The first thread
-    /// receives any other value, too, but every other thread then receives the
-    /// combination of the values of the threads before it, without the identity.
+    /// The first thread of the group receives the identity, and thread <c>i</c> &gt;
+    /// 0 receives <c>identity op value[0] op ... op value[i - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c>: the identity is applied
+    /// exactly once, also if it is not the neutral element of the operation, as
+    /// the initial value of a CUB block scan or of <c>std::exclusive_scan</c>.
+    /// With the neutral element, a thread receives the combination of the values
+    /// alone. Floats may be combined in any order.
     /// </remarks>
     [GroupIntrinsic]
     public static T ExclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
