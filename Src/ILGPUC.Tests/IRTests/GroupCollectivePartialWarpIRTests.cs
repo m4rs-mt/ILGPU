@@ -16,6 +16,7 @@ using ILGPU.Runtime.CPU;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
@@ -95,6 +96,23 @@ public sealed class GroupCollectivePartialWarpIRTests
         value is Load load && IsSharedAddress(load.Source);
 
     /// <summary>
+    /// Returns true if the given value is a load of shared memory, or computed
+    /// from one by arithmetic and selects, as the parts of the packed digit
+    /// counts of a radix sort are.
+    /// </summary>
+    private static bool IsFromSharedLoad(Value value) =>
+        value switch
+        {
+            Load => IsSharedLoad(value),
+            BinaryArithmeticValue binary =>
+                IsFromSharedLoad(binary.Left) || IsFromSharedLoad(binary.Right),
+            Predicate predicate =>
+                IsFromSharedLoad(predicate.TrueValue) ||
+                IsFromSharedLoad(predicate.FalseValue),
+            _ => false,
+        };
+
+    /// <summary>
     /// Returns true if the given value combines the per-warp slots that a warp
     /// loaded from shared memory, so that it is complete only in the first warp.
     /// </summary>
@@ -102,8 +120,8 @@ public sealed class GroupCollectivePartialWarpIRTests
         value switch
         {
             WarpReduce { Kind: WarpReduceKind.AllReduce } reduce =>
-                IsSharedLoad(reduce.Variable),
-            WarpScan scan => IsSharedLoad(scan.Variable),
+                IsFromSharedLoad(reduce.Variable),
+            WarpScan scan => IsFromSharedLoad(scan.Variable),
             _ => false,
         };
 
