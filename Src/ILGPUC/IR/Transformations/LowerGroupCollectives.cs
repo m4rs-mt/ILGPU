@@ -896,6 +896,13 @@ sealed class LowerGroupCollectives(
     /// <paramref name="slot"/>, or <paramref name="identity"/> if the slot
     /// belongs to no warp of the group (see <see cref="PrepareWarpSlots"/>).
     /// </summary>
+    /// <remarks>
+    /// In a launch without initialization of the slots, the loads of the slots
+    /// beyond the number of warps read shared memory that no warp has stored.
+    /// This is intended: the select discards such a value, so its content does
+    /// not matter, and the load itself is in bounds, as the slots cover every warp
+    /// of the largest group.
+    /// </remarks>
     private static Value MaskWarpSlot(
         BasicBlockTransform transform,
         Location location,
