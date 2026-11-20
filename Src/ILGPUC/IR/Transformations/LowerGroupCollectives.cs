@@ -495,9 +495,11 @@ sealed class LowerGroupCollectives(
     /// Returns true if the given identity is the value that a native exclusive
     /// scan gives the first thread: 0 for an addition, the largest value of the
     /// type for a minimum, and the smallest value for a maximum. Exclusive
-    /// minimums and maximums of floats are never native: the value that the
-    /// native scan gives the first thread (presumably infinity or minus
-    /// infinity) has not been verified on hardware yet.
+    /// minimums and maximums of floats always take the generic path, which is a
+    /// deliberately conservative choice: OpenCL gives the first thread +INF for
+    /// a minimum and -INF for a maximum, but it does not specify how the native
+    /// scans treat NaNs and signed zeros, so the generic path, which defines
+    /// them, keeps the result the same on every device.
     /// </summary>
     private static bool IsNativeExclusiveIdentity(
         Value identity,
