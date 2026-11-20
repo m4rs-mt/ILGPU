@@ -148,6 +148,10 @@ public sealed class GroupCollectiveSlotCountIRTests
         // The CPU: every group is one warp, also of more SIMD lanes than a byte
         // counts
         new("SingleWarp8", 8, 8, 8),
+        // The widest warp whose counts fit a byte (a count of 256 carries into
+        // the fields of digit values without elements only), and one lane less
+        new("SingleWarp255", 255, 255, 255),
+        new("SingleWarp256", 256, 256, 256),
         new("SingleWarp512", 512, 512, 512),
         // A sub-group size unknown at compile time, which the driver picks
         new("UnknownMax512Device8", null, 512, 8),
@@ -613,6 +617,50 @@ public sealed class GroupCollectiveSlotCountIRTests
         new(Targets
             .Where(target => target.MaxNumThreadsPerGroup > target.DeviceWarpSize)
             .Select(target => target.Name));
+
+    /// <summary>
+    /// The targets of groups that are one warp, as names.
+    /// </summary>
+    public static TheoryData<string> SingleWarpTargets() =>
+        new(Targets
+            .Where(target => target.MaxNumThreadsPerGroup == target.DeviceWarpSize)
+            .Select(target => target.Name));
+
+    /// <summary>
+    /// A radix sort of a single warp whose keys are all equal puts the count of
+    /// every lane in the field of one digit value per digit, which is 256 in the
+    /// byte of an int for warps of 256 lanes and overflows it for wider warps.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SingleWarpTargets))]
+    public void GroupRadixSort_SingleWarpOfEqualKeys_KeepsTheKeys(string targetName)
+    {
+        var target = Targets.Single(t => t.Name == targetName);
+        var (specification, method) = Lower(
+            nameof(SlotCountKernels.GroupRadixSort),
+            target);
+        foreach (int key in new[] { 0, -1, 7, int.MinValue, int.MaxValue })
+        {
+            foreach (int groupSize in new[] { target.MaxNumThreadsPerGroup, 5 })
+            {
+                var simulator = new GroupSimulator(
+                    method,
+                    groupSize,
+                    target.DeviceWarpSize,
+                    target.ShortLastWarpDimension,
+                    specification,
+                    reverseWarps: false);
+                var actual = simulator.Run((_, _) => key);
+                for (int thread = 0; thread < groupSize; ++thread)
+                {
+                    Assert.True(
+                        actual[thread] == key,
+                        $"group of {groupSize} threads of key {key}: thread " +
+                        $"{thread} computed {actual[thread]}");
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Only the first warp of a group radix sort scans the counts of the warps:
