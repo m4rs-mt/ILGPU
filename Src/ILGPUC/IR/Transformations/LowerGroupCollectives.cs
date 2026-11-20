@@ -431,9 +431,10 @@ sealed class LowerGroupCollectives(
     /// given operation and type, as the OpenCL work-group functions do for an
     /// addition, a minimum or a maximum of 32- and 64-bit integers and of
     /// floats (half and double ones need the extensions that their kernels
-    /// require anyway). Other operations and smaller integers keep the generic
-    /// lowering, and so do exclusive minimum and maximum scans of floats (see
-    /// <see cref="IsNativeExclusiveIdentity"/>).
+    /// require anyway). Other operations keep the generic lowering, and so do
+    /// exclusive minimum and maximum scans of floats (see
+    /// <see cref="IsNativeExclusiveIdentity"/>). 8- and 16-bit integers are
+    /// widened to 32 bits in the IR and use the native functions.
     /// </summary>
     private bool HasNativeGroupCollective(
         GroupCollectiveFeatures feature,
