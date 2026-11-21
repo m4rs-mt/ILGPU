@@ -12,13 +12,18 @@
 // Test program: EdgeGroupDimensions
 // Implicitly grouped launches with a single partial group and with a partial last
 // group along X. Every thread records its group and grid values at its own element.
-// The host checks that the values describe the launched group size G in every group,
-// including partial ones, and sets one error bit per violated invariant:
+// The host checks that the values describe the launched group size in every group,
+// including partial ones, and sets one error bit per violated invariant. The launched
+// group size is the default group size G, except for a launch of N threads that fits
+// in one group on CUDA, ROCm and OpenCL, which launches one group of N threads: then
+// it is N, which is at most the maximum group size of the accelerator. Metal and the
+// CPU launch groups of G threads and a partial last group.
 //    1: Group.Dimension differs between threads
-//    2: Group.Dimension != G
+//    2: Group.Dimension != the launched group size
 //    4: Grid.Index * Group.Dimension + Group.Index != index.X, or
 //       Grid.GlobalThreadIndex != index.X
-//    8: Grid.Dimension != ceil(X / G), or Grid.Dimension differs between threads
+//    8: Grid.Dimension != ceil(X / launched group size), or Grid.Dimension differs
+//       between threads
 //   16: Group.Index or Grid.Index outside [0, Group.Dimension) or [0, Grid.Dimension)
 // Multi-dimensional launches check bits 1, 2 and 16 only, because backends may
 // linearize them into one-dimensional grids. Each line prints the extent, the number
@@ -142,7 +147,16 @@ static class Program
         using var accelerator = context.GetPreferredDevice(preferCPU: true)
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
-        int groupSize = stream.ComputeKernelConfig(1).GroupSize;
+        int defaultGroupSize = stream.ComputeKernelConfig(1).GroupSize;
+
+        // CUDA, ROCm and OpenCL launch a launch that fits in one group as one
+        // group of the size of the launch
+        bool singleGroupShortcut = accelerator.AcceleratorType is
+            AcceleratorType.Cuda or AcceleratorType.ROCm or AcceleratorType.OpenCL;
+        int GroupSizeOf(int threads) =>
+            singleGroupShortcut && threads <= accelerator.MaxNumThreadsPerGroup
+                ? threads
+                : defaultGroupSize;
 
         int[] sizes = [20, 513, 600, 1000, 1500];
         foreach (int n in sizes)
@@ -151,7 +165,7 @@ static class Program
             stream.Launch((Index1D)n, index => Kernels.EdgeDimensions1DKernel(
                 index, values.View, n));
             stream.Synchronize();
-            Check($"{n}", values.GetAsArray1D(), n, n, groupSize, 31);
+            Check($"{n}", values.GetAsArray1D(), n, n, GroupSizeOf(n), 31);
         }
 
         {
@@ -160,7 +174,7 @@ static class Program
             stream.Launch(new Index2D(X, Y), index => Kernels.EdgeDimensions2DKernel(
                 index, values.View, X, Y));
             stream.Synchronize();
-            Check($"{X}x{Y}", values.GetAsArray1D(), X * Y, X, groupSize, 19);
+            Check($"{X}x{Y}", values.GetAsArray1D(), X * Y, X, GroupSizeOf(X * Y), 19);
         }
 
         {
@@ -169,7 +183,13 @@ static class Program
             stream.Launch(new Index3D(X, Y, Z), index => Kernels.EdgeDimensions3DKernel(
                 index, values.View, X, Y, Z));
             stream.Synchronize();
-            Check($"{X}x{Y}x{Z}", values.GetAsArray1D(), X * Y * Z, X, groupSize, 19);
+            Check(
+                $"{X}x{Y}x{Z}",
+                values.GetAsArray1D(),
+                X * Y * Z,
+                X,
+                GroupSizeOf(X * Y * Z),
+                19);
         }
     }
 }
