@@ -506,10 +506,10 @@ Other OpenCL devices, such as the OpenCL 1.2 implementation of macOS, launch who
 the extent return right away, so group barriers and group functions in the last work-group are undefined behavior by
 the OpenCL specification on them.
 
-An implicitly grouped launch whose threads fit in one group (at most the maximum group size of the accelerator) runs as
-a single group of exactly that many threads on CUDA, ROCm and OpenCL, so `Group.Dimension` is the number of threads
-there. Metal and the CPU launch groups of the automatically determined group size, with a partial last group, and
-`Group.Dimension` is that group size for such launches as well. Larger launches have the automatically determined group
+An implicitly grouped launch whose threads fit in one group (at most the maximum group size of the kernel, `Kernel.MaxNumThreadsPerGroup`, which is at most that of
+the accelerator) runs as a single group of exactly that many threads on CUDA, ROCm and OpenCL, so `Group.Dimension` is
+the number of threads there. Metal and the CPU launch groups of the automatically determined group size, with a partial last
+group, and `Group.Dimension` is that group size for such launches as well. Larger launches have the automatically determined group
 size on every backend.
 
 ```c#
