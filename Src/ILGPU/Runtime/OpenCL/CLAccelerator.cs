@@ -285,6 +285,21 @@ public sealed class CLAccelerator : Accelerator
         new CLMemoryBuffer(this, length, elementSize);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The resources a kernel uses can limit its work groups to fewer work items
+    /// than the device allows. A launch with larger work groups fails.
+    /// </remarks>
+    protected override int GetKernelMaxNumThreadsPerGroup(Kernel kernel)
+    {
+        var clKernel = kernel.AsNotNullCast<CLKernel>();
+        long workGroupSize = CurrentAPI.GetKernelWorkGroupInfo<IntPtr>(
+            clKernel.KernelPtr,
+            DeviceId,
+            CLKernelWorkGroupInfoType.CL_KERNEL_WORK_GROUP_SIZE).ToInt64();
+        return (int)Math.Min(workGroupSize, MaxNumThreadsPerGroup);
+    }
+
+    /// <inheritdoc/>
     protected override Kernel LoadKernel(CompiledKernel compiledKernel)
     {
         var clCompiledKernel = (CLCompiledKernel)compiledKernel;

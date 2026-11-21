@@ -20,6 +20,11 @@
         <Parameter Name="module" Type="IntPtr" />
         <Parameter Name="name" Type="string" />
     </Import>
+    <Import Name="hipFuncGetAttribute">
+        <Parameter Name="value" Type="int" Flags="Out" />
+        <Parameter Name="attrib" Type="HipFunctionAttributeKind" />
+        <Parameter Name="function" Type="IntPtr" />
+    </Import>
     <Import Name="hipModuleUnload">
         <Parameter Name="module" Type="IntPtr" />
     </Import>

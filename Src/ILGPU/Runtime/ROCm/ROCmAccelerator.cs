@@ -81,6 +81,22 @@ public sealed class ROCmAccelerator : Accelerator
         new ROCmKernel(this, (ROCmCompiledKernel)compiledKernel);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The registers and other resources a function uses can limit its blocks to
+    /// fewer threads than the device allows. A launch with larger blocks fails.
+    /// </remarks>
+    protected override int GetKernelMaxNumThreadsPerGroup(Kernel kernel)
+    {
+        if (kernel is not ROCmKernel rocmKernel)
+            throw new NotSupportedException(RuntimeErrorMessages.NotSupportedKernel);
+
+        int functionMax = CurrentAPI.GetFunctionAttributeValue(
+            HipFunctionAttributeKind.MaxThreadsPerBlock,
+            rocmKernel.FunctionHandle);
+        return Math.Min(functionMax, MaxNumThreadsPerGroup);
+    }
+
+    /// <inheritdoc/>
     protected override void OnBind() =>
         ROCmException.ThrowIfFailed(CurrentAPI.SetDevice(DeviceId));
 

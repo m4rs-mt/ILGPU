@@ -535,4 +535,30 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "explicit 256 threads 0 group 0",
             ]);
     }
+
+    /// <summary>
+    /// The resources of a register-heavy kernel can limit its groups to fewer
+    /// threads than the device allows. On every backend, the loaded kernel
+    /// reports a limit within the limit of the device, which equals the limit the
+    /// driver reports for the loaded function on Cuda, ROCm and OpenCL (and is below
+    /// the limit of the device on Cuda for this kernel), implicitly grouped
+    /// launches fit it and larger explicit groups are rejected.
+    /// </summary>
+    [SkippableFact]
+    public async Task KernelGroupLimit_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/KernelGroupLimit.cs",
+            ["Kernels.HeavyImplicitKernel", "Kernels.HeavyGroupedKernel"],
+            [
+                "limit ok",
+                "driver limit ok",
+                "function limit ok",
+                "auto ok",
+                "implicit 4096 threads 4096 group ok",
+                "grouped driver limit ok",
+                "explicit limit threads ok",
+                "explicit above limit rejected ok",
+            ]);
+    }
 }

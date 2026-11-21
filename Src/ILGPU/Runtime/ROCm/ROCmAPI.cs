@@ -64,6 +64,19 @@ public enum HipMemcpyKind
 }
 
 /// <summary>
+/// Represents HIP function attribute kinds. The values are HIP's
+/// <c>hipFunction_attribute</c> numbers.
+/// </summary>
+public enum HipFunctionAttributeKind
+{
+    /// <summary>
+    /// Maximum threads per block of a function, which depends on the resources it
+    /// uses (like its registers) and can be less than the limit of the device.
+    /// </summary>
+    MaxThreadsPerBlock = 0,
+}
+
+/// <summary>
 /// Represents HIP device attribute kinds. The values are HIP's
 /// <c>hipDeviceAttribute_t</c> numbers (ROCm 6.0 and later), which differ
 /// from CUDA's <c>CUdevice_attribute</c>.
@@ -203,6 +216,20 @@ unsafe partial class ROCmAPI
         string name,
         out IntPtr function) =>
         hipModuleGetFunction(out function, module, name);
+
+    /// <summary>
+    /// Returns the value of a function attribute, throwing on failure.
+    /// </summary>
+    /// <param name="attr">The function attribute.</param>
+    /// <param name="function">The function handle.</param>
+    /// <returns>The resolved value.</returns>
+    public int GetFunctionAttributeValue(
+        HipFunctionAttributeKind attr,
+        IntPtr function)
+    {
+        ROCmException.ThrowIfFailed(hipFuncGetAttribute(out int value, attr, function));
+        return value;
+    }
 
     /// <summary>
     /// Unloads a HIP module.
