@@ -53,6 +53,15 @@ partial class Accelerator
     private InlineList<Kernel> _kernels = InlineList<Kernel>.Empty;
 
     /// <summary>
+    /// True once <see cref="Dispose(bool)"/> has disposed all kernels (guarded by
+    /// <see cref="_kernelLock"/>). Unlike <see cref="DisposeBase.IsDisposed"/>,
+    /// which is set only after <see cref="Dispose(bool)"/> has returned, it is set
+    /// before the kernel lock is released, so that a launch that waited for the
+    /// lock during the disposal does not load a kernel that is never disposed.
+    /// </summary>
+    private bool _kernelsDisposed;
+
+    /// <summary>
     /// Returns the accelerator type and the name of this accelerator for messages.
     /// </summary>
     private string KernelLoadTargetName => $"{AcceleratorType} ({Name})";
@@ -236,7 +245,7 @@ partial class Accelerator
         int slot = compiledKernel.Slot;
         lock (_kernelLock)
         {
-            if (IsDisposed)
+            if (_kernelsDisposed)
                 throw new ObjectDisposedException(GetType().Name);
             if (slot < _kernelStatuses.Length && _kernelStatuses[slot] is { } status)
                 return status;
@@ -386,7 +395,7 @@ partial class Accelerator
         int slot = compiledKernel.Slot;
         lock (_kernelLock)
         {
-            if (IsDisposed)
+            if (_kernelsDisposed)
                 throw new ObjectDisposedException(GetType().Name);
             using var binding = BindScoped();
             var kernel = LoadKernelWithLimits(compiledKernel);
@@ -564,6 +573,7 @@ partial class Accelerator
     /// </summary>
     private void DisposeKernels_Locked()
     {
+        _kernelsDisposed = true;
         _kernelTable = [];
         _kernelStatuses = [];
         foreach (var kernel in _kernels)
