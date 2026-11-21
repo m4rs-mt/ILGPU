@@ -117,7 +117,7 @@ abstract class Backend(
     /// <summary>
     /// The maximum number of threads in a group of a GPU accelerator.
     /// </summary>
-    protected const int MaxNumGPUThreadsPerGroup = 1024;
+    internal const int MaxNumGPUThreadsPerGroup = 1024;
 
     /// <summary>
     /// Creates a new architecture specification used to specialize a module for this
@@ -787,6 +787,10 @@ abstract class Backend(
     /// <param name="module">The module to generate code for.</param>
     /// <param name="launch">How the entry point is launched.</param>
     /// <returns>The generated code.</returns>
+    /// <remarks>
+    /// The group limit of the kernel is attached to the result by the caller of
+    /// this method, so overrides do not need to set it.
+    /// </remarks>
     protected virtual CodeGenerationResult GenerateCode(
         Module module,
         EntryPointLaunch launch)
