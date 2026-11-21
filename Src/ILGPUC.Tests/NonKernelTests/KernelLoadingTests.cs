@@ -13,10 +13,12 @@ using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.Metal;
+using ILGPU.Util;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -180,6 +182,22 @@ public sealed partial class KernelLoadingTests
                 TaskCreationOptions.LongRunning))
             .ToArray();
         return Task.WhenAll(tasks).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Runs the part of the disposal of the accelerator that holds its kernel lock,
+    /// but does not mark the accelerator as disposed. This is the state that a launch
+    /// sees which waited for the kernel lock while another thread disposed the
+    /// accelerator: the lock is released before the accelerator is marked as
+    /// disposed. Later disposals of the accelerator do nothing.
+    /// </summary>
+    private static void DisposeWithoutMarkingDisposed(Accelerator accelerator)
+    {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(DisposeBase).GetField("_disposeBarrier", Flags)!.SetValue(accelerator, 1);
+        typeof(Accelerator)
+            .GetMethod("Dispose", Flags, [typeof(bool)])!
+            .Invoke(accelerator, [true]);
     }
 
     /// <summary>
@@ -356,6 +374,31 @@ public sealed partial class KernelLoadingTests
             GetKernel<CPUKernel>(first.DefaultStream, compiledKernel));
         Assert.False(firstKernel.IsDisposed);
         Assert.Equal(2, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// A first launch or an explicit load that gets the kernel lock after the
+    /// disposal of the accelerator released it, but before the accelerator is marked
+    /// as disposed, throws instead of loading a kernel that is never disposed.
+    /// </summary>
+    [Fact]
+    public void LoadAfterKernelsAreDisposed_ThrowsObjectDisposed()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        var accelerator = CreateCPUAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        var launched = new TestCPUKernel();
+        var loaded = new TestCPUKernel();
+
+        DisposeWithoutMarkingDisposed(accelerator);
+        Assert.False(accelerator.IsDisposed);
+
+        Assert.Throws<ObjectDisposedException>(
+            () => GetKernel<CPUKernel>(stream, launched));
+        Assert.Throws<ObjectDisposedException>(
+            () => accelerator.LoadCompiledKernel(loaded));
+        Assert.Equal(0, launched.NumLoads);
+        Assert.Equal(0, loaded.NumLoads);
     }
 
     /// <summary>
