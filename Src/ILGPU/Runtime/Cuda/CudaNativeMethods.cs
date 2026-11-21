@@ -51,6 +51,19 @@ public enum DeviceDriverMode : int
 }
 
 /// <summary>
+/// Specifies a specific attribute kind of a loaded Cuda kernel function.
+/// </summary>
+public enum FunctionAttributeKind
+{
+    /// <summary>
+    /// The maximum number of threads per block, which depends on the resources
+    /// used by the function (like its registers) and can be less than the limit of
+    /// the device.
+    /// </summary>
+    CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK = 0,
+}
+
+/// <summary>
 /// Specifies a specific attribute kind of a Cuda device.
 /// </summary>
 public enum DeviceAttributeKind
