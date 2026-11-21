@@ -508,7 +508,7 @@ the OpenCL specification on them.
 
 An implicitly grouped launch whose threads fit in one group (at most the maximum group size of the accelerator) runs as
 a single group of exactly that many threads on CUDA, ROCm and OpenCL, so `Group.Dimension` is the number of threads
-there. Metal launches groups of the automatically determined group size, with a partial last group, and
+there. Metal and the CPU launch groups of the automatically determined group size, with a partial last group, and
 `Group.Dimension` is that group size for such launches as well. Larger launches have the automatically determined group
 size on every backend.
 
