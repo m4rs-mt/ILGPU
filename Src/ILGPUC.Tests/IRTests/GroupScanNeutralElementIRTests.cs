@@ -61,7 +61,7 @@ public sealed class GroupScanNeutralElementIRTests
         BasicValueType type,
         bool isUnsigned)
     {
-        var neutral = LowerGroupCollectives.GetNeutralElement(
+        var neutral = NeutralElements.Get(
             operation,
             type,
             isUnsigned);
@@ -136,7 +136,7 @@ public sealed class GroupScanNeutralElementIRTests
             if (IsBitwise(operation))
             {
                 Assert.Null(
-                    LowerGroupCollectives.GetNeutralElement(operation, type, false));
+                    NeutralElements.Get(operation, type, false));
                 continue;
             }
             var neutral = unbox(GetNeutral(operation, type, false));
@@ -221,7 +221,7 @@ public sealed class GroupScanNeutralElementIRTests
     {
         foreach (var operation in Operations)
         {
-            var neutral = LowerGroupCollectives.GetNeutralElement(
+            var neutral = NeutralElements.Get(
                 operation,
                 BasicValueType.Int1,
                 false);
@@ -266,7 +266,7 @@ public sealed class GroupScanNeutralElementIRTests
     }
 
     /// <summary>
-    /// Checks <see cref="LowerGroupCollectives.IsNeutralElement"/> of constants
+    /// Checks <see cref="NeutralElements.IsNeutral"/> of constants
     /// built the way the frontend and the optimizer build them.
     /// </summary>
     [Fact]
@@ -289,7 +289,7 @@ public sealed class GroupScanNeutralElementIRTests
             BasicValueType type,
             long raw,
             bool isUnsigned = false) =>
-            LowerGroupCollectives.IsNeutralElement(
+            NeutralElements.IsNeutral(
                 block.CreatePrimitiveValue(location, type, raw),
                 operation,
                 type,
@@ -367,22 +367,22 @@ public sealed class GroupScanNeutralElementIRTests
             BinaryArithmeticKind.Max,
             float.NegativeInfinity));
         Assert.False(IsNeutralFloat(block, BinaryArithmeticKind.Max, 0.0f));
-        Assert.True(LowerGroupCollectives.IsNeutralElement(
+        Assert.True(NeutralElements.IsNeutral(
             block.CreatePrimitiveValue(location, -0.0),
             BinaryArithmeticKind.Add,
             BasicValueType.Float64,
             false));
-        Assert.False(LowerGroupCollectives.IsNeutralElement(
+        Assert.False(NeutralElements.IsNeutral(
             block.CreatePrimitiveValue(location, 2.0),
             BinaryArithmeticKind.Mul,
             BasicValueType.Float64,
             false));
-        Assert.True(LowerGroupCollectives.IsNeutralElement(
+        Assert.True(NeutralElements.IsNeutral(
             block.CreatePrimitiveValue(location, Half.NegativeInfinity),
             BinaryArithmeticKind.Max,
             BasicValueType.Float16,
             false));
-        Assert.False(LowerGroupCollectives.IsNeutralElement(
+        Assert.False(NeutralElements.IsNeutral(
             block.CreatePrimitiveValue(location, Half.One),
             BinaryArithmeticKind.Max,
             BasicValueType.Float16,
@@ -399,7 +399,7 @@ public sealed class GroupScanNeutralElementIRTests
         BasicBlockBuilder block,
         BinaryArithmeticKind operation,
         float value) =>
-        LowerGroupCollectives.IsNeutralElement(
+        NeutralElements.IsNeutral(
             block.CreatePrimitiveValue(Location.Unknown, value),
             operation,
             BasicValueType.Float32,

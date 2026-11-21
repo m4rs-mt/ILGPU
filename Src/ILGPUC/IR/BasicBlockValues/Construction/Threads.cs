@@ -437,7 +437,7 @@ partial class BasicBlockBuilder
         // neutral element
         if (IsShuffleOrBroadcastConstant(data, groupLevel: true)
             && IsIdempotentOperation(intrinsicOp)
-            && LowerGroupCollectives.IsNeutralElement(
+            && NeutralElements.IsNeutral(
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
@@ -512,7 +512,7 @@ partial class BasicBlockBuilder
         if (kind == GroupScanKind.Inclusive
             && IsShuffleOrBroadcastConstant(data, groupLevel: true)
             && IsIdempotentOperation(intrinsicOp)
-            && LowerGroupCollectives.IsNeutralElement(
+            && NeutralElements.IsNeutral(
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
