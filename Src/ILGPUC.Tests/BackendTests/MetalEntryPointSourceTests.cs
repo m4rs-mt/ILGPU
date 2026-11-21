@@ -9,11 +9,14 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
+using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -92,6 +95,46 @@ public sealed class MetalEntryPointSourceTests
                 source,
                 StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// Returns the minimum of the value over the group, twice from one call site.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int GroupMinLoop(int value)
+    {
+        for (int i = 0; i < 2; ++i)
+            value = ILGPU.Group.AllReduce(value + i, int.MaxValue, XMath.Min);
+        return value;
+    }
+
+    /// <summary>
+    /// Stores the group minimum that a helper computes.
+    /// </summary>
+    internal static void HelperGroupCollectiveKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        data[index] = GroupMinLoop(data[index]);
+    }
+
+    /// <summary>
+    /// A group collective in a helper that is not inlined keeps the init of its
+    /// slots, as only some threads of a group may call the helper, so it reads
+    /// no actual size of the threadgroup, and the kernel declares none.
+    /// </summary>
+    [Fact]
+    public void HelperGroupCollective_KeepsInitAndReadsNoActualSize()
+    {
+        var source = GenerateSource(typeof(MetalEntryPointSourceTests).GetMethod(
+            nameof(HelperGroupCollectiveKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!);
+
+        Assert.DoesNotContain(
+            $"[[{ActualGroupSize}]]",
+            source,
+            StringComparison.Ordinal);
+        Assert.DoesNotMatch($@"(?<!\w){ActualGroupSize}\.x", source);
     }
 
     /// <summary>

@@ -610,6 +610,14 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         $"dispatch_threads_per_threadgroup.{GetDimensionChar(dimension)}";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Reads the actual size of the threadgroup, which is smaller in the last
+    /// threadgroup of a <c>dispatchThreads</c> launch.
+    /// </remarks>
+    public override string EmitGroupThreadCount(int dimension) =>
+        $"threads_per_threadgroup.{GetDimensionChar(dimension)}";
+
+    /// <inheritdoc/>
     public override string EmitGridDim(int dimension) =>
         $"threadgroups_per_grid.{GetDimensionChar(dimension)}";
 

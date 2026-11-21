@@ -590,16 +590,18 @@ abstract class LanguageConfiguration
     /// thread position, group index, etc. must be declared as explicit kernel parameters
     /// with attribute qualifiers rather than accessed as pre-declared globals.
     /// </summary>
-    public virtual IEnumerable<string> GetKernelBuiltInParameters() => [];
+    /// <param name="module">The module of the kernel.</param>
+    public virtual IEnumerable<string> GetKernelBuiltInParameters(Module module) => [];
 
     /// <summary>
     /// Returns the kernel built-in parameters as parameters of helper methods,
     /// which receive them from their callers: the declaration of each built-in
     /// parameter without its attribute qualifier, and its name as the argument.
     /// </summary>
-    public IEnumerable<HelperScopeParameter> GetHelperBuiltInParameters()
+    /// <param name="module">The module of the kernel.</param>
+    public IEnumerable<HelperScopeParameter> GetHelperBuiltInParameters(Module module)
     {
-        foreach (var builtIn in GetKernelBuiltInParameters())
+        foreach (var builtIn in GetKernelBuiltInParameters(module))
         {
             int attribute = builtIn.IndexOf("[[", StringComparison.Ordinal);
             var declaration = (attribute < 0 ? builtIn : builtIn[..attribute]).Trim();

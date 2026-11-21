@@ -251,6 +251,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             // Device constants
             SubGroupIndexValue or SubGroupLaneIndexValue or GroupIndexValue or
             GridIndexValue or SubGroupDimensionValue or GroupDimensionValue or
+            GroupThreadCountValue or
             GridDimensionValue => EmitBuiltIn(
                 value, IntrinsicEmitter.TryEmitThreadBuiltIn(value)!),
 

@@ -112,14 +112,25 @@ sealed record class ArchitectureSpecification(
     public bool GroupedLaunch { get; init; }
 
     /// <summary>
+    /// True if the target reads the number of threads of the current group
+    /// (<see cref="GroupThreadCountValue"/>) from the device, and implicitly
+    /// grouped launches run only the threads of their extent, as on Metal, which
+    /// dispatches the extent with a smaller last threadgroup. Every thread that
+    /// this number counts then starts the kernel body, in implicitly grouped
+    /// launches too.
+    /// </summary>
+    public bool ExactGroupThreadCount { get; init; }
+
+    /// <summary>
     /// Returns true if every thread of a group starts the kernel body and
     /// reaches the group collectives that no divergent branch of the kernel,
-    /// such as an early return, skips, as in explicitly grouped launches. In
-    /// implicitly grouped launches, the threads beyond the extent return before
-    /// the kernel body on CUDA, ROCm and OpenCL, so their warps may reach no
-    /// collective.
+    /// such as an early return, skips, as in explicitly grouped launches and on
+    /// targets with an <see cref="ExactGroupThreadCount"/>. In implicitly
+    /// grouped launches, the threads beyond the extent return before the kernel
+    /// body on CUDA, ROCm and OpenCL, so their warps may reach no collective.
     /// </summary>
-    public bool AllThreadsReachGroupCollectives => GroupedLaunch;
+    public bool AllThreadsReachGroupCollectives =>
+        GroupedLaunch || ExactGroupThreadCount;
 
     /// <summary>
     /// Returns true if the target has all of the given native group collectives.

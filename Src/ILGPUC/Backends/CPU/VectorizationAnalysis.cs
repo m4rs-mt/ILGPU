@@ -488,6 +488,7 @@ sealed class VectorizationAnalysis
         GridIndexValue or
         GridDimensionValue or
         GroupDimensionValue or
+        GroupThreadCountValue or
         SubGroupDimensionValue or
         SubGroupIndexValue or
         PrimitiveValue or
@@ -611,6 +612,7 @@ sealed class VectorizationAnalysis
             case GridIndexValue:
             case GridDimensionValue:
             case GroupDimensionValue:
+            case GroupThreadCountValue:
             case SubGroupDimensionValue:
             case SubGroupIndexValue:
                 _scalarValues.Add(value);

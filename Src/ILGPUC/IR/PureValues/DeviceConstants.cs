@@ -213,6 +213,31 @@ sealed partial class GroupDimensionValue(in PureValueInitializer initializer) :
 }
 
 /// <summary>
+/// Represents the number of threads that the current group runs: the
+/// <see cref="Group.Dimension"/>, except in the last group of an implicitly
+/// grouped Metal launch, which has fewer threads if the extent is no multiple of
+/// the group size.
+/// </summary>
+/// <remarks>
+/// The lowering of group collectives creates this value only for targets that
+/// read it from the device (see
+/// <see cref="Transformations.ArchitectureSpecification.ExactGroupThreadCount"/>).
+/// </remarks>
+/// <param name="initializer">The value initializer.</param>
+sealed partial class GroupThreadCountValue(in PureValueInitializer initializer) :
+    DeviceConstantValue(
+        initializer,
+        initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32))
+{
+    /// <inheritdoc/>
+    public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
+        rewriter.Builder.CreateGroupThreadCountValue(Location);
+
+    /// <inheritdoc cref="Value.ToPrefixString"/>
+    protected override string ToPrefixString() => "groupThreads";
+}
+
+/// <summary>
 /// Represents the <see cref="Warp.Dimension"/> property.
 /// </summary>
 /// <param name="initializer">The value initializer.</param>
