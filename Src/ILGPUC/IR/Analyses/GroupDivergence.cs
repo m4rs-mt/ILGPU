@@ -28,10 +28,10 @@ namespace ILGPUC.IR.Analyses;
 /// The analysis is conservative: a condition is the same for all threads of a
 /// group only if it depends on constants, the parameters of the kernel after
 /// its index, the grid index (<c>Grid.Index</c> and the grid index of a
-/// <c>KernelIndex</c> parameter), the grid and group dimensions, and the values
-/// of phis that only such values and branches reach. Every other value, such as
-/// a thread index (including the group index of a <c>KernelIndex</c>), a load or
-/// a call, may differ.
+/// <c>KernelIndex</c> parameter), the grid and group dimensions, the group thread
+/// count, and the values of phis that only such values and branches reach. Every
+/// other value, such as a thread index (including the group index of a
+/// <c>KernelIndex</c>), a load or a call, may differ.
 /// </remarks>
 sealed class GroupDivergence
 {
@@ -190,8 +190,8 @@ sealed class GroupDivergence
         switch (value)
         {
             case PrimitiveValue or NullValue or GridIndexValue or GridDimensionValue
-                or GroupDimensionValue or AcceleratorTypeValue or FastMathValue
-                or FlushToZeroValue or AcceleratorArchitectureValue:
+                or GroupDimensionValue or GroupThreadCountValue or AcceleratorTypeValue
+                or FastMathValue or FlushToZeroValue or AcceleratorArchitectureValue:
                 return false;
             case Parameter parameter:
                 // The first parameter of a kernel may be the index of the thread

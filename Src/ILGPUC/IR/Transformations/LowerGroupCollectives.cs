@@ -958,6 +958,10 @@ sealed class LowerGroupCollectives(
 
         // The next round, if the warps of the group need it:
         // first + warpDim < ceil(groupDim / warpDim)
+        // The bound is the group dimension, while PrepareWarpSlots counts the
+        // warps by the group thread count of an implicit launch. This is
+        // consistent: a slot that a round reaches beyond the threads of the
+        // group is masked and holds the identity, so it does not change a result.
         var warpDim = loop.CreateSubGroupDimensionValue(location);
         var nextFirst = loop.CreateArithmetic(
             location,
