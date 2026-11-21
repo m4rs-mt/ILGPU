@@ -252,6 +252,16 @@ sealed class CompiledKernelGenerator : DisposeBase
         _compiledKernelEmitter.EmitRequiredCapabilitiesProperty(CreateEmissionContext());
         WriteLine();
 
+        // 5b. The group size the shared memory of the kernel is sized for, which
+        // limits the groups the kernel can be launched with
+        if (_compiled.MaxNumThreadsPerGroup is int maxNumThreadsPerGroup)
+        {
+            WriteLine(
+                "public override int? MaxNumThreadsPerGroup => " +
+                $"{maxNumThreadsPerGroup};");
+            WriteLine();
+        }
+
         // 6. Marshaled struct types for structs with views
         EmitMarshaledStructTypes(parameters);
 

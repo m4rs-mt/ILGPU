@@ -378,7 +378,11 @@ abstract class LauncherEmitter
     /// than <see cref="MaxImplicitThreadCount"/> threads throw an
     /// <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
-    protected void EmitLaunchDimensions(LauncherEmissionContext ctx)
+    /// <param name="ctx">The emission context.</param>
+    /// <param name="kernel">The variable of the loaded kernel.</param>
+    protected void EmitLaunchDimensions(
+        LauncherEmissionContext ctx,
+        string kernel)
     {
         ctx.WriteLine(
             "int _ilgpuc_groupSize = launchConfig.GroupSize > 0 " +
@@ -407,8 +411,7 @@ abstract class LauncherEmitter
         // A single block of exactly the extent when it fits, otherwise
         // auto-sized blocks rounded up to cover the extent.
         ctx.WriteLine(
-            "int _ilgpuc_maxBlock = " +
-            "stream.Accelerator?.MaxNumThreadsPerGroup ?? " +
+            $"int _ilgpuc_maxBlock = {kernel}.MaxNumThreadsPerGroup ?? " +
             "_ilgpuc_groupSize;");
         ctx.WriteLine(
             "_ilgpuc_bX = _ilgpuc_extent <= _ilgpuc_maxBlock " +

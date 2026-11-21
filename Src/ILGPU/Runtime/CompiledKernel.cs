@@ -109,6 +109,15 @@ public abstract class CompiledKernel(
     public abstract AcceleratorCapabilities RequiredCapabilities { get; }
 
     /// <summary>
+    /// Returns the maximum number of threads per group the shared memory of the
+    /// kernel is sized for, or <see langword="null"/> if the kernel uses no shared
+    /// memory. The compiler sizes shared memory that holds values for every thread or
+    /// every warp of a group, such as the memory of group-wide collectives, for this
+    /// number of threads.
+    /// </summary>
+    public virtual int? MaxNumThreadsPerGroup => null;
+
+    /// <summary>
     /// Called by the accelerator after loading this compiled kernel into a
     /// runtime <see cref="Kernel"/>. Subclasses can override to cache the
     /// loaded kernel for zero-cost access at launch time.

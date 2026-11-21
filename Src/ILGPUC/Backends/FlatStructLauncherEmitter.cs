@@ -66,9 +66,7 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
             $"_runtimeKernel, {ctx.KernelNameLiteral}, " +
             $"{ctx.AcceleratorTypeExpression});");
         ctx.WriteLine($"var typedStream = ({StreamTypeName})stream;");
-        ctx.WriteLine(
-            "var launchConfig = stream.PrepareKernelLaunch(" +
-            "typedKernel, config);");
+        EmitPrepareKernelLaunch(ctx, "typedKernel");
         ctx.WriteLine(
             "launchConfig = typedKernel" +
             ".GetCombinedSharedMemoryConfig(launchConfig);");
@@ -78,7 +76,7 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
         // dimensions. cuLaunchKernel / hipModuleLaunchKernel are intrinsically
         // 3-D; passing gridDimY = gridDimZ = blockDimY = blockDimZ = 1 would
         // force index.Y / index.Z to 0 inside an Index2D / Index3D kernel.
-        EmitLaunchDimensions(ctx);
+        EmitLaunchDimensions(ctx, "typedKernel");
         ctx.WriteLine("");
 
         ctx.EmitArgsMarshalingBlock(parameters);
