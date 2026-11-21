@@ -847,6 +847,9 @@ internal sealed class LLVMIRPrinter
             case GroupDimensionValue _:
                 Def(value, "call i32 @ilgpu.group.dim()");
                 return;
+            case GroupThreadCountValue _:
+                Def(value, "call i32 @ilgpu.group.threads()");
+                return;
             case GridDimensionValue _:
                 Def(value, "call i32 @ilgpu.grid.dim()");
                 return;

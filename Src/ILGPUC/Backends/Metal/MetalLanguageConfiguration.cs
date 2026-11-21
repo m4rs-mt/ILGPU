@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -348,7 +349,13 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     public override bool IsFileScopeAddressSpace(MemoryAddressSpace addressSpace) =>
         addressSpace == MemoryAddressSpace.Constant;
 
-    public override IEnumerable<string> GetKernelBuiltInParameters()
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Declares <c>threads_per_threadgroup</c> only if the module reads the
+    /// number of threads of a group (see
+    /// <see cref="MetalIntrinsicEmitter.EmitGroupThreadCount(int)"/>).
+    /// </remarks>
+    public override IEnumerable<string> GetKernelBuiltInParameters(Module module)
     {
         yield return
             "uint3 thread_position_in_grid [[thread_position_in_grid]]";
@@ -361,6 +368,13 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
         yield return
             "uint3 dispatch_threads_per_threadgroup " +
             "[[dispatch_threads_per_threadgroup]]";
+        // The number of threads of a group, which is smaller in the last
+        // threadgroup of an implicitly grouped launch
+        if (ReadsGroupThreadCount(module))
+        {
+            yield return
+                "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
+        }
         yield return
             "uint3 threadgroups_per_grid [[threadgroups_per_grid]]";
         // SIMD/warp builtins
@@ -370,5 +384,21 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "uint simdgroup_index_in_threadgroup [[simdgroup_index_in_threadgroup]]";
         yield return
             "uint threads_per_simdgroup [[threads_per_simdgroup]]";
+    }
+
+    /// <summary>
+    /// Returns true if a method of the module reads the number of threads of
+    /// its group.
+    /// </summary>
+    private static bool ReadsGroupThreadCount(Module module)
+    {
+        bool reads = false;
+        foreach (var method in module.Methods)
+        {
+            method.ForEachValue<GroupThreadCountValue>(_ => reads = true);
+            if (reads)
+                break;
+        }
+        return reads;
     }
 }

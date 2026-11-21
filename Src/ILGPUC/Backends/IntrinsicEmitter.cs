@@ -594,6 +594,14 @@ abstract class IntrinsicEmitter
     public abstract string EmitBlockDim(int dimension);
 
     /// <summary>
+    /// Emits the number of threads of the current block/workgroup, which is its
+    /// dimension unless the backend dispatches a smaller last group.
+    /// </summary>
+    /// <param name="dimension">0=x, 1=y, 2=z</param>
+    public virtual string EmitGroupThreadCount(int dimension) =>
+        EmitBlockDim(dimension);
+
+    /// <summary>
     /// Emits grid dimension (number of blocks/workgroups).
     /// </summary>
     /// <param name="dimension">0=x, 1=y, 2=z</param>
@@ -613,6 +621,7 @@ abstract class IntrinsicEmitter
             GridIndexValue => EmitBlockIdx(0),
             SubGroupDimensionValue => EmitWarpDim(0),
             GroupDimensionValue => EmitBlockDim(0),
+            GroupThreadCountValue => EmitGroupThreadCount(0),
             GridDimensionValue => EmitGridDim(0),
             _ => null,
         };

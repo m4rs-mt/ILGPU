@@ -83,6 +83,7 @@ partial class BasicBlockBuilder
             PrimitiveValue _ => true,
             GridDimensionValue _ => true,
             GroupDimensionValue _ => true,
+            GroupThreadCountValue _ => true,
             SubGroupDimensionValue _ => true,
             GridIndexValue _ => true,
             // The warp index is uniform within a warp but differs within a group
