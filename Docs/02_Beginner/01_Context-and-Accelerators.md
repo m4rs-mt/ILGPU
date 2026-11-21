@@ -19,6 +19,9 @@ such: using Context context = Context.CreateDefault();
 to make it harder to mess up. You can also see this in the first sample below.
 
 You can also use the Context Builder to change context settings, more on that in a later tutorial.
+For example, accelerators load each kernel when it is launched first by default; to load all kernels when an
+accelerator is created, use `Context.Create(builder => builder.Default().KernelLoading(KernelLoadingMode.Eager))`
+(see [When Accelerators Load Kernels](../03_Advanced/02_Kernels.md#when-accelerators-load-kernels)).
 
 For now all we need is a default context.
 
