@@ -72,7 +72,7 @@ partial class GenerationContext
     private Dictionary<Method, Global[]> ComputeHelperScopeGlobals()
     {
         var entryPoint = Module.EntryPoint;
-        var builtInNames = LanguageConfig.GetHelperBuiltInParameters(Module)
+        var builtInNames = LanguageConfig.GetHelperBuiltInParameters()
             .Select(builtIn => builtIn.Argument)
             .ToArray();
 
@@ -185,7 +185,7 @@ partial class GenerationContext
     private Dictionary<Method, HelperScopeParameter[]> ComputeHelperScopeParameters()
     {
         var entryPoint = Module.EntryPoint;
-        var builtIns = LanguageConfig.GetHelperBuiltInParameters(Module).ToArray();
+        var builtIns = LanguageConfig.GetHelperBuiltInParameters().ToArray();
 
         var typeEmitter = new TypeEmitter(this);
         var result = new Dictionary<Method, HelperScopeParameter[]>();

@@ -349,13 +349,29 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     public override bool IsFileScopeAddressSpace(MemoryAddressSpace addressSpace) =>
         addressSpace == MemoryAddressSpace.Constant;
 
+    public override IEnumerable<string> GetKernelBuiltInParameters() =>
+        GetBuiltInParameters(readsGroupThreadCount: false);
+
     /// <inheritdoc/>
     /// <remarks>
-    /// Declares <c>threads_per_threadgroup</c> only if the module reads the
-    /// number of threads of a group (see
-    /// <see cref="MetalIntrinsicEmitter.EmitGroupThreadCount(int)"/>).
+    /// Declares <c>threads_per_threadgroup</c> only if the kernel function reads
+    /// the number of threads of its group (see
+    /// <see cref="MetalIntrinsicEmitter.EmitGroupThreadCount(int)"/>). Only the
+    /// group collectives of the kernel function itself read it: those of helper
+    /// methods keep the init of their slots, so helpers do not receive it.
     /// </remarks>
-    public override IEnumerable<string> GetKernelBuiltInParameters(Module module)
+    public override IEnumerable<string> GetEntryPointBuiltInParameters(
+        Method entryPoint) =>
+        GetBuiltInParameters(ReadsGroupThreadCount(entryPoint));
+
+    /// <summary>
+    /// Returns the built-in parameter declarations of a kernel.
+    /// </summary>
+    /// <param name="readsGroupThreadCount">
+    /// True if the kernel reads the number of threads of its group.
+    /// </param>
+    private static IEnumerable<string> GetBuiltInParameters(
+        bool readsGroupThreadCount)
     {
         yield return
             "uint3 thread_position_in_grid [[thread_position_in_grid]]";
@@ -370,7 +386,7 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "[[dispatch_threads_per_threadgroup]]";
         // The number of threads of a group, which is smaller in the last
         // threadgroup of an implicitly grouped launch
-        if (ReadsGroupThreadCount(module))
+        if (readsGroupThreadCount)
         {
             yield return
                 "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
@@ -387,18 +403,12 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     }
 
     /// <summary>
-    /// Returns true if a method of the module reads the number of threads of
-    /// its group.
+    /// Returns true if the given method reads the number of threads of its group.
     /// </summary>
-    private static bool ReadsGroupThreadCount(Module module)
+    private static bool ReadsGroupThreadCount(Method method)
     {
         bool reads = false;
-        foreach (var method in module.Methods)
-        {
-            method.ForEachValue<GroupThreadCountValue>(_ => reads = true);
-            if (reads)
-                break;
-        }
+        method.ForEachValue<GroupThreadCountValue>(_ => reads = true);
         return reads;
     }
 }
