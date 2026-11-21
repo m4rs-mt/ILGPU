@@ -714,5 +714,16 @@ namespace ILGPU.Resources
                 return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3}).
+        /// </summary>
+        internal static string InvalidKernelLaunchKernelGroupDimension
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelLaunchKernelGroupDimension", resourceCulture);
+            }
+        }
     }
 }

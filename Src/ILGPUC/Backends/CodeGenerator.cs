@@ -53,6 +53,10 @@ readonly record struct LauncherGenerationResult(
 /// <param name="RequiredFeatures">
 /// The optional device features the generated code uses.
 /// </param>
+/// <param name="MaxNumThreadsPerGroup">
+/// The maximum number of threads per group the shared memory of the kernel is
+/// sized for, or <see langword="null"/> if the kernel uses no shared memory.
+/// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
     string EntryPointName,
@@ -61,7 +65,8 @@ readonly record struct CodeGenerationResult(
     string? KernelClassName = null,
     string[]? EntryPointParamTypeNames = null,
     string? EntryPointIndexTypeName = null,
-    KernelFeatures RequiredFeatures = KernelFeatures.None);
+    KernelFeatures RequiredFeatures = KernelFeatures.None,
+    int? MaxNumThreadsPerGroup = null);
 
 /// <summary>
 /// Abstract base class for generating source code from ILGPU IR.

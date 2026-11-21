@@ -230,7 +230,29 @@ abstract class Backend(
             VerifyNoRecursion(finalModule);
         ArrayBufferVerifier.Verify(finalModule);
 
-        return GenerateCode(finalModule, entryPointLaunch);
+        var result = GenerateCode(finalModule, entryPointLaunch);
+        return result with
+        {
+            MaxNumThreadsPerGroup = GetMaxNumThreadsPerGroup(finalModule),
+        };
+    }
+
+    /// <summary>
+    /// Returns the maximum number of threads per group of the architecture if the
+    /// given module uses shared memory, which can be sized for every thread or
+    /// every warp of the largest group (group-wide collectives and
+    /// <c>Group.GetSharedMemoryPerThread</c>, for example), or
+    /// <see langword="null"/> otherwise.
+    /// </summary>
+    /// <param name="module">The final module after all transformations.</param>
+    private int? GetMaxNumThreadsPerGroup(Module module)
+    {
+        foreach (var global in module.Globals)
+        {
+            if (global.AddressSpace == MemoryAddressSpace.Shared)
+                return GetArchitectureSpecification().MaxNumThreadsPerGroup;
+        }
+        return null;
     }
 
     /// <summary>

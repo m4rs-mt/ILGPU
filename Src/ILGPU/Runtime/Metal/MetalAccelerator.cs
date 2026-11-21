@@ -200,8 +200,8 @@ public sealed class MetalAccelerator : Accelerator
         if (maxGroupSize > 0)
             limit = Math.Min(limit, maxGroupSize);
 
-        // Round down to a warp size multiple.
+        // Round down to a warp size multiple, unless the limit is smaller.
         int warpSize = WarpSize;
-        return Math.Max(warpSize, (limit / warpSize) * warpSize);
+        return limit < warpSize ? limit : limit / warpSize * warpSize;
     }
 }
