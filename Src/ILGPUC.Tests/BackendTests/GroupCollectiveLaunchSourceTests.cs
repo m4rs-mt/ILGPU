@@ -56,6 +56,16 @@ public sealed class GroupCollectiveLaunchSourceTests
             data[i] = Group.AllReduce(data[i], 0, (a, b) => a + b);
         }
 
+        public static void ImplicitEarlyReturnAllReduceKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.AllReduce(data[index], 0, (a, b) => a + b);
+        }
+
         public static void GroupedLoopAllReduceKernel(
             KernelIndex index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -154,6 +164,26 @@ public sealed class GroupCollectiveLaunchSourceTests
             CountBarriers(backend, kernelName, barrier);
         Assert.Equal(3, Count(nameof(LaunchKernels.GroupedEarlyReturnAllReduceKernel)));
         Assert.Equal(2, Count(nameof(LaunchKernels.GroupedLoopAllReduceKernel)));
+    }
+
+    /// <summary>
+    /// A group all-reduce of an implicitly grouped kernel keeps the init of its
+    /// slots and its barrier if the threads beyond a count return before it,
+    /// also on Metal, whose dispatch otherwise runs only the threads of the
+    /// extent and needs no init.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GroupBarriers))]
+    public void GroupAllReduce_ImplicitLaunch_KeepsTheInitAfterAnEarlyReturn(
+        BackendType backend,
+        string barrier)
+    {
+        Assert.Equal(
+            3,
+            CountBarriers(
+                backend,
+                nameof(LaunchKernels.ImplicitEarlyReturnAllReduceKernel),
+                barrier));
     }
 
     /// <summary>
