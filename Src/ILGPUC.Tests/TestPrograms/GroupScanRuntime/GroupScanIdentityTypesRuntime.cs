@@ -14,9 +14,10 @@
 // Group scans with identities that are not the neutral element of the operation, of
 // the narrow, unsigned, 64-bit and half types, whose neutral elements a lowered group
 // scan scans its warps from (byte, short, ushort, ulong, long and Half minimums and
-// maximums, with values above the largest signed value for the unsigned types), in
-// explicitly grouped launches of 8, 32, 33, 64, 65 and 256 threads (clamped to the
-// maximum group size of the device). A scan applies its identity exactly once:
+// maximums, with values above the largest signed value for the ushort, byte and ulong
+// minimums), in explicitly grouped launches of 8, 32, 33, 64, 65 and 256 threads
+// (clamped to the maximum group size of the device). A scan applies its identity
+// exactly once:
 // thread i of an inclusive scan gets identity op x[0] op ... op x[i], the first
 // thread of an exclusive scan the identity and thread i > 0 identity op x[0] op ...
 // op x[i - 1].
