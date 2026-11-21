@@ -247,9 +247,8 @@ public sealed class GroupScanNeutralElementIRTests
     }
 
     /// <summary>
-    /// Floating-point numbers have the neutral elements of an addition, a
-    /// multiplication, a minimum and a maximum, which is negative zero, one and
-    /// the infinities, and none of the bitwise operations.
+    /// The neutral element of the addition of floating-point numbers of every
+    /// type is negative zero.
     /// </summary>
     [Fact]
     public void Float_AdditionNeutralElementIsNegativeZero()
