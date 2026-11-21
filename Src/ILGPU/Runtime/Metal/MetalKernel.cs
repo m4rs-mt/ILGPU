@@ -70,8 +70,6 @@ public sealed class MetalKernel : Kernel
             var errorMsg = MetalAPI.GetNSErrorDescription(pipelineError);
             Trace.WriteLine("Metal pipeline state creation failed:");
             Trace.WriteLine(errorMsg ?? ">> No error information available");
-            if (pipelineError != IntPtr.Zero)
-                MetalAPI.Release(pipelineError);
             throw new MetalException(
                 MetalError.PipelineCreationFailed,
                 $"Failed to create Metal pipeline state: {errorMsg}");
@@ -121,8 +119,6 @@ public sealed class MetalKernel : Kernel
                     return library;
 
                 var errorMsg = MetalAPI.GetNSErrorDescription(error);
-                if (error != IntPtr.Zero)
-                    MetalAPI.Release(error);
                 var msg = $"Metal binary library load failed " +
                     $"({binary.Length} bytes), lib=0x{library:X}, " +
                     $"err=0x{error:X}: {errorMsg}";
@@ -159,8 +155,6 @@ public sealed class MetalKernel : Kernel
                 Trace.WriteLine("Metal library compilation failed:");
                 Trace.WriteLine(
                     errorMsg ?? ">> No error information available");
-                if (libraryError != IntPtr.Zero)
-                    MetalAPI.Release(libraryError);
                 throw new MetalException(
                     MetalError.LibraryCompilationFailed,
                     $"Failed to compile Metal library: {errorMsg}");
