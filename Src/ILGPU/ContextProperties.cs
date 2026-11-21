@@ -51,7 +51,14 @@ public enum KernelLoadingMode
     /// the time to load it.
     /// </summary>
     /// <remarks>
-    /// This is the default setting.
+    /// This is the default setting. On Cuda, loading a module at a launch may
+    /// synchronize the context, as with the lazy module loading of the Cuda driver:
+    /// applications whose kernels rely on running at the same time as other kernels
+    /// (for example a kernel that waits for a flag that another kernel sets) should
+    /// load all kernels at startup with
+    /// <see cref="Runtime.Accelerator.LoadKernels"/> and
+    /// <see cref="Runtime.KernelLoadReport.EnsureAllLoaded"/>, or use
+    /// <see cref="Eager"/>.
     /// </remarks>
     Lazy,
 

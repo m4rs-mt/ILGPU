@@ -83,6 +83,14 @@ public sealed class CudaException : AcceleratorException
     /// </summary>
     public override AcceleratorType AcceleratorType => AcceleratorType.Cuda;
 
+    /// <summary>
+    /// Returns true for <see cref="CudaError.CUDA_ERROR_OUT_OF_MEMORY"/> and
+    /// <see cref="CudaError.CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES"/>.
+    /// </summary>
+    internal override bool IsTransientFailure =>
+        Error is nameof(CudaError.CUDA_ERROR_OUT_OF_MEMORY) or
+            nameof(CudaError.CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES);
+
     #endregion
 
     #region Methods

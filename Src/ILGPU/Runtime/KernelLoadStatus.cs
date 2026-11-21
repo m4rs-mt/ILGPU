@@ -19,7 +19,9 @@ namespace ILGPU.Runtime;
 public enum KernelLoadState
 {
     /// <summary>
-    /// The accelerator has not tried to load the kernel yet.
+    /// The accelerator has not tried to load the kernel yet, or its last try failed
+    /// for a transient reason, such as a lack of device memory. The next launch of
+    /// the kernel or <see cref="Accelerator.LoadKernels"/> tries to load it again.
     /// </summary>
     NotLoaded,
 
@@ -51,7 +53,8 @@ public enum KernelLoadState
 /// <param name="State">Whether the kernel is loaded.</param>
 /// <param name="Reason">
 /// Why the kernel is not loaded, if it is <see cref="KernelLoadState.Incompatible"/>
-/// or <see cref="KernelLoadState.Failed"/>.
+/// or <see cref="KernelLoadState.Failed"/>, or if a try to load it just failed for a
+/// transient reason (<see cref="KernelLoadState.NotLoaded"/>).
 /// </param>
 /// <param name="Exception">
 /// The exception thrown while loading the kernel, if any.

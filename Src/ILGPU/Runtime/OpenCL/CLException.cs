@@ -86,6 +86,16 @@ public sealed class CLException : AcceleratorException
     /// </summary>
     public override AcceleratorType AcceleratorType => AcceleratorType.OpenCL;
 
+    /// <summary>
+    /// Returns true for <see cref="CLError.CL_OUT_OF_RESOURCES"/>,
+    /// <see cref="CLError.CL_OUT_OF_HOST_MEMORY"/> and
+    /// <see cref="CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE"/>.
+    /// </summary>
+    internal override bool IsTransientFailure =>
+        Error is CLError.CL_OUT_OF_RESOURCES or
+            CLError.CL_OUT_OF_HOST_MEMORY or
+            CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE;
+
     #endregion
 
     #region Methods

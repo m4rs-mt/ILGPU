@@ -12,7 +12,10 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.OpenCL;
+using ILGPU.Runtime.ROCm;
 using ILGPU.Util;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
@@ -61,11 +64,12 @@ public sealed partial class KernelLoadingTests
 
     /// <summary>
     /// A CPU compiled kernel that counts how often an accelerator loads it, and
-    /// optionally fails to load or loads slowly.
+    /// optionally fails to load (whenever the failure function returns an exception)
+    /// or loads slowly.
     /// </summary>
     private sealed class TestCPUKernel(
         Guid id,
-        Func<Exception>? failure = null,
+        Func<Exception?>? failure = null,
         int loadDelay = 0) :
         CPUCompiledKernel(
             id,
@@ -73,13 +77,20 @@ public sealed partial class KernelLoadingTests
             CompiledKernelType.Auto,
             CompiledKernelSharedMemoryMode.Static,
             8,
-            "TestCPUKernel")
+            "TestCPUKernel"),
+        ICompiledKernelKind
     {
         private int _numLoads;
 
-        public TestCPUKernel(Func<Exception>? failure = null, int loadDelay = 0)
+        public TestCPUKernel(Func<Exception?>? failure = null, int loadDelay = 0)
             : this(Guid.NewGuid(), failure, loadDelay)
         { }
+
+        /// <summary>
+        /// Allows registering the kernel with
+        /// <see cref="Context.RegisterKernels{TKernel}"/>.
+        /// </summary>
+        public static AcceleratorType GeneralAcceleratorType => AcceleratorType.CPU;
 
         /// <summary>
         /// Returns how often an accelerator loaded this kernel.
@@ -98,8 +109,8 @@ public sealed partial class KernelLoadingTests
                 Interlocked.Increment(ref _numLoads);
                 if (loadDelay > 0)
                     Thread.Sleep(loadDelay);
-                if (failure is not null)
-                    throw failure();
+                if (failure?.Invoke() is { } exception)
+                    throw exception;
                 return null;
             }
         }
@@ -374,6 +385,155 @@ public sealed partial class KernelLoadingTests
             GetKernel<CPUKernel>(first.DefaultStream, compiledKernel));
         Assert.False(firstKernel.IsDisposed);
         Assert.Equal(2, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// Creates a Cuda exception with the given error. The constructors that take an
+    /// error ask the Cuda driver for its message, which needs a Cuda driver.
+    /// </summary>
+    private static CudaException CreateCudaException(CudaError error)
+    {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var exception = new CudaException(error.ToString());
+        typeof(CudaException)
+            .GetField("<Error>k__BackingField", Flags)!
+            .SetValue(exception, error.ToString());
+        return exception;
+    }
+
+    /// <summary>
+    /// Creates the exception of a load failure.
+    /// </summary>
+    private static Exception CreateLoadFailure(string failure) => failure switch
+    {
+        "OutOfMemory" => new OutOfMemoryException("no host memory left"),
+        "CudaOutOfMemory" => CreateCudaException(CudaError.CUDA_ERROR_OUT_OF_MEMORY),
+        "CudaOutOfResources" =>
+            CreateCudaException(CudaError.CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES),
+        "CudaInvalidPtx" => CreateCudaException(CudaError.CUDA_ERROR_INVALID_PTX),
+        "ROCmOutOfMemory" => new ROCmException(ROCmError.OutOfMemory),
+        "ROCmInvalidValue" => new ROCmException(ROCmError.InvalidValue),
+        "CLOutOfResources" => new CLException(CLError.CL_OUT_OF_RESOURCES),
+        "CLOutOfHostMemory" => new CLException(CLError.CL_OUT_OF_HOST_MEMORY),
+        "CLAllocationFailure" =>
+            new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE),
+        "CLBuildFailure" => new CLException(CLError.CL_BUILD_PROGRAM_FAILURE, "log"),
+        "MetalCompileFailure" => new MetalException(
+            MetalError.LibraryCompilationFailed,
+            "Failed to compile Metal library: error"),
+        _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+    };
+
+    /// <summary>
+    /// A load that fails for lack of memory or resources is thrown to the launch, but
+    /// leaves the kernel not loaded, so the next launch loads it again.
+    /// </summary>
+    [Theory]
+    [InlineData("OutOfMemory")]
+    [InlineData("CudaOutOfMemory")]
+    [InlineData("CudaOutOfResources")]
+    [InlineData("ROCmOutOfMemory")]
+    [InlineData("CLOutOfResources")]
+    [InlineData("CLOutOfHostMemory")]
+    [InlineData("CLAllocationFailure")]
+    public void TransientFailure_IsRetriedAtNextLaunch(string failure)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        var transient = CreateLoadFailure(failure);
+        bool fail = true;
+        var compiledKernel = new TestCPUKernel(() => fail ? transient : null);
+
+        var exception = Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(stream, compiledKernel));
+        Assert.Same(transient, exception.InnerException);
+        Assert.Equal(KernelLoadState.NotLoaded, exception.Status!.State);
+        Assert.Equal(transient.Message, exception.Status.Reason);
+        Assert.Equal(
+            KernelLoadState.NotLoaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+
+        // Still failing: loaded again and thrown again
+        Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(stream, compiledKernel));
+        Assert.Equal(2, compiledKernel.NumLoads);
+
+        fail = false;
+        var kernel = GetKernel<CPUKernel>(stream, compiledKernel);
+        Assert.Same(accelerator, kernel.Accelerator);
+        Assert.Equal(3, compiledKernel.NumLoads);
+        Assert.Equal(
+            KernelLoadState.Loaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+        Assert.Same(kernel, GetKernel<CPUKernel>(stream, compiledKernel));
+        Assert.Equal(3, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// A registered kernel whose load failed for lack of memory is reported as not
+    /// loaded by <see cref="Accelerator.LoadKernels"/>, which loads it again on its
+    /// next call.
+    /// </summary>
+    [Fact]
+    public void TransientFailure_IsRetriedByLoadKernels()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var transient = CreateLoadFailure("CudaOutOfMemory");
+
+        // The kernel stays registered for the whole test process: it only fails on
+        // this accelerator, and only until the failure is turned off
+        bool fail = true;
+        var compiledKernel = new TestCPUKernel(
+            () => fail && Accelerator.Current == accelerator ? transient : null);
+        Context.RegisterKernels(new[] { compiledKernel });
+
+        var report = accelerator.LoadKernels();
+        var status = Assert.Single(
+            report.Kernels,
+            kernel => ReferenceEquals(kernel.Exception, transient));
+        Assert.Equal(KernelLoadState.NotLoaded, status.State);
+        Assert.Throws<KernelLoadException>(() => report.EnsureAllLoaded());
+        Assert.Equal(
+            KernelLoadState.NotLoaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+
+        fail = false;
+        accelerator.LoadKernels();
+        Assert.Equal(2, compiledKernel.NumLoads);
+        Assert.Equal(
+            KernelLoadState.Loaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+    }
+
+    /// <summary>
+    /// Driver errors that are not a lack of resources, such as compile errors, are
+    /// stored, and later launches report them without loading the kernel again.
+    /// </summary>
+    [Theory]
+    [InlineData("CudaInvalidPtx")]
+    [InlineData("ROCmInvalidValue")]
+    [InlineData("CLBuildFailure")]
+    [InlineData("MetalCompileFailure")]
+    public void DriverError_IsNotRetried(string failure)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var error = CreateLoadFailure(failure);
+        var compiledKernel = new TestCPUKernel(() => error);
+
+        for (int i = 0; i < 3; ++i)
+        {
+            var exception = Assert.Throws<KernelLoadException>(
+                () => GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+            Assert.Same(error, exception.InnerException);
+            Assert.Equal(KernelLoadState.Failed, exception.Status!.State);
+        }
+        Assert.Equal(1, compiledKernel.NumLoads);
+        Assert.Equal(
+            KernelLoadState.Failed,
+            accelerator.GetKernelStatus(compiledKernel).State);
     }
 
     /// <summary>

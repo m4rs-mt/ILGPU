@@ -74,4 +74,9 @@ public sealed class ROCmException : AcceleratorException
 
     /// <inheritdoc/>
     public override AcceleratorType AcceleratorType => AcceleratorType.ROCm;
+
+    /// <summary>
+    /// Returns true for <see cref="ROCmError.OutOfMemory"/>.
+    /// </summary>
+    internal override bool IsTransientFailure => Error == ROCmError.OutOfMemory;
 }
