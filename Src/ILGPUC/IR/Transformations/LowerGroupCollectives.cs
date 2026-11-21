@@ -478,9 +478,9 @@ sealed class LowerGroupCollectives(
             BasicValueType.Float64;
 
     /// <summary>
-    /// Returns true if the given group reduction stays a node for the backend,
-    /// which emits a native group reduction. Its result is valid in every
-    /// thread, so it also serves a reduction whose result only the first
+    /// Returns true if the backend emits the given group reduction as a native
+    /// group reduction, which does not use the identity. Its result is valid in
+    /// every thread, so it also serves a reduction whose result only the first
     /// thread uses.
     /// </summary>
     private bool HasNativeReduce(GroupReduce reduce) =>
@@ -492,11 +492,13 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Returns true if the given group reduction stays a node for the backend,
     /// which emits a native group reduction: if its identity is the neutral
-    /// element of the operation, as the native reduction does not use the identity.
+    /// element of the operation. A native reduction of any other identity is
+    /// lowered to the native reduction of the neutral element, which the
+    /// identity is applied to (see <see cref="LowerReduce"/>).
     /// </summary>
     private bool KeepsNativeReduce(GroupReduce reduce) =>
         HasNativeReduce(reduce) &&
-        NeutralElements.IsNeutral(
+        IsNeutralElement(
             reduce.Identity,
             reduce.IntrinsicOp!.Value,
             reduce.BasicValueType,
@@ -581,9 +583,9 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
     /// + barrier sequences. The slots of the warps beyond the group hold the
-    /// neutral element of the operation instead of an identity that is not, so
-    /// that, like the warp reductions of a group of one warp and the native
-    /// group reductions, the result does not contain the identity.
+    /// neutral element of the operation instead of an identity that is not, and
+    /// the identity is applied once to the result, as the warp reductions of a
+    /// group of one warp and the native group reductions do not use it.
     /// </summary>
     private Value? LowerReduce(
         ref BasicBlockTransform transform,
@@ -593,62 +595,47 @@ sealed class LowerGroupCollectives(
             throw CollectiveDiagnostics.UnsupportedOperation(reduce);
         if (KeepsNativeReduce(reduce))
             return reduce;
-        if (HasNativeReduce(reduce) &&
-            NeutralElements.Get(
-                reduce.IntrinsicOp!.Value,
-                reduce.BasicValueType,
-                reduce.IsUnsigned) is PrimitiveValueBox neutral)
-        {
-            // The native reduction of the neutral element, with the identity applied
-            // once to its result, which every thread of an all-reduce has
-            var nativeResult = transform.CreateGroupReduce(
-                reduce.Location,
-                transform.Rewrite(reduce.Variable).AsNotNull(),
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags,
-                reduce.Kind,
-                transform.CreatePrimitiveValue(reduce.Location, neutral)).AsNotNull();
-            return transform.CreateArithmetic(
-                reduce.Location,
-                transform.Rewrite(reduce.Identity).AsNotNull(),
-                nativeResult,
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags).AsNotNull();
-        }
 
+        var location = reduce.Location;
         var data = transform.Rewrite(reduce.Variable).AsNotNull();
-        var identity = transform.Rewrite(reduce.Identity).AsNotNull();
-        var result = CreateGroupReduce(
-            ref transform,
-            reduce.Location,
-            data,
-            CreateInnerIdentity(
-                transform,
-                reduce.Location,
-                reduce.IntrinsicOp!.Value,
-                reduce.BasicValueType,
-                reduce.IsUnsigned,
-                identity),
-            reduce.IntrinsicOp!.Value,
-            reduce.IntrinsicFlags,
-            reduce.Kind == GroupReduceKind.AllReduce,
-            reduce);
-
-        // The warp reduction of a group of one warp does not use the identity: one
-        // that is not the neutral element of the operation is applied once, to the
-        // result, which every thread of an all-reduce has
-        return _singleWarp && !NeutralElements.IsNeutral(
-            identity,
-            reduce.IntrinsicOp!.Value,
+        var reduceIdentity = transform.Rewrite(reduce.Identity).AsNotNull();
+        var op = reduce.IntrinsicOp!.Value;
+        var flags = reduce.IntrinsicFlags;
+        var identity = CreateInnerIdentity(
+            transform,
+            location,
+            op,
             reduce.BasicValueType,
-            reduce.IsUnsigned)
-            ? transform.CreateArithmetic(
-                reduce.Location,
+            reduce.IsUnsigned,
+            reduceIdentity);
+        var result = HasNativeReduce(reduce)
+            ? transform.CreateGroupReduce(
+                location,
+                data,
+                op,
+                flags,
+                reduce.Kind,
+                identity).AsNotNull()
+            : CreateGroupReduce(
+                ref transform,
+                location,
+                data,
                 identity,
+                op,
+                flags,
+                reduce.Kind == GroupReduceKind.AllReduce,
+                reduce);
+
+        // Apply an identity that is not the neutral element once, to the
+        // result, which every thread of an all-reduce has
+        return identity == reduceIdentity
+            ? result
+            : transform.CreateArithmetic(
+                location,
+                reduceIdentity,
                 result,
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags).AsNotNull()
-            : result;
+                op,
+                flags).AsNotNull();
     }
 
     /// <summary>
@@ -1712,7 +1699,8 @@ sealed class LowerGroupCollectives(
     /// collective if it is the neutral element of its operation (either zero for
     /// a float addition), and the neutral element otherwise, so that a
     /// non-neutral identity is not applied once per warp scan or unused slot,
-    /// but once to the result (see <see cref="ApplyScanIdentity"/>).
+    /// but once to the result (see <see cref="ApplyScanIdentity"/> and
+    /// <see cref="LowerReduce"/>).
     /// </summary>
     private static Value CreateInnerIdentity(
         BasicBlockTransform transform,

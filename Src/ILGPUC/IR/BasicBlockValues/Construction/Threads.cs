@@ -432,8 +432,17 @@ partial class BasicBlockBuilder
         if (data is null || identity is null) return null;
         VerifyIdentity(location, data, identity);
 
+        // A reduction of a value that is the same in every thread is the value,
+        // unless the identity, which the reduction applies once, is not the
+        // neutral element
         if (IsShuffleOrBroadcastConstant(data, groupLevel: true)
-            && IsIdempotentOperation(intrinsicOp))
+            && IsIdempotentOperation(intrinsicOp)
+            && LowerGroupCollectives.IsNeutralElement(
+                identity,
+                intrinsicOp,
+                data.BasicValueType,
+                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
+                    == ArithmeticFlags.Unsigned))
         {
             return data;
         }

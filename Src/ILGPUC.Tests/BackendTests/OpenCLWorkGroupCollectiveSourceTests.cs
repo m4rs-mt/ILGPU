@@ -117,6 +117,22 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
             data[index] = Group.ExclusiveScan(data[index], 0.5f, (a, b) => a + b);
 
+        public static void AllReduceAddIntFiveIdentity(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.AllReduce(data[index], 5, Add);
+
+        public static void ReduceMinUIntFiveIdentity(
+            Index1D index, ArrayView1D<uint, Stride1D.Dense> data) =>
+            data[index] = Group.Reduce(data[index], 5u, XMath.Min);
+
+        public static void AllReduceMaxFloatOneIdentity(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.AllReduce(data[index], 1.0f, XMath.Max);
+
+        public static void AllReduceAddLongRuntimeIdentity(
+            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
+            data[index] = Group.AllReduce(data[index], data[0], (a, b) => a + b);
+
         public static void InclusiveScanAddLongRuntimeIdentity(
             Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
             data[index] = Group.InclusiveScan(data[index], data[0], (a, b) => a + b);
@@ -284,9 +300,10 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     }
 
     /// <summary>
-    /// A native scan applies an identity that is not the neutral element of the
-    /// operation once, to the result of the work-group scan of the neutral
-    /// element, which does not use an identity: no generic lowering, no barrier.
+    /// A native scan or reduction applies an identity that is not the neutral
+    /// element of the operation once, to the result of the work-group function of
+    /// the neutral element, which does not use an identity: no generic lowering,
+    /// no barrier.
     /// </summary>
     [Theory]
     [MemberData(nameof(Targets))]
@@ -326,6 +343,26 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
                 "work_group_scan_inclusive_add(",
                 @"\w+ \+ \1"
             ),
+            (
+                nameof(WorkGroupKernels.AllReduceAddIntFiveIdentity),
+                "work_group_reduce_add(",
+                @"\1 \+ 5"
+            ),
+            (
+                nameof(WorkGroupKernels.ReduceMinUIntFiveIdentity),
+                "work_group_reduce_min(",
+                @"min\(\(uint\)\(\1\), \(uint\)\(5\)\)"
+            ),
+            (
+                nameof(WorkGroupKernels.AllReduceMaxFloatOneIdentity),
+                "work_group_reduce_max(",
+                @"fmax\(\1, 1\.0f\)"
+            ),
+            (
+                nameof(WorkGroupKernels.AllReduceAddLongRuntimeIdentity),
+                "work_group_reduce_add(",
+                @"\w+ \+ \1"
+            ),
         ];
         foreach (var (kernel, call, applied) in cases)
         {
@@ -334,7 +371,7 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
                 Regex.Matches(source, Regex.Escape(call)).Count == 1 &&
                     Regex.IsMatch(
                         source,
-                        $@"(\w+) = {Regex.Escape(call)}\w+\);\s*[^;]*{applied}"),
+                        $@"(\w+) = {Regex.Escape(call)}[^;]*;\s*[^;]*{applied}"),
                 $"{kernel}: expected {call} and {applied} in\n{source}");
             Assert.True(
                 CountGroupBarriers(source) == 0,

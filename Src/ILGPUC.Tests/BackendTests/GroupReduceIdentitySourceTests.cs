@@ -15,6 +15,7 @@ using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Reflection;
+using Regex = System.Text.RegularExpressions.Regex;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -23,7 +24,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// <summary>
 /// Checks that lowered group reductions with an identity that is not the neutral
 /// element of the operation, whose unused per-warp slots hold the neutral element
-/// instead, compile with the native compiler of every backend.
+/// instead, apply the identity once to the result, and that they compile with the
+/// native compiler of every backend.
 /// </summary>
 public sealed class GroupReduceIdentitySourceTests
 {
@@ -72,6 +74,29 @@ public sealed class GroupReduceIdentitySourceTests
         public static void AllReduceAddRuntimeInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.AllReduce(data[index], data[0], (a, b) => a + b);
+    }
+
+    /// <summary>
+    /// The CPU, whose groups are one warp, reduces the warp, which does not use
+    /// an identity, and applies the identity once to the result.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(IdentityKernels.AllReduceAddFiveInt), "5", "Add")]
+    [InlineData(nameof(IdentityKernels.ReduceAddFiveInt), "5", "Add")]
+    [InlineData(nameof(IdentityKernels.AllReduceAndFiveInt), "5", "BitwiseAnd")]
+    public void Cpu_NonNeutralIdentity_AppliesTheIdentityOnce(
+        string kernel,
+        string identity,
+        string operation)
+    {
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(GetKernel(kernel), BackendType.CPU)
+            .SourceCode;
+        Assert.Single(Regex.Matches(source, @"WarpReduce|WarpAllReduce"));
+        Assert.Matches(
+            $@"Broadcast<int>\([^,]+, {identity}\);\s*" +
+                $@"CPUMathIntrinsics\.{operation}<int>\(",
+            source);
     }
 
     /// <summary>

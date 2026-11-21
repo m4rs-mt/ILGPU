@@ -12,13 +12,15 @@
 // disable: max_line_length
 // Test program: GroupReduceIdentityRuntime
 // Group reductions and all-reduces with the identities 5 and 0 of an addition,
-// 100 of a maximum, 0.5 of a float addition and -100 of a long minimum, in
-// explicitly grouped launches of 8, 32, 33, 64, 65 and 256 threads (clamped to the maximum group size of the device). A
-// reduction does not use its identity: its result combines the values of all
-// threads of the group.
+// 100 of a maximum, 0.5 of a float addition, -100 of a long minimum, 6 of an
+// exclusive or, 16 of an or, -2 of an and, and 300 of a maximum of the group
+// size, which is the same in every thread, in explicitly grouped launches of 8,
+// 32, 33, 64, 65 and 256 threads (clamped to the maximum group size of the
+// device). A reduction applies its identity exactly once: its result is
+// identity op x[0] op ... op x[n - 1].
 // Expected output: one "group N: reduce five 0 all five 0 reduce zero 0 all
-// zero 0 max 0 float 0 long min 0" line per requested group size, which counts
-// the mismatches.
+// zero 0 max 0 float 0 long min 0 xor 0 or 0 and 0 uniform max 0" line per
+// requested group size, which counts the mismatches.
 
 using System;
 using ILGPU;
@@ -26,7 +28,7 @@ using ILGPU.Runtime;
 
 static class Kernels
 {
-    public const int Count = 7;
+    public const int Count = 11;
 
     static int Add(int first, int second) => first + second;
 
@@ -101,24 +103,73 @@ static class Kernels
         long min = Group.AllReduce((long)input[g], -100L, XMath.Min);
         output[g * Count + 6] = (int)min;
     }
+
+    public static void AllReduceXorSixKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 7] = Group.AllReduce(input[g], 6, (a, b) => a ^ b);
+    }
+
+    public static void AllReduceOrSixteenKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 8] = Group.AllReduce(input[g] & 0xF, 16, (a, b) => a | b);
+    }
+
+    public static void ReduceAndMinusTwoKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        int result = Group.Reduce(input[g] | 1, -2, (a, b) => a & b);
+        if (index.GroupIndex == 0)
+            output[g * Count + 9] = result;
+    }
+
+    // The same value in every thread of the group
+    public static void AllReduceMaxUniformKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int g = GetIndex(index);
+        output[g * Count + 10] = Group.AllReduce(Group.Dimension, 300, XMath.Max);
+    }
 }
 
 static class Program
 {
     static int Expect(int[] x, int kernel)
     {
-        int sum = 0, max = int.MinValue, min = int.MaxValue;
+        int sum = 0, max = int.MinValue, min = int.MaxValue, xor = 0, or = 0, and = -1;
         foreach (int value in x)
         {
             sum += value;
             max = Math.Max(max, value);
             min = Math.Min(min, value);
+            xor ^= value;
+            or |= value & 0xF;
+            and &= value | 1;
         }
+        // The identity applied once
         return kernel switch
         {
-            4 => max,
-            5 => 2 * sum,
-            6 => min,
+            0 or 1 => 5 + sum,
+            4 => Math.Max(100, max),
+            // Float sums from 0.5, scaled by 2 (exact for these values)
+            5 => 1 + 2 * sum,
+            6 => Math.Min(-100, min),
+            7 => 6 ^ xor,
+            8 => 16 | or,
+            9 => -2 & and,
+            10 => Math.Max(300, x.Length),
             _ => sum,
         };
     }
@@ -143,6 +194,10 @@ static class Program
         stream.Launch(config, index => Kernels.AllReduceMaxHundredKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.AllReduceFloatAddHalfKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.AllReduceLongMinKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.AllReduceXorSixKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.AllReduceOrSixteenKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.ReduceAndMinusTwoKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.AllReduceMaxUniformKernel(index, input.View, output.View));
         stream.Synchronize();
         var r = output.GetAsArray1D();
 
@@ -155,7 +210,7 @@ static class Program
             {
                 int expected = Expect(values, kernel);
                 // A reduction is valid in the first thread only
-                int threads = kernel is 0 or 2 ? 1 : groupDim;
+                int threads = kernel is 0 or 2 or 9 ? 1 : groupDim;
                 for (int t = 0; t < threads; ++t)
                 {
                     if (r[(start + t) * Kernels.Count + kernel] != expected)
@@ -167,7 +222,8 @@ static class Program
             $"group {requestedGroupDim}: reduce five {mismatches[0]} " +
             $"all five {mismatches[1]} reduce zero {mismatches[2]} " +
             $"all zero {mismatches[3]} max {mismatches[4]} float {mismatches[5]} " +
-            $"long min {mismatches[6]}");
+            $"long min {mismatches[6]} xor {mismatches[7]} or {mismatches[8]} " +
+            $"and {mismatches[9]} uniform max {mismatches[10]}");
     }
 
     static void Main()
