@@ -598,10 +598,12 @@ partial class AcceleratorStream
 
     /// <summary>
     /// Returns the runtime kernel of a kernel compiled by ILGPUC for the given
-    /// accelerator type to launch it on this stream.
+    /// accelerator type to launch it on this stream. The accelerator of this stream
+    /// loads the kernel when it is launched first, unless it has tried to load it
+    /// before.
     /// </summary>
     /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
-    /// <param name="kernel">The loaded runtime kernel, if any.</param>
+    /// <param name="compiledKernel">The compiled kernel to launch.</param>
     /// <param name="kernelName">The name of the compiled kernel.</param>
     /// <param name="acceleratorType">
     /// The accelerator type the kernel was compiled for.
@@ -610,27 +612,21 @@ partial class AcceleratorStream
     /// <exception cref="KernelNotCompiledException">
     /// The kernel was compiled for a different accelerator type.
     /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// The kernel is not loaded on the accelerator of this stream.
+    /// <exception cref="KernelLoadException">
+    /// The accelerator of this stream could not load the kernel.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel, MustNotBeCalledByClient]
     public TKernel GetCompiledKernel<TKernel>(
-        Kernel? kernel,
+        CompiledKernel compiledKernel,
         string kernelName,
         AcceleratorType acceleratorType)
         where TKernel : Kernel
     {
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
         VerifyCompiledKernel(kernelName, acceleratorType);
-        if (kernel is not TKernel typedKernel)
-        {
-            throw new InvalidOperationException(string.Format(
-                CultureInfo.CurrentCulture,
-                RuntimeErrorMessages.KernelNotLoaded,
-                kernelName,
-                AcceleratorType));
-        }
-        return typedKernel;
+        return Accelerator.AsNotNull().GetKernel<TKernel>(compiledKernel);
     }
 
     /// <summary>

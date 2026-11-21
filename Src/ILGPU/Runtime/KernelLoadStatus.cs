@@ -1,0 +1,70 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: KernelLoadStatus.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using System;
+
+namespace ILGPU.Runtime;
+
+/// <summary>
+/// Describes whether an accelerator has loaded a compiled kernel.
+/// </summary>
+public enum KernelLoadState
+{
+    /// <summary>
+    /// The accelerator has not tried to load the kernel yet.
+    /// </summary>
+    NotLoaded,
+
+    /// <summary>
+    /// The kernel is loaded and can be launched.
+    /// </summary>
+    Loaded,
+
+    /// <summary>
+    /// The device cannot run the kernel, for example because it lacks a capability
+    /// the kernel requires. Loading the kernel again gives the same result.
+    /// </summary>
+    Incompatible,
+
+    /// <summary>
+    /// Loading the kernel failed, for example because the driver could not build it.
+    /// The accelerator does not try to load the kernel again.
+    /// </summary>
+    Failed,
+}
+
+/// <summary>
+/// The load status of a compiled kernel on an accelerator.
+/// </summary>
+/// <param name="KernelName">
+/// The name of the kernel (see <see cref="CompiledKernel.DisplayName"/>).
+/// </param>
+/// <param name="AcceleratorType">The accelerator type of the accelerator.</param>
+/// <param name="State">Whether the kernel is loaded.</param>
+/// <param name="Reason">
+/// Why the kernel is not loaded, if it is <see cref="KernelLoadState.Incompatible"/>
+/// or <see cref="KernelLoadState.Failed"/>.
+/// </param>
+/// <param name="Exception">
+/// The exception thrown while loading the kernel, if any.
+/// </param>
+public sealed record KernelLoadStatus(
+    string KernelName,
+    AcceleratorType AcceleratorType,
+    KernelLoadState State,
+    string? Reason,
+    Exception? Exception)
+{
+    /// <summary>
+    /// Returns true if the kernel is loaded and can be launched.
+    /// </summary>
+    public bool IsLoaded => State == KernelLoadState.Loaded;
+}

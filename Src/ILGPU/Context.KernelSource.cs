@@ -21,8 +21,19 @@ namespace ILGPU;
 /// <remarks>Members of this class are thread-safe.</remarks>
 partial class Context
 {
+    /// <summary>
+    /// Synchronizes the registered kernels and the kernel slots.
+    /// </summary>
+    private static readonly object _compiledKernelsLock = new();
+
     private static readonly List<CompiledKernel>?[] _compiledKernels =
         new List<CompiledKernel>?[(int)AcceleratorType.NumAcceleratorTypes];
+
+    /// <summary>
+    /// Maps the id of each compiled kernel to the slot of its loaded kernel in the
+    /// kernel table of every accelerator.
+    /// </summary>
+    private static readonly Dictionary<Guid, int> _kernelSlots = [];
 
     /// <summary>
     /// Returns the number of registered compiled kernels.
@@ -34,37 +45,71 @@ partial class Context
     /// </summary>
     /// <param name="acceleratorType">The accelerator type.</param>
     /// <returns>The number of compiled kernels for the given accelerator type.</returns>
-    public static int GetNumCompiledKernels(AcceleratorType acceleratorType) =>
-        _compiledKernels[(int)acceleratorType]?.Count ?? 0;
+    public static int GetNumCompiledKernels(AcceleratorType acceleratorType)
+    {
+        lock (_compiledKernelsLock)
+            return _compiledKernels[(int)acceleratorType]?.Count ?? 0;
+    }
 
     /// <summary>
-    /// Registers the given kernels with the context.
+    /// Registers the given kernels with the context. Accelerators load the kernels
+    /// that are registered when they are created, and kernels registered later when
+    /// they are launched first.
     /// </summary>
     /// <typeparam name="TKernel">The kernel type.</typeparam>
     /// <param name="kernelsToAdd">The kernels to register.</param>
     public static void RegisterKernels<TKernel>(IReadOnlyList<TKernel> kernelsToAdd)
         where TKernel : CompiledKernel, ICompiledKernelKind
     {
-        ref var kernels = ref _compiledKernels[(int)TKernel.GeneralAcceleratorType];
-        kernels ??= new(kernelsToAdd.Count);
+        if (kernelsToAdd is null)
+            throw new ArgumentNullException(nameof(kernelsToAdd));
 
-        kernels.AddRange(kernelsToAdd);
-        NumCompiledKernels += kernelsToAdd.Count;
+        lock (_compiledKernelsLock)
+        {
+            ref var kernels = ref _compiledKernels[(int)TKernel.GeneralAcceleratorType];
+            kernels ??= new(kernelsToAdd.Count);
+
+            foreach (var kernel in kernelsToAdd)
+                kernel.Slot = GetKernelSlot_Locked(kernel.Guid);
+            kernels.AddRange(kernelsToAdd);
+            NumCompiledKernels += kernelsToAdd.Count;
+        }
     }
 
     /// <summary>
-    /// Executes the given callback for each compiled kernel known.
+    /// Returns the registered compiled kernels of the given accelerator type.
     /// </summary>
     /// <param name="acceleratorType">The accelerator type.</param>
-    /// <param name="callback">The callback to invoke for each kernel.</param>
-    internal static void ForEachCompiledKernel(
-        AcceleratorType acceleratorType,
-        Action<CompiledKernel> callback)
+    /// <returns>A copy of the registered kernels.</returns>
+    internal static CompiledKernel[] GetCompiledKernels(AcceleratorType acceleratorType)
     {
-        var kernels = _compiledKernels[(int)acceleratorType];
-        if (kernels is null) return;
+        lock (_compiledKernelsLock)
+            return _compiledKernels[(int)acceleratorType]?.ToArray() ?? [];
+    }
 
-        foreach (var kernel in kernels)
-            callback(kernel);
+    /// <summary>
+    /// Returns the slot of the loaded kernel of the compiled kernel with the given id
+    /// in the kernel table of every accelerator.
+    /// </summary>
+    /// <param name="kernelId">The id of the compiled kernel.</param>
+    /// <returns>The slot of the kernel.</returns>
+    internal static int GetKernelSlot(Guid kernelId)
+    {
+        lock (_compiledKernelsLock)
+            return GetKernelSlot_Locked(kernelId);
+    }
+
+    /// <summary>
+    /// Returns the slot of the compiled kernel with the given id and adds a new slot
+    /// for an id seen for the first time.
+    /// </summary>
+    private static int GetKernelSlot_Locked(Guid kernelId)
+    {
+        if (!_kernelSlots.TryGetValue(kernelId, out int slot))
+        {
+            slot = _kernelSlots.Count;
+            _kernelSlots.Add(kernelId, slot);
+        }
+        return slot;
     }
 }

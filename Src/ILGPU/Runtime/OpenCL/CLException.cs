@@ -33,7 +33,19 @@ public sealed class CLException : AcceleratorException
     /// </summary>
     /// <param name="errorCode">The OpenCL runtime error.</param>
     public CLException(CLError errorCode)
-        : base()
+        : this(errorCode, null)
+    { }
+
+    /// <summary>
+    /// Constructs a new OpenCL exception whose message names the error and gives the
+    /// details of the operation that failed, such as the build log of a program.
+    /// </summary>
+    /// <param name="errorCode">The OpenCL runtime error.</param>
+    /// <param name="details">The details of the error, if any.</param>
+    public CLException(CLError errorCode, string? details)
+        : base(string.IsNullOrWhiteSpace(details)
+            ? $"{errorCode} ({(int)errorCode})"
+            : $"{errorCode} ({(int)errorCode}): {details.Trim()}")
     {
         Error = errorCode;
     }

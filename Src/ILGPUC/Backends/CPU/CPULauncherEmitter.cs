@@ -35,10 +35,11 @@ sealed class CPULauncherEmitter : LauncherEmitter
         var className = ctx.KernelClassName;
         var pool = ctx.BufferPool;
 
-        // CPU kernels run on the host and access the memory of CPU buffers
+        // CPU kernels run on the host and access the memory of CPU buffers. The
+        // accelerator loads the kernel on first use like on every other backend.
         ctx.WriteLine(
-            $"stream.VerifyCompiledKernel({ctx.KernelNameLiteral}, " +
-            $"{ctx.AcceleratorTypeExpression});");
+            $"stream.GetCompiledKernel<Kernel>({ctx.CompiledKernelInstance}, " +
+            $"{ctx.KernelNameLiteral}, {ctx.AcceleratorTypeExpression});");
         ctx.WriteLine("");
 
         // Grid/group iteration

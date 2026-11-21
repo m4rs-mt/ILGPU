@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Threading;
 
 namespace ILGPU.Runtime;
 
@@ -84,6 +85,13 @@ public abstract class CompiledKernel(
     public string KernelName { get; } = kernelName;
 
     /// <summary>
+    /// Returns the name of the kernel in the program, which messages and load
+    /// statuses report. It is the <see cref="KernelName"/> unless ILGPUC provides the
+    /// name of the launched method.
+    /// </summary>
+    public virtual string DisplayName => KernelName;
+
+    /// <summary>
     /// Returns the unique kernel id.
     /// </summary>
     public Guid Guid { get; } = guid;
@@ -118,12 +126,29 @@ public abstract class CompiledKernel(
     public virtual int? MaxNumThreadsPerGroup => null;
 
     /// <summary>
-    /// Called by the accelerator after loading this compiled kernel into a
-    /// runtime <see cref="Kernel"/>. Subclasses can override to cache the
-    /// loaded kernel for zero-cost access at launch time.
+    /// The slot of the loaded kernel in the kernel table of every accelerator, or -1
+    /// if it has not been assigned yet.
     /// </summary>
-    /// <param name="kernel">The loaded runtime kernel.</param>
-    protected internal virtual void OnKernelLoaded(Kernel kernel) { }
+    private int _slot = -1;
+
+    /// <summary>
+    /// Returns the slot of the loaded kernel in the kernel table of every
+    /// accelerator. Compiled kernels with the same <see cref="Guid"/> share a slot.
+    /// </summary>
+    internal int Slot
+    {
+        get
+        {
+            int slot = Volatile.Read(ref _slot);
+            if (slot < 0)
+            {
+                slot = Context.GetKernelSlot(Guid);
+                Volatile.Write(ref _slot, slot);
+            }
+            return slot;
+        }
+        set => Volatile.Write(ref _slot, value);
+    }
 
     /// <summary>
     /// Returns the underlying kernel source as string.

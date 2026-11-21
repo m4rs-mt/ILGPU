@@ -10,8 +10,11 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using ILGPU.CodeGeneration;
 using ILGPU.Resources;
 using ILGPU.Util;
@@ -23,77 +26,328 @@ partial class Accelerator
     #region Kernels
 
     /// <summary>
-    /// Maps kernels to launch ids.
+    /// Synchronizes loading kernels. It is always acquired before <see cref="_lock"/>.
+    /// </summary>
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
+    private readonly object _kernelLock = new();
+
+    /// <summary>
+    /// The loaded kernel of each kernel slot (see <see cref="CompiledKernel.Slot"/>).
+    /// Launches read it without a lock; entries are written under
+    /// <see cref="_kernelLock"/>, and the array is replaced when it grows.
+    /// </summary>
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
+    private volatile Kernel?[] _kernelTable = [];
+
+    /// <summary>
+    /// The load status of each kernel slot (guarded by <see cref="_kernelLock"/>).
+    /// </summary>
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
+    private KernelLoadStatus?[] _kernelStatuses = [];
+
+    /// <summary>
+    /// All kernels this accelerator has loaded, to dispose them with the accelerator
+    /// (guarded by <see cref="_kernelLock"/>).
     /// </summary>
     private InlineList<Kernel> _kernels = InlineList<Kernel>.Empty;
 
     /// <summary>
-    /// Triggers a kernel load of all registered kernels.
+    /// Returns the accelerator type and the name of this accelerator for messages.
     /// </summary>
-    private void LoadKernels()
+    private string KernelLoadTargetName => $"{AcceleratorType} ({Name})";
+
+    /// <summary>
+    /// Loads all kernels registered for the type of this accelerator, the most
+    /// specific kernels first. A kernel that cannot be loaded keeps its status and
+    /// reason, and launching it throws a <see cref="KernelLoadException"/>.
+    /// </summary>
+    /// <returns>The status of each registered kernel.</returns>
+    private KernelLoadStatus[] LoadRegisteredKernels()
     {
-        // Collect compatible compiled kernels
-        var compatible = new System.Collections.Generic.List<CompiledKernel>();
-        Context.ForEachCompiledKernel(AcceleratorType, compiledKernel =>
+        var compiledKernels = GetRegisteredKernels();
+        var statuses = new KernelLoadStatus[compiledKernels.Length];
+        for (int i = 0; i < compiledKernels.Length; ++i)
+            statuses[i] = GetOrLoadKernelStatus(compiledKernels[i]);
+        return statuses;
+    }
+
+    /// <summary>
+    /// Returns all kernels registered for the type of this accelerator, the most
+    /// specific kernels first.
+    /// </summary>
+    private CompiledKernel[] GetRegisteredKernels()
+    {
+        var compiledKernels = Context.GetCompiledKernels(AcceleratorType);
+
+        // Sort by specificity: best match (highest ordinal) first, keeping the order
+        // of registration otherwise
+        var indices = new int[compiledKernels.Length];
+        for (int i = 0; i < indices.Length; ++i)
+            indices[i] = i;
+        Array.Sort(indices, (a, b) =>
         {
-            if (compiledKernel.AcceleratorType != Device.AcceleratorType)
-                return;
-
-            // Skip incompatible kernels instead of throwing
-            if (!Device.Capabilities.IsCompatible(
-                compiledKernel.RequiredCapabilities))
-                return;
-
-            compatible.Add(compiledKernel);
+            int result = compiledKernels[b].RequiredCapabilities.SpecificityOrdinal
+                .CompareTo(compiledKernels[a].RequiredCapabilities.SpecificityOrdinal);
+            return result != 0 ? result : a.CompareTo(b);
         });
+        var sorted = new CompiledKernel[compiledKernels.Length];
+        for (int i = 0; i < sorted.Length; ++i)
+            sorted[i] = compiledKernels[indices[i]];
+        return sorted;
+    }
 
-        // Sort by specificity — best match (highest ordinal) first
-        compatible.Sort((a, b) =>
-            b.RequiredCapabilities.SpecificityOrdinal.CompareTo(
-                a.RequiredCapabilities.SpecificityOrdinal));
+    /// <summary>
+    /// Returns the loaded kernel of the given compiled kernel and loads it on first
+    /// use.
+    /// </summary>
+    /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
+    /// <param name="compiledKernel">The compiled kernel to launch.</param>
+    /// <returns>The loaded kernel.</returns>
+    /// <exception cref="KernelLoadException">
+    /// The kernel could not be loaded on this accelerator.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal TKernel GetKernel<TKernel>(CompiledKernel compiledKernel)
+        where TKernel : Kernel
+    {
+        var kernels = _kernelTable;
+        int slot = compiledKernel.Slot;
+        if ((uint)slot < (uint)kernels.Length && kernels[slot] is TKernel kernel)
+            return kernel;
+        return LoadKernelOnFirstUse<TKernel>(compiledKernel);
+    }
 
-        // Load in sorted order. A kernel that fails to load (e.g. the driver
-        // cannot build it for this device) is skipped so the remaining kernels
-        // stay usable; launching it reports that it is not loaded.
-        _kernels = InlineList<Kernel>.Create(compatible.Count);
-        foreach (var compiledKernel in compatible)
+    /// <summary>
+    /// Loads the given compiled kernel unless this accelerator has tried to load it
+    /// before, and returns the loaded kernel.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private TKernel LoadKernelOnFirstUse<TKernel>(CompiledKernel compiledKernel)
+        where TKernel : Kernel
+    {
+        var status = GetOrLoadKernelStatus(compiledKernel);
+        if (status.IsLoaded)
         {
-            try
+            var kernels = _kernelTable;
+            int slot = compiledKernel.Slot;
+            if (slot < kernels.Length && kernels[slot] is TKernel kernel)
+                return kernel;
+
+            status = status with
             {
-                LoadCompiledKernel(compiledKernel);
-            }
-            catch (AcceleratorException exception)
-            {
-                System.Diagnostics.Trace.WriteLine(
-                    $"Skipped kernel '{compiledKernel.KernelName}' on " +
-                    $"{AcceleratorType}: {exception.Message}");
-            }
+                State = KernelLoadState.Failed,
+                Reason = string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.KernelLoadedWithOtherType,
+                    slot < kernels.Length ? kernels[slot]?.GetType().Name : null,
+                    typeof(TKernel).Name),
+            };
+        }
+        throw CreateKernelLoadException(status);
+    }
+
+    /// <summary>
+    /// Returns the load status of the given compiled kernel and loads it unless this
+    /// accelerator has tried to load it before.
+    /// </summary>
+    /// <param name="compiledKernel">The compiled kernel.</param>
+    /// <returns>The load status of the kernel.</returns>
+    private KernelLoadStatus GetOrLoadKernelStatus(CompiledKernel compiledKernel)
+    {
+        int slot = compiledKernel.Slot;
+        lock (_kernelLock)
+        {
+            if (IsDisposed)
+                throw new ObjectDisposedException(GetType().Name);
+            if (slot < _kernelStatuses.Length && _kernelStatuses[slot] is { } status)
+                return status;
+            return TryLoadKernel_Locked(compiledKernel, slot);
         }
     }
 
     /// <summary>
-    /// Loads a single compiled kernel and makes it available for launching.
-    /// The kernel's <see cref="CompiledKernel.OnKernelLoaded"/> callback is
-    /// invoked to cache the loaded runtime kernel reference.
+    /// Loads the given compiled kernel and stores its status. Every exception thrown
+    /// while loading is stored, so that the kernel is never loaded again.
+    /// </summary>
+    [SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "Every exception is stored and rethrown at launch")]
+    private KernelLoadStatus TryLoadKernel_Locked(CompiledKernel compiledKernel, int slot)
+    {
+        Kernel? kernel = null;
+        KernelLoadStatus status;
+        try
+        {
+            using var binding = BindScoped();
+            CheckKernelCompatibility(compiledKernel);
+            kernel = LoadKernelWithLimits(compiledKernel);
+            status = new(
+                compiledKernel.DisplayName,
+                AcceleratorType,
+                KernelLoadState.Loaded,
+                null,
+                null);
+        }
+        catch (Exception exception)
+        {
+            status = new(
+                compiledKernel.DisplayName,
+                AcceleratorType,
+                IsKernelIncompatibility(exception)
+                    ? KernelLoadState.Incompatible
+                    : KernelLoadState.Failed,
+                exception.Message,
+                exception);
+            Trace.WriteLine(
+                $"Kernel '{compiledKernel.DisplayName}' is not loaded on " +
+                $"{KernelLoadTargetName}: {exception.Message}");
+        }
+        SetKernel_Locked(slot, kernel, status);
+        return status;
+    }
+
+    /// <summary>
+    /// Stores the loaded kernel and the status of a kernel slot.
+    /// </summary>
+    private void SetKernel_Locked(int slot, Kernel? kernel, KernelLoadStatus status)
+    {
+        if (slot >= _kernelStatuses.Length)
+        {
+            Array.Resize(
+                ref _kernelStatuses,
+                Math.Max(slot + 1, _kernelStatuses.Length * 2));
+        }
+        _kernelStatuses[slot] = status;
+        if (kernel is null)
+            return;
+
+        _kernels.Add(kernel);
+        var kernels = _kernelTable;
+        if (slot < kernels.Length)
+        {
+            Volatile.Write(ref kernels[slot], kernel);
+        }
+        else
+        {
+            var newKernels = new Kernel?[_kernelStatuses.Length];
+            Array.Copy(kernels, newKernels, kernels.Length);
+            newKernels[slot] = kernel;
+            _kernelTable = newKernels;
+        }
+    }
+
+    /// <summary>
+    /// Creates the exception that reports that a kernel is not loaded.
+    /// </summary>
+    private KernelLoadException CreateKernelLoadException(KernelLoadStatus status) =>
+        new(
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.KernelNotLoaded,
+                status.KernelName,
+                KernelLoadTargetName,
+                status.Reason),
+            [status],
+            status.Exception);
+
+    /// <summary>
+    /// Verifies that the device of this accelerator can run the given compiled
+    /// kernel before it is loaded. Accelerators can override this method to check
+    /// more properties of their device.
+    /// </summary>
+    /// <param name="compiledKernel">The compiled kernel to load.</param>
+    /// <exception cref="CapabilityNotSupportedException">
+    /// The device cannot run the kernel. The kernel is
+    /// <see cref="KernelLoadState.Incompatible"/> with the message of the exception
+    /// as reason.
+    /// </exception>
+    protected virtual void CheckKernelCompatibility(CompiledKernel compiledKernel)
+    {
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
+
+        var requirements = compiledKernel.RequiredCapabilities;
+        if (compiledKernel.AcceleratorType == Device.AcceleratorType &&
+            Device.Capabilities.IsCompatible(requirements))
+        {
+            return;
+        }
+        Device.Capabilities.CheckCompatibility(requirements);
+        throw new CapabilityNotSupportedException(
+            RuntimeErrorMessages.KernelCapabilitiesNotSupported);
+    }
+
+    /// <summary>
+    /// Returns true if the given exception, thrown while loading a kernel, means
+    /// that the device cannot run the kernel: the kernel is then
+    /// <see cref="KernelLoadState.Incompatible"/> instead of
+    /// <see cref="KernelLoadState.Failed"/>. Accelerators can override this method
+    /// for exceptions of the checks they run while loading a kernel.
+    /// </summary>
+    /// <param name="exception">The exception thrown while loading a kernel.</param>
+    /// <returns>True if the device cannot run the kernel.</returns>
+    protected virtual bool IsKernelIncompatibility(Exception exception) =>
+        exception is CapabilityNotSupportedException;
+
+    /// <summary>
+    /// Loads a single compiled kernel and makes it the kernel that launches of
+    /// compiled kernels with the same <see cref="CompiledKernel.Guid"/> run on this
+    /// accelerator. Unlike a launch, it loads the kernel again even if this
+    /// accelerator has loaded or failed to load it before, and it throws if the
+    /// kernel cannot be loaded.
     /// </summary>
     /// <param name="compiledKernel">The compiled kernel to load.</param>
     /// <returns>The loaded runtime kernel.</returns>
     public Kernel LoadCompiledKernel(CompiledKernel compiledKernel)
     {
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
+
+        int slot = compiledKernel.Slot;
+        lock (_kernelLock)
+        {
+            if (IsDisposed)
+                throw new ObjectDisposedException(GetType().Name);
+            using var binding = BindScoped();
+            var kernel = LoadKernelWithLimits(compiledKernel);
+            SetKernel_Locked(
+                slot,
+                kernel,
+                new(
+                    compiledKernel.DisplayName,
+                    AcceleratorType,
+                    KernelLoadState.Loaded,
+                    null,
+                    null));
+            return kernel;
+        }
+    }
+
+    /// <summary>
+    /// Loads a single compiled kernel and determines its group sizes.
+    /// </summary>
+    private Kernel LoadKernelWithLimits(CompiledKernel compiledKernel)
+    {
         var kernel = LoadKernel(compiledKernel);
+        try
+        {
+            // The kernel may run fewer threads per group than the device, and its
+            // shared memory may be sized for fewer threads
+            int maxGroupSize = GetKernelMaxNumThreadsPerGroup(kernel);
+            if (compiledKernel.MaxNumThreadsPerGroup is int compiledMaxGroupSize)
+                maxGroupSize = Math.Min(maxGroupSize, compiledMaxGroupSize);
+            kernel.MaxNumThreadsPerGroup = maxGroupSize;
 
-        // The kernel may run fewer threads per group than the device, and its
-        // shared memory may be sized for fewer threads
-        int maxGroupSize = GetKernelMaxNumThreadsPerGroup(kernel);
-        if (compiledKernel.MaxNumThreadsPerGroup is int compiledMaxGroupSize)
-            maxGroupSize = Math.Min(maxGroupSize, compiledMaxGroupSize);
-        kernel.MaxNumThreadsPerGroup = maxGroupSize;
-
-        int autoGroupSize = EstimateGroupSize(kernel, 0, maxGroupSize, out int _);
-        kernel.AutoGroupSize = autoGroupSize;
-        compiledKernel.OnKernelLoaded(kernel);
-        _kernels.Add(kernel);
-        return kernel;
+            int autoGroupSize = EstimateGroupSize(kernel, 0, maxGroupSize, out int _);
+            kernel.AutoGroupSize = autoGroupSize;
+            return kernel;
+        }
+        catch
+        {
+            kernel.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -226,10 +480,13 @@ partial class Accelerator
     }
 
     /// <summary>
-    /// Disposes all kernels.
+    /// Disposes all kernels (called with <see cref="_kernelLock"/> and
+    /// <see cref="_lock"/> acquired).
     /// </summary>
     private void DisposeKernels_Locked()
     {
+        _kernelTable = [];
+        _kernelStatuses = [];
         foreach (var kernel in _kernels)
             kernel.Dispose();
         _kernels.Clear();

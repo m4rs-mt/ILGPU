@@ -419,7 +419,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; is not loaded on {1}: the device does not provide the capabilities it requires or failed to build it.
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; is not loaded on {1}: {2}.
         /// </summary>
         internal static string KernelNotLoaded
         {
@@ -723,6 +723,28 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("InvalidKernelLaunchKernelGroupDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the device does not provide the capabilities the kernel requires.
+        /// </summary>
+        internal static string KernelCapabilitiesNotSupported
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelCapabilitiesNotSupported", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the loaded kernel is a {0} instead of a {1}.
+        /// </summary>
+        internal static string KernelLoadedWithOtherType
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelLoadedWithOtherType", resourceCulture);
             }
         }
     }
