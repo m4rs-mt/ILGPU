@@ -13,6 +13,7 @@ using ILGPU;
 using ILGPU.Initialization;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Metal;
 using System;
 using Xunit;
 
@@ -196,9 +197,16 @@ public sealed class KernelNotCompiledTests : IDisposable
     [Fact]
     public void GetCompiledKernel_ReportsOtherAcceleratorType()
     {
+        var compiledKernel = new CPUCompiledKernel(
+            Guid.NewGuid(),
+            "CompiledKernel",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            8,
+            "CompiledKernel");
         var exception = Assert.Throws<KernelNotCompiledException>(
             () => Stream.GetCompiledKernel<Kernel>(
-                null,
+                compiledKernel,
                 "CompiledKernel",
                 AcceleratorType.Metal));
         Assert.StartsWith(
@@ -211,15 +219,27 @@ public sealed class KernelNotCompiledTests : IDisposable
     [Fact]
     public void GetCompiledKernel_ReportsKernelNotLoaded()
     {
-        var exception = Assert.Throws<InvalidOperationException>(
+        // A Metal kernel requires capabilities that the CPU device does not report
+        var compiledKernel = new MetalCompiledKernel(
+            Guid.NewGuid(),
+            "CompiledKernel",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            MetalTargetOS.macOS,
+            MetalGPUFamily.Apple7,
+            "kernel void CompiledKernel() { }");
+        var exception = Assert.Throws<KernelLoadException>(
             () => Stream.GetCompiledKernel<Kernel>(
-                null,
+                compiledKernel,
                 "CompiledKernel",
                 AcceleratorType.CPU));
         Assert.Equal(
-            "Kernel 'CompiledKernel' is not loaded on CPU: the device does not " +
-            "provide the capabilities it requires or failed to build it",
+            $"Kernel 'CompiledKernel' is not loaded on CPU ({_accelerator.Name}): " +
+            "the device does not provide the capabilities the kernel requires",
             exception.Message);
+        Assert.IsAssignableFrom<InvalidOperationException>(exception);
+        Assert.Equal(KernelLoadState.Incompatible, exception.Status!.State);
+        Assert.IsType<CapabilityNotSupportedException>(exception.InnerException);
     }
 
     [Fact]

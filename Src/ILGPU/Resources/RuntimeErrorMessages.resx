@@ -222,7 +222,7 @@
     <comment/>
   </data>
   <data name="KernelNotLoaded" xml:space="preserve">
-    <value>Kernel '{0}' is not loaded on {1}: the device does not provide the capabilities it requires or failed to build it</value>
+    <value>Kernel '{0}' is not loaded on {1}: {2}</value>
     <comment/>
   </data>
   <data name="CPUSimdWidthMismatch" xml:space="preserve">
@@ -355,6 +355,14 @@
   </data>
   <data name="InvalidKernelLaunchKernelGroupDimension" xml:space="preserve">
     <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3})</value>
+    <comment/>
+  </data>
+  <data name="KernelCapabilitiesNotSupported" xml:space="preserve">
+    <value>the device does not provide the capabilities the kernel requires</value>
+    <comment/>
+  </data>
+  <data name="KernelLoadedWithOtherType" xml:space="preserve">
+    <value>the loaded kernel is a {0} instead of a {1}</value>
     <comment/>
   </data>
 </root>

@@ -1,0 +1,26 @@
+// LateKernelLibrary: launches a kernel of its own, which its own build compiles and
+// registers when the runtime initializes the library, that is when the application
+// first runs a method that uses the library.
+
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace LateKernelLibrary;
+
+public static class Kernels
+{
+    public static void Triple(Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = data[index] * 3;
+}
+
+public static class Tripler
+{
+    public static int[] Run(AcceleratorStream stream, int[] values)
+    {
+        using var buffer = stream.Allocate1D(values);
+        var view = buffer.View;
+        stream.Launch((Index1D)values.Length, i => Kernels.Triple(i, view));
+        stream.Synchronize();
+        return buffer.GetAsArray1D();
+    }
+}

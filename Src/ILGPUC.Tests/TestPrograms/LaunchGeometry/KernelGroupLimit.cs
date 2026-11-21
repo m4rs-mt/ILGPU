@@ -266,7 +266,7 @@ static class Program
     /// Returns the loaded kernel of the generated compiled kernel of the given
     /// kernel.
     /// </summary>
-    static Kernel GetLoadedKernel(string kernelName)
+    static Kernel GetLoadedKernel(Accelerator accelerator, string kernelName)
     {
         foreach (var type in typeof(Program).Assembly.GetTypes())
         {
@@ -276,9 +276,10 @@ static class Program
                 continue;
             }
             var field = type.GetField(
-                "_runtimeKernel",
-                BindingFlags.NonPublic | BindingFlags.Static)!;
-            return (Kernel)field.GetValue(null)!;
+                "Instance",
+                BindingFlags.Public | BindingFlags.Static)!;
+            return accelerator.LoadCompiledKernel(
+                (CompiledKernel)field.GetValue(null)!);
         }
         throw new InvalidOperationException($"No compiled kernel {kernelName}");
     }
@@ -303,7 +304,7 @@ static class Program
             index => Kernels.HeavyImplicitKernel(
                 index, countView, inputView, outputView, 2));
         stream.Synchronize();
-        var implicitKernel = GetLoadedKernel("HeavyImplicitKernel");
+        var implicitKernel = GetLoadedKernel(accelerator, "HeavyImplicitKernel");
         int limit = implicitKernel.MaxNumThreadsPerGroup
             ?? accelerator.MaxNumThreadsPerGroup;
         var values = counts.GetAsArray1D();
@@ -337,7 +338,7 @@ static class Program
             _ => Kernels.HeavyGroupedKernel(
                 countView, inputView, outputView, 2));
         stream.Synchronize();
-        var groupedKernel = GetLoadedKernel("HeavyGroupedKernel");
+        var groupedKernel = GetLoadedKernel(accelerator, "HeavyGroupedKernel");
         int groupedLimit = groupedKernel.MaxNumThreadsPerGroup
             ?? accelerator.MaxNumThreadsPerGroup;
         int? groupedDriverLimit =

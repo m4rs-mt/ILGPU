@@ -79,11 +79,13 @@ public sealed class CudaKernel : Kernel
         {
             Trace.WriteLine("Kernel loading failed:");
             if (string.IsNullOrWhiteSpace(errorLog))
+            {
                 Trace.WriteLine(">> No error information available");
-            else
-                Trace.WriteLine(errorLog);
+                throw new CudaException(kernelLoaded);
+            }
+            Trace.WriteLine(errorLog);
+            throw new CudaException(kernelLoaded, $": {errorLog.Trim()}");
         }
-        CudaException.ThrowIfFailed(kernelLoaded);
 
         CudaException.ThrowIfFailed(
             CurrentAPI.GetModuleFunction(

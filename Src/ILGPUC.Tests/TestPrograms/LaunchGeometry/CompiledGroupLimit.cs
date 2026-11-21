@@ -14,7 +14,9 @@
 // its target, which some devices exceed, such as OpenCL CPU devices. The
 // program loads a Metal kernel whose compiled kernel reports 128 threads per
 // group, below the limits of the device and its pipeline, and makes the
-// generated launchers of two kernels with the same parameters dispatch it.
+// generated launchers of two kernels with the same parameters dispatch it:
+// a compiled kernel with the id of a generated kernel replaces its loaded
+// kernel on the accelerator.
 // Implicitly grouped launches run in groups of 128 threads, and explicitly
 // grouped launches with larger groups are rejected.
 // Expected output: max 128 auto 128, implicit 5000 threads 5000 group 128,
@@ -22,7 +24,6 @@
 // True and threads 0.
 
 using System;
-using System.Reflection;
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Metal;
@@ -41,9 +42,12 @@ static class Kernels
 /// <summary>
 /// A Metal kernel compiled for groups of at most 128 threads.
 /// </summary>
-sealed class SmallGroupCompiledKernel(MetalGPUFamily gpuFamily, string source) :
+sealed class SmallGroupCompiledKernel(
+    Guid kernelId,
+    MetalGPUFamily gpuFamily,
+    string source) :
     MetalCompiledKernel(
-        Guid.NewGuid(),
+        kernelId,
         "SmallGroupCountKernel",
         CompiledKernelType.Auto,
         CompiledKernelSharedMemoryMode.Static,
@@ -76,26 +80,32 @@ static class Program
         """;
 
     /// <summary>
-    /// Loads the small-group kernel and makes the generated launcher of the
-    /// given kernel dispatch it.
+    /// Returns the id of the generated compiled kernel of the given kernel.
     /// </summary>
-    static Kernel LoadSmallGroupKernel(MetalAccelerator accelerator, string kernelName)
+    static Guid GetKernelId(string kernelName)
     {
-        var kernel = accelerator.LoadCompiledKernel(
-            new SmallGroupCompiledKernel(accelerator.Device.GPUFamily, Source));
         foreach (var type in typeof(Program).Assembly.GetTypes())
         {
-            if (!type.IsSubclassOf(typeof(MetalCompiledKernel)) ||
-                !type.Name.Contains(kernelName, StringComparison.Ordinal))
+            if (type.IsSubclassOf(typeof(MetalCompiledKernel)) &&
+                type.Name.Contains(kernelName, StringComparison.Ordinal))
             {
-                continue;
+                return (Guid)type.GetField("KernelId")!.GetValue(null)!;
             }
-            type.GetField("_runtimeKernel", BindingFlags.NonPublic | BindingFlags.Static)!
-                .SetValue(null, kernel);
-            return kernel;
         }
         throw new InvalidOperationException($"No compiled kernel {kernelName}");
     }
+
+    /// <summary>
+    /// Loads the small-group kernel and makes the generated launcher of the
+    /// given kernel dispatch it.
+    /// </summary>
+    static Kernel LoadSmallGroupKernel(
+        MetalAccelerator accelerator,
+        string kernelName) =>
+        accelerator.LoadCompiledKernel(new SmallGroupCompiledKernel(
+            GetKernelId(kernelName),
+            accelerator.Device.GPUFamily,
+            Source));
 
     static void Print(string label, MemoryBuffer1D<int, Stride1D.Dense> counts)
     {
