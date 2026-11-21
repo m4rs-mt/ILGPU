@@ -42,9 +42,10 @@ public static partial class Group
     /// The value is the group size of the launch in every group of an
     /// implicitly grouped launch, including its partial last group. CUDA, ROCm
     /// and OpenCL launch one group of exactly the number of threads when the
-    /// launch fits in a group, so the value is that number then and not the
-    /// default group size; Metal and the CPU launch groups of the default group
-    /// size and a partial last group.
+    /// launch fits in a group (at most the maximum group size of the kernel,
+    /// which is at most that of the accelerator), so the value is that number
+    /// then and not the default group size; Metal and the CPU launch groups of
+    /// the default group size and a partial last group.
     /// </remarks>
     /// <returns>The thread dimension for a single group.</returns>
     public static int Dimension

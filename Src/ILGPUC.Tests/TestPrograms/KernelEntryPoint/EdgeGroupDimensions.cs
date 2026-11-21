@@ -16,8 +16,10 @@
 // including partial ones, and sets one error bit per violated invariant. The launched
 // group size is the default group size G, except for a launch of N threads that fits
 // in one group on CUDA, ROCm and OpenCL, which launches one group of N threads: then
-// it is N, which is at most the maximum group size of the accelerator. Metal and the
-// CPU launch groups of G threads and a partial last group.
+// it is N, which is at most the maximum group size of the kernel. The kernels of this
+// program are small and use no shared memory, so the host expects their limit to be
+// that of the accelerator. Metal and the CPU launch groups of G threads and a partial
+// last group.
 //    1: Group.Dimension differs between threads
 //    2: Group.Dimension != the launched group size
 //    4: Grid.Index * Group.Dimension + Group.Index != index.X, or
