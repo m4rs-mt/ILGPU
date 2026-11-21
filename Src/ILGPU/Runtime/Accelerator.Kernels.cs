@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -57,18 +58,96 @@ partial class Accelerator
     private string KernelLoadTargetName => $"{AcceleratorType} ({Name})";
 
     /// <summary>
+    /// Loads all kernels registered for the type of this accelerator that it has not
+    /// tried to load before, the most specific kernels first, and returns the status
+    /// of every registered kernel. It never throws for a kernel that cannot be
+    /// loaded: call <see cref="KernelLoadReport.EnsureAllLoaded"/> on the result to
+    /// fail if any kernel is not loaded. A kernel that could not be loaded keeps its
+    /// status, and launching it throws a <see cref="KernelLoadException"/>.
+    /// </summary>
+    /// <returns>The status of every registered kernel.</returns>
+    public KernelLoadReport LoadKernels() =>
+        new(KernelLoadTargetName, LoadRegisteredKernels());
+
+    /// <summary>
+    /// Returns the load status of the registered kernel with the given name on this
+    /// accelerator without loading it. The name is the
+    /// <see cref="CompiledKernel.DisplayName"/>, which ILGPUC sets to the name of the
+    /// launched method, or the <see cref="CompiledKernel.KernelName"/>.
+    /// </summary>
+    /// <param name="kernelName">The name of the kernel.</param>
+    /// <returns>
+    /// The load status of the kernel, or <see langword="null"/> if no kernel with
+    /// this name is registered for this accelerator or loaded by it.
+    /// </returns>
+    public KernelLoadStatus? GetKernelStatus(string kernelName)
+    {
+        if (kernelName is null)
+            throw new ArgumentNullException(nameof(kernelName));
+
+        var compiledKernels = GetRegisteredKernels();
+        foreach (var compiledKernel in compiledKernels)
+        {
+            if (compiledKernel.DisplayName == kernelName)
+                return GetKernelStatus(compiledKernel);
+        }
+        foreach (var compiledKernel in compiledKernels)
+        {
+            if (compiledKernel.KernelName == kernelName)
+                return GetKernelStatus(compiledKernel);
+        }
+
+        // Kernels that are not registered, such as kernels loaded explicitly
+        lock (_kernelLock)
+        {
+            foreach (var status in _kernelStatuses)
+            {
+                if (status?.KernelName == kernelName)
+                    return status;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the load status of the given compiled kernel on this accelerator
+    /// without loading it.
+    /// </summary>
+    /// <param name="compiledKernel">The compiled kernel.</param>
+    /// <returns>The load status of the kernel.</returns>
+    public KernelLoadStatus GetKernelStatus(CompiledKernel compiledKernel)
+    {
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
+
+        int slot = compiledKernel.Slot;
+        lock (_kernelLock)
+        {
+            if (slot < _kernelStatuses.Length && _kernelStatuses[slot] is { } status)
+                return status;
+        }
+        return new(
+            compiledKernel.DisplayName,
+            AcceleratorType,
+            KernelLoadState.NotLoaded,
+            null,
+            null);
+    }
+
+    /// <summary>
     /// Loads all kernels registered for the type of this accelerator, the most
     /// specific kernels first. A kernel that cannot be loaded keeps its status and
     /// reason, and launching it throws a <see cref="KernelLoadException"/>.
     /// </summary>
     /// <returns>The status of each registered kernel.</returns>
-    private KernelLoadStatus[] LoadRegisteredKernels()
+    private ImmutableArray<KernelLoadStatus> LoadRegisteredKernels()
     {
         var compiledKernels = GetRegisteredKernels();
-        var statuses = new KernelLoadStatus[compiledKernels.Length];
-        for (int i = 0; i < compiledKernels.Length; ++i)
-            statuses[i] = GetOrLoadKernelStatus(compiledKernels[i]);
-        return statuses;
+        var statuses = ImmutableArray.CreateBuilder<KernelLoadStatus>(
+            compiledKernels.Length);
+        foreach (var compiledKernel in compiledKernels)
+            statuses.Add(GetOrLoadKernelStatus(compiledKernel));
+        return statuses.MoveToImmutable();
     }
 
     /// <summary>

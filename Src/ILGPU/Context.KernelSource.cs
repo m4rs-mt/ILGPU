@@ -52,9 +52,10 @@ partial class Context
     }
 
     /// <summary>
-    /// Registers the given kernels with the context. Accelerators load the kernels
-    /// that are registered when they are created, and kernels registered later when
-    /// they are launched first.
+    /// Registers the given kernels with the context. Accelerators load registered
+    /// kernels when they are launched first, when
+    /// <see cref="Accelerator.LoadKernels"/> is called, or when they are created with
+    /// <see cref="KernelLoadingMode.Eager"/>.
     /// </summary>
     /// <typeparam name="TKernel">The kernel type.</typeparam>
     /// <param name="kernelsToAdd">The kernels to register.</param>

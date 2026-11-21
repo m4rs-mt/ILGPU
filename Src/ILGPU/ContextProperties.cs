@@ -41,6 +41,30 @@ public enum PageLockingMode
 }
 
 /// <summary>
+/// Specifies when accelerators load the kernels compiled by ILGPUC.
+/// </summary>
+public enum KernelLoadingMode
+{
+    /// <summary>
+    /// Accelerators load each kernel when it is launched first. Kernels that are
+    /// never launched are never loaded, and the first launch of each kernel includes
+    /// the time to load it.
+    /// </summary>
+    /// <remarks>
+    /// This is the default setting.
+    /// </remarks>
+    Lazy,
+
+    /// <summary>
+    /// Accelerators load all registered kernels when they are created, and kernels
+    /// registered later when they are launched first. A kernel that cannot be loaded
+    /// does not fail the creation of the accelerator: launching it reports why it is
+    /// not loaded.
+    /// </summary>
+    Eager,
+}
+
+/// <summary>
 /// Defines global context specific properties.
 /// </summary>
 public class ContextProperties
@@ -82,6 +106,13 @@ public class ContextProperties
     /// <remarks>Disabled by default.</remarks>
     public bool EnableProfiling { get; protected set; }
 
+    /// <summary>
+    /// Defines when accelerators load the kernels compiled by ILGPUC.
+    /// </summary>
+    /// <remarks><see cref="KernelLoadingMode.Lazy"/> by default.</remarks>
+    public KernelLoadingMode KernelLoadingMode { get; protected set; } =
+        KernelLoadingMode.Lazy;
+
     #endregion
 
     #region Methods
@@ -120,6 +151,7 @@ public class ContextProperties
         {
             PageLockingMode = PageLockingMode,
             EnableProfiling = EnableProfiling,
+            KernelLoadingMode = KernelLoadingMode,
         };
 
     #endregion
