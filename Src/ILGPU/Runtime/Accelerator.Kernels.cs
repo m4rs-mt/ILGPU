@@ -68,7 +68,8 @@ partial class Accelerator
 
     /// <summary>
     /// Loads all kernels registered for the type of this accelerator that it has not
-    /// tried to load before, the most specific kernels first, and returns the status
+    /// tried to load before or could not load for a transient reason, such as a lack
+    /// of device memory, the most specific kernels first, and returns the status
     /// of every registered kernel. It never throws for a kernel that cannot be
     /// loaded: call <see cref="KernelLoadReport.EnsureAllLoaded"/> on the result to
     /// fail if any kernel is not loaded. A kernel that could not be loaded keeps its
@@ -255,7 +256,10 @@ partial class Accelerator
 
     /// <summary>
     /// Loads the given compiled kernel and stores its status. Every exception thrown
-    /// while loading is stored, so that the kernel is never loaded again.
+    /// while loading is stored, so that the kernel is never loaded again, except for
+    /// transient failures (see <see cref="IsTransientKernelLoadFailure"/>): their
+    /// status is returned but not stored, so that the next launch or
+    /// <see cref="LoadKernels"/> tries to load the kernel again.
     /// </summary>
     [SuppressMessage(
         "Design",
@@ -279,17 +283,25 @@ partial class Accelerator
         }
         catch (Exception exception)
         {
+            bool isTransient = IsTransientKernelLoadFailure(exception);
             status = new(
                 compiledKernel.DisplayName,
                 AcceleratorType,
-                IsKernelIncompatibility(exception)
+                isTransient
+                    ? KernelLoadState.NotLoaded
+                    : IsKernelIncompatibility(exception)
                     ? KernelLoadState.Incompatible
                     : KernelLoadState.Failed,
                 exception.Message,
                 exception);
             Trace.WriteLine(
                 $"Kernel '{compiledKernel.DisplayName}' is not loaded on " +
-                $"{KernelLoadTargetName}: {exception.Message}");
+                $"{KernelLoadTargetName}: {exception.Message}" +
+                (isTransient ? " (loading it again at its next launch)" : string.Empty));
+
+            // A transient failure keeps the kernel not loaded
+            if (isTransient)
+                return status;
         }
         SetKernel_Locked(slot, kernel, status);
         return status;
@@ -377,6 +389,24 @@ partial class Accelerator
     /// <returns>True if the device cannot run the kernel.</returns>
     protected virtual bool IsKernelIncompatibility(Exception exception) =>
         exception is CapabilityNotSupportedException;
+
+    /// <summary>
+    /// Returns true if the given exception, thrown while loading a kernel, is a
+    /// transient failure, such as a lack of device or host memory: the kernel then
+    /// stays <see cref="KernelLoadState.NotLoaded"/>, and the next launch or
+    /// <see cref="LoadKernels"/> tries to load it again, instead of
+    /// <see cref="KernelLoadState.Failed"/>. By default, these are an
+    /// <see cref="OutOfMemoryException"/> and the resource errors of the drivers:
+    /// <c>CUDA_ERROR_OUT_OF_MEMORY</c> and <c>CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES</c>
+    /// (Cuda), <c>hipErrorOutOfMemory</c> (ROCm), and <c>CL_OUT_OF_RESOURCES</c>,
+    /// <c>CL_OUT_OF_HOST_MEMORY</c> and <c>CL_MEM_OBJECT_ALLOCATION_FAILURE</c>
+    /// (OpenCL). Accelerators can override this method.
+    /// </summary>
+    /// <param name="exception">The exception thrown while loading a kernel.</param>
+    /// <returns>True if loading the kernel again may succeed.</returns>
+    protected virtual bool IsTransientKernelLoadFailure(Exception exception) =>
+        exception is OutOfMemoryException ||
+        exception is AcceleratorException { IsTransientFailure: true };
 
     /// <summary>
     /// Loads a single compiled kernel and makes it the kernel that launches of

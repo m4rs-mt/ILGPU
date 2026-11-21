@@ -575,6 +575,11 @@ runtime initializes after the accelerator was created are loaded like all others
 The first launch of each kernel includes the time to load it.
 If several threads launch a kernel first at the same time, the accelerator loads it once.
 
+On Cuda, loading a module may synchronize the context, as with the lazy module loading of the Cuda driver.
+Programs whose kernels rely on running at the same time as other kernels, such as a kernel that waits for a flag that
+another kernel sets, should load all kernels at startup with `accelerator.LoadKernels().EnsureAllLoaded()` or use
+`KernelLoadingMode.Eager`.
+
 ```c#
 // Load all registered kernels when an accelerator is created
 using var context = Context.Create(builder => builder.Default().KernelLoading(KernelLoadingMode.Eager));
@@ -591,14 +596,18 @@ one accelerator does not affect the kernels of another one.
 An accelerator does not fail because one of its kernels cannot be loaded: a kernel for a newer device than the one of
 the accelerator, or a kernel that the driver cannot build, only fails when it is launched.
 The accelerator keeps the status of each kernel it tried to load and never tries to load a kernel again that it could
-not load.
+not load, unless the load failed for a transient reason: a lack of memory or resources (an `OutOfMemoryException`,
+`CUDA_ERROR_OUT_OF_MEMORY`, `CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES`, `hipErrorOutOfMemory`, `CL_OUT_OF_RESOURCES`,
+`CL_OUT_OF_HOST_MEMORY` or `CL_MEM_OBJECT_ALLOCATION_FAILURE`).
+After a transient failure, the launch throws, the kernel stays `NotLoaded`, and the next launch or `LoadKernels` tries
+to load it again, for example after the application has freed memory.
 Launching such a kernel throws a `KernelLoadException`, an `InvalidOperationException` whose message gives the reason,
 such as the capability the device lacks or the error of the driver, and whose inner exception is the exception that
 the accelerator caught while loading the kernel.
 
 | `KernelLoadState` | Meaning |
 |---|---|
-| `NotLoaded` | The accelerator has not tried to load the kernel yet |
+| `NotLoaded` | The accelerator has not tried to load the kernel yet, or the last try failed for a transient reason |
 | `Loaded` | The kernel is loaded and can be launched |
 | `Incompatible` | The device cannot run the kernel, for example because it lacks a capability the kernel requires |
 | `Failed` | Loading the kernel failed, for example because the driver could not build it |
@@ -618,7 +627,7 @@ KernelLoadStatus? status = accelerator.GetKernelStatus("MyKernel");
 ```
 
 `LoadKernels` never throws for a kernel that cannot be loaded, and it only loads the kernels that the accelerator has
-not tried to load before.
+not tried to load before or could not load for a transient reason.
 It is also the way to warm up an accelerator: call it before you measure the time of your first launches.
 
 ## Loading and Launching Kernels
