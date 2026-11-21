@@ -580,7 +580,10 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
-    /// + barrier sequences.
+    /// + barrier sequences. The slots of the warps beyond the group hold the
+    /// neutral element of the operation instead of an identity that is not, so
+    /// that, like the warp reductions of a group of one warp and the native
+    /// group reductions, the result does not contain the identity.
     /// </summary>
     private Value? LowerReduce(
         ref BasicBlockTransform transform,
@@ -619,7 +622,13 @@ sealed class LowerGroupCollectives(
             ref transform,
             reduce.Location,
             data,
-            identity,
+            CreateInnerIdentity(
+                transform,
+                reduce.Location,
+                reduce.IntrinsicOp!.Value,
+                reduce.BasicValueType,
+                reduce.IsUnsigned,
+                identity),
             reduce.IntrinsicOp!.Value,
             reduce.IntrinsicFlags,
             reduce.Kind == GroupReduceKind.AllReduce,
@@ -1699,37 +1708,34 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Returns the identity of the warp scans, reductions and per-warp slots
-    /// that a group scan is lowered to: the identity of the scan if it is the
-    /// neutral element of its operation (either zero for a float addition), and
-    /// the neutral element otherwise, so that a non-neutral identity of the scan
-    /// is not applied once per warp scan, but once to the result (see
-    /// <see cref="ApplyScanIdentity"/>).
+    /// that a group scan or reduction is lowered to: the identity of the
+    /// collective if it is the neutral element of its operation (either zero for
+    /// a float addition), and the neutral element otherwise, so that a
+    /// non-neutral identity is not applied once per warp scan or unused slot,
+    /// but once to the result (see <see cref="ApplyScanIdentity"/>).
     /// </summary>
-    private static Value CreateInnerScanIdentity(
+    private static Value CreateInnerIdentity(
         BasicBlockTransform transform,
-        GroupScan scan,
-        Value scanIdentity)
+        Location location,
+        BinaryArithmeticKind operation,
+        BasicValueType type,
+        bool isUnsigned,
+        Value collectiveIdentity)
     {
-        if (GetNeutralElement(
-            scan.IntrinsicOp!.Value,
-            scan.BasicValueType,
-            scan.IsUnsigned) is not PrimitiveValueBox neutral)
+        if (GetNeutralElement(operation, type, isUnsigned) is not
+            PrimitiveValueBox neutral)
         {
-            return scanIdentity;
+            return collectiveIdentity;
         }
-        return IsNeutralElement(
-            scanIdentity,
-            scan.IntrinsicOp!.Value,
-            scan.BasicValueType,
-            scan.IsUnsigned)
-            ? scanIdentity
-            : transform.CreatePrimitiveValue(scan.Location, neutral);
+        return IsNeutralElement(collectiveIdentity, operation, type, isUnsigned)
+            ? collectiveIdentity
+            : transform.CreatePrimitiveValue(location, neutral);
     }
 
     /// <summary>
     /// Returns the result of a lowered group scan whose inner scans started at
     /// the neutral element instead of its identity (see
-    /// <see cref="CreateInnerScanIdentity"/>): the identity combined with the
+    /// <see cref="CreateInnerIdentity"/>): the identity combined with the
     /// result of the inner scans, so that the scan applies the identity exactly
     /// once. The first thread of an exclusive scan gets the identity, and every
     /// other thread the identity combined with the values of the threads before
@@ -1801,7 +1807,13 @@ sealed class LowerGroupCollectives(
         var location = scan.Location;
         var data = transform.Rewrite(scan.Variable).AsNotNull();
         var scanIdentity = transform.Rewrite(scan.Identity).AsNotNull();
-        var identity = CreateInnerScanIdentity(transform, scan, scanIdentity);
+        var identity = CreateInnerIdentity(
+            transform,
+            location,
+            scan.IntrinsicOp!.Value,
+            scan.BasicValueType,
+            scan.IsUnsigned,
+            scanIdentity);
         var op = scan.IntrinsicOp!.Value;
         var flags = scan.IntrinsicFlags;
         var warpScanKind = scan.Kind == GroupScanKind.Inclusive
