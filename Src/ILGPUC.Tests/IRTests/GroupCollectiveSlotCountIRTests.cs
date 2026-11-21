@@ -83,6 +83,15 @@ public sealed class GroupCollectiveSlotCountIRTests
         public static int GroupInclusiveScanMaxThirty(int value) =>
             Group.InclusiveScan(value, 30, XMath.Max);
 
+        public static int GroupReduceAddFive(int value) =>
+            Group.Reduce(value, 5, Add);
+
+        public static int GroupAllReduceAddFive(int value) =>
+            Group.AllReduce(value, 5, Add);
+
+        public static int GroupAllReduceMaxHundred(int value) =>
+            Group.AllReduce(value, 100, XMath.Max);
+
         public static int GroupRadixSort(int value) =>
             Group.RadixSort<int, AscendingInt32>(value);
 
@@ -313,6 +322,16 @@ public sealed class GroupCollectiveSlotCountIRTests
                 long maxThirty = 30;
                 for (int i = 0; i < n; ++i)
                     result[i] = maxThirty = Math.Max(maxThirty, inputs[i]);
+                break;
+            // A reduction does not use its identity
+            case nameof(SlotCountKernels.GroupReduceAddFive):
+                result[0] = inputs.Sum();
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceAddFive):
+                Array.Fill(result, inputs.Sum());
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceMaxHundred):
+                Array.Fill(result, inputs.Max());
                 break;
             case nameof(SlotCountKernels.GroupRadixSort):
                 var sorted = inputs.OrderBy(value => value).ToArray();
