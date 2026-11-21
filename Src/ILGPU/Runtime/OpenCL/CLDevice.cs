@@ -362,7 +362,7 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     /// The largest optimal group size of an OpenCL device, which is the number of
     /// threads per group the compiler sizes the shared memory of OpenCL kernels for.
     /// </summary>
-    private const int MaxOptimalGroupSize = 1024;
+    internal const int MaxOptimalGroupSize = 1024;
 
     /// <summary>
     /// Init optimal kernel size
@@ -380,7 +380,7 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     /// The maximum number of threads per group of the device.
     /// </param>
     /// <returns>The optimal kernel size of the device.</returns>
-    private static KernelSize ComputeOptimalKernelSize(int maxNumThreadsPerGroup) =>
+    internal static KernelSize ComputeOptimalKernelSize(int maxNumThreadsPerGroup) =>
         // OpenCL does not report maximum grid sizes, MaxGridSize value is consistent
         // with the CPU accelerator and values returned by CUDA accelerators.
         // MaxGridSize is ultimately constrained by system and device memory and how

@@ -12,7 +12,6 @@
 using ILGPU;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.Backends;
-using System.Reflection;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -25,14 +24,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// </summary>
 public sealed class OpenCLOptimalKernelSizeTests
 {
-    private static KernelSize Compute(int maxNumThreadsPerGroup)
-    {
-        var method = typeof(CLDevice).GetMethod(
-            "ComputeOptimalKernelSize",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        Assert.NotNull(method);
-        return (KernelSize)method.Invoke(null, [maxNumThreadsPerGroup])!;
-    }
+    private static KernelSize Compute(int maxNumThreadsPerGroup) =>
+        CLDevice.ComputeOptimalKernelSize(maxNumThreadsPerGroup);
 
     /// <summary>
     /// Devices reporting more than 1024 threads per group (Intel CPU runtime 8192,
@@ -70,16 +63,6 @@ public sealed class OpenCLOptimalKernelSizeTests
     /// kernels for.
     /// </summary>
     [Fact]
-    public void Cap_MatchesCompiledGroupLimit()
-    {
-        var cap = typeof(CLDevice).GetField(
-            "MaxOptimalGroupSize",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        var compiled = typeof(Backend).GetField(
-            "MaxNumGPUThreadsPerGroup",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(cap);
-        Assert.NotNull(compiled);
-        Assert.Equal(compiled.GetRawConstantValue(), cap.GetRawConstantValue());
-    }
+    public void Cap_MatchesCompiledGroupLimit() =>
+        Assert.Equal(Backend.MaxNumGPUThreadsPerGroup, CLDevice.MaxOptimalGroupSize);
 }
