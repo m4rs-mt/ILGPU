@@ -356,8 +356,11 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "uint3 thread_position_in_threadgroup [[thread_position_in_threadgroup]]";
         yield return
             "uint3 threadgroup_position_in_grid [[threadgroup_position_in_grid]]";
+        // Group.Dimension (see EmitBlockDim); MSL requires it to have the type of
+        // thread_position_in_threadgroup
         yield return
-            "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
+            "uint3 dispatch_threads_per_threadgroup " +
+            "[[dispatch_threads_per_threadgroup]]";
         yield return
             "uint3 threadgroups_per_grid [[threadgroups_per_grid]]";
         // SIMD/warp builtins
