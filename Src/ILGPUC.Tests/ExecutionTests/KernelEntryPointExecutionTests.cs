@@ -54,4 +54,25 @@ public abstract class KernelEntryPointExecutionTests : ExecutionTestBase
             ["Kernels.Index3DKernel"],
             ["0", "1", "100", "101", "10000", "10001", "10100", "10101"]);
     }
+
+    /// <summary>
+    /// Group.Dimension is the launched group size in every group of an implicit
+    /// launch, including a single partial group and the partial last group along
+    /// X, and Grid.GlobalThreadIndex matches the index there.
+    /// </summary>
+    [SkippableFact]
+    public async Task EdgeGroupDimensions_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/KernelEntryPoint/EdgeGroupDimensions.cs",
+            [
+                "Kernels.EdgeDimensions1DKernel",
+                "Kernels.EdgeDimensions2DKernel",
+                "Kernels.EdgeDimensions3DKernel",
+            ],
+            [
+                "20 0 0", "513 0 0", "600 0 0", "1000 0 0", "1500 0 0",
+                "600x3 0 0", "600x2x3 0 0",
+            ]);
+    }
 }

@@ -271,7 +271,7 @@ sealed class MetalKernelLowering(TransformationArgs args) :
     /// Converter for <see cref="GroupDimensionValue"/>.
     /// In helper methods, replaces the device constant with the helper's dedicated
     /// <c>groupDim</c> parameter. In the entry point, leaves the value unchanged
-    /// (codegen maps it to <c>threads_per_threadgroup.x</c>).
+    /// (codegen maps it to <c>dispatch_threads_per_threadgroup.x</c>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? RewriteGroupDimension(
