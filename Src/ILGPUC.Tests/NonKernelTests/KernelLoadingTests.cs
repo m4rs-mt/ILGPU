@@ -17,6 +17,7 @@ using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -29,7 +30,7 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// a kernel once even if several threads launch it first at the same time, and keeps
 /// the reason of a kernel it could not load instead of loading it again.
 /// </summary>
-public sealed class KernelLoadingTests
+public sealed partial class KernelLoadingTests
 {
     /// <summary>
     /// A valid Metal kernel.
@@ -103,12 +104,14 @@ public sealed class KernelLoadingTests
     }
 
     /// <summary>
-    /// A Metal compiled kernel that counts how often an accelerator loads it.
+    /// A Metal compiled kernel that counts how often an accelerator loads it, and
+    /// optionally provides a precompiled library that Metal tries to load first.
     /// </summary>
     private sealed class TestMetalKernel(
         string source,
         MetalGPUFamily gpuFamily,
-        int loadDelay = 0) :
+        int loadDelay = 0,
+        byte[]? binary = null) :
         MetalCompiledKernel(
             Guid.NewGuid(),
             "FillKernel",
@@ -124,6 +127,9 @@ public sealed class KernelLoadingTests
         /// Returns how often an accelerator loaded this kernel.
         /// </summary>
         public int NumLoads => Volatile.Read(ref _numLoads);
+
+        public override ReadOnlyMemory<byte> GetCompiledBinary() =>
+            binary ?? base.GetCompiledBinary();
 
         /// <summary>
         /// Read once by every load of the kernel, after Metal has built it.
@@ -174,6 +180,38 @@ public sealed class KernelLoadingTests
                 TaskCreationOptions.LongRunning))
             .ToArray();
         return Task.WhenAll(tasks).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// The autorelease pools of the Objective-C runtime.
+    /// </summary>
+    private static partial class AutoreleasePool
+    {
+        private const string ObjCLibrary = "/usr/lib/libobjc.A.dylib";
+
+        [LibraryImport(ObjCLibrary, EntryPoint = "objc_autoreleasePoolPush")]
+        public static partial IntPtr Push();
+
+        [LibraryImport(ObjCLibrary, EntryPoint = "objc_autoreleasePoolPop")]
+        public static partial void Pop(IntPtr pool);
+    }
+
+    /// <summary>
+    /// Runs the given action in an autorelease pool and drains the pool, which
+    /// releases the objects Metal returned autoreleased while loading a kernel. The
+    /// pool of a thread is drained at the latest when the thread exits.
+    /// </summary>
+    private static void RunInAutoreleasePool(Action action)
+    {
+        var pool = AutoreleasePool.Push();
+        try
+        {
+            action();
+        }
+        finally
+        {
+            AutoreleasePool.Pop(pool);
+        }
     }
 
     private static Context CreateMetalContext()
@@ -418,6 +456,47 @@ public sealed class KernelLoadingTests
             () => GetKernel<MetalKernel>(accelerator.DefaultStream, compiledKernel));
         Assert.Same(first.InnerException, second.InnerException);
         Assert.Equal(0, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// The error of a Metal compiler that rejects a kernel belongs to the
+    /// autorelease pool of the loading thread, which drains it without crashing.
+    /// </summary>
+    [SkippableFact]
+    public void Metal_InvalidSource_LeavesErrorToAutoreleasePool()
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var compiledKernel = new TestMetalKernel(
+            BrokenMetalSource,
+            accelerator.Device.GPUFamily);
+
+        KernelLoadException? exception = null;
+        RunInAutoreleasePool(() => exception = Assert.Throws<KernelLoadException>(
+            () => GetKernel<MetalKernel>(accelerator.DefaultStream, compiledKernel)));
+        Assert.Contains("undeclared_value", exception!.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A precompiled library that Metal cannot load falls back to the source of the
+    /// kernel, and the error of the library belongs to the autorelease pool of the
+    /// loading thread, which drains it without crashing.
+    /// </summary>
+    [SkippableFact]
+    public void Metal_InvalidBinary_LeavesErrorToAutoreleasePool()
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var compiledKernel = new TestMetalKernel(
+            MetalSource,
+            accelerator.Device.GPUFamily,
+            binary: [1, 2, 3, 4]);
+
+        MetalKernel? kernel = null;
+        RunInAutoreleasePool(() =>
+            kernel = GetKernel<MetalKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.NotEqual(IntPtr.Zero, kernel!.PipelineState);
+        Assert.Equal(1, compiledKernel.NumLoads);
     }
 
     /// <summary>
