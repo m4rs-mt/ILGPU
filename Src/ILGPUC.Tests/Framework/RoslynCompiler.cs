@@ -87,6 +87,7 @@ static class RoslynCompiler
             "System.Numerics.Vectors.dll",
             "System.Memory.dll",
             "netstandard.dll",
+            "System.Collections.Immutable.dll",
         ];
 
         foreach (var asm in coreAssemblies)

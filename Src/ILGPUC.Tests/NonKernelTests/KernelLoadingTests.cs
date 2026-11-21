@@ -344,6 +344,53 @@ public sealed class KernelLoadingTests
     }
 
     /// <summary>
+    /// Contexts load kernels lazily unless the builder asks for eager loading.
+    /// </summary>
+    [Fact]
+    public void KernelLoadingMode_IsLazyByDefault()
+    {
+        using var lazy = Context.Create(builder => builder.CPU());
+        Assert.Equal(KernelLoadingMode.Lazy, lazy.Properties.KernelLoadingMode);
+        using var eager = Context.Create(
+            builder => builder.CPU().KernelLoading(KernelLoadingMode.Eager));
+        Assert.Equal(KernelLoadingMode.Eager, eager.Properties.KernelLoadingMode);
+    }
+
+    /// <summary>
+    /// The status of a kernel is not loaded until it is launched, and querying it
+    /// does not load the kernel.
+    /// </summary>
+    [Fact]
+    public void GetKernelStatus_DoesNotLoadKernel()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var compiledKernel = new TestCPUKernel();
+        var failingKernel = new TestCPUKernel(
+            () => new InvalidOperationException("the driver rejected the kernel"));
+
+        var notLoaded = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal(KernelLoadState.NotLoaded, notLoaded.State);
+        Assert.Equal("TestCPUKernel", notLoaded.KernelName);
+        Assert.Null(notLoaded.Reason);
+        Assert.Equal(0, compiledKernel.NumLoads);
+
+        GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel);
+        Assert.Equal(
+            KernelLoadState.Loaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+
+        Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(accelerator.DefaultStream, failingKernel));
+        var failed = accelerator.GetKernelStatus(failingKernel);
+        Assert.Equal(KernelLoadState.Failed, failed.State);
+        Assert.Equal("the driver rejected the kernel", failed.Reason);
+        Assert.Equal(1, failingKernel.NumLoads);
+
+        Assert.Null(accelerator.GetKernelStatus("NoSuchKernel"));
+    }
+
+    /// <summary>
     /// A kernel that the Metal compiler rejects is reported with the error of the
     /// compiler, and Metal does not build it again.
     /// </summary>

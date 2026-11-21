@@ -747,5 +747,16 @@ namespace ILGPU.Resources
                 return ResourceManager.GetString("KernelLoadedWithOtherType", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} of {1} kernels are not loaded on {2}: {3}.
+        /// </summary>
+        internal static string KernelsNotLoaded
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelsNotLoaded", resourceCulture);
+            }
+        }
     }
 }

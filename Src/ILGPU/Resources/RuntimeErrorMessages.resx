@@ -365,4 +365,8 @@
     <value>the loaded kernel is a {0} instead of a {1}</value>
     <comment/>
   </data>
+  <data name="KernelsNotLoaded" xml:space="preserve">
+    <value>{0} of {1} kernels are not loaded on {2}: {3}</value>
+    <comment/>
+  </data>
 </root>

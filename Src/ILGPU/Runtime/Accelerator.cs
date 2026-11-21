@@ -176,7 +176,8 @@ public abstract partial class Accelerator : DisposeBase, IDevice
     {
         // Load kernels after the derived constructor has initialized
         // device-specific handles (DeviceHandle, command queues, etc.)
-        LoadRegisteredKernels();
+        if (Context.Properties.KernelLoadingMode == KernelLoadingMode.Eager)
+            LoadRegisteredKernels();
         Context.OnAcceleratorCreated(this);
     }
 
