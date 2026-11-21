@@ -78,12 +78,13 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Group reductions and all-reduces with identities that are not the neutral
-    /// element of the operation, in groups of one warp, of a full and a short
-    /// last warp and of several warps: a reduction does not use its identity.
+    /// Group reductions and all-reduces with identities that are and are not the
+    /// neutral element of the operation, in groups of one warp, of a full and a
+    /// short last warp and of several warps: a reduction applies its identity
+    /// exactly once.
     /// </summary>
     [SkippableFact]
-    public async Task GroupReduceIdentity_Runtime_DoesNotApplyTheIdentity()
+    public async Task GroupReduceIdentity_Runtime_AppliesTheIdentityOnce()
     {
         int[] sizes = [8, 32, 33, 64, 65, 256];
         await VerifyProgramOutputAsync(
@@ -96,10 +97,14 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.AllReduceMaxHundredKernel",
                 "Kernels.AllReduceFloatAddHalfKernel",
                 "Kernels.AllReduceLongMinKernel",
+                "Kernels.AllReduceXorSixKernel",
+                "Kernels.AllReduceOrSixteenKernel",
+                "Kernels.ReduceAndMinusTwoKernel",
+                "Kernels.AllReduceMaxUniformKernel",
             ],
             sizes.Select(size =>
                 $"group {size}: reduce five 0 all five 0 reduce zero 0 all zero 0 " +
-                "max 0 float 0 long min 0").ToArray());
+                "max 0 float 0 long min 0 xor 0 or 0 and 0 uniform max 0").ToArray());
     }
 
     [SkippableFact]

@@ -423,9 +423,10 @@ public static partial class Group
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
     /// <param name="identity">
-    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
-    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
-    /// value of the type for a minimum or a maximum.
+    /// The initial value of the reduction, which the reduction applies exactly
+    /// once, usually the neutral element of the operation: 0 for <c>+</c>,
+    /// <c>|</c> and <c>^</c>, 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the
+    /// largest or smallest value of the type for a minimum or a maximum.
     /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
@@ -435,9 +436,12 @@ public static partial class Group
     /// </param>
     /// <returns>The reduced value (valid in thread 0).</returns>
     /// <remarks>
-    /// The identity must be the neutral element of the operation. The result does
-    /// not contain it, also if it is any other value: it combines the values of
-    /// all threads of the group.
+    /// The result is <c>identity op value[0] op ... op value[n - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c> of a group of <c>n</c>
+    /// threads: the identity is applied exactly once, also if it is not the neutral
+    /// element of the operation, as the initial value of a CUB block reduction or
+    /// of <c>std::reduce</c>. With the neutral element, the result is the
+    /// combination of the values alone. Floats may be combined in any order.
     /// </remarks>
     [GroupIntrinsic]
     public static T Reduce<T>(T value, T identity, Func<T, T, T> operation)
@@ -455,9 +459,10 @@ public static partial class Group
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
     /// <param name="identity">
-    /// The neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
-    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
-    /// value of the type for a minimum or a maximum.
+    /// The initial value of the reduction, which the reduction applies exactly
+    /// once, usually the neutral element of the operation: 0 for <c>+</c>,
+    /// <c>|</c> and <c>^</c>, 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the
+    /// largest or smallest value of the type for a minimum or a maximum.
     /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
@@ -467,9 +472,12 @@ public static partial class Group
     /// </param>
     /// <returns>The reduced value (available on all threads).</returns>
     /// <remarks>
-    /// The identity must be the neutral element of the operation. The result does
-    /// not contain it, also if it is any other value: it combines the values of
-    /// all threads of the group.
+    /// The result is <c>identity op value[0] op ... op value[n - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c> of a group of <c>n</c>
+    /// threads: the identity is applied exactly once, also if it is not the neutral
+    /// element of the operation, as the initial value of a CUB block reduction or
+    /// of <c>std::reduce</c>. With the neutral element, the result is the
+    /// combination of the values alone. Floats may be combined in any order.
     /// </remarks>
     [GroupIntrinsic]
     public static T AllReduce<T>(T value, T identity, Func<T, T, T> operation)

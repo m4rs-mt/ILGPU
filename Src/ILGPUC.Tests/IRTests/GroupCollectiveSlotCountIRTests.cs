@@ -323,15 +323,15 @@ public sealed class GroupCollectiveSlotCountIRTests
                 for (int i = 0; i < n; ++i)
                     result[i] = maxThirty = Math.Max(maxThirty, inputs[i]);
                 break;
-            // A reduction does not use its identity
+            // A reduction applies its identity exactly once
             case nameof(SlotCountKernels.GroupReduceAddFive):
-                result[0] = inputs.Sum();
+                result[0] = 5 + inputs.Sum();
                 break;
             case nameof(SlotCountKernels.GroupAllReduceAddFive):
-                Array.Fill(result, inputs.Sum());
+                Array.Fill(result, 5 + inputs.Sum());
                 break;
             case nameof(SlotCountKernels.GroupAllReduceMaxHundred):
-                Array.Fill(result, inputs.Max());
+                Array.Fill(result, Math.Max(100, inputs.Max()));
                 break;
             case nameof(SlotCountKernels.GroupRadixSort):
                 var sorted = inputs.OrderBy(value => value).ToArray();
