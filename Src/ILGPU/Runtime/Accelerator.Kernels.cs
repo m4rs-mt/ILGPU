@@ -280,7 +280,9 @@ partial class Accelerator
     /// Returns the loaded single-warp variant of a compiled kernel and loads it on
     /// first use. If the variant cannot be loaded, it returns the loaded kernel
     /// itself, which runs every group, and later launches of the variant run the
-    /// kernel without trying to load the variant again.
+    /// kernel without trying to load the variant again. This holds for a transient
+    /// failure, such as a lack of memory, too: only <see cref="LoadKernels"/> tries
+    /// to load the variant again.
     /// </summary>
     /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
     /// <param name="variant">The single-warp variant to launch.</param>
@@ -305,6 +307,9 @@ partial class Accelerator
     /// <summary>
     /// Loads the given single-warp variant unless this accelerator has tried to load
     /// it before, and returns it, or the loaded kernel if the variant is not loaded.
+    /// The loaded kernel stays in the slot of the variant also after a transient
+    /// failure, so that later launches do not try to load the variant again;
+    /// <see cref="LoadKernels"/> does.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private TKernel LoadKernelVariantOnFirstUse<TKernel>(
