@@ -36,7 +36,12 @@ public sealed class KernelLoadReport
     {
         AcceleratorName = acceleratorName;
         Kernels = kernels;
-        NotLoadedKernels = kernels.Where(kernel => !kernel.IsLoaded).ToImmutableArray();
+        NotLoadedKernels = kernels
+            .Where(kernel => !kernel.IsLoaded && !kernel.IsOptional)
+            .ToImmutableArray();
+        NotLoadedOptionalKernels = kernels
+            .Where(kernel => !kernel.IsLoaded && kernel.IsOptional)
+            .ToImmutableArray();
     }
 
     /// <summary>
@@ -46,23 +51,31 @@ public sealed class KernelLoadReport
 
     /// <summary>
     /// Returns the status of each kernel registered for the accelerator, the most
-    /// specific kernels first.
+    /// specific kernels first, each followed by its optional single-warp variant
+    /// (see <see cref="KernelLoadStatus.IsOptional"/>), if it has one.
     /// </summary>
     public ImmutableArray<KernelLoadStatus> Kernels { get; }
 
     /// <summary>
-    /// Returns the status of each kernel that the accelerator could not load.
+    /// Returns the status of each kernel that is not optional and that the
+    /// accelerator could not load.
     /// </summary>
     public ImmutableArray<KernelLoadStatus> NotLoadedKernels { get; }
 
     /// <summary>
-    /// Returns true if the accelerator loaded every kernel.
+    /// Returns the status of each optional kernel that the accelerator could not
+    /// load, whose launches run the kernel it is a variant of instead.
+    /// </summary>
+    public ImmutableArray<KernelLoadStatus> NotLoadedOptionalKernels { get; }
+
+    /// <summary>
+    /// Returns true if the accelerator loaded every kernel that is not optional.
     /// </summary>
     public bool AllLoaded => NotLoadedKernels.IsEmpty;
 
     /// <summary>
-    /// Throws a <see cref="KernelLoadException"/> that lists every kernel the
-    /// accelerator could not load, if any.
+    /// Throws a <see cref="KernelLoadException"/> that lists every kernel that is
+    /// not optional and that the accelerator could not load, if any.
     /// </summary>
     /// <returns>This report.</returns>
     /// <exception cref="KernelLoadException">
@@ -102,9 +115,11 @@ public sealed class KernelLoadReport
     /// not loaded.
     /// </summary>
     public override string ToString() =>
-        $"{Kernels.Length - NotLoadedKernels.Length} of {Kernels.Length} kernels " +
+        $"{Kernels.Count(kernel => kernel.IsLoaded)} of {Kernels.Length} kernels " +
         $"loaded on {AcceleratorName}" +
-        string.Concat(NotLoadedKernels.Select(kernel =>
-            $"{Environment.NewLine}'{kernel.KernelName}' ({kernel.State}): " +
-            kernel.Reason));
+        string.Concat(NotLoadedKernels.Concat(NotLoadedOptionalKernels).Select(
+            kernel =>
+                $"{Environment.NewLine}'{kernel.KernelName}' ({kernel.State}" +
+                (kernel.IsOptional ? ", optional" : string.Empty) + "): " +
+                kernel.Reason));
 }
