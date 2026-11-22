@@ -128,7 +128,7 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
             BackendType.Metal;
         static string Group(int size) =>
             $"group {size}: all 0 min 0 reduce 0 inclusive 0 exclusive 0 " +
-            "popcount 0 sort 0 sortf 0";
+            "popcount 0 sort 0 sortf 0 broadcast 0 broadcastl 0";
         await VerifyProgramOutputAsync(
             "TestPrograms/SingleWarpVariant/GroupCollectivesSingleWarpVariant.cs",
             [
@@ -140,6 +140,8 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
                 "Kernels.PopCountKernel",
                 "Kernels.RadixSortIntKernel",
                 "Kernels.RadixSortFloatKernel",
+                "Kernels.BroadcastKernel",
+                "Kernels.BroadcastTypesKernel",
             ],
             [
                 Group(64),
@@ -150,8 +152,8 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
                 // CUDA and ROCm emit predicate barriers natively
                 Backend switch
                 {
-                    BackendType.Metal => "report optional 8 loaded 8",
-                    BackendType.Cuda or BackendType.ROCm => "report optional 7 loaded 7",
+                    BackendType.Metal => "report optional 10 loaded 10",
+                    BackendType.Cuda or BackendType.ROCm => "report optional 9 loaded 9",
                     _ => "report optional 0 loaded 0",
                 },
                 $"eager {(variants ? "Loaded" : "none")}",

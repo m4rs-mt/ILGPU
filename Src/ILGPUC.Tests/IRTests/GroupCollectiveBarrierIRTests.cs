@@ -644,6 +644,58 @@ public sealed class GroupCollectiveBarrierIRTests
             Assert.Empty(shared);
     }
 
+    public static TheoryData<string, int> GpuSingleWarpTargetCases()
+    {
+        var data = new TheoryData<string, int>();
+        foreach (var (target, warpSize) in GpuSingleWarpTargets)
+            data.Add(target, warpSize);
+        return data;
+    }
+
+    /// <summary>
+    /// If every group of a GPU target is one warp, as in the single-warp variants
+    /// of kernels, a group broadcast is a warp broadcast from the lane of the
+    /// origin, without shared memory and barriers.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GpuSingleWarpTargetCases))]
+    public void GroupBroadcast_GpuSingleWarpSpec_IsWarpBroadcast(
+        string target,
+        int warpSize)
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupBroadcastKernel),
+            GetGpuCapabilities(target),
+            warpSize: warpSize,
+            maxNumThreadsPerGroup: warpSize,
+            groupedLaunch: true);
+        Assert.DoesNotContain(values, value => value is Barrier);
+        Assert.Equal(
+            BroadcastKind.WarpLevel,
+            Assert.IsType<Broadcast>(
+                Assert.Single(values, value => value is Broadcast)).Kind);
+        Assert.Empty(GetSharedGlobals(values));
+    }
+
+    /// <summary>
+    /// The groups of the CPU are one warp as well, but the CPU emits its group
+    /// broadcasts natively: they stay group broadcasts.
+    /// </summary>
+    [Fact]
+    public void GroupBroadcast_CpuSingleWarpGroups_StaysGroupBroadcast()
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupBroadcastKernel),
+            CPUAcceleratorCapabilities.Default,
+            warpSize: 8,
+            maxNumThreadsPerGroup: 8);
+        Assert.Equal(
+            BroadcastKind.GroupLevel,
+            Assert.IsType<Broadcast>(
+                Assert.Single(values, value => value is Broadcast)).Kind);
+        Assert.Empty(GetSharedGlobals(values));
+    }
+
     /// <summary>
     /// Only the SIMD lanes of the CPU run in lockstep; the lanes of the warps of
     /// every GPU accelerator are scheduled independently.

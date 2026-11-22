@@ -152,7 +152,18 @@ public static partial class Group
     /// </summary>
     /// <param name="value">The value to broadcast.</param>
     /// <remarks>
+    /// <para>
     /// Note that the group index must be the same for all threads in the group.
+    /// </para>
+    /// <para>
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// broadcast with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group broadcast that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// broadcast without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
+    /// </para>
     /// </remarks>
     [GroupIntrinsic]
     public static T Broadcast<T>(FirstThreadValue<T> value) where T : unmanaged =>
@@ -164,7 +175,18 @@ public static partial class Group
     /// </summary>
     /// <param name="value">The value to broadcast.</param>
     /// <remarks>
+    /// <para>
     /// Note that the group index must be the same for all threads in the group.
+    /// </para>
+    /// <para>
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// broadcast with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group broadcast that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// broadcast without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
+    /// </para>
     /// </remarks>
     [GroupIntrinsic]
     public static T Broadcast<T>(LastThreadValue<T> value) where T : unmanaged =>
@@ -177,7 +199,18 @@ public static partial class Group
     /// <param name="value">The value to broadcast.</param>
     /// <param name="threadIndex">The thread index within the group to read from.</param>
     /// <remarks>
+    /// <para>
     /// Note that the group index must be the same for all threads in the group.
+    /// </para>
+    /// <para>
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// broadcast with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group broadcast that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// broadcast without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
+    /// </para>
     /// </remarks>
     [GroupIntrinsic]
     public static T Broadcast<T>(T value, int threadIndex)

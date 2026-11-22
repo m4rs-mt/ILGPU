@@ -85,6 +85,14 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
                 data[Grid.GlobalThreadIndex],
                 1);
 
+        public static void BroadcastTypesKernel(ArrayView1D<long, Stride1D.Dense> data)
+        {
+            long value = data[Grid.GlobalThreadIndex];
+            long last = Group.Broadcast(value, Group.Dimension - 1);
+            byte first = Group.Broadcast((byte)value, 0);
+            data[Grid.GlobalThreadIndex] = last + first;
+        }
+
         public static void BarrierKernel(ArrayView1D<int, Stride1D.Dense> data)
         {
             int value = data[Grid.GlobalThreadIndex];
@@ -146,6 +154,8 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
         nameof(GroupedKernels.InclusiveScanKernel),
         nameof(GroupedKernels.ExclusiveScanKernel),
         nameof(GroupedKernels.RadixSortKernel),
+        nameof(GroupedKernels.BroadcastKernel),
+        nameof(GroupedKernels.BroadcastTypesKernel),
     ];
 
     public static TheoryData<BackendType, string, int> VariantCases()
@@ -167,7 +177,6 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
         var data = new TheoryData<BackendType, string>();
         foreach (var (backend, _) in VariantBackends)
         {
-            data.Add(backend, nameof(GroupedKernels.BroadcastKernel));
             data.Add(backend, nameof(GroupedKernels.BarrierKernel));
             data.Add(backend, nameof(GroupedKernels.SharedPerThreadKernel));
             data.Add(backend, nameof(GroupedKernels.NoCollectiveKernel));
@@ -326,8 +335,8 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
 
     /// <summary>
     /// Kernels whose code would not change in groups of one warp get no variant:
-    /// group broadcasts and barriers, shared memory per thread, CUDA and ROCm
-    /// predicate barriers, and every kernel on the CPU and on OpenCL.
+    /// group barriers, shared memory per thread, CUDA and ROCm predicate barriers,
+    /// and every kernel on the CPU and on OpenCL.
     /// </summary>
     [Theory]
     [MemberData(nameof(NoVariantCases))]
@@ -361,10 +370,10 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
     private static partial Regex MetalBufferRegex();
 
     /// <summary>
-    /// In the Metal variant, a group reduction or scan is a SIMD-group function
-    /// without a barrier, a predicate barrier keeps its group barrier, and a radix
-    /// sort has two barriers per 2-bit digit, while the kernel itself keeps its
-    /// barriers for groups of several SIMD-groups.
+    /// In the Metal variant, a group reduction, scan or broadcast is a SIMD-group
+    /// function without a barrier, a predicate barrier keeps its group barrier,
+    /// and a radix sort has two barriers per 2-bit digit, while the kernel itself
+    /// keeps its barriers for groups of several SIMD-groups.
     /// </summary>
     [Theory]
     [InlineData(nameof(GroupedKernels.ReduceKernel), 0)]
@@ -373,6 +382,8 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
     [InlineData(nameof(GroupedKernels.ExclusiveScanKernel), 0)]
     [InlineData(nameof(GroupedKernels.BarrierPopCountKernel), 1)]
     [InlineData(nameof(GroupedKernels.RadixSortKernel), 32)]
+    [InlineData(nameof(GroupedKernels.BroadcastKernel), 0)]
+    [InlineData(nameof(GroupedKernels.BroadcastTypesKernel), 0)]
     public void MetalSingleWarpVariant_HasBarriersOfOneWarp(
         string kernelName,
         int barriers)
@@ -653,5 +664,39 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
         Assert.Equal(
             NormalizeWrapper(wrapperWithoutVariants),
             NormalizeWrapper(wrapper));
+    }
+
+    /// <summary>
+    /// Returns the number of lines of the given source with the given barrier
+    /// function, not counting preprocessor lines.
+    /// </summary>
+    private static int CountLines(string source, string function) =>
+        source.Split('\n').Count(line =>
+            line.Contains(function, StringComparison.Ordinal) &&
+            !line.TrimStart().StartsWith('#'));
+
+    /// <summary>
+    /// In the variant, a group broadcast is the warp broadcast of the backend,
+    /// without a barrier, while the kernel itself keeps its broadcast through
+    /// shared memory with two barriers.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "__shfl_sync(", "__syncthreads()")]
+    [InlineData(BackendType.ROCm, "__shfl(", "__syncthreads()")]
+    [InlineData(BackendType.Metal, "simd_broadcast(", "threadgroup_barrier(")]
+    public void BroadcastSingleWarpVariant_IsWarpBroadcast(
+        BackendType backend,
+        string warpBroadcast,
+        string barrier)
+    {
+        var (compiled, _) = Generate(
+            backend,
+            typeof(GroupedKernels),
+            nameof(GroupedKernels.BroadcastKernel));
+        var variant = compiled.SingleWarpVariant!.Code.SourceCode;
+        Assert.Equal(1, CountLines(variant, warpBroadcast));
+        Assert.Equal(0, CountLines(variant, barrier));
+        Assert.Equal(0, CountLines(compiled.SourceCode, warpBroadcast));
+        Assert.Equal(2, CountLines(compiled.SourceCode, barrier));
     }
 }

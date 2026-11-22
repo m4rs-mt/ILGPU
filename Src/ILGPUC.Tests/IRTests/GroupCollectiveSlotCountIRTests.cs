@@ -1402,6 +1402,22 @@ public sealed class GroupCollectiveSlotCountIRTests
                     }
                     break;
                 }
+                case Broadcast broadcast:
+                {
+                    // A group broadcast of a group of one warp
+                    Assert.Equal(BroadcastKind.WarpLevel, broadcast.Kind);
+                    var data = lanes.ToDictionary(
+                        thread => thread - lanes[0],
+                        thread => AsLong(Evaluate(broadcast.Variable, thread)));
+                    foreach (int thread in lanes)
+                    {
+                        int source = (int)AsLong(Evaluate(broadcast.Origin, thread));
+                        _results[thread][broadcast] = data.TryGetValue(
+                            source,
+                            out long broadcasted) ? broadcasted : 0x5EED;
+                    }
+                    break;
+                }
                 case MethodCall call:
                     foreach (int thread in lanes)
                     {
