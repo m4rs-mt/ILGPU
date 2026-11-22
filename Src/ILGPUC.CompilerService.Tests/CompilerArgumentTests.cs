@@ -23,18 +23,6 @@ namespace ILGPUC.CompilerService.Tests;
 public sealed class CompilerArgumentTests
 {
     /// <summary>
-    /// A fact that runs only where a shell script can stand in for a compiler.
-    /// </summary>
-    private sealed class UnixFactAttribute : FactAttribute
-    {
-        public UnixFactAttribute()
-        {
-            if (OperatingSystem.IsWindows())
-                Skip = "Uses a shell script as the compiler";
-        }
-    }
-
-    /// <summary>
     /// A theory that runs only where a shell script can stand in for a compiler.
     /// </summary>
     private sealed class UnixTheoryAttribute : TheoryAttribute

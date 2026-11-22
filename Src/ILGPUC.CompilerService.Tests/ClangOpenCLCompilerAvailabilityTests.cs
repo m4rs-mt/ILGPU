@@ -22,38 +22,35 @@ namespace ILGPUC.CompilerService.Tests;
 public sealed class ClangOpenCLCompilerAvailabilityTests
 {
     /// <summary>
-    /// A fact that runs only where a shell script can stand in for clang.
-    /// </summary>
-    private sealed class UnixFactAttribute : FactAttribute
-    {
-        public UnixFactAttribute()
-        {
-            if (OperatingSystem.IsWindows())
-                Skip = "Uses a shell script as the compiler";
-        }
-    }
-
-    /// <summary>
-    /// Creates a shell script that stands in for clang, prints a version for
-    /// <c>--version</c> and exits with the given code for everything else.
+    /// Creates a shell script that stands in for clang. It prints a version for
+    /// <c>--version</c>, exits with the given code for the probe of the SPIR-V
+    /// target, and fails for any other arguments, so that the tests pin the
+    /// arguments of the probes. The script is written under another name and
+    /// moved, so that no process holds it open for writing while it is started.
     /// </summary>
     private static string CreateClang(string directory, int compileExitCode)
     {
         var path = Path.Combine(directory, "clang");
+        var temporary = Path.Combine(directory, "clang.tmp");
         File.WriteAllText(
-            path,
+            temporary,
             "#!/bin/sh\n" +
-            "if [ \"$1\" = \"--version\" ]; " +
-            "then echo 'clang version 18.1.3'; exit 0; fi\n" +
-            $"exit {compileExitCode}\n");
+            "case \"$*\" in\n" +
+            "  \"--version\") echo 'clang version 18.1.3'; exit 0;;\n" +
+            "  \"-target spirv64-unknown-unknown -cl-std=CL2.0 -x cl -c " +
+            "-o /dev/null /dev/null\") " +
+            $"exit {compileExitCode};;\n" +
+            "  *) echo \"unexpected arguments: $*\" >&2; exit 64;;\n" +
+            "esac\n");
         // The Unix facts skip on Windows
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(
-                path,
+                temporary,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite |
                 UnixFileMode.UserExecute);
         }
+        File.Move(temporary, path);
         return path;
     }
 
