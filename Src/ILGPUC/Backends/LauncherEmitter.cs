@@ -396,10 +396,13 @@ abstract class LauncherEmitter
             return;
         }
 
+        // The selector is unchecked, as the launcher is compiled into the project
+        // of the user and automatic (0) and negative group sizes wrap around to
+        // sizes above the warp size, even if the project checks for overflows
         ctx.WriteLine(
             "// Groups of at most one warp run the single-warp variant");
         ctx.WriteLine(
-            $"var {kernel} = (uint)(config.GroupSize - 1) < " +
+            $"var {kernel} = unchecked((uint)(config.GroupSize - 1)) < " +
             $"{ctx.SingleWarpGroupSize}u");
         ctx.IncrementIndent();
         ctx.WriteLine(
