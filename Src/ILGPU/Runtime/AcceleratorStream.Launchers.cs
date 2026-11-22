@@ -796,6 +796,47 @@ partial class AcceleratorStream
     }
 
     /// <summary>
+    /// Returns the runtime kernel of the single-warp variant of a kernel compiled by
+    /// ILGPUC for the given accelerator type to launch it on this stream, which the
+    /// generated launcher calls for groups of at most one warp. The accelerator of
+    /// this stream loads the variant when it is launched first, unless it has tried
+    /// to load it before. If the variant cannot be loaded, it returns the runtime
+    /// kernel of the compiled kernel, which runs every group.
+    /// </summary>
+    /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
+    /// <param name="variant">The single-warp variant to launch.</param>
+    /// <param name="compiledKernel">The compiled kernel of the variant.</param>
+    /// <param name="kernelName">The name of the compiled kernel.</param>
+    /// <param name="acceleratorType">
+    /// The accelerator type the kernel was compiled for.
+    /// </param>
+    /// <returns>The runtime kernel to launch.</returns>
+    /// <exception cref="KernelNotCompiledException">
+    /// The kernel was compiled for a different accelerator type.
+    /// </exception>
+    /// <exception cref="KernelLoadException">
+    /// The accelerator of this stream could load neither the variant nor the kernel.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public TKernel GetCompiledKernelVariant<TKernel>(
+        CompiledKernel variant,
+        CompiledKernel compiledKernel,
+        string kernelName,
+        AcceleratorType acceleratorType)
+        where TKernel : Kernel
+    {
+        if (variant is null)
+            throw new ArgumentNullException(nameof(variant));
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
+        VerifyCompiledKernel(kernelName, acceleratorType);
+        return Accelerator.AsNotNull().GetKernelVariant<TKernel>(
+            variant,
+            compiledKernel);
+    }
+
+    /// <summary>
     /// Creates the exception reporting that a generic kernel compiled by ILGPUC is
     /// launched with type arguments it was not compiled for.
     /// </summary>

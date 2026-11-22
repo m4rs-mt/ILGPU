@@ -70,4 +70,13 @@ public sealed record KernelLoadStatus(
     /// Returns true if the kernel is loaded and can be launched.
     /// </summary>
     public bool IsLoaded => State == KernelLoadState.Loaded;
+
+    /// <summary>
+    /// Returns true if the kernel is optional: the single-warp variant of a kernel
+    /// (see <see cref="CompiledKernel.SingleWarpVariant"/>), whose launches run the
+    /// kernel itself if the variant cannot be loaded.
+    /// <see cref="KernelLoadReport.EnsureAllLoaded"/> does not fail for an optional
+    /// kernel that is not loaded.
+    /// </summary>
+    public bool IsOptional { get; init; }
 }
