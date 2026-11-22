@@ -582,6 +582,8 @@ The predicate barriers keep their group barrier.
 The variant is part of the generated kernel class and is not registered on its own.
 An accelerator loads it when it is launched first (or when the accelerator loads all kernels, see below), and a launch
 whose variant cannot be loaded runs the kernel itself.
+A variant that fails to load for a transient reason, such as a lack of memory, is not tried again at the next launch.
+Launches run the kernel itself until `LoadKernels` is called, which tries to load the variant again.
 `LoadKernels` lists the variant as an optional kernel named `"{kernel} (single warp)"`, which
 `KernelLoadReport.EnsureAllLoaded` does not require.
 
