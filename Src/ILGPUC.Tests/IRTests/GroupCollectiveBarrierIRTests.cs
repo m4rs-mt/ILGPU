@@ -563,12 +563,14 @@ public sealed class GroupCollectiveBarrierIRTests
                 new AcceleratorArchitecture(7, 0)),
             "Metal" => new MetalAcceleratorCapabilities(),
             "Rocm64" => ROCmAcceleratorCapabilities.FromArchitectureString("gfx90a"),
+            "Intel16" or "Amd64" => new CLAcceleratorCapabilities(),
             _ => ROCmAcceleratorCapabilities.FromArchitectureString("gfx1030"),
         };
 
     /// <summary>
-    /// The GPU targets with groups of one warp: CUDA and Metal with 32 lanes, and
-    /// ROCm with wavefronts of 64 and 32 lanes.
+    /// The GPU targets with groups of one warp: CUDA and Metal with 32 lanes,
+    /// ROCm with wavefronts of 64 and 32 lanes, and the Intel and AMD OpenCL
+    /// targets with sub-groups of 16 and 64 work-items.
     /// </summary>
     private static readonly (string Name, int WarpSize)[] GpuSingleWarpTargets =
     [
@@ -576,6 +578,8 @@ public sealed class GroupCollectiveBarrierIRTests
         ("Metal", 32),
         ("Rocm64", 64),
         ("Rocm32", 32),
+        ("Intel16", 16),
+        ("Amd64", 64),
     ];
 
     public static TheoryData<string, string, int> GpuSingleWarpCases()

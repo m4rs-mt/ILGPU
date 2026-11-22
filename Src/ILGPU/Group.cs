@@ -159,8 +159,9 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// broadcast with group barriers, which also order their shared memory
     /// accesses (except in the native work-group broadcast that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the broadcast is a warp
     /// broadcast without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </para>
@@ -182,8 +183,9 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// broadcast with group barriers, which also order their shared memory
     /// accesses (except in the native work-group broadcast that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the broadcast is a warp
     /// broadcast without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </para>
@@ -206,8 +208,9 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// broadcast with group barriers, which also order their shared memory
     /// accesses (except in the native work-group broadcast that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the broadcast is a warp
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the broadcast is a warp
     /// broadcast without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </para>
@@ -487,9 +490,10 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// collective with group barriers, which also order their shared memory
     /// accesses (except in the native work-group functions that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the collective is a warp
-    /// collective without a barrier that orders no memory accesses. Call
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the collective is a
+    /// warp collective without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
@@ -530,9 +534,10 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// collective with group barriers, which also order their shared memory
     /// accesses (except in the native work-group functions that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the collective is a warp
-    /// collective without a barrier that orders no memory accesses. Call
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the collective is a
+    /// warp collective without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
@@ -578,9 +583,10 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// collective with group barriers, which also order their shared memory
     /// accesses (except in the native work-group functions that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the collective is a warp
-    /// collective without a barrier that orders no memory accesses. Call
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the collective is a
+    /// warp collective without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
@@ -623,9 +629,10 @@ public static partial class Group
     /// In groups of more than one warp, the threads of the group synchronize in the
     /// collective with group barriers, which also order their shared memory
     /// accesses (except in the native work-group functions that ILGPU emits on
-    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
-    /// Metal kernels run a single-warp variant, in which the collective is a warp
-    /// collective without a barrier that orders no memory accesses. Call
+    /// OpenCL). In groups of at most one warp, explicitly grouped kernels of a
+    /// warp size known at compile time (CUDA, ROCm, Metal, and the Intel and AMD
+    /// OpenCL targets) run a single-warp variant, in which the collective is a
+    /// warp collective without a barrier that orders no memory accesses. Call
     /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]

@@ -116,16 +116,16 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Explicitly grouped kernels with group collectives run their single-warp
-    /// variants on CUDA, ROCm and Metal for groups of at most one warp, which the
-    /// accelerator loads at the first such launch, or when it is created if it
-    /// loads kernels eagerly, and the kernels themselves for larger groups. Both
-    /// give the results of the host. The CPU and OpenCL have no variants.
+    /// variants on CUDA, ROCm, Metal and OpenCL (the Intel target, with
+    /// sub-groups of 16) for groups of at most one warp, which the accelerator
+    /// loads at the first such launch, or when it is created if it loads kernels
+    /// eagerly, and the kernels themselves for larger groups. Both give the
+    /// results of the host. The CPU has no variants.
     /// </summary>
     [SkippableFact]
     public async Task GroupCollectivesSingleWarpVariant_ProducesCorrectOutput()
     {
-        bool variants = Backend is BackendType.Cuda or BackendType.ROCm or
-            BackendType.Metal;
+        bool variants = Backend != BackendType.CPU;
         static string Group(int size) =>
             $"group {size}: all 0 min 0 reduce 0 inclusive 0 exclusive 0 " +
             "popcount 0 sort 0 sortf 0 broadcast 0 broadcastl 0";
@@ -147,14 +147,16 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
                 Group(64),
                 $"after 64 {(variants ? "NotLoaded" : "none")}",
                 Group(32),
-                $"after 32 {(variants ? "Loaded" : "none")}",
+                // OpenCL sub-groups have 16 work-items
+                $"after 32 {(!variants ? "none" : Backend == BackendType.OpenCL
+                    ? "NotLoaded" : "Loaded")}",
                 .. new[] { 1, 5, 16, 31, 33, 256, 1024 }.Select(Group),
-                // CUDA and ROCm emit predicate barriers natively
+                // CUDA, ROCm and OpenCL emit predicate barriers natively
                 Backend switch
                 {
+                    BackendType.CPU => "report optional 0 loaded 0",
                     BackendType.Metal => "report optional 10 loaded 10",
-                    BackendType.Cuda or BackendType.ROCm => "report optional 9 loaded 9",
-                    _ => "report optional 0 loaded 0",
+                    _ => "report optional 9 loaded 9",
                 },
                 $"eager {(variants ? "Loaded" : "none")}",
                 Group(32),
