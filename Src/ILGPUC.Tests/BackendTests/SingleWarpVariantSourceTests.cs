@@ -392,7 +392,9 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
 
     /// <summary>
     /// The variant takes the parameters of the kernel, so that one launcher passes
-    /// the arguments to both: on Metal, the same buffers at the same indices.
+    /// the arguments to both: on Metal, the same buffers at the same indices. The
+    /// built-in parameters, which Metal binds by their attributes, can differ: the
+    /// group lowering of the kernel also reads the threads per threadgroup.
     /// </summary>
     [Fact]
     public void SingleWarpVariant_TakesTheParametersOfTheKernel()
@@ -411,8 +413,18 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             return NormalizeIds(line[line.IndexOf('(', StringComparison.Ordinal)..])
                 .Split(", ");
         }
+        static string[] GetBuffers(string[] signature)
+        {
+            Assert.All(
+                signature,
+                parameter => Assert.Contains("[[", parameter, StringComparison.Ordinal));
+            return [.. signature.Where(
+                parameter => parameter.Contains("[[buffer(", StringComparison.Ordinal))];
+        }
         var signature = GetSignature(compiled.SourceCode);
-        Assert.Equal(signature, GetSignature(variant.SourceCode));
+        Assert.Equal(
+            GetBuffers(signature),
+            GetBuffers(GetSignature(variant.SourceCode)));
         Assert.Equal(
             MetalBufferRegex().Matches(compiled.SourceCode).Select(m => m.Value),
             MetalBufferRegex().Matches(variant.SourceCode).Select(m => m.Value));
