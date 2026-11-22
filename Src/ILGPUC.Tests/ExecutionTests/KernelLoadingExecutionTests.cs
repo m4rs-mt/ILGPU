@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends;
+using ILGPUC.Compilers;
 using ILGPUC.Tests.Framework;
 using System.Linq;
 using System.Threading.Tasks;
@@ -120,11 +121,17 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
     /// sub-groups of 16) for groups of at most one warp, which the accelerator
     /// loads at the first such launch, or when it is created if it loads kernels
     /// eagerly, and the kernels themselves for larger groups. Both give the
-    /// results of the host. The CPU has no variants.
+    /// results of the host. The CPU has no variants. The OpenCL expectations hold for
+    /// the Intel target, which the test framework compiles OpenCL kernels for, so
+    /// the test is skipped on OpenCL if another target is mapped.
     /// </summary>
     [SkippableFact]
     public async Task GroupCollectivesSingleWarpVariant_ProducesCorrectOutput()
     {
+        Skip.If(
+            Backend == BackendType.OpenCL &&
+            Availability.MapToTarget(Backend) != CompilationTarget.OpenCLIntel,
+            "The expected variants are those of sub-groups of 16 (Intel target).");
         bool variants = Backend != BackendType.CPU;
         static string Group(int size) =>
             $"group {size}: all 0 min 0 reduce 0 inclusive 0 exclusive 0 " +
