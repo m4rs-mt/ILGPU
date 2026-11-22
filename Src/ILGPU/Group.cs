@@ -451,6 +451,13 @@ public static partial class Group
     /// element of the operation, as the initial value of a CUB block reduction or
     /// of <c>std::reduce</c>. With the neutral element, the result is the
     /// combination of the values alone. Floats may be combined in any order.
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// collective with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group functions that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the collective is a warp
+    /// collective without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
     public static T Reduce<T>(T value, T identity, Func<T, T, T> operation)
@@ -487,6 +494,13 @@ public static partial class Group
     /// element of the operation, as the initial value of a CUB block reduction or
     /// of <c>std::reduce</c>. With the neutral element, the result is the
     /// combination of the values alone. Floats may be combined in any order.
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// collective with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group functions that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the collective is a warp
+    /// collective without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
     public static T AllReduce<T>(T value, T identity, Func<T, T, T> operation)
@@ -528,6 +542,13 @@ public static partial class Group
     /// block scan or of <c>std::inclusive_scan</c>. With the neutral element, a
     /// thread receives the combination of the values alone. Floats may be
     /// combined in any order.
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// collective with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group functions that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the collective is a warp
+    /// collective without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
     public static T InclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
@@ -566,6 +587,13 @@ public static partial class Group
     /// the initial value of a CUB block scan or of <c>std::exclusive_scan</c>.
     /// With the neutral element, a thread receives the combination of the values
     /// alone. Floats may be combined in any order.
+    /// In groups of more than one warp, the threads of the group synchronize in the
+    /// collective with group barriers, which also order their shared memory
+    /// accesses (except in the native work-group functions that ILGPU emits on
+    /// OpenCL). In groups of at most one warp, explicitly grouped CUDA, ROCm and
+    /// Metal kernels run a single-warp variant, in which the collective is a warp
+    /// collective without a barrier that orders no memory accesses. Call
+    /// <see cref="Barrier"/> to order shared memory accesses in every group.
     /// </remarks>
     [GroupIntrinsic]
     public static T ExclusiveScan<T>(T value, T identity, Func<T, T, T> operation)

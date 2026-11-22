@@ -57,6 +57,10 @@ readonly record struct LauncherGenerationResult(
 /// The maximum number of threads per group the shared memory of the kernel is
 /// sized for, or <see langword="null"/> if the kernel uses no shared memory.
 /// </param>
+/// <param name="SingleWarpVariant">
+/// The single-warp variant of the kernel, which the launcher runs for groups
+/// of at most one warp, or <see langword="null"/> if the kernel has none.
+/// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
     string EntryPointName,
@@ -66,7 +70,21 @@ readonly record struct CodeGenerationResult(
     string[]? EntryPointParamTypeNames = null,
     string? EntryPointIndexTypeName = null,
     KernelFeatures RequiredFeatures = KernelFeatures.None,
-    int? MaxNumThreadsPerGroup = null);
+    int? MaxNumThreadsPerGroup = null,
+    SingleWarpVariant? SingleWarpVariant = null);
+
+/// <summary>
+/// The single-warp variant of a kernel: the code of the kernel for groups of at
+/// most one warp, whose group collectives are warp collectives.
+/// </summary>
+/// <param name="Code">
+/// The generated code of the variant. It takes the parameters of the kernel.
+/// </param>
+/// <param name="GroupSize">
+/// The number of threads of a warp, which the code of the kernel and of the
+/// variant assume, and the largest group the variant runs.
+/// </param>
+sealed record class SingleWarpVariant(CodeGenerationResult Code, int GroupSize);
 
 /// <summary>
 /// Abstract base class for generating source code from ILGPU IR.

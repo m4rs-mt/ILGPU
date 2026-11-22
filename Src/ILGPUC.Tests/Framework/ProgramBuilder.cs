@@ -371,6 +371,39 @@ sealed class ProgramBuilder : DisposeBase
             ? RuntimeSymbolResolver.ResolveMethod(assembly, method)
             : null;
 
+    /// <summary>
+    /// Compiles the generated source of a kernel natively and returns the binary,
+    /// if the native compiler produced one, or throws if it rejected the source.
+    /// </summary>
+    private byte[]? CompileNative(
+        Backend backend,
+        CodeGenerationResult compiled,
+        ICompilerManager compilerManager,
+        CompilationProperties properties,
+        string kernelName)
+    {
+        // GenerateWrapper is synchronous; match the existing sync-over-async
+        // pattern used for the compiler manager
+        var nativeResult = backend
+            .CompileSourceAsync(compiled, compilerManager, properties)
+            .GetAwaiter().GetResult();
+        if (nativeResult is { Success: false })
+        {
+            var messages = new[] { nativeResult.StdErr, nativeResult.StdOut }
+                .Where(message => !string.IsNullOrWhiteSpace(message));
+            throw new InvalidOperationException(
+                $"{_backend} native compilation of kernel " +
+                $"'{kernelName}' failed " +
+                $"(exit code {nativeResult.ExitCode}):" + Environment.NewLine +
+                string.Join(Environment.NewLine, messages));
+        }
+        if (nativeResult is not { Output: not null })
+            return null;
+        var binary = Convert.FromBase64String(nativeResult.Output);
+        _output?.WriteLine($"Native binary: {binary.Length} bytes");
+        return binary;
+    }
+
     private CompiledKernelGenerationResult GenerateWrapper(
         MethodInfo method,
         CompilationProperties properties,
@@ -424,24 +457,22 @@ sealed class ProgramBuilder : DisposeBase
             var compilerManager = _compilerManager ?? CompilerManagerFactory
                 .ResolveAsync(target)
                 .GetAwaiter().GetResult();
-            var nativeResult = backend
-                .CompileSourceAsync(compiled, compilerManager, properties)
-                .GetAwaiter().GetResult();
-            if (nativeResult is { Success: false })
+            compiledBinary = CompileNative(
+                backend,
+                compiled,
+                compilerManager,
+                properties,
+                kernelName ?? method.Name);
+
+            // The single-warp variant of the kernel is compiled as well
+            if (compiled.SingleWarpVariant is { } variant)
             {
-                var messages = new[] { nativeResult.StdErr, nativeResult.StdOut }
-                    .Where(message => !string.IsNullOrWhiteSpace(message));
-                throw new InvalidOperationException(
-                    $"{_backend} native compilation of kernel " +
-                    $"'{kernelName ?? method.Name}' failed " +
-                    $"(exit code {nativeResult.ExitCode}):" + Environment.NewLine +
-                    string.Join(Environment.NewLine, messages));
-            }
-            if (nativeResult is { Output: not null })
-            {
-                compiledBinary = Convert.FromBase64String(nativeResult.Output);
-                _output?.WriteLine(
-                    $"Native binary: {compiledBinary.Length} bytes");
+                _ = CompileNative(
+                    backend,
+                    variant.Code,
+                    compilerManager,
+                    properties,
+                    $"{kernelName ?? method.Name} (single warp)");
             }
         }
 
