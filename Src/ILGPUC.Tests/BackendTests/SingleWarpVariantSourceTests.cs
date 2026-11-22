@@ -16,8 +16,12 @@ using ILGPUC.Backends;
 using ILGPUC.Backends.ROCm;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
 using System.CommandLine;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -545,7 +549,7 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             StringComparison.Ordinal);
         Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
         Assert.Contains(
-            $"(uint)(config.GroupSize - 1) < {warpSize}u",
+            $"unchecked((uint)(config.GroupSize - 1)) < {warpSize}u",
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
@@ -556,6 +560,79 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             "_CompiledKernel.SingleWarp.Instance, ",
             wrapper,
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The launcher is compiled into the project of the user. Its selector of the
+    /// variant takes automatic (0) and negative group sizes as sizes above one warp
+    /// even if the project checks for arithmetic overflows, instead of throwing an
+    /// <see cref="OverflowException"/> before the launch is prepared.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(VariantCases))]
+    public void GroupCollectiveKernel_SelectorDoesNotOverflowInCheckedProjects(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        var (_, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+
+        // Extract the condition of the selector from the generated launcher
+        var condition = CSharpSyntaxTree.ParseText(wrapper)
+            .GetRoot()
+            .DescendantNodes()
+            .OfType<ConditionalExpressionSyntax>()
+            .Single(expr => expr.Condition.ToString().Contains(
+                "config.GroupSize",
+                StringComparison.Ordinal))
+            .Condition;
+
+        // Compile it in a project with arithmetic checks
+        const string Template =
+            "public static class Selector { public static bool Select(" +
+            "ILGPU.KernelConfig config) => CONDITION; }";
+        var tree = CSharpSyntaxTree.ParseText(
+            Template.Replace(
+                "CONDITION",
+                condition.ToString(),
+                StringComparison.Ordinal));
+        var compilation = CSharpCompilation.Create(
+            "CheckedSelector",
+            [tree],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(
+                    Path.Combine(
+                        Path.GetDirectoryName(typeof(object).Assembly.Location)!,
+                        "System.Runtime.dll")),
+                MetadataReference.CreateFromFile(typeof(KernelConfig).Assembly.Location),
+            ],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                .WithOverflowChecks(true));
+        using var stream = new MemoryStream();
+        var emitted = compilation.Emit(stream);
+        Assert.True(
+            emitted.Success,
+            string.Join('\n', emitted.Diagnostics.Select(d => d.ToString())));
+        var select = Assembly.Load(stream.ToArray())
+            .GetType("Selector")!
+            .GetMethod("Select")!;
+
+        bool Select(int groupSize) =>
+            (bool)select.Invoke(
+                null,
+                [new KernelConfig(new KernelSize(1, groupSize))])!;
+
+        // Automatic and invalid group sizes take the kernel
+        Assert.False(Select(0));
+        Assert.False(Select(-1));
+        Assert.False(Select(int.MinValue));
+        Assert.False(Select(warpSize + 1));
+        Assert.False(Select(int.MaxValue));
+
+        // Groups of one warp at most take the variant
+        Assert.True(Select(1));
+        Assert.True(Select(warpSize));
     }
 
     /// <summary>
