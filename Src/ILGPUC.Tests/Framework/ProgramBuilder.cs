@@ -372,10 +372,10 @@ sealed class ProgramBuilder : DisposeBase
             : null;
 
     /// <summary>
-    /// Compiles the generated source of a kernel natively and returns the binary,
-    /// if the native compiler produced one, or throws if it rejected the source.
+    /// Compiles the generated source of a kernel natively and returns the binary, or
+    /// throws if the native compiler rejected the source or produced no binary.
     /// </summary>
-    private byte[]? CompileNative(
+    private byte[] CompileNative(
         Backend backend,
         CodeGenerationResult compiled,
         ICompilerManager compilerManager,
@@ -387,21 +387,43 @@ sealed class ProgramBuilder : DisposeBase
         var nativeResult = backend
             .CompileSourceAsync(compiled, compilerManager, properties)
             .GetAwaiter().GetResult();
+        var binary = GetNativeBinary(_backend, nativeResult, kernelName);
+        _output?.WriteLine($"Native binary: {binary.Length} bytes");
+        return binary;
+    }
+
+    /// <summary>
+    /// Returns the binary of a native compilation of a kernel of a backend that
+    /// embeds binaries, and throws if the native compiler rejected the source, or
+    /// produced no result or no output, since the kernel would silently embed its
+    /// source instead, which the driver compiles again when the program runs.
+    /// </summary>
+    /// <param name="backendType">The backend that compiled the kernel.</param>
+    /// <param name="nativeResult">The result of the native compilation.</param>
+    /// <param name="kernelName">The name of the kernel.</param>
+    /// <returns>The binary of the kernel.</returns>
+    internal static byte[] GetNativeBinary(
+        BackendType backendType,
+        CompilationResult? nativeResult,
+        string kernelName)
+    {
         if (nativeResult is { Success: false })
         {
             var messages = new[] { nativeResult.StdErr, nativeResult.StdOut }
                 .Where(message => !string.IsNullOrWhiteSpace(message));
             throw new InvalidOperationException(
-                $"{_backend} native compilation of kernel " +
+                $"{backendType} native compilation of kernel " +
                 $"'{kernelName}' failed " +
                 $"(exit code {nativeResult.ExitCode}):" + Environment.NewLine +
                 string.Join(Environment.NewLine, messages));
         }
         if (nativeResult is not { Output: not null })
-            return null;
-        var binary = Convert.FromBase64String(nativeResult.Output);
-        _output?.WriteLine($"Native binary: {binary.Length} bytes");
-        return binary;
+        {
+            throw new InvalidOperationException(
+                $"{backendType} native compilation of kernel " +
+                $"'{kernelName}' produced no binary.");
+        }
+        return Convert.FromBase64String(nativeResult.Output);
     }
 
     private CompiledKernelGenerationResult GenerateWrapper(
