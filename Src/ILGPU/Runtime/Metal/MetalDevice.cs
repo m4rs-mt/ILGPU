@@ -138,7 +138,16 @@ public sealed class MetalDevice : Device, IDeviceAcceleratorTypeInfo
         if (deviceHandle == IntPtr.Zero)
             return;
 
-        var device = new MetalDevice(deviceHandle);
+        // The device retains its own reference: release the one created here
+        MetalDevice device;
+        try
+        {
+            device = new MetalDevice(deviceHandle);
+        }
+        finally
+        {
+            MetalAPI.Release(deviceHandle);
+        }
         if (predicate(device))
             registry.Register(device);
     }
