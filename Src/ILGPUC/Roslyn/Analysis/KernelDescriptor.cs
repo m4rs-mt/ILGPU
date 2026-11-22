@@ -12,6 +12,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Collections.Immutable;
+using ILGPU.Runtime;
 using ILGPUC.Backends;
 using System.Linq;
 
@@ -124,6 +125,82 @@ record KernelDescriptor(
     /// </summary>
     public string DisplayName =>
         KernelMethod?.ToDisplayString() ?? "inline kernel";
+
+    /// <summary>
+    /// Returns the name under which the runtime reports the kernel in errors and load
+    /// statuses. It follows the scheme that the runtime launchers use for the kernels
+    /// that were not compiled (see <c>ILGPU.Runtime.KernelNames</c>): the qualified
+    /// type and the method of a kernel method, the method and the local function of a
+    /// local function, and the method that declares an inline lambda, followed by the
+    /// file and the line of the statement that launches it.
+    /// </summary>
+    public string RuntimeName
+    {
+        get
+        {
+            if (KernelMethod is { } method)
+            {
+                var name = method.Name;
+                var containing = method.ContainingSymbol;
+                if (method.MethodKind == MethodKind.LocalFunction)
+                {
+                    var owner = GetDeclaringMethod(containing);
+                    name = owner is null ? name : $"{owner.Name}.{name}";
+                    containing = owner?.ContainingSymbol ?? containing;
+                }
+                return KernelNames.Create(GetTypeName(containing), name);
+            }
+
+            if (InlineKernelSymbol is not { } lambda ||
+                GetDeclaringMethod(lambda.ContainingSymbol) is not { } declaring)
+            {
+                return KernelName;
+            }
+            var invocation = LaunchInfo.Invocation;
+            SyntaxNode statement =
+                invocation.FirstAncestorOrSelf<StatementSyntax>() is { } launching
+                    ? launching
+                    : invocation;
+            var position = statement.GetLocation().GetLineSpan();
+            return KernelNames.CreateInline(
+                GetTypeName(declaring.ContainingSymbol),
+                declaring.Name,
+                position.Path,
+                position.StartLinePosition.Line + 1);
+        }
+    }
+
+    /// <summary>
+    /// Returns the method that declares the code of the given symbol: the symbol
+    /// itself, or the method that contains the local function or lambda it is.
+    /// </summary>
+    private static IMethodSymbol? GetDeclaringMethod(ISymbol? symbol)
+    {
+        while (symbol is IMethodSymbol
+            {
+                MethodKind: MethodKind.LocalFunction or MethodKind.AnonymousFunction,
+            } local)
+        {
+            symbol = local.ContainingSymbol;
+        }
+        return symbol as IMethodSymbol;
+    }
+
+    /// <summary>
+    /// Returns the name of the type of the given symbol, qualified with its namespace
+    /// and its declaring types, and without type parameters.
+    /// </summary>
+    private static string GetTypeName(ISymbol symbol)
+    {
+        var type = symbol as INamedTypeSymbol ?? symbol.ContainingType;
+        if (type is null)
+            return symbol.Name;
+        if (type.ContainingType is { } declaring)
+            return $"{GetTypeName(declaring)}.{type.Name}";
+        return type.ContainingNamespace is { IsGlobalNamespace: false } ns
+            ? $"{ns.ToDisplayString()}.{type.Name}"
+            : type.Name;
+    }
 
     /// <summary>
     /// Returns how the kernel is launched, which the generated device code,

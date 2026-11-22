@@ -183,6 +183,11 @@ sealed class KernelCompiler
     /// <see langword="null"/>, it is derived from the entry point's first
     /// parameter.
     /// </param>
+    /// <param name="displayName">
+    /// Optional name that errors and load statuses report for the kernel (see
+    /// <see cref="CompiledKernelGenerator"/>). When <see langword="null"/>, the
+    /// kernel name is reported.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The compilation result with class name and C# source.</returns>
     internal async Task<KernelCompilationResult> CompileKernelAsync(
@@ -194,6 +199,7 @@ sealed class KernelCompiler
         string[]?[]? launchParamFieldAccessors = null,
         string? kernelName = null,
         EntryPointLaunch? launch = null,
+        string? displayName = null,
         CancellationToken ct = default)
     {
         // Build IR module (may write AfterFrontend / AfterGlobalOpt dumps)
@@ -211,6 +217,7 @@ sealed class KernelCompiler
             launchParamFieldAccessors,
             kernelName,
             launch,
+            displayName,
             ct).ConfigureAwait(false);
         return result with { Warnings = warnings };
     }
@@ -412,6 +419,7 @@ sealed class KernelCompiler
         string[]?[]? launchParamFieldAccessors,
         string? kernelName,
         EntryPointLaunch? launch,
+        string? displayName,
         CancellationToken ct)
     {
         // Open optional IR dump writer for AfterBackendTransforms (file, console, or both)
@@ -497,7 +505,8 @@ sealed class KernelCompiler
             kernelName: kernelName,
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
-            launch: launch);
+            launch: launch,
+            displayName: displayName);
         var genResult = compiledKernelGen.Generate();
 
         return new KernelCompilationResult(

@@ -263,8 +263,10 @@ static class Program
     }
 
     /// <summary>
-    /// Returns the loaded kernel of the generated compiled kernel of the given
-    /// kernel.
+    /// Loads the generated compiled kernel of the given kernel again and returns
+    /// the new loaded kernel, which replaces the one that the launch used and
+    /// leaves it alive until the accelerator is disposed. The limits of both
+    /// agree, because loading a kernel is deterministic.
     /// </summary>
     static Kernel GetLoadedKernel(Accelerator accelerator, string kernelName)
     {

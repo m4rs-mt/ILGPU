@@ -345,6 +345,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                         job.LaunchParamFieldAccessors,
                         job.Name,
                         job.Launch,
+                        job.Kernel.RuntimeName,
                         ct)
                     .ConfigureAwait(false);
             }

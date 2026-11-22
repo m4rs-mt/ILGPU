@@ -90,6 +90,31 @@ public sealed partial class KernelTableSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The kernel is reported under the name that ILGPUC gives it, in its load
+    /// statuses and in the errors of its launcher, instead of the generated name.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LaunchedKernels))]
+    public void Wrapper_ReportsTheDisplayName(BackendType backend, string kernelType)
+    {
+        const string DisplayName = "Demo.Host.Kernel (Program.cs:12)";
+        var wrapper = GenerateWrapper(backend, DisplayName);
+
+        Assert.Contains(
+            $"public override string DisplayName => \"{DisplayName}\";",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"stream.GetCompiledKernel<{kernelType}>(",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $", \"{DisplayName}\", ILGPU.Runtime.AcceleratorType.",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The registrar registers the static instance of each generated kernel.
     /// </summary>
     [Fact]
@@ -115,7 +140,7 @@ public sealed partial class KernelTableSourceTests(ITestOutputHelper output)
     /// <summary>
     /// Generates the launcher wrapper of the implicitly grouped kernel.
     /// </summary>
-    private string GenerateWrapper(BackendType backend)
+    private string GenerateWrapper(BackendType backend, string? displayName = null)
     {
         var kernel = typeof(ImplicitKernels).GetMethod(
             nameof(ImplicitKernels.Implicit1DKernel),
@@ -124,7 +149,8 @@ public sealed partial class KernelTableSourceTests(ITestOutputHelper output)
         var (_, wrapper) = AssertionRecorder.Run(() => helper.GenerateLauncher(
             kernel,
             backend,
-            EntryPointLaunch.Implicit(1)));
+            EntryPointLaunch.Implicit(1),
+            displayName: displayName));
         output.WriteLine($"// ----- {backend} -----");
         output.WriteLine(wrapper);
         return wrapper;

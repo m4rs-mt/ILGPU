@@ -622,9 +622,17 @@ KernelLoadReport report = accelerator.LoadKernels().EnsureAllLoaded();
 foreach (var status in accelerator.LoadKernels().Kernels)
     Console.WriteLine($"{status.KernelName}: {status.State} {status.Reason}");
 
-// Query a single kernel by the name of its method without loading it
-KernelLoadStatus? status = accelerator.GetKernelStatus("MyKernel");
+// Query a single kernel by its name without loading it
+KernelLoadStatus? status = accelerator.GetKernelStatus("MyApp.Kernels.MyKernel");
 ```
+
+Errors and load statuses name a kernel in one way, whether the launch site was compiled or not:
+`Namespace.Type.Method` for a kernel method, `Namespace.Type.Method.Local` for a local function, and
+`Namespace.Type.Method (Program.cs:12)` for an inline lambda in the method `Method`, followed by the file and the
+line of the statement that launches it.
+Two lambdas that are launched on the same line share a name.
+For a launch that ILGPUC did not compile, the runtime reads the file and the line from the debug information of the
+launching method: without it, or if the JIT inlined that method into its caller, the name of a lambda has no position.
 
 `LoadKernels` never throws for a kernel that cannot be loaded, and it only loads the kernels that the accelerator has
 not tried to load before or could not load for a transient reason.

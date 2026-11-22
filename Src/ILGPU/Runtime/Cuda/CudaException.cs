@@ -56,6 +56,17 @@ public sealed class CudaException : AcceleratorException
     public CudaException(string message) : base(message) { }
 
     /// <summary>
+    /// Constructs a new Cuda exception for the given error with the given message,
+    /// without asking the Cuda driver for the message of the error.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="error">The Cuda runtime error.</param>
+    internal CudaException(string message, CudaError error) : base(message)
+    {
+        Error = error.ToString();
+    }
+
+    /// <summary>
     /// Constructs a new Cuda exception.
     /// </summary>
     /// <param name="message">

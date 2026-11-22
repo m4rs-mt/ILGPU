@@ -78,6 +78,29 @@ partial class Context
     }
 
     /// <summary>
+    /// Removes the given kernels from the registered kernels again. This is used by
+    /// tests that register kernels for a short time.
+    /// </summary>
+    /// <typeparam name="TKernel">The kernel type.</typeparam>
+    /// <param name="kernelsToRemove">The kernels to remove.</param>
+    internal static void UnregisterKernels<TKernel>(
+        IReadOnlyList<TKernel> kernelsToRemove)
+        where TKernel : CompiledKernel, ICompiledKernelKind
+    {
+        lock (_compiledKernelsLock)
+        {
+            var kernels = _compiledKernels[(int)TKernel.GeneralAcceleratorType];
+            if (kernels is null)
+                return;
+            foreach (var kernel in kernelsToRemove)
+            {
+                if (kernels.Remove(kernel))
+                    --NumCompiledKernels;
+            }
+        }
+    }
+
+    /// <summary>
     /// Returns the registered compiled kernels of the given accelerator type.
     /// </summary>
     /// <param name="acceleratorType">The accelerator type.</param>

@@ -58,10 +58,13 @@ static class Program
         Console.WriteLine($"{label} {string.Join(" ", buffer.GetAsArray1D())}");
     }
 
-    static void PrintStatus(Accelerator accelerator, string label) =>
+    static void PrintStatus(Accelerator accelerator, string label)
+    {
+        var scale = accelerator.GetKernelStatus("Kernels.ScaleKernel");
+        var offset = accelerator.GetKernelStatus("Kernels.OffsetKernel");
         Console.WriteLine(
-            $"{label} ScaleKernel {accelerator.GetKernelStatus("ScaleKernel")?.State} " +
-            $"OffsetKernel {accelerator.GetKernelStatus("OffsetKernel")?.State}");
+            $"{label} ScaleKernel {scale?.State} OffsetKernel {offset?.State}");
+    }
 
     static void Main()
     {
