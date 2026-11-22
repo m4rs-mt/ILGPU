@@ -301,7 +301,7 @@ public abstract partial class CompilerBase : ICompiler
     /// <param name="arguments">The arguments to pass (defaults to <c>"--version"</c>).</param>
     /// <param name="timeoutSeconds">Maximum seconds to wait for the process.</param>
     /// <returns>A <see cref="ToolchainComponent"/> describing the result.</returns>
-    protected static ToolchainComponent CheckTool(
+    protected internal static ToolchainComponent CheckTool(
         string name,
         string fileName,
         string arguments = "--version",
@@ -321,12 +321,35 @@ public abstract partial class CompilerBase : ICompiler
             };
             process.Start();
 
-            var stdout = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds));
+            // Read both streams asynchronously, so that a tool that does not
+            // exit cannot block the wait for it below, and one that fills a pipe
+            // cannot dead-lock with it
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+            if (!process.WaitForExit(timeout) ||
+                !Task.WaitAll([stdoutTask, stderrTask], timeout))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // The process exited in the meantime
+                }
+                return new ToolchainComponent
+                {
+                    Name = name,
+                    Available = false,
+                    Error = $"Timed out after {timeoutSeconds} seconds",
+                };
+            }
 
+            var stdout = stdoutTask.GetAwaiter().GetResult();
             if (process.ExitCode != 0)
             {
-                var stderr = process.StandardError.ReadToEnd();
+                var stderr = stderrTask.GetAwaiter().GetResult();
                 return new ToolchainComponent
                 {
                     Name = name,
