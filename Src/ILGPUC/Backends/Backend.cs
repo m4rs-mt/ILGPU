@@ -172,10 +172,10 @@ abstract class Backend(
     /// specification of the launch with groups of at most one warp, so that the
     /// group collectives of the variant are warp collectives and its shared
     /// memory is sized for one warp. Only explicitly grouped kernels with a
-    /// group reduction, scan or radix sort, or a group-level predicate barrier
-    /// on Metal, get a variant, on the backends whose warp size is known at
-    /// compile time and whose groups can have more than one warp: CUDA, ROCm
-    /// and Metal.
+    /// group reduction, scan, radix sort or broadcast, or a group-level
+    /// predicate barrier on Metal, get a variant, on the backends whose warp
+    /// size is known at compile time and whose groups can have more than one
+    /// warp: CUDA, ROCm and Metal.
     /// </summary>
     /// <param name="specification">The specification of the launch.</param>
     /// <param name="module">The module before the backend transforms.</param>
@@ -201,9 +201,10 @@ abstract class Backend(
 
     /// <summary>
     /// Returns true if the given module has a group collective whose lowering
-    /// differs in groups of one warp: a group reduction, scan or radix sort, or
-    /// a group-level predicate barrier on Metal, which lowers it to a group
-    /// all-reduce. Group broadcasts and barriers are lowered the same way in
+    /// differs in groups of one warp: a group reduction, scan, radix sort or
+    /// broadcast, which become warp collectives, or a group-level predicate
+    /// barrier on Metal, which lowers it to a group all-reduce. Group barriers
+    /// and the native predicate barriers of the other backends are the same in
     /// groups of one warp.
     /// </summary>
     private static bool HasSingleWarpGroupCollectives(
@@ -221,6 +222,7 @@ abstract class Backend(
                     switch (entry.Value)
                     {
                         case GroupReduce or GroupScan or GroupRadixSort:
+                        case Broadcast { Kind: BroadcastKind.GroupLevel }:
                         case PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel }
                             when specification.AcceleratorType == AcceleratorType.Metal:
                             return true;
