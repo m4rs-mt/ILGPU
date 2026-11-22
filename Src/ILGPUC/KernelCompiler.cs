@@ -449,6 +449,7 @@ sealed class KernelCompiler
 
         // Optionally compile source to binary
         byte[]? compiledBinary = null;
+        byte[]? singleWarpBinary = null;
         if (compilerManager is not null)
         {
             compiledBinary = await CompileSourceAsync(
@@ -463,7 +464,7 @@ sealed class KernelCompiler
             {
                 try
                 {
-                    _ = await CompileSourceAsync(
+                    singleWarpBinary = await CompileSourceAsync(
                         backend,
                         singleWarpVariant.Code,
                         compilerManager,
@@ -505,7 +506,8 @@ sealed class KernelCompiler
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
-            displayName: displayName);
+            displayName: displayName,
+            singleWarpBinary: singleWarpBinary);
         var genResult = compiledKernelGen.Generate();
 
         return new KernelCompilationResult(

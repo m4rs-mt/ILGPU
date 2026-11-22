@@ -469,4 +469,100 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             result!.Success,
             $"Native compilation failed: {result.StdErr}");
     }
+
+    [GeneratedRegex(
+        @"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
+    private static partial Regex GuidRegex();
+
+    /// <summary>
+    /// Returns the given wrapper with its ids and kernel GUIDs numbered in the
+    /// order of their first appearance.
+    /// </summary>
+    private static string NormalizeWrapper(string wrapper) =>
+        NormalizeIds(GuidRegex().Replace(wrapper, "GUID"));
+
+    /// <summary>
+    /// Returns the names of the base classes of the generated compiled kernels.
+    /// </summary>
+    private static string GetBaseClassName(BackendType backend) =>
+        backend switch
+        {
+            BackendType.Cuda => "CudaCompiledKernel",
+            BackendType.ROCm => "ROCmCompiledKernel",
+            _ => "MetalCompiledKernel",
+        };
+
+    /// <summary>
+    /// The generated compiled kernel holds its variant as a nested class with its
+    /// own id, code and group size limit, and the launcher runs the variant for
+    /// groups of 1 to one warp of threads.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(VariantCases))]
+    public void GroupCollectiveKernel_LauncherSelectsSingleWarpVariant(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        var (compiled, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var variant = compiled.SingleWarpVariant!;
+        Assert.Contains(
+            $"internal sealed class SingleWarp : {GetBaseClassName(backend)}",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "public override CompiledKernel? SingleWarpVariant => SingleWarp.Instance;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override int? SingleWarpGroupSize => {warpSize};",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override int? MaxNumThreadsPerGroup => {warpSize};",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override string DisplayName => \"{compiled.EntryPointName} " +
+            "(single warp)\";",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"\"{variant.Code.EntryPointName}\",",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
+        Assert.Contains(
+            $"(uint)(config.GroupSize - 1) < {warpSize}u",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "? stream.GetCompiledKernelVariant<",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "_CompiledKernel.SingleWarp.Instance, ",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Kernels without a variant have the launcher of a build without variants.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NoVariantCases))]
+    public void Kernel_WithoutSingleWarpVariant_KeepsItsLauncher(
+        BackendType backend,
+        string kernelName)
+    {
+        var (_, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var (_, wrapperWithoutVariants) = Generate(
+            backend,
+            typeof(GroupedKernels),
+            kernelName,
+            properties: new CompilationProperties { EnableSingleWarpVariants = false });
+        Assert.Equal(
+            NormalizeWrapper(wrapperWithoutVariants),
+            NormalizeWrapper(wrapper));
+    }
 }
