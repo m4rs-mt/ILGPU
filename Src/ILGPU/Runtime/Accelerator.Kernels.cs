@@ -322,11 +322,13 @@ partial class Accelerator
 
         // The kernel runs the groups of the variant, and launches of the variant
         // find it in the slot of the variant, whose status stays the one of the
-        // variant
+        // variant. The kernel was loaded under the kernel lock and is disposed with
+        // the other kernels; if the kernels were disposed since, the slot must not
+        // keep it
         var kernel = GetKernel<TKernel>(compiledKernel);
         lock (_kernelLock)
         {
-            if (IsDisposed)
+            if (_kernelsDisposed)
                 throw new ObjectDisposedException(GetType().Name);
             var kernels = _kernelTable;
             if (slot < kernels.Length && kernels[slot] is TKernel current)
