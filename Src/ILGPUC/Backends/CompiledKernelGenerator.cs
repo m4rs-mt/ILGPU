@@ -53,6 +53,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>Optional pre-compiled binary data.</summary>
     private readonly byte[]? _compiledBinary;
     /// <summary>
+    /// Optional pre-compiled binary data of the single-warp variant.
+    /// </summary>
+    private readonly byte[]? _singleWarpBinary;
+    /// <summary>
     /// The effective embed mode after considering binary availability</summary>
     private readonly KernelEmbedMode _effectiveEmbedMode;
     /// <summary>The kernel class name (for CPU backend).</summary>
@@ -129,6 +133,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// of the runtime launchers (Type.Method, with the position of an inline
     /// lambda). When null, the kernel name or the entry point name is reported.
     /// </param>
+    /// <param name="singleWarpBinary">
+    /// Optional pre-compiled binary data of the single-warp variant of the
+    /// kernel (see <see cref="CodeGenerationResult.SingleWarpVariant"/>).
+    /// </param>
     public CompiledKernelGenerator(
         CompiledKernelEmitter compiledKernelEmitter,
         LauncherEmitter launcherEmitter,
@@ -142,7 +150,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         string[]? launchParamTypeNames = null,
         string[]?[]? launchParamFieldAccessors = null,
         EntryPointLaunch? launch = null,
-        string? displayName = null)
+        string? displayName = null,
+        byte[]? singleWarpBinary = null)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -150,6 +159,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _compiled = compiled;
         _kernelGuid = kernelGuid;
         _compiledBinary = compiledBinary;
+        _singleWarpBinary = singleWarpBinary;
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
@@ -161,15 +171,22 @@ sealed class CompiledKernelGenerator : DisposeBase
         _writer = new StringWriter(_builder);
 
         // Compute effective embed mode: Binary requires actual binary data
-        _effectiveEmbedMode = _compiledKernelEmitter.EmbedMode switch
+        _effectiveEmbedMode = GetEffectiveEmbedMode(compiledBinary);
+    }
+
+    /// <summary>
+    /// Returns the embed mode of a kernel with the given binary: binary embedding
+    /// requires actual binary data, and falls back to source otherwise.
+    /// </summary>
+    private KernelEmbedMode GetEffectiveEmbedMode(byte[]? binary) =>
+        _compiledKernelEmitter.EmbedMode switch
         {
-            KernelEmbedMode.Binary when compiledBinary is not null =>
+            KernelEmbedMode.Binary when binary is not null =>
                 KernelEmbedMode.Binary,
-            KernelEmbedMode.Binary when compiledBinary is null =>
+            KernelEmbedMode.Binary when binary is null =>
                 KernelEmbedMode.Source, // fallback
             var mode => mode,
         };
-    }
 
     /// <summary>
     /// Returns the name of the kernel that errors and load statuses report, as a C#
@@ -238,52 +255,13 @@ sealed class CompiledKernelGenerator : DisposeBase
             WriteLine();
         }
 
-        // 4. Embed kernel data and constructor based on effective mode
-        switch (_effectiveEmbedMode)
-        {
-            case KernelEmbedMode.Binary:
-                EmitKernelBinary();
-                EmitConstructor(className);
-                WriteLine(
-                    "public override ReadOnlyMemory<byte> " +
-                    "GetCompiledBinary() => KernelBinary;");
-                WriteLine(
-                    "public override ReadOnlyMemory<byte> " +
-                    "GetCompiledBinaryOrDefault() => KernelBinary;");
-                WriteLine();
-                break;
+        // 4-5b. Kernel data, constructor, capabilities and group size limit
+        EmitKernelPayload(className, _compiled, _compiledBinary, _effectiveEmbedMode);
 
-            case KernelEmbedMode.Source:
-                EmitKernelSource();
-                EmitConstructor(className);
-                WriteLine(
-                    "public override string " +
-                    "GetSourceAsString() => KernelSource;");
-                WriteLine();
-                break;
-
-            case KernelEmbedMode.InlineCode:
-                EmitKernelCodeInline();
-                EmitConstructor(className);
-                // No GetSourceAsString override — the base class
-                // (e.g., CPUCompiledKernel) already seals it.
-                WriteLine();
-                break;
-        }
-
-        // 5. RequiredCapabilities override
-        _compiledKernelEmitter.EmitRequiredCapabilitiesProperty(CreateEmissionContext());
-        WriteLine();
-
-        // 5b. The group size the shared memory of the kernel is sized for, which
-        // limits the groups the kernel can be launched with
-        if (_compiled.MaxNumThreadsPerGroup is int maxNumThreadsPerGroup)
-        {
-            WriteLine(
-                "public override int? MaxNumThreadsPerGroup => " +
-                $"{maxNumThreadsPerGroup};");
-            WriteLine();
-        }
+        // 5c. The single-warp variant, which the launcher runs for groups of at
+        // most one warp
+        if (_compiled.SingleWarpVariant is { } singleWarpVariant)
+            EmitSingleWarpVariant(singleWarpVariant);
 
         // 6. Marshaled struct types for structs with views
         EmitMarshaledStructTypes(parameters);
@@ -303,14 +281,123 @@ sealed class CompiledKernelGenerator : DisposeBase
             _compiledKernelEmitter.AcceleratorType);
     }
 
+    /// <summary>
+    /// The name of the nested class of the single-warp variant of a kernel.
+    /// </summary>
+    private const string SingleWarpClassName = "SingleWarp";
+
+    /// <summary>
+    /// Emits the single-warp variant of the kernel as a nested class of the
+    /// compiled kernel, with its own id, code and group size limit, and the
+    /// property of the compiled kernel that returns it. The variant is not
+    /// registered: accelerators find it through the compiled kernel.
+    /// </summary>
+    private void EmitSingleWarpVariant(SingleWarpVariant variant)
+    {
+        WriteLine(
+            "public override CompiledKernel? SingleWarpVariant => " +
+            $"{SingleWarpClassName}.Instance;");
+        WriteLine();
+
+        WriteLine(
+            $"// The kernel for groups of at most one warp of {variant.GroupSize} " +
+            "threads, whose group collectives are warp collectives");
+        WriteLine(
+            $"internal sealed class {SingleWarpClassName} : " +
+            _compiledKernelEmitter.BaseClassName);
+        OpenScope();
+        WriteLine(
+            "public static readonly Guid KernelId = " +
+            $"new Guid(\"{Guid.NewGuid()}\");");
+        WriteLine();
+        WriteLine(
+            $"public static readonly {SingleWarpClassName} Instance = new();");
+        WriteLine();
+        var displayName = SymbolDisplay.FormatLiteral(
+            $"{_kernelName ?? _compiled.EntryPointName} (single warp)",
+            quote: true);
+        WriteLine($"public override string DisplayName => {displayName};");
+        WriteLine();
+        EmitKernelPayload(
+            SingleWarpClassName,
+            variant.Code,
+            _singleWarpBinary,
+            GetEffectiveEmbedMode(_singleWarpBinary));
+        WriteLine(
+            "public override int? SingleWarpGroupSize => " +
+            $"{variant.GroupSize};");
+        CloseScope();
+        WriteLine();
+    }
+
+    /// <summary>
+    /// Emits the data of a kernel, its constructor, its capabilities and its group
+    /// size limit, based on the given embed mode.
+    /// </summary>
+    private void EmitKernelPayload(
+        string className,
+        CodeGenerationResult compiled,
+        byte[]? binary,
+        KernelEmbedMode embedMode)
+    {
+        var context = CreateEmissionContext(compiled, embedMode);
+
+        // 4. Embed kernel data and constructor based on effective mode
+        switch (embedMode)
+        {
+            case KernelEmbedMode.Binary:
+                EmitKernelBinary(binary!);
+                EmitConstructor(className, compiled, context);
+                WriteLine(
+                    "public override ReadOnlyMemory<byte> " +
+                    "GetCompiledBinary() => KernelBinary;");
+                WriteLine(
+                    "public override ReadOnlyMemory<byte> " +
+                    "GetCompiledBinaryOrDefault() => KernelBinary;");
+                WriteLine();
+                break;
+
+            case KernelEmbedMode.Source:
+                EmitKernelSource(compiled);
+                EmitConstructor(className, compiled, context);
+                WriteLine(
+                    "public override string " +
+                    "GetSourceAsString() => KernelSource;");
+                WriteLine();
+                break;
+
+            case KernelEmbedMode.InlineCode:
+                EmitKernelCodeInline();
+                EmitConstructor(className, compiled, context);
+                // No GetSourceAsString override — the base class
+                // (e.g., CPUCompiledKernel) already seals it.
+                WriteLine();
+                break;
+        }
+
+        // 5. RequiredCapabilities override
+        _compiledKernelEmitter.EmitRequiredCapabilitiesProperty(context);
+        WriteLine();
+
+        // 5b. The group size the shared memory of the kernel is sized for, which
+        // limits the groups the kernel can be launched with
+        if (compiled.MaxNumThreadsPerGroup is int maxNumThreadsPerGroup)
+        {
+            WriteLine(
+                "public override int? MaxNumThreadsPerGroup => " +
+                $"{maxNumThreadsPerGroup};");
+            WriteLine();
+        }
+    }
+
     #region Kernel Source Embedding
 
     /// <summary>
     /// Emits the pre-compiled kernel binary as a base64-encoded byte array.
     /// </summary>
-    private void EmitKernelBinary()
+    private void EmitKernelBinary(byte[] binary)
     {
-        var base64 = Convert.ToBase64String(_compiledBinary!);
+        var base64 = Convert.ToBase64String(binary);
         WriteLine(
             "private static readonly byte[] KernelBinary = " +
             "Convert.FromBase64String(");
@@ -323,10 +410,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>
     /// Emits the kernel source code as a verbatim string constant.
     /// </summary>
-    private void EmitKernelSource()
+    private void EmitKernelSource(CodeGenerationResult compiled)
     {
         // Escape for verbatim string: only " → ""
-        var escaped = _compiled.SourceCode.Replace(
+        var escaped = compiled.SourceCode.Replace(
             "\"",
             "\"\"",
             StringComparison.InvariantCultureIgnoreCase);
@@ -370,7 +457,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// Emits the constructor calling base with kernel metadata and platform-specific
     /// arguments.
     /// </summary>
-    private void EmitConstructor(string className)
+    private void EmitConstructor(
+        string className,
+        CodeGenerationResult compiled,
+        LauncherEmissionContext context)
     {
         // Constructor calling base with explicit metadata
         WriteLine($"public {className}()");
@@ -378,11 +468,10 @@ sealed class CompiledKernelGenerator : DisposeBase
         WriteLine(": base(");
         _indent++;
         WriteLine($"KernelId,");
-        WriteLine($"\"{_compiled.EntryPointName}\",");
+        WriteLine($"\"{compiled.EntryPointName}\",");
         WriteLine($"CompiledKernelType.Auto,");
         WriteLine($"CompiledKernelSharedMemoryMode.Static,");
-        _compiledKernelEmitter.EmitPlatformConstructorArgs(
-            CreateEmissionContext());
+        _compiledKernelEmitter.EmitPlatformConstructorArgs(context);
         _indent--;
         _indent--;
         OpenScope();
@@ -1070,6 +1159,16 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// to platform-specific emitters.
     /// </summary>
     private LauncherEmissionContext CreateEmissionContext() =>
+        CreateEmissionContext(_compiled, _effectiveEmbedMode);
+
+    /// <summary>
+    /// Creates a <see cref="LauncherEmissionContext"/> for the code of the given
+    /// kernel, which is the kernel of this generator or its single-warp variant,
+    /// embedded in the given mode.
+    /// </summary>
+    private LauncherEmissionContext CreateEmissionContext(
+        CodeGenerationResult compiled,
+        KernelEmbedMode embedMode) =>
         new()
         {
             WriteLine = WriteLine,
@@ -1088,13 +1187,17 @@ sealed class CompiledKernelGenerator : DisposeBase
             AcceleratorTypeExpression =
                 $"ILGPU.Runtime.AcceleratorType.{_compiledKernelEmitter.AcceleratorType}",
             SimdWidth = _simdWidth,
-            BufferPool = _compiled.BufferPool,
-            ActiveEmbedMode = _effectiveEmbedMode,
+            BufferPool = compiled.BufferPool,
+            ActiveEmbedMode = embedMode,
             MathMode = _module.MathMode,
             FusedMultiplyAddMode = _module.FusedMultiplyAddMode,
             FlushToZero = _module.EnableMathFlushToZero,
             NullSafeLocals = _module.EnableMetalNullSafeLocals,
-            RequiredFeatures = _compiled.RequiredFeatures,
+            RequiredFeatures = compiled.RequiredFeatures,
+            SingleWarpVariantInstance = _compiled.SingleWarpVariant is not null
+                ? $"{ClassName}.{SingleWarpClassName}.Instance"
+                : null,
+            SingleWarpGroupSize = _compiled.SingleWarpVariant?.GroupSize ?? 0,
         };
 
     #endregion

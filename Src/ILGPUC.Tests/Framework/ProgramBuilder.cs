@@ -445,6 +445,7 @@ sealed class ProgramBuilder : DisposeBase
         // compiler rejects fails the build instead of embedding its source,
         // which the driver would compile again when the program runs.
         byte[]? compiledBinary = null;
+        byte[]? singleWarpBinary = null;
         if (backend.CreateCompiledKernelEmitter().EmbedMode == KernelEmbedMode.Binary)
         {
             // GenerateWrapper is synchronous; match the existing
@@ -467,7 +468,7 @@ sealed class ProgramBuilder : DisposeBase
             // The single-warp variant of the kernel is compiled as well
             if (compiled.SingleWarpVariant is { } variant)
             {
-                _ = CompileNative(
+                singleWarpBinary = CompileNative(
                     backend,
                     variant.Code,
                     compilerManager,
@@ -488,7 +489,8 @@ sealed class ProgramBuilder : DisposeBase
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
-            displayName: displayName);
+            displayName: displayName,
+            singleWarpBinary: singleWarpBinary);
 
         var genResult = kernelGen.Generate();
 
