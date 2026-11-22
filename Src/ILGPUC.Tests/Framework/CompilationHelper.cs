@@ -276,9 +276,10 @@ sealed class CompilationHelper : DisposeBase
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch? launch = null,
-        CompilationProperties? props = null) =>
+        CompilationProperties? props = null,
+        string? displayName = null) =>
         AssertionRecorder.Record(
-            () => GenerateLauncherCore(method, backend, launch, props));
+            () => GenerateLauncherCore(method, backend, launch, props, displayName));
 
     /// <summary>
     /// Implements <see cref="GenerateLauncher"/> without recording.
@@ -287,7 +288,8 @@ sealed class CompilationHelper : DisposeBase
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch? launch,
-        CompilationProperties? props)
+        CompilationProperties? props,
+        string? displayName)
     {
         var properties = props ?? new CompilationProperties();
         var optimizedModule = CompileAndOptimize(method, properties, backend);
@@ -303,7 +305,8 @@ sealed class CompilationHelper : DisposeBase
             optimizedModule,
             compiled,
             Guid.NewGuid(),
-            launch: launch);
+            launch: launch,
+            displayName: displayName);
         return (compiled, kernelGen.Generate().SourceCode);
     }
 

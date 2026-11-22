@@ -124,9 +124,10 @@ public sealed partial class KernelLoadingTests
         string source,
         MetalGPUFamily gpuFamily,
         int loadDelay = 0,
-        byte[]? binary = null) :
+        byte[]? binary = null,
+        Guid? id = null) :
         MetalCompiledKernel(
-            Guid.NewGuid(),
+            id ?? Guid.NewGuid(),
             "FillKernel",
             CompiledKernelType.Auto,
             CompiledKernelSharedMemoryMode.Static,
@@ -202,14 +203,8 @@ public sealed partial class KernelLoadingTests
     /// accelerator: the lock is released before the accelerator is marked as
     /// disposed. Later disposals of the accelerator do nothing.
     /// </summary>
-    private static void DisposeWithoutMarkingDisposed(Accelerator accelerator)
-    {
-        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        typeof(DisposeBase).GetField("_disposeBarrier", Flags)!.SetValue(accelerator, 1);
-        typeof(Accelerator)
-            .GetMethod("Dispose", Flags, [typeof(bool)])!
-            .Invoke(accelerator, [true]);
-    }
+    private static void DisposeWithoutMarkingDisposed(Accelerator accelerator) =>
+        accelerator.DisposeWithoutMarkingDisposed();
 
     /// <summary>
     /// The autorelease pools of the Objective-C runtime.
@@ -391,15 +386,8 @@ public sealed partial class KernelLoadingTests
     /// Creates a Cuda exception with the given error. The constructors that take an
     /// error ask the Cuda driver for its message, which needs a Cuda driver.
     /// </summary>
-    private static CudaException CreateCudaException(CudaError error)
-    {
-        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var exception = new CudaException(error.ToString());
-        typeof(CudaException)
-            .GetField("<Error>k__BackingField", Flags)!
-            .SetValue(exception, error.ToString());
-        return exception;
-    }
+    private static CudaException CreateCudaException(CudaError error) =>
+        new(error.ToString(), error);
 
     /// <summary>
     /// Creates the exception of a load failure.
@@ -450,9 +438,10 @@ public sealed partial class KernelLoadingTests
         Assert.Same(transient, exception.InnerException);
         Assert.Equal(KernelLoadState.NotLoaded, exception.Status!.State);
         Assert.Equal(transient.Message, exception.Status.Reason);
-        Assert.Equal(
-            KernelLoadState.NotLoaded,
-            accelerator.GetKernelStatus(compiledKernel).State);
+        var notLoaded = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal(KernelLoadState.NotLoaded, notLoaded.State);
+        Assert.Equal(transient.Message, notLoaded.Reason);
+        Assert.Same(transient, notLoaded.Exception);
 
         // Still failing: loaded again and thrown again
         Assert.Throws<KernelLoadException>(
@@ -463,9 +452,10 @@ public sealed partial class KernelLoadingTests
         var kernel = GetKernel<CPUKernel>(stream, compiledKernel);
         Assert.Same(accelerator, kernel.Accelerator);
         Assert.Equal(3, compiledKernel.NumLoads);
-        Assert.Equal(
-            KernelLoadState.Loaded,
-            accelerator.GetKernelStatus(compiledKernel).State);
+        var loaded = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal(KernelLoadState.Loaded, loaded.State);
+        Assert.Null(loaded.Reason);
+        Assert.Null(loaded.Exception);
         Assert.Same(kernel, GetKernel<CPUKernel>(stream, compiledKernel));
         Assert.Equal(3, compiledKernel.NumLoads);
     }
@@ -482,29 +472,36 @@ public sealed partial class KernelLoadingTests
         using var accelerator = CreateCPUAccelerator(context);
         var transient = CreateLoadFailure("CudaOutOfMemory");
 
-        // The kernel stays registered for the whole test process: it only fails on
-        // this accelerator, and only until the failure is turned off
+        // The kernel is registered during this test only. It fails on this
+        // accelerator, and only until the failure is turned off
         bool fail = true;
         var compiledKernel = new TestCPUKernel(
             () => fail && Accelerator.Current == accelerator ? transient : null);
-        Context.RegisterKernels(new[] { compiledKernel });
+        var registered = new[] { compiledKernel };
+        Context.RegisterKernels(registered);
+        try
+        {
+            var report = accelerator.LoadKernels();
+            var status = Assert.Single(
+                report.Kernels,
+                kernel => ReferenceEquals(kernel.Exception, transient));
+            Assert.Equal(KernelLoadState.NotLoaded, status.State);
+            Assert.Throws<KernelLoadException>(() => report.EnsureAllLoaded());
+            Assert.Equal(
+                KernelLoadState.NotLoaded,
+                accelerator.GetKernelStatus(compiledKernel).State);
 
-        var report = accelerator.LoadKernels();
-        var status = Assert.Single(
-            report.Kernels,
-            kernel => ReferenceEquals(kernel.Exception, transient));
-        Assert.Equal(KernelLoadState.NotLoaded, status.State);
-        Assert.Throws<KernelLoadException>(() => report.EnsureAllLoaded());
-        Assert.Equal(
-            KernelLoadState.NotLoaded,
-            accelerator.GetKernelStatus(compiledKernel).State);
-
-        fail = false;
-        accelerator.LoadKernels();
-        Assert.Equal(2, compiledKernel.NumLoads);
-        Assert.Equal(
-            KernelLoadState.Loaded,
-            accelerator.GetKernelStatus(compiledKernel).State);
+            fail = false;
+            accelerator.LoadKernels();
+            Assert.Equal(2, compiledKernel.NumLoads);
+            Assert.Equal(
+                KernelLoadState.Loaded,
+                accelerator.GetKernelStatus(compiledKernel).State);
+        }
+        finally
+        {
+            Context.UnregisterKernels(registered);
+        }
     }
 
     /// <summary>
@@ -582,6 +579,43 @@ public sealed partial class KernelLoadingTests
             replacementKernel,
             GetKernel<CPUKernel>(accelerator.DefaultStream, generated));
         Assert.Equal(1, generated.NumLoads);
+    }
+
+    /// <summary>
+    /// Loading a kernel explicitly that the device cannot run throws, like a launch
+    /// of it reports, and leaves the kernel that was loaded before usable. A kernel
+    /// that an explicit load replaces stays alive until the accelerator is disposed.
+    /// </summary>
+    [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
+    public void Metal_LoadCompiledKernel_ChecksCompatibilityAndKeepsOldKernel()
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var family = accelerator.Device.GPUFamily;
+        var id = Guid.NewGuid();
+        var compatible = new TestMetalKernel(MetalSource, family, id: id);
+        var incompatible = new TestMetalKernel(MetalSource, family + 1, id: id);
+        var replacement = new TestMetalKernel(MetalSource, family, id: id);
+
+        var kernel = accelerator.LoadCompiledKernel(compatible);
+        var exception = Assert.Throws<CapabilityNotSupportedException>(
+            () => accelerator.LoadCompiledKernel(incompatible));
+        Assert.Equal(
+            $"Kernel requires Metal GPU family {family + 1} but device is {family}.",
+            exception.Message);
+        Assert.Equal(0, incompatible.NumLoads);
+        Assert.Same(kernel, GetKernel<MetalKernel>(
+            accelerator.DefaultStream,
+            compatible));
+
+        var newKernel = accelerator.LoadCompiledKernel(replacement);
+        Assert.NotSame(kernel, newKernel);
+        Assert.False(kernel.IsDisposed);
+        Assert.Same(newKernel, GetKernel<MetalKernel>(
+            accelerator.DefaultStream,
+            compatible));
     }
 
     /// <summary>

@@ -273,10 +273,6 @@
     <value>Type '{0}' is not blittable</value>
     <comment/>
   </data>
-  <data name="NotSupportedOpenCLCVersion" xml:space="preserve">
-    <value>Not supported OpenCL C version (&gt;= {0} required)</value>
-    <comment/>
-  </data>
   <data name="NotSupportedPageLock" xml:space="preserve">
     <value>Creating a page lock is not supported on the current accelerator.</value>
     <comment/>

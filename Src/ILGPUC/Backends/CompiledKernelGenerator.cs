@@ -61,6 +61,8 @@ sealed class CompiledKernelGenerator : DisposeBase
     private readonly int _simdWidth;
     /// <summary>User-facing kernel name for the generated class.</summary>
     private readonly string? _kernelName;
+    /// <summary>The name that errors and load statuses report for the kernel.</summary>
+    private readonly string? _displayName;
     /// <summary>User-facing C# type names for Launch method parameters.</summary>
     private readonly string[]? _launchParamTypeNames;
     /// <summary>User property names per struct param for CPU marshaling.</summary>
@@ -122,6 +124,11 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <see langword="null"/>, it is derived from the entry point's first
     /// parameter.
     /// </param>
+    /// <param name="displayName">
+    /// The name that errors and load statuses report for the kernel, in the scheme
+    /// of the runtime launchers (Type.Method, with the position of an inline
+    /// lambda). When null, the kernel name or the entry point name is reported.
+    /// </param>
     public CompiledKernelGenerator(
         CompiledKernelEmitter compiledKernelEmitter,
         LauncherEmitter launcherEmitter,
@@ -134,7 +141,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         string? kernelName = null,
         string[]? launchParamTypeNames = null,
         string[]?[]? launchParamFieldAccessors = null,
-        EntryPointLaunch? launch = null)
+        EntryPointLaunch? launch = null,
+        string? displayName = null)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -145,6 +153,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
+        _displayName = displayName;
         _launchParamTypeNames = launchParamTypeNames;
         _launchParamFieldAccessors = launchParamFieldAccessors;
         _launch = EntryPointLaunch.Resolve(module, launch);
@@ -163,10 +172,11 @@ sealed class CompiledKernelGenerator : DisposeBase
     }
 
     /// <summary>
-    /// Returns the name of the kernel as a C# string literal.
+    /// Returns the name of the kernel that errors and load statuses report, as a C#
+    /// string literal.
     /// </summary>
     private string KernelNameLiteral => SymbolDisplay.FormatLiteral(
-        _kernelName ?? _compiled.EntryPointName,
+        _displayName ?? _kernelName ?? _compiled.EntryPointName,
         quote: true);
 
     /// <summary>

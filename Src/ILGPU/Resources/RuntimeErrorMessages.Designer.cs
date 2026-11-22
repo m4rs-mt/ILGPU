@@ -551,17 +551,6 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Not supported OpenCL C version (&gt;= {0} required).
-        /// </summary>
-        internal static string NotSupportedOpenCLCVersion
-        {
-            get
-            {
-                return ResourceManager.GetString("NotSupportedOpenCLCVersion", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Creating a page lock is not supported on the current accelerator..
         /// </summary>
         internal static string NotSupportedPageLock

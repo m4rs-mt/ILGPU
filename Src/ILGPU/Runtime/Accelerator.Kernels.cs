@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -45,6 +46,15 @@ partial class Accelerator
     /// </summary>
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     private KernelLoadStatus?[] _kernelStatuses = [];
+
+    /// <summary>
+    /// The status of the last transient load failure of each kernel slot that is
+    /// not loaded (guarded by <see cref="_kernelLock"/>). Unlike
+    /// <see cref="_kernelStatuses"/>, it does not stop the next launch from loading
+    /// the kernel, and it is cleared when the slot gets a kernel or a stored status.
+    /// </summary>
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
+    private readonly Dictionary<int, KernelLoadStatus> _transientStatuses = [];
 
     /// <summary>
     /// All kernels this accelerator has loaded, to dispose them with the accelerator
@@ -83,13 +93,19 @@ partial class Accelerator
     /// Returns the load status of the registered kernel with the given name on this
     /// accelerator without loading it. The name is the
     /// <see cref="CompiledKernel.DisplayName"/>, which ILGPUC sets to the name of the
-    /// launched method, or the <see cref="CompiledKernel.KernelName"/>.
+    /// launched method (<c>Namespace.Type.Method</c>, and for an inline lambda
+    /// <c>Namespace.Type.Method (File.cs:12)</c> with the file and the line of the
+    /// launching statement), or the <see cref="CompiledKernel.KernelName"/>.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     /// <returns>
     /// The load status of the kernel, or <see langword="null"/> if no kernel with
     /// this name is registered for this accelerator or loaded by it.
     /// </returns>
+    /// <remarks>
+    /// If several kernels have this display name, the status of the first one
+    /// registered is returned.
+    /// </remarks>
     public KernelLoadStatus? GetKernelStatus(string kernelName)
     {
         if (kernelName is null)
@@ -135,6 +151,10 @@ partial class Accelerator
         {
             if (slot < _kernelStatuses.Length && _kernelStatuses[slot] is { } status)
                 return status;
+
+            // The last transient failure of a kernel that is not loaded
+            if (_transientStatuses.TryGetValue(slot, out var transientStatus))
+                return transientStatus;
         }
         return new(
             compiledKernel.DisplayName,
@@ -258,7 +278,8 @@ partial class Accelerator
     /// Loads the given compiled kernel and stores its status. Every exception thrown
     /// while loading is stored, so that the kernel is never loaded again, except for
     /// transient failures (see <see cref="IsTransientKernelLoadFailure"/>): their
-    /// status is returned but not stored, so that the next launch or
+    /// status is returned and remembered as the last transient status of the
+    /// kernel, but not stored as its load status, so that the next launch or
     /// <see cref="LoadKernels"/> tries to load the kernel again.
     /// </summary>
     [SuppressMessage(
@@ -301,7 +322,10 @@ partial class Accelerator
 
             // A transient failure keeps the kernel not loaded
             if (isTransient)
+            {
+                _transientStatuses[slot] = status;
                 return status;
+            }
         }
         SetKernel_Locked(slot, kernel, status);
         return status;
@@ -312,6 +336,7 @@ partial class Accelerator
     /// </summary>
     private void SetKernel_Locked(int slot, Kernel? kernel, KernelLoadStatus status)
     {
+        _transientStatuses.Remove(slot);
         if (slot >= _kernelStatuses.Length)
         {
             Array.Resize(
@@ -413,10 +438,17 @@ partial class Accelerator
     /// compiled kernels with the same <see cref="CompiledKernel.Guid"/> run on this
     /// accelerator. Unlike a launch, it loads the kernel again even if this
     /// accelerator has loaded or failed to load it before, and it throws if the
-    /// kernel cannot be loaded.
+    /// kernel cannot be loaded or the device cannot run it.
     /// </summary>
     /// <param name="compiledKernel">The compiled kernel to load.</param>
     /// <returns>The loaded runtime kernel.</returns>
+    /// <exception cref="CapabilityNotSupportedException">
+    /// The device cannot run the kernel, like a launch of it would report.
+    /// </exception>
+    /// <remarks>
+    /// A kernel that this method replaces is not disposed, because a running launch
+    /// may still use it: it stays alive until this accelerator is disposed.
+    /// </remarks>
     public Kernel LoadCompiledKernel(CompiledKernel compiledKernel)
     {
         if (compiledKernel is null)
@@ -428,6 +460,7 @@ partial class Accelerator
             if (_kernelsDisposed)
                 throw new ObjectDisposedException(GetType().Name);
             using var binding = BindScoped();
+            CheckKernelCompatibility(compiledKernel);
             var kernel = LoadKernelWithLimits(compiledKernel);
             SetKernel_Locked(
                 slot,

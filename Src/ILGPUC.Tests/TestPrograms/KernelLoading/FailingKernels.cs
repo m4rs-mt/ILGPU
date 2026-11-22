@@ -90,7 +90,7 @@ static class Program
         using var accelerator = device.CreateAccelerator(context);
         Console.WriteLine("created");
         PrintStatus(accelerator, "BrokenKernel");
-        PrintStatus(accelerator, "ScaleKernel");
+        PrintStatus(accelerator, "Kernels.ScaleKernel");
 
         var stream = accelerator.DefaultStream;
         using var buffer = stream.Allocate1D<int>(4);

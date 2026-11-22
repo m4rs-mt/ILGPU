@@ -53,7 +53,8 @@ static class Program
         using var context = Context.Create(b => b.Default());
         using var accelerator = context.GetPreferredDevice(preferCPU: false)
             .CreateAccelerator(context);
-        Console.WriteLine($"before {accelerator.GetKernelStatus("ScaleKernel")?.State}");
+        var state = accelerator.GetKernelStatus("Kernels.ScaleKernel")?.State;
+        Console.WriteLine($"before {state}");
 
         using var barrier = new Barrier(NumThreads);
         var tasks = Enumerable.Range(1, NumThreads)
@@ -63,6 +64,7 @@ static class Program
             .ToArray();
         var results = Task.WhenAll(tasks).GetAwaiter().GetResult();
         Console.WriteLine($"threads {results.Length} correct {results.Count(r => r)}");
-        Console.WriteLine($"after {accelerator.GetKernelStatus("ScaleKernel")?.State}");
+        state = accelerator.GetKernelStatus("Kernels.ScaleKernel")?.State;
+        Console.WriteLine($"after {state}");
     }
 }

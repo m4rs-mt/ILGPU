@@ -93,7 +93,7 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
             [
                 "created",
                 status,
-                "ScaleKernel Loaded",
+                "Kernels.ScaleKernel Loaded",
                 "scale 0 3 6 9",
                 "report 2 not loaded 1",
                 $"ensure 1 BrokenKernel {exception}",
