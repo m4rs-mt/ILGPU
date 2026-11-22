@@ -13,7 +13,9 @@ using ILGPU;
 using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.ROCm;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
 using ILGPUC.IR;
@@ -35,10 +37,13 @@ namespace ILGPUC.Tests.IRTests;
 /// <summary>
 /// Tests that <see cref="LowerGroupCollectives"/> computes the right results for
 /// groups with more warps than a warp has lanes, such as 1024 threads in warps
-/// of 8 or 16 lanes on OpenCL devices. No local device runs such groups, so the
-/// tests run the lowered IR of every thread of a group on a small simulator of
-/// lockstep warps and group barriers, which also fails on shared memory accesses
-/// out of bounds, on races between warps and on branches that split a warp.
+/// of 8 or 16 lanes on OpenCL devices, and for groups of one GPU warp. No local
+/// device runs such groups, so the tests run the lowered IR of every thread of a
+/// group on a small simulator of lockstep warps and group barriers, which also
+/// fails on shared memory accesses out of bounds, on races between warps and on
+/// branches that split a warp. For targets whose warp lanes do not run in
+/// lockstep (<see cref="ArchitectureSpecification.LockstepWarps"/>), such as GPU
+/// warps, it also fails on races between the lanes of a warp.
 /// </summary>
 public sealed class GroupCollectiveSlotCountIRTests
 {
@@ -148,15 +153,19 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// <summary>
     /// A target to lower for: the warp size of the specification (null if
     /// unknown at compile time), the largest group, the warp size of the
-    /// simulated device, and whether the warp dimension of a short last warp is
-    /// its number of lanes, as the sub-group size of OpenCL is.
+    /// simulated device, whether the warp dimension of a short last warp is
+    /// its number of lanes, as the sub-group size of OpenCL is, the accelerator
+    /// type of the collectives that every backend lowers, and the group sizes
+    /// to simulate, if not the default ones.
     /// </summary>
     public sealed record Target(
         string Name,
         int? WarpSize,
         int MaxNumThreadsPerGroup,
         int DeviceWarpSize,
-        bool ShortLastWarpDimension = false);
+        bool ShortLastWarpDimension = false,
+        AcceleratorType AcceleratorType = AcceleratorType.CPU,
+        int[]? GroupSizes = null);
 
     private static readonly Target[] Targets =
     [
@@ -175,6 +184,20 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("SingleWarp255", 255, 255, 255),
         new("SingleWarp256", 256, 256, 256),
         new("SingleWarp512", 512, 512, 512),
+        // Groups of one GPU warp, whose lanes do not run in lockstep: CUDA, and
+        // ROCm with wavefronts of 64 and 32 lanes
+        new(
+            "Cuda32Single", 32, 32, 32,
+            AcceleratorType: AcceleratorType.Cuda,
+            GroupSizes: [1, 5, 31, 32]),
+        new(
+            "Rocm64Single", 64, 64, 64,
+            AcceleratorType: AcceleratorType.ROCm,
+            GroupSizes: [1, 5, 32, 63, 64]),
+        new(
+            "Rocm32Single", 32, 32, 32,
+            AcceleratorType: AcceleratorType.ROCm,
+            GroupSizes: [1, 5, 31, 32]),
         // A sub-group size unknown at compile time, which the driver picks
         new("UnknownMax512Device8", null, 512, 8),
         new("UnknownMax512Device16", null, 512, 16),
@@ -250,6 +273,8 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// </summary>
     private static int[] GetGroupSizes(string kernelName, Target target)
     {
+        if (target.GroupSizes is not null)
+            return target.GroupSizes;
         int max = target.MaxNumThreadsPerGroup;
         int warp = target.DeviceWarpSize;
 
@@ -395,7 +420,15 @@ public sealed class GroupCollectiveSlotCountIRTests
             nameof(SlotCountKernels.GroupBarrierAnd) or
             nameof(SlotCountKernels.GroupBroadcast)
             ? new MetalAcceleratorCapabilities()
-            : CPUAcceleratorCapabilities.Default;
+            : target.AcceleratorType switch
+            {
+                AcceleratorType.Cuda => CudaAcceleratorCapabilities.FromArchitecture(
+                    new AcceleratorArchitecture(7, 0)),
+                AcceleratorType.ROCm => ROCmAcceleratorCapabilities
+                    .FromArchitectureString(
+                        target.WarpSize == 64 ? "gfx90a" : "gfx1030"),
+                _ => CPUAcceleratorCapabilities.Default,
+            };
         var specification = new ArchitectureSpecification(
             capabilities,
             target.WarpSize,
@@ -918,7 +951,10 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// <summary>
     /// Runs a method for every thread of a group: the warps run one after the
     /// other between two group barriers, and the lanes of a warp run in lockstep
-    /// and take the same branches.
+    /// and take the same branches. If the lanes of a warp of the target do not
+    /// run in lockstep, a shared memory element that one lane writes and another
+    /// lane reads or writes between the same barriers is a race, as warp
+    /// collectives order no memory accesses.
     /// </summary>
     private sealed class GroupSimulator
     {
@@ -933,6 +969,7 @@ public sealed class GroupCollectiveSlotCountIRTests
         private readonly int _warpSize;
         private readonly bool _shortLastWarpDimension;
         private readonly ArchitectureSpecification _specification;
+        private readonly bool _lockstep;
         private readonly bool _reverseWarps;
         private readonly Dictionary<Value, object>[] _results;
         private readonly Dictionary<Value, object>[] _pureValues;
@@ -959,6 +996,7 @@ public sealed class GroupCollectiveSlotCountIRTests
             _warpSize = warpSize;
             _shortLastWarpDimension = shortLastWarpDimension;
             _specification = specification;
+            _lockstep = specification.LockstepWarps;
             _reverseWarps = reverseWarps;
             _results = new Dictionary<Value, object>[groupSize];
             _pureValues = new Dictionary<Value, object>[groupSize];
@@ -1220,36 +1258,59 @@ public sealed class GroupCollectiveSlotCountIRTests
             return cell;
         }
 
+        /// <summary>
+        /// Returns the unit that runs the memory accesses of a thread in program
+        /// order: its warp if the lanes of a warp run in lockstep, and the
+        /// thread itself otherwise.
+        /// </summary>
+        private int GetAgent(int warp, int thread) => _lockstep ? warp : thread;
+
+        /// <summary>
+        /// Returns the name of an agent in messages.
+        /// </summary>
+        private string GetAgentName(int agent) =>
+            _lockstep ? $"warp {agent}" : $"thread {agent}";
+
         private long Read(Address address, int warp, int thread)
         {
             var cell = GetCell(address);
+            int agent = GetAgent(warp, thread);
             Assert.False(
-                cell.Writer >= 0 && cell.Writer != warp,
+                cell.Writer >= 0 && cell.Writer != agent,
                 $"thread {thread} of warp {warp} reads element {address.Index} " +
-                $"that warp {cell.Writer} writes between the same barriers");
+                $"that {GetAgentName(cell.Writer)} writes between the same barriers");
             Assert.False(
                 cell.HasConflictingWrites,
                 $"thread {thread} reads element {address.Index}, to which " +
                 "threads stored different values between the same barriers");
-            cell.Readers.Add(warp);
+            cell.Readers.Add(agent);
             return cell.Value;
         }
 
-        private void Write(Address address, long value, int warp, int operation)
+        private void Write(
+            Address address,
+            long value,
+            int warp,
+            int thread,
+            int operation)
         {
             var cell = GetCell(address);
-            Assert.False(
-                cell.Readers.Any(reader => reader != warp),
-                $"warp {warp} writes element {address.Index} that another warp " +
-                "reads between the same barriers");
+            int agent = GetAgent(warp, thread);
+            foreach (int reader in cell.Readers)
+            {
+                Assert.False(
+                    reader != agent,
+                    $"{GetAgentName(agent)} writes element {address.Index} that " +
+                    $"{GetAgentName(reader)} reads between the same barriers");
+            }
             bool concurrent = cell.Writer >= 0 &&
-                (cell.Writer != warp || cell.WriteOperation == operation);
+                (cell.Writer != agent || cell.WriteOperation == operation);
             if (concurrent)
                 cell.HasConflictingWrites |= cell.Value != value;
             else
                 cell.HasConflictingWrites = false;
             cell.Value = value;
-            cell.Writer = warp;
+            cell.Writer = agent;
             cell.WriteOperation = operation;
             GetMemory(address.Global)[address.Index] = value;
         }
@@ -1283,7 +1344,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                         if (target is LocalAddress local)
                             _locals[thread][local.Alloca] = stored;
                         else
-                            Write((Address)target, stored, warp, operation);
+                            Write((Address)target, stored, warp, thread, operation);
                     }
                     break;
                 case WarpReduce reduce:
