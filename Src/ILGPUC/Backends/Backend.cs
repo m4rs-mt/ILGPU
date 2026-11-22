@@ -175,7 +175,9 @@ abstract class Backend(
     /// group reduction, scan, radix sort or broadcast, or a group-level
     /// predicate barrier on Metal, get a variant, on the backends whose warp
     /// size is known at compile time and whose groups can have more than one
-    /// warp: CUDA, ROCm and Metal.
+    /// warp: CUDA, ROCm, Metal, and the OpenCL targets of one sub-group size
+    /// (Intel and AMD; not the generic target, whose sub-group size the driver
+    /// picks).
     /// </summary>
     /// <param name="specification">The specification of the launch.</param>
     /// <param name="module">The module before the backend transforms.</param>
@@ -188,7 +190,8 @@ abstract class Backend(
         Module module)
     {
         if (specification.AcceleratorType is not (
-                AcceleratorType.Cuda or AcceleratorType.ROCm or AcceleratorType.Metal) ||
+                AcceleratorType.Cuda or AcceleratorType.ROCm or
+                AcceleratorType.Metal or AcceleratorType.OpenCL) ||
             !specification.GroupedLaunch ||
             specification.WarpSize is not int warpSize ||
             specification.SingleWarpGroups ||
