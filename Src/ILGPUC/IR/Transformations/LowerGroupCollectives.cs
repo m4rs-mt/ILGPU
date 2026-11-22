@@ -460,10 +460,10 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Emits the group barrier of a group collective of a target whose groups
-    /// are one warp. The warp collective needs no barrier, as the lanes of the
-    /// warp run in lockstep, but the barrier keeps the kernel a kernel that
-    /// synchronizes its groups, which on the CPU limits a group to the lanes of
-    /// one call and costs nothing.
+    /// are one warp. The warp collective needs no barrier, as it uses no shared
+    /// memory, but the barrier keeps the kernel a kernel that synchronizes its
+    /// groups, which on the CPU limits a group to the lanes of one call and
+    /// costs nothing.
     /// </summary>
     private static void CreateSingleWarpBarrier(
         BasicBlockTransform transform,
@@ -2011,7 +2011,8 @@ sealed class LowerGroupCollectives(
                 numBits,
                 sharedData,
                 readBackAddr,
-                native: false);
+                native: false,
+                orderScatters: !specification.LockstepWarps);
         }
         if (specification.HasGroupFeatures(
             GroupCollectiveFeatures.WorkGroupReduce |
@@ -2025,7 +2026,8 @@ sealed class LowerGroupCollectives(
                 numBits,
                 sharedData,
                 readBackAddr,
-                native: true);
+                native: true,
+                orderScatters: true);
         }
 
         // --- Allocate shared scratch for scan/reduce ---
@@ -2444,8 +2446,9 @@ sealed class LowerGroupCollectives(
     /// <remarks>
     /// <para>
     /// If every group of the target is one warp, these are warp collectives over
-    /// the bytes of an int, and the elements move through shared memory with
-    /// one group barrier per digit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// the bytes of an int, and the elements move through shared memory with a
+    /// group barrier after the scatter of every digit, which orders it before
+    /// the read-backs.
     /// A byte holds the counts of warps of up to 256 lanes (a count of 256 is
     /// the only count of the warp, and its carry reaches only the fields of
     /// digit values without elements), so wider warps, such as on the CPU with
@@ -2454,11 +2457,21 @@ sealed class LowerGroupCollectives(
     /// <para>
     /// If the target has native group reductions and scans
     /// (<paramref name="native"/>), these are group collectives over the 16-bit
-    /// fields of a long, which the backend emits natively, and which do not
-    /// order shared memory: a barrier before the scatter of every digit but the
-    /// first keeps it from overwriting an element that another thread has not
-    /// read back, and the barrier after the scatter orders it before the
-    /// read-backs.
+    /// fields of a long, which the backend emits natively.
+    /// </para>
+    /// <para>
+    /// The collectives that rank the elements order no shared memory, unless
+    /// the lanes of a warp of a single-warp group run in lockstep
+    /// (<see cref="ArchitectureSpecification.LockstepWarps"/>), in which case
+    /// every lane has read back its element before any lane scatters the next
+    /// one. Otherwise (<paramref name="orderScatters"/>), a barrier before the
+    /// scatter of every digit but the first keeps it from overwriting an
+    /// element that another thread has not read back. In a group of one warp,
+    /// whose warp collectives synchronize no threads, the first scatter needs
+    /// this barrier as well: the previous call from the same call site, such as
+    /// in the previous iteration of a loop, ends with the read-backs of its last
+    /// digit. The native group collectives of a group with several warps
+    /// separate them.
     /// </para>
     /// </remarks>
     private Value LowerRankedRadixSort(
@@ -2469,7 +2482,8 @@ sealed class LowerGroupCollectives(
         int numBits,
         Value sharedData,
         Value readBackAddr,
-        bool native)
+        bool native,
+        bool orderScatters)
     {
         // A field per digit value: bytes of an int in a warp of up to 256 lanes,
         // 16 bits of a long in a group or a wider warp
@@ -2542,7 +2556,7 @@ sealed class LowerGroupCollectives(
             if (wide)
                 target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
-            if (native && shift > 0)
+            if (orderScatters && (shift > 0 || !native))
                 transform.CreateBarrier(location, BarrierKind.GroupLevel);
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
