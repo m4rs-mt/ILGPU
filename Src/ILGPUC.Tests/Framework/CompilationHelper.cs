@@ -348,6 +348,42 @@ sealed class CompilationHelper : DisposeBase
     }
 
     /// <summary>
+    /// Stage 2b for the single-warp variant of a kernel: compiles the variant that
+    /// the given launch of the kernel gets via the native compiler, or returns
+    /// <see langword="null"/> if it gets no variant.
+    /// </summary>
+    public async Task<CompilationResult?> CompileSingleWarpVariantToNativeAsync(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch launch,
+        CompilationProperties? props = null,
+        CancellationToken ct = default)
+    {
+        var properties = props ?? new CompilationProperties();
+        var rawModule = CompileToModule(
+            method, properties, backend, null, out var failedMethods);
+
+        var optTransformer = properties.OptimizationLevel.CreateTransformer();
+        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+
+        var backendInstance = CreateBackend(backend);
+        var codeGenResult = backendInstance.GenerateCode(
+            properties, _typeManager, optimizedModule, launch);
+        if (codeGenResult.SingleWarpVariant is not { } variant)
+            return null;
+
+        var target = Availability.MapToTarget(backend)
+            ?? throw new InvalidOperationException(
+                $"Backend '{backend}' has no native compilation target.");
+        var compilerManager = await CompilerManagerFactory
+            .ResolveAsync(target, ct).ConfigureAwait(false);
+        return await backendInstance
+            .CompileSourceAsync(variant.Code, compilerManager, properties, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Applies global optimizations and returns a normalized IR dump at
     /// <see cref="IRDumpPoint.AfterGlobalOpt"/>.
     /// </summary>

@@ -601,13 +601,14 @@ public sealed class GroupCollectiveBarrierIRTests
     }
 
     /// <summary>
-    /// If every group of a GPU target is one warp, as in groups of up to one
-    /// warp, a group reduction, all-reduce and scan, and a predicate barrier on
-    /// Metal, are the warp collective and one group barrier, and use no shared
-    /// memory. The lanes of a GPU warp do not run in lockstep, so a group radix
-    /// sort has a group barrier before the scatter of every 2-bit digit, which
-    /// orders it after the read-backs of the previous digit or call, in addition
-    /// to the barrier after every scatter: 32 barriers for a 32-bit key.
+    /// If every group of a GPU target is one warp, as in the single-warp variants
+    /// of kernels, a group reduction, all-reduce and scan are the warp collective
+    /// without a barrier, a predicate barrier on Metal is the warp collective and
+    /// one group barrier, and they use no shared memory. The lanes of a GPU warp
+    /// do not run in lockstep, so a group radix sort has a group barrier before
+    /// the scatter of every 2-bit digit, which orders it after the read-backs of
+    /// the previous digit or call, in addition to the barrier after every
+    /// scatter: 32 barriers for a 32-bit key.
     /// </summary>
     [Theory]
     [MemberData(nameof(GpuSingleWarpCases))]
@@ -623,8 +624,14 @@ public sealed class GroupCollectiveBarrierIRTests
             maxNumThreadsPerGroup: warpSize,
             groupedLaunch: true);
         bool radixSort = kernelName == nameof(RegressionKernels.GroupRadixSortKernel);
+        int barriers = kernelName switch
+        {
+            nameof(RegressionKernels.GroupRadixSortKernel) => 32,
+            nameof(RegressionKernels.GroupBarrierPopCountKernel) => 1,
+            _ => 0,
+        };
         Assert.Equal(
-            radixSort ? 32 : 1,
+            barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
         Assert.Contains(values, value => value is WarpReduce or WarpScan);
         Assert.DoesNotContain(
