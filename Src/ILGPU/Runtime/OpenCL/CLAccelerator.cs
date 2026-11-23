@@ -223,11 +223,18 @@ public sealed class CLAccelerator : Accelerator
     /// split groups into warps, and without sub-groups every thread is a warp of its
     /// own: kernels that use warp intrinsics require sub-groups and are not loaded.
     /// </summary>
-    private void InitWarpSizeFallback()
-    {
-        if (WarpSize < 1)
-            WarpSize = 1;
-    }
+    private void InitWarpSizeFallback() => WarpSize = ResolveWarpSize(WarpSize);
+
+    /// <summary>
+    /// Returns the warp size that the accelerator uses for the given warp size that
+    /// the device, the preferred work-group size multiple or the sub-group size
+    /// reported: the reported size if it is positive, and 1 if the device reported
+    /// none (0) or an invalid size.
+    /// </summary>
+    /// <param name="reportedWarpSize">The reported warp size.</param>
+    /// <returns>The warp size of at least 1.</returns>
+    internal static int ResolveWarpSize(int reportedWarpSize) =>
+        reportedWarpSize < 1 ? 1 : reportedWarpSize;
 
     #endregion
 

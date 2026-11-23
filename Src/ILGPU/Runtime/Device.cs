@@ -174,6 +174,10 @@ public abstract class Device(AcceleratorType type) : IDevice, IAcceleratorBuilde
     /// <summary>
     /// Return the warp size.
     /// </summary>
+    /// <remarks>
+    /// OpenCL devices of vendors other than NVIDIA and AMD report 0 here: their warp
+    /// size is resolved when an accelerator is created, whose warp size is at least 1.
+    /// </remarks>
     public int WarpSize { get; protected set; }
 
     /// <summary>

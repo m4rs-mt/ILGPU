@@ -353,7 +353,8 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
                 ? CLDeviceVendor.Intel
                 : CLDeviceVendor.Other;
 
-            // Warp size cannot be resolve at this point
+            // Warp size cannot be resolved at this point: 0 means that the accelerator
+            // resolves it when it is created and reports at least 1
             WarpSize = 0;
         }
     }
