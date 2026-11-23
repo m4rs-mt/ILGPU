@@ -128,7 +128,7 @@ public sealed class CLMemoryBuffer : MemoryBuffer
                     target.NativePtr,
                     false,
                     new IntPtr(targetView.Index * ArrayView<T>.ElementSize),
-                    new IntPtr(source.LengthInBytes),
+                    new IntPtr(sourceView.LengthInBytes),
                     sourceView.LoadEffectiveAddressAsPtr()));
             return;
         }
@@ -145,7 +145,7 @@ public sealed class CLMemoryBuffer : MemoryBuffer
                             source.NativePtr,
                             false,
                             new IntPtr(sourceView.Index * ArrayView<T>.ElementSize),
-                            new IntPtr(target.LengthInBytes),
+                            new IntPtr(targetView.LengthInBytes),
                             targetView.LoadEffectiveAddressAsPtr()));
                     return;
                 case AcceleratorType.OpenCL:

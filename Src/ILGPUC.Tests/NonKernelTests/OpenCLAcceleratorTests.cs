@@ -11,6 +11,7 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
@@ -18,6 +19,8 @@ using ILGPUC.Tests.Kernels;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
@@ -32,13 +35,19 @@ namespace ILGPUC.Tests.NonKernelTests;
 public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
 {
     /// <summary>
-    /// Creates a context with every OpenCL device of this machine, or skips the
-    /// test if there is none.
+    /// Creates a context with every OpenCL device of this machine and, if
+    /// requested, the CPU accelerator, or skips the test if there is no OpenCL
+    /// device.
     /// </summary>
-    private static Context CreateContext()
+    private static Context CreateContext(bool withCPU = false)
     {
         Skip.IfNot(CLAPI.CurrentAPI.IsSupported, "No OpenCL runtime is installed");
-        var context = Context.Create(builder => builder.OpenCL(_ => true));
+        var context = Context.Create(builder =>
+        {
+            builder.OpenCL(_ => true);
+            if (withCPU)
+                builder.CPU();
+        });
         if (context.GetCLDevices().Count < 1)
         {
             context.Dispose();
@@ -227,6 +236,190 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
             stream.Synchronize();
 
             Assert.Equal(data.Select(x => x * Scale), result.GetAsArray1D());
+        }
+    }
+
+    private const int DeviceLength = 64;
+    private const int PageLockedLength = 64;
+    private const int HostArrayLength = 128;
+
+    /// <summary>
+    /// Copies sub views between a device buffer and page-locked host memory, which
+    /// is a buffer of no accelerator. The page-locked memory covers the first
+    /// elements of a larger pinned array, so that a copy that writes past the
+    /// page-locked memory shows up in the rest of the array instead of corrupting
+    /// the heap. Most offsets and lengths are not multiples of 4, so that the byte
+    /// rows copy sizes and offsets that are not multiples of 4 bytes either.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(0, 0, 8)]
+    [InlineData(0, 40, 7)]
+    [InlineData(5, 16, 13)]
+    [InlineData(51, 3, 13)]
+    public void PageLockedSubViews_CopyOnlyTheViews(
+        int deviceOffset,
+        int hostOffset,
+        int length)
+    {
+        using var context = CreateContext();
+        foreach (var device in GetDevices(context))
+        {
+            using var accelerator = CreateAccelerator(context, device);
+            CopyPageLockedSubViews(
+                accelerator, deviceOffset, hostOffset, length,
+                i => 1000 + i, i => 2000 + i, -1);
+            CopyPageLockedSubViews(
+                accelerator, deviceOffset, hostOffset, length,
+                i => (byte)(i + 1), i => (byte)(i + 101), (byte)255);
+        }
+    }
+
+    /// <summary>
+    /// Copies sub views between a device buffer and a buffer of the CPU
+    /// accelerator. The CPU buffer is larger than the device buffer, so that a copy
+    /// sized by the CPU buffer instead of the views fails instead of corrupting the
+    /// heap.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(0, 0, 8)]
+    [InlineData(0, 40, 7)]
+    [InlineData(5, 16, 13)]
+    [InlineData(51, 3, 13)]
+    public void CPUBufferSubViews_CopyOnlyTheViews(
+        int deviceOffset,
+        int hostOffset,
+        int length)
+    {
+        using var context = CreateContext(withCPU: true);
+        using var cpu = context.GetDevices<CPUDevice>()[0].CreateAccelerator(context);
+        foreach (var device in GetDevices(context))
+        {
+            using var accelerator = CreateAccelerator(context, device);
+            CopyCPUBufferSubViews(
+                accelerator, cpu, deviceOffset, hostOffset, length,
+                i => 1000 + i, i => 2000 + i, -1);
+            CopyCPUBufferSubViews(
+                accelerator, cpu, deviceOffset, hostOffset, length,
+                i => (byte)(i + 1), i => (byte)(i + 101), (byte)255);
+        }
+    }
+
+    private void CopyPageLockedSubViews<T>(
+        CLAccelerator accelerator,
+        int deviceOffset,
+        int hostOffset,
+        int length,
+        Func<int, T> deviceValue,
+        Func<int, T> hostValue,
+        T untouched)
+        where T : unmanaged
+    {
+        var array = new T[HostArrayLength];
+        var handle = GCHandle.Alloc(array, GCHandleType.Pinned);
+        try
+        {
+            using var scope = accelerator.CreatePageLockFromPinned<T>(
+                handle.AddrOfPinnedObject(),
+                PageLockedLength);
+            CheckSubViewCopies(
+                accelerator.DefaultStream,
+                scope.ArrayView,
+                () => (T[])array.Clone(),
+                data => data.CopyTo(array, 0),
+                deviceOffset, hostOffset, length,
+                deviceValue, hostValue, untouched);
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    private void CopyCPUBufferSubViews<T>(
+        CLAccelerator accelerator,
+        Accelerator cpu,
+        int deviceOffset,
+        int hostOffset,
+        int length,
+        Func<int, T> deviceValue,
+        Func<int, T> hostValue,
+        T untouched)
+        where T : unmanaged
+    {
+        using var buffer = cpu.DefaultStream.Allocate1D<T>(HostArrayLength);
+        CheckSubViewCopies(
+            accelerator.DefaultStream,
+            buffer.View.BaseView,
+            () => buffer.GetAsArray1D(),
+            data => buffer.CopyFromCPU(data),
+            deviceOffset, hostOffset, length,
+            deviceValue, hostValue, untouched);
+    }
+
+    /// <summary>
+    /// Copies the sub view of the given length between a device buffer and the
+    /// given host memory in both directions, once by the device buffer and once by
+    /// the host buffer, and checks that all elements outside the target view keep
+    /// their values.
+    /// </summary>
+    private void CheckSubViewCopies<T>(
+        AcceleratorStream stream,
+        ArrayView<T> host,
+        Func<T[]> readHost,
+        Action<T[]> writeHost,
+        int deviceOffset,
+        int hostOffset,
+        int length,
+        Func<int, T> deviceValue,
+        Func<int, T> hostValue,
+        T untouched)
+        where T : unmanaged
+    {
+        var deviceData = Enumerable.Range(0, DeviceLength).Select(deviceValue).ToArray();
+        var hostData = Enumerable.Range(0, HostArrayLength).Select(hostValue).ToArray();
+        var untouchedDevice = Enumerable.Repeat(untouched, DeviceLength).ToArray();
+        var untouchedHost = Enumerable.Repeat(untouched, HostArrayLength).ToArray();
+
+        foreach (bool byDevice in new[] { true, false })
+        {
+            output.WriteLine(
+                $"{typeof(T).Name}, device [{deviceOffset}, +{length}), " +
+                $"host [{hostOffset}, +{length}), by the " +
+                (byDevice ? "device buffer" : "host buffer"));
+
+            // Device to host
+            using (var buffer = stream.Allocate1D(deviceData))
+            {
+                writeHost(untouchedHost);
+                var source = buffer.View.BaseView.SubView(deviceOffset, length);
+                var target = host.SubView(hostOffset, length);
+                if (byDevice)
+                    source.CopyTo(stream, target);
+                else
+                    target.CopyFrom(stream, source);
+                stream.Synchronize();
+
+                var expected = (T[])untouchedHost.Clone();
+                Array.Copy(deviceData, deviceOffset, expected, hostOffset, length);
+                Assert.Equal(expected, readHost());
+            }
+
+            // Host to device
+            using (var buffer = stream.Allocate1D(untouchedDevice))
+            {
+                writeHost(hostData);
+                var source = host.SubView(hostOffset, length);
+                var target = buffer.View.BaseView.SubView(deviceOffset, length);
+                if (byDevice)
+                    target.CopyFrom(stream, source);
+                else
+                    source.CopyTo(stream, target);
+                stream.Synchronize();
+
+                var expected = (T[])untouchedDevice.Clone();
+                Array.Copy(hostData, hostOffset, expected, deviceOffset, length);
+                Assert.Equal(expected, buffer.GetAsArray1D());
+            }
         }
     }
 
