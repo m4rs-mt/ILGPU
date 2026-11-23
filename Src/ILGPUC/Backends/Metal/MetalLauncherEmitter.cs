@@ -42,6 +42,13 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         ctx.WriteLine(
             "var encoder = MetalAPI.NewComputeCommandEncoder(commandBuffer);");
         ctx.WriteLine("");
+        ctx.WriteLine("");
+        // Metal aborts the process when an encoder is released without being
+        // ended, which the pool does at the end of a launch that throws while
+        // encoding (for example for a view of another accelerator): end the
+        // encoder before the exception leaves the launcher.
+        ctx.WriteLine("try");
+        ctx.OpenScope();
         ctx.WriteLine(
             "MetalAPI.SetComputePipelineState(encoder, metalKernel.PipelineState);");
         ctx.WriteLine("");
@@ -153,6 +160,12 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
                         "new Index3D(launchConfig.GroupSize, 1, 1));");
         }
         ctx.DecrementIndent();
+        ctx.CloseScope();
+        ctx.WriteLine("catch");
+        ctx.OpenScope();
+        ctx.WriteLine("MetalAPI.EndEncoding(encoder);");
+        ctx.WriteLine("throw;");
+        ctx.CloseScope();
         ctx.WriteLine("");
         ctx.WriteLine("MetalAPI.EndEncoding(encoder);");
         ctx.WriteLine("metalStream.CommitCommandBuffer(commandBuffer);");
