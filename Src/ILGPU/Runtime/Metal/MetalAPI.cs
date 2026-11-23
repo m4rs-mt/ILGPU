@@ -253,6 +253,18 @@ public static unsafe partial class MetalAPI
     internal static partial byte* ObjcMsgSendUtf8(
         IntPtr receiver, IntPtr selector);
 
+    /// <summary>
+    /// Pushes an autorelease pool on the calling thread and returns its token.
+    /// </summary>
+    [LibraryImport(ObjCLib, EntryPoint = "objc_autoreleasePoolPush")]
+    internal static partial IntPtr AutoreleasePoolPush();
+
+    /// <summary>
+    /// Drains the autorelease pool of the given token and the pools pushed after it.
+    /// </summary>
+    [LibraryImport(ObjCLib, EntryPoint = "objc_autoreleasePoolPop")]
+    internal static partial void AutoreleasePoolPop(IntPtr pool);
+
     #endregion
 
     #region Cached Selectors

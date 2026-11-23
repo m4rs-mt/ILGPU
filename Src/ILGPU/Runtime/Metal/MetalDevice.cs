@@ -134,6 +134,9 @@ public sealed class MetalDevice : Device, IDeviceAcceleratorTypeInfo
         Predicate<MetalDevice> predicate,
         DeviceRegistry registry)
     {
+        // Releases the objects Metal autoreleases while creating the device and
+        // reading its properties
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         var deviceHandle = MetalAPI.CreateSystemDefaultDevice();
         if (deviceHandle == IntPtr.Zero)
             return;

@@ -65,6 +65,8 @@ public sealed class MetalStream : AcceleratorStream
         AcceleratorStreamFlags flags)
         : base(accelerator, flags)
     {
+        // Releases the objects Metal autoreleases while creating the command queue
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         CommandQueue = MetalAPI.NewCommandQueue(accelerator.DeviceHandle);
         MetalException.ThrowIfNull(
             CommandQueue,
@@ -82,7 +84,12 @@ public sealed class MetalStream : AcceleratorStream
     /// <summary>
     /// Creates a new command buffer from this stream's command queue.
     /// </summary>
-    /// <returns>Handle to the new command buffer.</returns>
+    /// <returns>
+    /// Handle to the new command buffer. The command buffer and its encoders are
+    /// autoreleased: create, encode and commit it in a
+    /// <see cref="MetalAutoreleasePool"/>, as kernel launches do, so that they are
+    /// released once they have completed instead of when the thread exits.
+    /// </returns>
     public IntPtr CreateCommandBuffer() =>
         MetalAPI.NewCommandBuffer(CommandQueue);
 

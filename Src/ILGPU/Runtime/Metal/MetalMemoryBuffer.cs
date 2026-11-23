@@ -44,6 +44,8 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
         }
         else
         {
+            // Releases the objects Metal autoreleases while allocating the buffer
+            using var autoreleasePool = MetalAutoreleasePool.Push();
             MetalBuffer = MetalAPI.NewBuffer(
                 accelerator.DeviceHandle,
                 (ulong)LengthInBytes,
@@ -149,6 +151,8 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
     {
         if (MetalBuffer != IntPtr.Zero)
         {
+            // Releases the objects Metal autoreleases while freeing large buffers
+            using var autoreleasePool = MetalAutoreleasePool.Push();
             MetalAPI.Release(MetalBuffer);
             MetalBuffer = IntPtr.Zero;
             NativePtr = IntPtr.Zero;
