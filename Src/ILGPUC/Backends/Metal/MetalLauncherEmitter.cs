@@ -42,7 +42,6 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         ctx.WriteLine(
             "var encoder = MetalAPI.NewComputeCommandEncoder(commandBuffer);");
         ctx.WriteLine("");
-        ctx.WriteLine("");
         // Metal aborts the process when an encoder is released without being
         // ended, which the pool does at the end of a launch that throws while
         // encoding (for example for a view of another accelerator): end the

@@ -78,6 +78,12 @@ public sealed class MetalLauncherSourceTests(ITestOutputHelper output)
             "The command buffer is created outside the pool");
         Assert.True(commit > commandBuffer, "The command buffer is not committed");
         Assert.Equal(pool, wrapper.LastIndexOf(Pool, StringComparison.Ordinal));
+
+        // One blank line separates the creation of the encoder from the guarded
+        // encoding
+        Assert.DoesNotMatch(
+            @"NewComputeCommandEncoder\(commandBuffer\);\s*\r?\n[ \t]*\r?\n[ \t]*\r?\n",
+            wrapper);
     }
 
     /// <summary>
