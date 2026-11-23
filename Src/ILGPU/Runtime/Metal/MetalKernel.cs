@@ -35,7 +35,6 @@ public sealed class MetalKernel : Kernel
         // Releases the strings, errors and driver objects Metal autoreleases while
         // building the kernel, which would otherwise live until the thread exits
         using var autoreleasePool = MetalAutoreleasePool.Push();
-        var deviceHandle = accelerator.DeviceHandle;
 
         if (GetNullSafeLocalsWarning(compiledKernel, accelerator.Name) is
             string warning)
@@ -43,6 +42,30 @@ public sealed class MetalKernel : Kernel
             Trace.WriteLine(warning);
         }
 
+        try
+        {
+            Load(accelerator.DeviceHandle, compiledKernel);
+        }
+        catch
+        {
+            // The kernel owns the library, function and pipeline state it creates
+            // (the new... methods return retained objects) and releases them in
+            // DisposeAcceleratorObject. Release the ones created before the failure
+            // now instead of leaving them to the finalizer
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Loads the library and the function of the kernel and creates its compute
+    /// pipeline state. Each handle is stored as soon as it exists, so that a failure
+    /// releases the ones created before it.
+    /// </summary>
+    /// <param name="deviceHandle">The Metal device.</param>
+    /// <param name="compiledKernel">The compiled kernel to load.</param>
+    private void Load(IntPtr deviceHandle, MetalCompiledKernel compiledKernel)
+    {
         // Load the Metal library — prefer pre-compiled binary, fall back
         // to runtime source compilation.
         LibraryPtr = LoadLibrary(compiledKernel, deviceHandle);
