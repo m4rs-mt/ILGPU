@@ -14,10 +14,10 @@ using ILGPUC.Compilers;
 namespace ILGPUC.CompilerService.Tests;
 
 /// <summary>
-/// Pins that the OpenCL compiler for AMD is available only if clang compiles for the
-/// SPIR-V target: Apple's clang has no such target, and clang 18 on Linux needs the
-/// external <c>llvm-spirv</c> translator. A native test then skips instead of
-/// failing.
+/// Pins that the OpenCL compiler for AMD is available only if clang compiles and links
+/// for the SPIR-V target: Apple's clang has no such target, clang 18 on Linux needs the
+/// external <c>llvm-spirv</c> translator, and the link needs <c>spirv-link</c>. A
+/// native test then skips instead of failing.
 /// </summary>
 public sealed class ClangOpenCLCompilerAvailabilityTests
 {
@@ -37,7 +37,7 @@ public sealed class ClangOpenCLCompilerAvailabilityTests
             "#!/bin/sh\n" +
             "case \"$*\" in\n" +
             "  \"--version\") echo 'clang version 18.1.3'; exit 0;;\n" +
-            "  \"-target spirv64-unknown-unknown -cl-std=CL2.0 -x cl -c " +
+            "  \"-target spirv64-unknown-unknown -cl-std=CL2.0 -x cl " +
             "-o /dev/null /dev/null\") " +
             $"exit {compileExitCode};;\n" +
             "  *) echo \"unexpected arguments: $*\" >&2; exit 64;;\n" +

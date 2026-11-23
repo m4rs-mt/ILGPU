@@ -43,9 +43,11 @@ public sealed class ClangOpenCLCompiler : CompilerBase
     /// <inheritdoc/>
     /// <remarks>
     /// Not every clang compiles to SPIR-V: some builds lack the <c>spirv64</c>
-    /// target (Apple's clang), and clang 18 needs the external <c>llvm-spirv</c>
-    /// translator for it. Compiling an empty file for the target checks both, so
-    /// that machines without SPIR-V report the compiler as unavailable instead of
+    /// target (Apple's clang), clang 18 needs the external <c>llvm-spirv</c>
+    /// translator for it, and linking the module needs <c>spirv-link</c> of the
+    /// SPIR-V tools. Compiling and linking an empty file for the target, like
+    /// <see cref="CompileAsync"/> does with a kernel, checks all of them, so that
+    /// machines without SPIR-V report the compiler as unavailable instead of
     /// failing every native compilation.
     /// </remarks>
     protected override ToolchainComponent[] GetToolchainComponents()
@@ -57,7 +59,7 @@ public sealed class ClangOpenCLCompiler : CompilerBase
                 "spirv64 target",
                 ExecutablePath,
                 "-target spirv64-unknown-unknown " +
-                $"-cl-std={_clStandard} -x cl -c -o /dev/null /dev/null"),
+                $"-cl-std={_clStandard} -x cl -o /dev/null /dev/null"),
         ];
     }
 
