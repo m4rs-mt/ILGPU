@@ -116,7 +116,7 @@ public sealed partial class MetalAutoreleasePoolTests
     private static void SkipIfNoMetal() =>
         Skip.IfNot(
             Availability.IsRuntimeAvailable(BackendType.Metal),
-            "No Metal device available.");
+            "No Metal device is available yet");
 
     /// <summary>
     /// Returns the loaded kernel of the given compiled kernel on the given stream, as
