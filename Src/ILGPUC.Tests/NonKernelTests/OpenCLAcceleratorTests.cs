@@ -12,9 +12,14 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
+using ILGPUC.Backends;
+using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -22,8 +27,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Creates accelerators directly on every OpenCL device of this machine, including
-/// the devices that the default context does not register, and checks the runtime
-/// paths that do not depend on a compiled kernel.
+/// the devices that the default context does not register, and checks accelerator
+/// creation, copies between host and device memory and a kernel launch.
 /// </summary>
 public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
 {
@@ -102,5 +107,128 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
             using var stream = accelerator.CreateStream();
             Assert.Equal(accelerator.WarpSize, stream.WarpSize);
         }
+    }
+
+    /// <summary>
+    /// The host-memory copies wrap the host array in a buffer of no accelerator,
+    /// which the OpenCL copies have to accept like a CPU buffer.
+    /// </summary>
+    [SkippableFact]
+    public void BufferRoundTrip_CopiesFromAndToHostMemory()
+    {
+        using var context = CreateContext();
+        foreach (var device in GetDevices(context))
+        {
+            using var accelerator = CreateAccelerator(context, device);
+            var stream = accelerator.DefaultStream;
+            var data = Enumerable.Range(0, 64).Select(i => 3 * i + 1).ToArray();
+
+            // Whole buffers: CopyFromCPU and GetAsArray1D
+            using var buffer = stream.Allocate1D(data);
+            Assert.Equal(data, buffer.GetAsArray1D());
+
+            // Sub views on the device side: reads and writes at an offset
+            var part = new int[8];
+            buffer.View.SubView(5, 8).CopyToCPU(part);
+            Assert.Equal(data[5..13], part);
+
+            int[] update = [-1, -2, -3, -4];
+            buffer.View.SubView(10, 4).CopyFromCPU(update);
+            var expected = (int[])data.Clone();
+            update.CopyTo(expected, 10);
+            Assert.Equal(expected, buffer.GetAsArray1D());
+
+            // Device to device, then back to the host
+            using var copy = stream.Allocate1D<int>(data.Length);
+            buffer.View.CopyTo(copy.View);
+            Assert.Equal(expected, copy.GetAsArray1D());
+        }
+    }
+
+    /// <summary>
+    /// Runs a kernel that ILGPU compiled to OpenCL C source and that is built for
+    /// OpenCL C 1.2, the version every OpenCL device supports. The kernel arguments
+    /// are bound like the generated launcher binds them.
+    /// </summary>
+    [SkippableFact]
+    public void ScaleKernel_BuiltForOpenCLC12_Runs()
+    {
+        using var context = CreateContext();
+
+        var method = typeof(MemoryBufferKernels).GetMethod(
+            nameof(MemoryBufferKernels.ScaleKernel))!;
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var source = helper.GenerateBackendCode(method, BackendType.OpenCL).SourceCode;
+
+        // The scalar scale comes first, then the input and output views and the
+        // user extent; a dense 1D view is passed as cl_mem, byte offset, length,
+        // extent and stride
+        var signature = Regex.Match(source, @"__kernel\s+void\s+(\w+)\s*\(([^)]*)\)");
+        Assert.True(signature.Success, source);
+        output.WriteLine(source);
+        var parameterTypes = signature.Groups[2].Value
+            .Split(',')
+            .Select(p => p.Trim())
+            .Select(p => p[..p.LastIndexOf(' ')])
+            .ToArray();
+        string[] viewTypes = ["global int*", "long", "long", "long", "char"];
+        string[] expectedTypes = ["int", .. viewTypes, .. viewTypes, "long"];
+        Assert.Equal(expectedTypes, parameterTypes);
+
+        foreach (var device in GetDevices(context))
+        {
+            using var accelerator = CreateAccelerator(context, device);
+            var compiledKernel = new CLCompiledKernel(
+                Guid.NewGuid(),
+                signature.Groups[1].Value,
+                CompiledKernelType.Auto,
+                CompiledKernelSharedMemoryMode.Static,
+                CLCVersion.CL12,
+                source);
+            using var kernel = new CLKernel(accelerator, compiledKernel);
+            var stream = (CLStream)accelerator.DefaultStream;
+
+            const int Scale = 7;
+            var data = Enumerable.Range(0, 100).Select(i => i - 50).ToArray();
+            using var input = stream.Allocate1D(data);
+            using var result = stream.Allocate1D<int>(data.Length);
+
+            SetArgument(kernel, 0, Scale);
+            BindView(kernel, 1, input.View);
+            BindView(kernel, 6, result.View);
+            SetArgument(kernel, 11, (long)data.Length);
+
+            int groupSize = Math.Min(32, accelerator.MaxNumThreadsPerGroup);
+            int numGroups = (data.Length + groupSize - 1) / groupSize;
+            CLException.ThrowIfFailed(
+                CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(
+                    stream, kernel, numGroups, 1, 1, groupSize, 1, 1));
+            stream.Synchronize();
+
+            Assert.Equal(data.Select(x => x * Scale), result.GetAsArray1D());
+        }
+    }
+
+    private static void SetArgument<T>(CLKernel kernel, int index, T value)
+        where T : unmanaged =>
+        CLException.ThrowIfFailed(
+            CLAPI.CurrentAPI.SetKernelArgument(kernel.KernelPtr, index, value));
+
+    private static void BindView(
+        CLKernel kernel,
+        int index,
+        ArrayView1D<int, Stride1D.Dense> view)
+    {
+        var baseView = view.BaseView;
+        CLMemoryBuffer.ResolveView(
+            baseView,
+            baseView.LoadEffectiveAddressAsPtr(),
+            out var memory,
+            out long offset);
+        SetArgument(kernel, index, memory);
+        SetArgument(kernel, index + 1, offset);
+        SetArgument(kernel, index + 2, baseView.Length);
+        SetArgument(kernel, index + 3, view.Extent.X);
+        SetArgument(kernel, index + 4, view.Stride);
     }
 }
