@@ -18,7 +18,6 @@ using ILGPUC.Tests.Kernels;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
@@ -52,18 +51,16 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
     /// Creates an accelerator on the given device. OpenCL accelerators require the
     /// generic address space on every device yet, which OpenCL 1.2 devices do not
     /// provide; nothing in these tests uses it, so the requirement is lifted for
-    /// the device instance of the test context.
+    /// the device instance of the test context. This reaches a state that the
+    /// product cannot reach on such devices, where creating an accelerator throws
+    /// <see cref="CapabilityNotSupportedException"/> by design.
     /// </summary>
     private static CLAccelerator CreateAccelerator(Context context, CLDevice device)
     {
         if (!device.Capabilities.GenericAddressSpace)
         {
-            var setCapabilities = typeof(Device).GetMethod(
-                "SetCapabilities",
-                BindingFlags.Instance | BindingFlags.NonPublic)!;
-            setCapabilities.Invoke(
-                device,
-                [device.Capabilities with { GenericAddressSpace = true }]);
+            device.SetCapabilities(
+                device.Capabilities with { GenericAddressSpace = true });
         }
         return device.CreateCLAccelerator(context);
     }
