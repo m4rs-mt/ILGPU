@@ -110,6 +110,19 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A device that reports no warp size, a zero sub-group size or an invalid size
+    /// gets a warp size of 1, and every positive size is kept. This needs no device.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-1, 1)]
+    [InlineData(1, 1)]
+    [InlineData(16, 16)]
+    [InlineData(32, 32)]
+    public void ResolveWarpSize_FallsBackToOne(int reported, int expected) =>
+        Assert.Equal(expected, CLAccelerator.ResolveWarpSize(reported));
+
+    /// <summary>
     /// The host-memory copies wrap the host array in a buffer of no accelerator,
     /// which the OpenCL copies have to accept like a CPU buffer.
     /// </summary>
@@ -158,20 +171,31 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
         var method = typeof(MemoryBufferKernels).GetMethod(
             nameof(MemoryBufferKernels.ScaleKernel))!;
         using var helper = new CompilationHelper(BackendType.OpenCL);
-        var source = helper.GenerateBackendCode(method, BackendType.OpenCL).SourceCode;
-
-        // The scalar scale comes first, then the input and output views and the
-        // user extent; a dense 1D view is passed as cl_mem, byte offset, length,
-        // extent and stride
-        var signature = Regex.Match(source, @"__kernel\s+void\s+(\w+)\s*\(([^)]*)\)");
-        Assert.True(signature.Success, source);
+        var generated = helper.GenerateBackendCode(method, BackendType.OpenCL);
+        var source = generated.SourceCode;
         output.WriteLine(source);
-        var parameterTypes = signature.Groups[2].Value
+
+        // The entry point comes from the metadata of the generated code. The scalar
+        // scale comes first, then the input and output views and the user extent;
+        // a dense 1D view is passed as cl_mem, byte offset, length, extent and
+        // stride (see the ABI of the OpenCL launcher emitter)
+        const int ViewParameters = 5;
+        const int ScaleIndex = 0;
+        const int InputIndex = ScaleIndex + 1;
+        const int OutputIndex = InputIndex + ViewParameters;
+        const int ExtentIndex = OutputIndex + ViewParameters;
+        var signature = Regex.Match(
+            source,
+            $@"__kernel\s+void\s+{Regex.Escape(generated.EntryPointName)}" +
+            @"\s*\(([^)]*)\)");
+        Assert.True(signature.Success, source);
+        var parameterTypes = signature.Groups[1].Value
             .Split(',')
             .Select(p => p.Trim())
             .Select(p => p[..p.LastIndexOf(' ')])
             .ToArray();
         string[] viewTypes = ["global int*", "long", "long", "long", "char"];
+        Assert.Equal(ViewParameters, viewTypes.Length);
         string[] expectedTypes = ["int", .. viewTypes, .. viewTypes, "long"];
         Assert.Equal(expectedTypes, parameterTypes);
 
@@ -180,7 +204,7 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
             using var accelerator = CreateAccelerator(context, device);
             var compiledKernel = new CLCompiledKernel(
                 Guid.NewGuid(),
-                signature.Groups[1].Value,
+                generated.EntryPointName,
                 CompiledKernelType.Auto,
                 CompiledKernelSharedMemoryMode.Static,
                 CLCVersion.CL12,
@@ -193,10 +217,10 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
             using var input = stream.Allocate1D(data);
             using var result = stream.Allocate1D<int>(data.Length);
 
-            SetArgument(kernel, 0, Scale);
-            BindView(kernel, 1, input.View);
-            BindView(kernel, 6, result.View);
-            SetArgument(kernel, 11, (long)data.Length);
+            SetArgument(kernel, ScaleIndex, Scale);
+            BindView(kernel, InputIndex, input.View);
+            BindView(kernel, OutputIndex, result.View);
+            SetArgument(kernel, ExtentIndex, (long)data.Length);
 
             int groupSize = Math.Min(32, accelerator.MaxNumThreadsPerGroup);
             int numGroups = (data.Length + groupSize - 1) / groupSize;
