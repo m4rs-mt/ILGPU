@@ -32,6 +32,12 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             // is encoded.
             EmitImplicitThreadCount(ctx, "uint.MaxValue");
         }
+        // The command buffer, the encoder and the objects Metal creates while
+        // encoding and committing are autoreleased: drain them at the end of the
+        // launch instead of when the thread exits. The stream retains the
+        // command buffer until it completes.
+        ctx.WriteLine(
+            "using var _autoreleasePool = MetalAutoreleasePool.Push();");
         ctx.WriteLine("var commandBuffer = metalStream.CreateCommandBuffer();");
         ctx.WriteLine(
             "var encoder = MetalAPI.NewComputeCommandEncoder(commandBuffer);");
