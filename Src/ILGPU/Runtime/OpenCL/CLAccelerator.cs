@@ -103,10 +103,14 @@ public sealed class CLAccelerator : Accelerator
         NativePtr = contextPtr;
 
         Bind();
-        DefaultStream = CreateStreamInternal(AcceleratorStreamFlags.None);
 
+        // Resolve the warp size first: every stream, the default stream included,
+        // derives its number of warps per group from it
         InitVendorFeatures();
         InitSubGroupSupport(description);
+        InitWarpSizeFallback();
+
+        DefaultStream = CreateStreamInternal(AcceleratorStreamFlags.None);
 
         OnAcceleratorCreated();
     }
@@ -183,8 +187,10 @@ public sealed class CLAccelerator : Accelerator
                     CLKernelSubGroupInfoType
                         .CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR,
                     localGroupSizes,
-                    out IntPtr subGroupSize);
-                WarpSize = subGroupSize.ToInt32();
+                    out IntPtr subGroupSize) &&
+                    subGroupSize.ToInt32() > 0;
+                if (hasSubGroups)
+                    WarpSize = subGroupSize.ToInt32();
             }
             catch (AccessViolationException)
             {
@@ -208,6 +214,19 @@ public sealed class CLAccelerator : Accelerator
             Device.SetCapabilities(
                 Device.Capabilities with { SubGroups = true });
         }
+    }
+
+    /// <summary>
+    /// Uses a warp size of 1 if neither the device, nor the preferred work-group
+    /// size multiple, nor the sub-group size gave one (e.g. an Intel device without
+    /// sub-groups or a driver that answers 0). The host uses the warp size only to
+    /// split groups into warps, and without sub-groups every thread is a warp of its
+    /// own: kernels that use warp intrinsics require sub-groups and are not loaded.
+    /// </summary>
+    private void InitWarpSizeFallback()
+    {
+        if (WarpSize < 1)
+            WarpSize = 1;
     }
 
     #endregion
