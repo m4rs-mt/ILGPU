@@ -14,13 +14,17 @@
 // calling thread. .NET threads have no pool of their own, so every object left
 // there lives until the thread exits: the command buffer and the encoder of every
 // launch would pile up on a long-lived thread. Each launch drains a pool of its own.
+// A launch that throws while encoding (here for a view of a CPU buffer) ends its
+// encoder, as Metal aborts the process for an encoder that is released unended.
 // Expected output: no objects left by the first launch (which loads the kernel),
-// by a later launch, by many launches and by the synchronization, and the result.
+// by a later launch, by many launches and by the synchronization, the failure of
+// the launch with the CPU view, and the result.
 
 using System;
 using System.Runtime.InteropServices;
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPU.Runtime.CPU;
 
 static class Kernels
 {
@@ -84,6 +88,23 @@ static class Program
         }));
         Console.WriteLine(
             $"synchronize {AutoreleasePool.CountLeftObjects(stream.Synchronize)}");
+
+        using var cpuAccelerator = CPUDevice.Default.CreateAccelerator(context);
+        using var cpuBuffer = cpuAccelerator.DefaultStream.Allocate1D<int>(256);
+        var cpuView = cpuBuffer.View;
+        try
+        {
+            stream.Launch(
+                (Index1D)256,
+                index => Kernels.IncrementKernel(index, cpuView));
+            Console.WriteLine("failing launch succeeded");
+        }
+        catch (InvalidCastException)
+        {
+            Console.WriteLine("failing launch threw");
+        }
+        Launch();
+        stream.Synchronize();
 
         var data = buffer.GetAsArray1D();
         Console.WriteLine($"result {data[0]} {data[255]}");

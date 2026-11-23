@@ -30,7 +30,8 @@ public abstract class MetalAutoreleasePoolExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Launches and the synchronization leave no objects in the autorelease pool of
-    /// the calling thread.
+    /// the calling thread, and a launch that throws while encoding ends its encoder
+    /// instead of aborting the process.
     /// </summary>
     [SkippableFact]
     public async Task Launches_LeaveNoAutoreleasedObjects()
@@ -44,7 +45,8 @@ public abstract class MetalAutoreleasePoolExecutionTests : ExecutionTestBase
                 "launch 0",
                 "launches 0",
                 "synchronize 0",
-                "result 100 100",
+                "failing launch threw",
+                "result 101 101",
             ]);
     }
 }
