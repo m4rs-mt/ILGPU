@@ -9,7 +9,6 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
-
 // Test program: MemoryBuffer MemSet
 // Sets whole buffers and sub-views (also at offsets and lengths that are not multiples
 // of four bytes) to byte values, then adds the index to every int element in a kernel.
