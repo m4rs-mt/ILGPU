@@ -25,7 +25,10 @@ namespace ILGPU.Runtime.Metal;
 /// so without one these objects live until the thread exits. Kernel launches, kernel
 /// loads and the creation of devices, accelerators, streams and buffers drain a pool
 /// of their own. Push a pool with a <c>using</c> statement and dispose it on the
-/// same thread, after the pools pushed after it.
+/// same thread, after the pools pushed after it. Do not copy the value: only the
+/// instance that is disposed knows that it has drained the pool, so a copy that is
+/// disposed as well pops the pool a second time. The type is public because the
+/// launchers that ILGPUC generates are compiled into the assembly of the user.
 /// </remarks>
 public ref struct MetalAutoreleasePool
 {
