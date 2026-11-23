@@ -31,6 +31,11 @@ public sealed class MetalDevice : Device, IDeviceAcceleratorTypeInfo
     /// <param name="deviceHandle">
     /// Handle to the MTLDevice. The device retains its own reference.
     /// </param>
+    /// <remarks>
+    /// The reference is never released: the device is the system default device of
+    /// the process and has no dispose path, so each enumeration of the devices
+    /// leaves one retained reference until the process ends.
+    /// </remarks>
     internal MetalDevice(IntPtr deviceHandle) : base(AcceleratorType.Metal)
     {
         if (deviceHandle == IntPtr.Zero)
@@ -141,7 +146,8 @@ public sealed class MetalDevice : Device, IDeviceAcceleratorTypeInfo
         if (deviceHandle == IntPtr.Zero)
             return;
 
-        // The device retains its own reference: release the one created here
+        // The device retains its own reference, which stays retained for the
+        // lifetime of the process (see the constructor): release the one created here
         MetalDevice device;
         try
         {
