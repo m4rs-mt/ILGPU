@@ -439,17 +439,17 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// <summary>
     /// The Intel and generic targets use the Intel shuffles, which need
     /// cl_intel_subgroups beyond cl_khr_subgroups and which devices of other vendors
-    /// do not provide: their shuffle kernels, including group scans lowered to
-    /// shuffles, require it. Their other sub-group functions and the Khronos
-    /// shuffles of the AMD target do not.
+    /// do not provide: their shuffle kernels require it. Their other sub-group
+    /// functions, including the sub-group scans and reductions that group scans are
+    /// lowered to, and the Khronos shuffles of the AMD target do not.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, true)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Intel, true)]
-    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, true)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, true)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Generic, true)]
-    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, false)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Intel, false)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Generic, false)]
