@@ -92,12 +92,17 @@ sealed class OpenCLCompiledKernelEmitter(
         if (features.HasFlag(KernelFeatures.WorkGroupCollectives))
             required.Add("WorkGroupCollectives = true");
 
-        // The Khronos shuffles (sub_group_shuffle, sub_group_shuffle_xor and the
-        // relative sub_group_shuffle_up and sub_group_shuffle_down) come from two
-        // extensions beyond cl_khr_subgroups; the Intel shuffles come with
-        // cl_intel_subgroups
-        if (vendor != CLVendor.Intel && (warpUsage & WarpUsage.Shuffles) != 0)
-            required.Add("SubGroupShuffles = true");
+        // The shuffles come from extensions beyond cl_khr_subgroups: the Khronos
+        // shuffles (sub_group_shuffle, sub_group_shuffle_xor and the relative
+        // sub_group_shuffle_up and sub_group_shuffle_down) from two Khronos
+        // extensions, and the Intel shuffles of the Intel and generic targets from
+        // cl_intel_subgroups, which other vendors' devices do not provide
+        if ((warpUsage & WarpUsage.Shuffles) != 0)
+        {
+            required.Add(vendor == CLVendor.Intel
+                ? "IntelSubGroupShuffles = true"
+                : "SubGroupShuffles = true");
+        }
 
         ctx.WriteLine("public override AcceleratorCapabilities RequiredCapabilities =>");
         ctx.WriteLine(required.Count == 0
