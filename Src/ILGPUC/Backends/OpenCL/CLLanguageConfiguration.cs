@@ -26,6 +26,10 @@ enum CLVendor
     Intel,
     /// <summary>AMD GPU (uses cl_khr_subgroup_shuffle).</summary>
     Amd,
+    /// <summary>
+    /// Any device of the generic target (uses cl_khr_subgroup_shuffle, like AMD).
+    /// </summary>
+    Generic,
 }
 
 /// <summary>

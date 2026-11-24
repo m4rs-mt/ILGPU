@@ -31,12 +31,14 @@ namespace ILGPUC.Backends.OpenCL;
 /// compiler folds the warp dimension and sizes the shared memory of the group
 /// collectives for it: the sub-group size is then a requirement of every kernel
 /// using sub-group functions, which the Intel target requests from the compiler
-/// and which the accelerator checks when it loads the kernel.
+/// and which the accelerator checks when it loads the kernel. The generic target
+/// shuffles with the Khronos sub-group shuffles, which devices of every vendor can
+/// provide, instead of the Intel ones.
 /// </remarks>
 class OpenCLBackend(
     int clcMajor,
     int clcMinor,
-    CLVendor vendor = CLVendor.Intel,
+    CLVendor vendor = CLVendor.Generic,
     int? warpSize = null) :
     Backend(BackendType.OpenCL, AcceleratorType.OpenCL, new CLAcceleratorCapabilities())
 {
