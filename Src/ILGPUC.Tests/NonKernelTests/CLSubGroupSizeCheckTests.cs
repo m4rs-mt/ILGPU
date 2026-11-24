@@ -343,5 +343,65 @@ public sealed class CLSubGroupSizeCheckTests
             kernel.Extensions.ToArray());
     }
 
+    /// <summary>
+    /// Shuffle kernels of the Intel and generic targets load only on devices with
+    /// cl_intel_subgroups, which the Khronos shuffle extensions do not replace.
+    /// </summary>
+    [Fact]
+    public void IntelSubGroupShuffles_RequireTheIntelSubGroupExtension()
+    {
+        var kernel = new CLAcceleratorCapabilities
+        {
+            SubGroups = true,
+            IntelSubGroupShuffles = true,
+        };
+        var khronosShuffles = new CLAcceleratorCapabilities
+        {
+            SubGroups = true,
+            SubGroupShuffles = true,
+        };
+        var intelShuffles = khronosShuffles with { IntelSubGroupShuffles = true };
+
+        Assert.False(khronosShuffles.IsCompatible(kernel));
+        var exception = Assert.Throws<CapabilityNotSupportedException>(
+            () => khronosShuffles.CheckCompatibility(kernel));
+        Assert.Contains(
+            "'IntelSubGroupShuffles'",
+            exception.Message,
+            StringComparison.Ordinal);
+
+        Assert.True(intelShuffles.IsCompatible(kernel));
+        intelShuffles.CheckCompatibility(kernel);
+        Assert.True(intelShuffles.IsCompatible(khronosShuffles));
+        Assert.Equal(new[] { "cl_intel_subgroups" }, kernel.Extensions.ToArray());
+    }
+
+    /// <summary>
+    /// The rejections that advise the generic target say that its shuffle kernels
+    /// also need cl_intel_subgroups: AMD drivers do not provide it, so the generic
+    /// target runs only the kernels without shuffles on AMD devices.
+    /// </summary>
+    [Fact]
+    public void GenericTargetAdvice_NamesTheIntelShuffleExtension()
+    {
+        var differentSize = AssertRejected(
+            () => AmdKernel.VerifySubGroupSize(32),
+            CLSubGroupSizeError.DifferentSize);
+        var notSupported = AssertRejected(
+            () => AmdKernel.VerifyDeviceSubGroupSizes([8, 16, 32]),
+            CLSubGroupSizeError.SizeNotSupportedByDevice);
+        foreach (var exception in new[] { differentSize, notSupported })
+        {
+            Assert.Contains(
+                "--opencl-target source",
+                exception.Message,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "that shuffle also require the cl_intel_subgroups extension",
+                exception.Message,
+                StringComparison.Ordinal);
+        }
+    }
+
     #endregion
 }

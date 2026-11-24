@@ -90,6 +90,19 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             data[index] = Group.Reduce(data[index], 0, (a, b) => a + b);
         }
 
+        public static void GroupScanKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.ExclusiveScan(data[index], 0, (a, b) => a + b);
+        }
+
+        public static void WarpShuffleBarrierKernel(Index1D index, int value)
+        {
+            if (Warp.ShuffleDown(value, 1) == index.X)
+                Warp.Barrier();
+        }
+
         public static void GroupVoteKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -420,7 +433,65 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             Regex.IsMatch(source, @"\bsub_group_shuffle(_up|_down|_xor)?\("));
         Assert.Equal(
             requiresShuffles,
-            wrapper.Contains("SubGroupShuffles = true", StringComparison.Ordinal));
+            Regex.IsMatch(wrapper, @"\bSubGroupShuffles = true"));
+    }
+
+    /// <summary>
+    /// The Intel and generic targets use the Intel shuffles, which need
+    /// cl_intel_subgroups beyond cl_khr_subgroups and which devices of other vendors
+    /// do not provide: their shuffle kernels, including group scans lowered to
+    /// shuffles, require it. Their other sub-group functions and the Khronos
+    /// shuffles of the AMD target do not.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, true)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Intel, true)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, true)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, false)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Intel, false)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, false)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Amd, false)]
+    public void IntelShuffleKernelClasses_RequireTheIntelSubGroupExtension(
+        string kernelName,
+        Target target,
+        bool requiresIntelShuffles)
+    {
+        var (source, _, wrapper) = Generate(kernelName, target);
+        Assert.Equal(
+            requiresIntelShuffles,
+            Regex.IsMatch(source, @"\bintel_sub_group_shuffle(_up|_down|_xor)?\("));
+        Assert.Equal(
+            requiresIntelShuffles,
+            wrapper.Contains("IntelSubGroupShuffles = true", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The accelerator skips the shuffle kernels of the generic target by their
+    /// capabilities on devices without cl_intel_subgroups, such as AMD devices with
+    /// the Khronos sub-group extensions, instead of failing to build them.
+    /// </summary>
+    [Fact]
+    public void GenericShuffleKernelClass_IsSkippedWithoutTheIntelSubGroupExtension()
+    {
+        var kernel = CreateCompiledKernel(
+            Target.Generic,
+            nameof(Kernels.WarpShuffleBarrierKernel));
+        var khronosDevice = new CLAcceleratorCapabilities
+        {
+            GenericAddressSpace = true,
+            SubGroups = true,
+            SubGroupShuffles = true,
+        };
+        var intelDevice = khronosDevice with { IntelSubGroupShuffles = true };
+        Assert.False(khronosDevice.IsCompatible(kernel.RequiredCapabilities));
+        Assert.Throws<CapabilityNotSupportedException>(
+            () => khronosDevice.CheckCompatibility(kernel.RequiredCapabilities));
+        Assert.True(intelDevice.IsCompatible(kernel.RequiredCapabilities));
     }
 
     /// <summary>
@@ -472,14 +543,16 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// Builds the compiled kernel class of a kernel using sub-groups for the given
     /// target with Roslyn and creates an instance.
     /// </summary>
-    private CLCompiledKernel CreateCompiledKernel(Target target)
+    private CLCompiledKernel CreateCompiledKernel(
+        Target target,
+        string kernelName = nameof(Kernels.WarpBarrierKernel))
     {
         // A kernel without views: the classes of view arguments are emitted
         // separately from the compiled kernel class
-        var (_, _, wrapper) = Generate(nameof(Kernels.WarpBarrierKernel), target);
+        var (_, _, wrapper) = Generate(kernelName, target);
         var compilation = RoslynCompiler.CreateCompilation(
             [wrapper],
-            $"SubGroupKernel{target}",
+            $"SubGroupKernel{target}{kernelName}",
             OutputKind.DynamicallyLinkedLibrary);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
