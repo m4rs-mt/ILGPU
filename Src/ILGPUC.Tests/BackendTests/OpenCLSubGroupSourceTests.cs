@@ -145,7 +145,8 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         return target switch
         {
             Target.Intel => new OpenCLIntelBackend(major, minor),
-            Target.Amd => new OpenCLAmdBackend(major, minor),
+            Target.Amd => new OpenCLAmdBackend(
+                major, minor, OpenCLTargets.AmdWavefrontSize),
             _ => new OpenCLBackend(major, minor),
         };
     }

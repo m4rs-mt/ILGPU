@@ -35,12 +35,15 @@ sealed partial class Program
 
         /// <summary>
         /// One or more OpenCL compilation targets
-        /// (<c>intel</c>, <c>amd</c>, or <c>source</c>).
+        /// (<c>intel</c>, <c>amd</c>, <c>amd32</c>, or <c>source</c>).
         /// </summary>
         readonly Option<string[]> _openclTargetOption = new("--opencl-target")
         {
             Description =
-                "OpenCL compilation target: intel, amd, source (default: source)",
+                "OpenCL compilation target: intel (sub-groups of 16), " +
+                "amd (wavefronts of 64: GCN, CDNA), " +
+                "amd32 (wavefronts of 32: RDNA), " +
+                "source (the driver picks; default: source)",
             DefaultValueFactory = _ => ["source"],
             AllowMultipleArgumentsPerToken = true,
         };
@@ -70,12 +73,10 @@ sealed partial class Program
             var targets = parseResult.GetRequiredValue(_openclTargetOption);
             foreach (var target in targets)
             {
-                yield return target.ToLowerInvariant() switch
-                {
-                    "intel" => new OpenCLIntelBackend(version.Major, version.Minor),
-                    "amd" => new OpenCLAmdBackend(version.Major, version.Minor),
-                    _ => new OpenCLBackend(version.Major, version.Minor),
-                };
+                yield return OpenCLTargets.CreateBackend(
+                    target,
+                    version.Major,
+                    version.Minor);
             }
         }
     }

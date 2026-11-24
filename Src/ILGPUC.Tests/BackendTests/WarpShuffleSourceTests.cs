@@ -470,7 +470,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             module);
         OpenCLBackend backend = intel
             ? new OpenCLIntelBackend(2, 0)
-            : new OpenCLAmdBackend(2, 0);
+            : new OpenCLAmdBackend(2, 0, OpenCLTargets.AmdWavefrontSize);
         var source = backend.GenerateCode(
             properties,
             helper.TypeManager,
