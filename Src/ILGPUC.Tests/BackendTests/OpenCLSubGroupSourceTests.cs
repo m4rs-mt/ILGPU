@@ -411,7 +411,8 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     {
         var (source, _, _) = Generate(nameof(Kernels.WarpDimensionKernel), target);
         Assert.DoesNotMatch(SubGroupSizeRegex(), source);
-        Assert.Matches($@"= {wavefrontSize};", source);
+        // The kernel stores the folded constant to its output element
+        Assert.Matches($@"\*\(\w+ \+ \w+\) = {wavefrontSize};", source);
         Assert.Equal(wavefrontSize, CreateBackend(target).CurrentWarpSize);
     }
 

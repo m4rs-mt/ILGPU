@@ -34,8 +34,9 @@ sealed partial class Program
         };
 
         /// <summary>
-        /// One or more OpenCL compilation targets
-        /// (<c>intel</c>, <c>amd</c>, <c>amd32</c>, or <c>source</c>).
+        /// OpenCL compilation targets (<c>intel</c>, <c>amd</c>, <c>amd32</c>, or
+        /// <c>source</c>): one backend is generated per target, and any other name
+        /// is rejected.
         /// </summary>
         readonly Option<string[]> _openclTargetOption = new("--opencl-target")
         {
@@ -55,6 +56,17 @@ sealed partial class Program
         /// <param name="command">The command to attach options to.</param>
         public OpenCLOptions(Command command) : base(BackendType.OpenCL)
         {
+            _openclTargetOption.Validators.Add(result =>
+            {
+                foreach (var target in result.GetValueOrDefault<string[]>() ?? [])
+                {
+                    if (OpenCLTargets.IsKnown(target))
+                        continue;
+                    result.AddError(
+                        $"Unknown OpenCL target '{target}'. Valid targets are: " +
+                        string.Join(", ", OpenCLTargets.Names) + ".");
+                }
+            });
             command.Add(_openclVersionOption);
             command.Add(_openclTargetOption);
         }

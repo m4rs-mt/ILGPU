@@ -60,8 +60,8 @@ When the accelerator loads a kernel that uses sub-groups, it checks that the dev
 runs it in sub-groups of that size and skips the kernel otherwise: for example, an
 `amd` kernel on an RDNA GPU, which AMD OpenCL drivers run in wavefronts of 32. Shuffle
 kernels of the AMD targets also require `cl_khr_subgroup_shuffle` and
-`cl_khr_subgroup_shuffle_relative`. Shuffle kernels of the `source` and `intel` targets,
-including group scans, use the Intel shuffles of `cl_intel_subgroups`, which AMD drivers
+`cl_khr_subgroup_shuffle_relative`. Shuffle kernels of the `source` and `intel` targets
+use the Intel shuffles of `cl_intel_subgroups`, which AMD drivers
 do not provide: use `amd` or `amd32` for AMD GPUs.
 
 The `amd` and `amd32` targets have not been run on AMD hardware.

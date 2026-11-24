@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends.OpenCL;
 using System;
+using System.CommandLine;
+using System.Linq;
 using Xunit;
 
 namespace ILGPUC.Tests.BackendTests;
@@ -54,4 +56,39 @@ public sealed class OpenCLTargetTests
         Assert.IsType<OpenCLBackend>(backend);
         Assert.Null(backend.CurrentWarpSize);
     }
+
+    private static string[] GetErrors(string target)
+    {
+        var root = new RootCommand();
+        _ = new Program.BuildCommand(root);
+        return root.Parse(["build", "--opencl-target", target])
+            .Errors
+            .Select(error => error.Message)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// The command line rejects unknown target names with a message that lists the
+    /// valid targets, instead of silently selecting the generic target, and accepts
+    /// the valid names in any case.
+    /// </summary>
+    [Theory]
+    [InlineData("intell")]
+    [InlineData("nvidia")]
+    public void CommandLine_RejectsUnknownTargets(string target)
+    {
+        var error = Assert.Single(
+            GetErrors(target),
+            message => message.Contains(target, StringComparison.Ordinal));
+        Assert.Contains("intel, amd, amd32, source", error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("intel")]
+    [InlineData("AMD32")]
+    [InlineData("Source")]
+    public void CommandLine_AcceptsKnownTargets(string target) =>
+        Assert.DoesNotContain(
+            GetErrors(target),
+            message => message.Contains("OpenCL target", StringComparison.Ordinal));
 }

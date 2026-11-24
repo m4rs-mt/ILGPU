@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using System;
 using System.Globalization;
 
 namespace ILGPUC.Backends.OpenCL;
@@ -52,8 +53,26 @@ static class OpenCLTargets
     public const int Amd32WavefrontSize = 32;
 
     /// <summary>
+    /// The names of all targets that <c>--opencl-target</c> accepts.
+    /// </summary>
+    public static readonly string[] Names = [Intel, Amd, Amd32, Source];
+
+    /// <summary>
+    /// Returns true if the given case-insensitive name is the name of a target.
+    /// </summary>
+    /// <param name="target">The target name.</param>
+    public static bool IsKnown(string target) =>
+        Array.Exists(
+            Names,
+            name => string.Equals(
+                name,
+                target,
+                StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Creates the backend of the given target, or of the generic target if the
-    /// name is unknown.
+    /// name is unknown. The command line rejects unknown names before it calls
+    /// this method (see <see cref="IsKnown(string)"/>).
     /// </summary>
     /// <param name="target">The case-insensitive target name.</param>
     /// <param name="clcMajor">The major OpenCL C version.</param>
