@@ -14,6 +14,7 @@ using ILGPU.Util;
 using ILGPUC.Backends.CPU;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -53,6 +54,10 @@ readonly record struct LauncherGenerationResult(
 /// <param name="RequiredFeatures">
 /// The optional device features the generated code uses.
 /// </param>
+/// <param name="WarpUsage">
+/// The hardware warp operations of the generated code, if the backend
+/// determines them.
+/// </param>
 /// <param name="MaxNumThreadsPerGroup">
 /// The maximum number of threads per group the shared memory of the kernel is
 /// sized for, or <see langword="null"/> if the kernel uses no shared memory.
@@ -70,8 +75,33 @@ readonly record struct CodeGenerationResult(
     string[]? EntryPointParamTypeNames = null,
     string? EntryPointIndexTypeName = null,
     KernelFeatures RequiredFeatures = KernelFeatures.None,
+    WarpUsage WarpUsage = WarpUsage.None,
     int? MaxNumThreadsPerGroup = null,
     SingleWarpVariant? SingleWarpVariant = null);
+
+/// <summary>
+/// Describes the hardware warp operations that generated code uses.
+/// </summary>
+[Flags]
+enum WarpUsage
+{
+    /// <summary>
+    /// The code uses no hardware warp operation.
+    /// </summary>
+    None = 0,
+
+    /// <summary>
+    /// The code uses a hardware warp operation: a lane or warp index, the warp
+    /// dimension, a shuffle, broadcast, reduction or scan of a warp, or a warp
+    /// barrier or vote. Its results depend on the warp size of the device.
+    /// </summary>
+    Operations = 1 << 0,
+
+    /// <summary>
+    /// The code shuffles values between the lanes of a warp.
+    /// </summary>
+    Shuffles = 1 << 1,
+}
 
 /// <summary>
 /// The single-warp variant of a kernel: the code of the kernel for groups of at

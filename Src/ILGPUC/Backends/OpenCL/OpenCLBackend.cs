@@ -11,7 +11,11 @@
 
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
+using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using System.Collections.Generic;
 using System;
@@ -26,9 +30,9 @@ namespace ILGPUC.Backends.OpenCL;
 /// Without a warp size (the generic target), the sub-group size is the one the
 /// driver picks at run time. With a warp size (the Intel and AMD targets), the
 /// compiler folds the warp dimension and sizes the shared memory of the group
-/// collectives for it: the sub-group size is then a requirement that the Intel
-/// target requests from the compiler and that the accelerator checks when it loads
-/// the kernel.
+/// collectives for it: the sub-group size is then a requirement of every kernel
+/// using sub-group functions, which the Intel target requests from the compiler
+/// and which the accelerator checks when it loads the kernel.
 /// </remarks>
 partial class OpenCLBackend(
     int clcMajor,
@@ -59,42 +63,119 @@ partial class OpenCLBackend(
     public override LauncherEmitter CreateLauncherEmitter() =>
         new OpenCLLauncherEmitter();
 
+    /// <summary>
+    /// Returns the vendor whose intrinsics the generated code uses.
+    /// </summary>
+    protected CLVendor Vendor => ((CLLanguageConfiguration)LanguageConfiguration).Vendor;
+
     /// <inheritdoc/>
     public override CompiledKernelEmitter CreateCompiledKernelEmitter() =>
-        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor, CurrentWarpSize);
+        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor, Vendor, CurrentWarpSize);
+
+    /// <summary>
+    /// Returns true if a kernel of the given vendor and warp size with the given
+    /// warp operations requires its sub-group size from the OpenCL compiler
+    /// (<c>intel_reqd_sub_group_size</c>): the Intel compilers would otherwise pick
+    /// a sub-group size per kernel. AMD drivers pick the wavefront size per device,
+    /// which a kernel cannot request.
+    /// </summary>
+    /// <param name="vendor">The vendor whose intrinsics the code uses.</param>
+    /// <param name="warpSize">The warp size the code is compiled for, if any.</param>
+    /// <param name="warpUsage">The warp operations of the code.</param>
+    internal static bool PinsSubGroupSize(
+        CLVendor vendor,
+        int? warpSize,
+        WarpUsage warpUsage) =>
+        vendor == CLVendor.Intel &&
+        warpSize.HasValue &&
+        warpUsage != WarpUsage.None;
 
     /// <inheritdoc/>
     /// <remarks>
-    /// An Intel kernel using sub-groups requires the sub-group size it was compiled
-    /// for (<c>cl_intel_required_subgroup_size</c>), as the Intel compilers would
-    /// otherwise pick a sub-group size per kernel. Kernels without sub-group
-    /// functions do not depend on the sub-group size and keep the choice.
+    /// Kernels whose generated code uses sub-group functions depend on the
+    /// sub-group size. An Intel kernel of a known warp size requires it with
+    /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c>, which OpenCL C front
+    /// ends parse without the <c>cl_intel_required_subgroup_size</c> macro.
+    /// Kernels without sub-group functions keep the choice of the compiler.
     /// </remarks>
     protected override CodeGenerationResult GenerateCode(
         Module module,
         EntryPointLaunch launch)
     {
-        var result = base.GenerateCode(module, launch);
-        var codeVendor = ((CLLanguageConfiguration)LanguageConfiguration).Vendor;
-        if (codeVendor != CLVendor.Intel
-            || CurrentWarpSize is not int subGroupSize
-            || !result.RequiredFeatures.HasFlag(KernelFeatures.SubGroups))
+        var result = base.GenerateCode(module, launch) with
         {
+            WarpUsage = GetWarpUsage(module),
+        };
+        if (!PinsSubGroupSize(Vendor, CurrentWarpSize, result.WarpUsage))
             return result;
-        }
 
         // The entry point is the only function emitted with the kernel qualifier
-        var newLine = Environment.NewLine;
         var attribute =
-            "#ifdef cl_intel_required_subgroup_size" + newLine +
-            $"__attribute__((intel_reqd_sub_group_size({subGroupSize})))" + newLine +
-            "#endif" + newLine;
+            $"__attribute__((intel_reqd_sub_group_size({CurrentWarpSize})))" +
+            Environment.NewLine;
         var sourceCode = EntryPointRegex().Replace(
             result.SourceCode,
             attribute + "$0",
             count: 1);
         return result with { SourceCode = sourceCode };
     }
+
+    /// <summary>
+    /// Returns the warp operations of the generated code of the given module:
+    /// the values of its methods that the code generator emits as sub-group
+    /// functions.
+    /// </summary>
+    /// <param name="module">The module after all transformations.</param>
+    internal static WarpUsage GetWarpUsage(Module module)
+    {
+        var usage = WarpUsage.None;
+        var visited = new HashSet<Value>();
+        var worklist = new Stack<Value>();
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+
+            // Pure values are not part of the value chain of any block: reach
+            // them as operands
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block)
+                    worklist.Push(value);
+                if (block.TerminationValue is { } terminationValue)
+                    worklist.Push(terminationValue);
+            }
+            while (worklist.TryPop(out var value))
+            {
+                if (value is Method or TypeValue or BasicBlock || !visited.Add(value))
+                    continue;
+                usage |= GetWarpUsage(value);
+                foreach (var operand in value.Values)
+                    worklist.Push(operand);
+            }
+        }
+        return usage;
+    }
+
+    /// <summary>
+    /// Returns the warp operations of a single value, as
+    /// <see cref="CLIntrinsicEmitter"/> emits it.
+    /// </summary>
+    private static WarpUsage GetWarpUsage(Value value) =>
+        value switch
+        {
+            Shuffle => WarpUsage.Operations | WarpUsage.Shuffles,
+            SubGroupIndexValue or
+            SubGroupLaneIndexValue or
+            SubGroupDimensionValue or
+            WarpReduce or
+            WarpScan or
+            Broadcast { Kind: BroadcastKind.WarpLevel } or
+            Barrier { Kind: BarrierKind.WarpLevel } or
+            PredicateBarrier { Kind: PredicateBarrierKind.WarpLevel } =>
+                WarpUsage.Operations,
+            _ => WarpUsage.None,
+        };
 
     [GeneratedRegex(@"^__kernel ", RegexOptions.Multiline)]
     private static partial Regex EntryPointRegex();

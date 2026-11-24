@@ -738,6 +738,28 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device supports only sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device.
+        /// </summary>
+        internal static string NotSupportedOpenCLDeviceSubGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedOpenCLDeviceSubGroupSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; requires sub-groups of {1} work-items from the OpenCL compiler, but the driver reports {2} as its required sub-group size (0 means none). Compile it for the generic OpenCL target (--opencl-target source) to run it on this device.
+        /// </summary>
+        internal static string NotSupportedOpenCLCompileSubGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedOpenCLCompileSubGroupSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3}).
         /// </summary>
         internal static string InvalidKernelLaunchKernelGroupDimension

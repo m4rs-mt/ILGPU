@@ -11,6 +11,7 @@
 
 using ILGPU.Resources;
 using System;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -71,6 +72,13 @@ public class CLCompiledKernel(
     public virtual int RequiredSubGroupSize => 0;
 
     /// <summary>
+    /// Returns true if this kernel requests <see cref="RequiredSubGroupSize"/> from
+    /// the OpenCL compiler (<c>intel_reqd_sub_group_size</c>). The accelerator then
+    /// also rejects the kernel if the driver did not keep the request.
+    /// </summary>
+    public virtual bool PinsSubGroupSize => false;
+
+    /// <summary>
     /// Returns the smallest sub-group size this kernel supports, or 0 if the kernel
     /// supports every sub-group size. The accelerator rejects the kernel on devices
     /// that run it in smaller sub-groups.
@@ -84,46 +92,113 @@ public class CLCompiledKernel(
         RequiredSubGroupSize > 0 || MinSubGroupSize > 0;
 
     /// <summary>
-    /// Verifies that this kernel supports the sub-group size of the device.
+    /// Verifies that a device that supports the given sub-group sizes can run this
+    /// kernel, before the kernel is built for it.
+    /// </summary>
+    /// <param name="supportedSizes">
+    /// The sub-group sizes the device supports (<c>CL_DEVICE_SUB_GROUP_SIZES_INTEL</c>),
+    /// or an empty array if the device does not report them.
+    /// </param>
+    /// <exception cref="CLSubGroupSizeException">
+    /// The device does not support the sub-group size this kernel was compiled for.
+    /// </exception>
+    public void VerifyDeviceSubGroupSizes(ImmutableArray<int> supportedSizes)
+    {
+        if (RequiredSubGroupSize < 1 ||
+            supportedSizes.IsDefaultOrEmpty ||
+            supportedSizes.Contains(RequiredSubGroupSize))
+        {
+            return;
+        }
+        throw CreateException(
+            CLSubGroupSizeError.SizeNotSupportedByDevice,
+            RuntimeErrorMessages.NotSupportedOpenCLDeviceSubGroupSize,
+            RequiredSubGroupSize,
+            null,
+            supportedSizes,
+            string.Join(", ", supportedSizes));
+    }
+
+    /// <summary>
+    /// Verifies that this kernel supports the sub-group size the device runs it in.
     /// </summary>
     /// <param name="subGroupSize">
-    /// The size of the sub-groups the device runs this kernel in, or null if it is
-    /// unknown.
+    /// The size of the sub-groups the device runs this kernel in
+    /// (<c>CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE</c> for its largest group), or
+    /// null if it is unknown.
     /// </param>
-    /// <exception cref="CLException">
+    /// <param name="compileSubGroupSize">
+    /// The sub-group size the driver compiled this kernel for on request
+    /// (<c>CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL</c>, 0 without a request), or null
+    /// if the driver does not report it.
+    /// </param>
+    /// <exception cref="CLSubGroupSizeException">
     /// The kernel depends on the sub-group size and does not support the given one,
-    /// or the given one is unknown.
+    /// the given one is unknown, or the driver did not keep the requested size.
     /// </exception>
-    public void VerifySubGroupSize(int? subGroupSize)
+    public void VerifySubGroupSize(int? subGroupSize, int? compileSubGroupSize = null)
     {
         if (!DependsOnSubGroupSize)
             return;
+        if (PinsSubGroupSize &&
+            compileSubGroupSize is int compileSize &&
+            compileSize != RequiredSubGroupSize)
+        {
+            throw CreateException(
+                CLSubGroupSizeError.RequestNotKept,
+                RuntimeErrorMessages.NotSupportedOpenCLCompileSubGroupSize,
+                RequiredSubGroupSize,
+                compileSize);
+        }
         if (subGroupSize is not int size || size < 1)
         {
-            throw new CLException(string.Format(
-                CultureInfo.CurrentCulture,
+            throw CreateException(
+                CLSubGroupSizeError.UnknownSize,
                 RuntimeErrorMessages.UnknownOpenCLSubGroupSize,
-                KernelName));
+                RequiredSubGroupSize > 0 ? RequiredSubGroupSize : MinSubGroupSize,
+                null);
         }
         if (RequiredSubGroupSize > 0 && size != RequiredSubGroupSize)
         {
-            throw new CLException(string.Format(
-                CultureInfo.CurrentCulture,
+            throw CreateException(
+                CLSubGroupSizeError.DifferentSize,
                 RuntimeErrorMessages.NotSupportedOpenCLSubGroupSize,
-                KernelName,
                 RequiredSubGroupSize,
-                size));
+                size);
         }
         if (size < MinSubGroupSize)
         {
-            throw new CLException(string.Format(
-                CultureInfo.CurrentCulture,
+            throw CreateException(
+                CLSubGroupSizeError.SizeTooSmall,
                 RuntimeErrorMessages.NotSupportedOpenCLMinSubGroupSize,
-                KernelName,
                 MinSubGroupSize,
-                size));
+                size);
         }
     }
+
+    /// <summary>
+    /// Creates the exception rejecting this kernel with a message of the form
+    /// "kernel name, kernel size, device size or sizes".
+    /// </summary>
+    private CLSubGroupSizeException CreateException(
+        CLSubGroupSizeError error,
+        string format,
+        int kernelSize,
+        int? deviceSize,
+        ImmutableArray<int> supportedSizes = default,
+        string? deviceSizes = null) =>
+        new(
+            string.Format(
+                CultureInfo.CurrentCulture,
+                format,
+                KernelName,
+                kernelSize,
+                deviceSizes ?? deviceSize?.ToString(CultureInfo.CurrentCulture)),
+            KernelName,
+            error,
+            kernelSize,
+            deviceSize,
+            supportedSizes);
 
     /// <inheritdoc/>
     public override string GetSourceAsString() =>

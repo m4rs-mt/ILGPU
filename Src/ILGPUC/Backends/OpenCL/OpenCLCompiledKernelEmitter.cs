@@ -20,6 +20,7 @@ namespace ILGPUC.Backends.OpenCL;
 /// </summary>
 /// <param name="clcMajor">The major OpenCL C version.</param>
 /// <param name="clcMinor">The minor OpenCL C version.</param>
+/// <param name="vendor">The vendor whose intrinsics the kernels use.</param>
 /// <param name="subGroupSize">
 /// The sub-group size the kernels are compiled for, or null if the driver picks it.
 /// </param>
@@ -27,6 +28,7 @@ namespace ILGPUC.Backends.OpenCL;
 sealed class OpenCLCompiledKernelEmitter(
     int clcMajor,
     int clcMinor,
+    CLVendor vendor,
     int? subGroupSize,
     KernelEmbedMode embedMode = KernelEmbedMode.Source) : CompiledKernelEmitter
 {
@@ -68,13 +70,15 @@ sealed class OpenCLCompiledKernelEmitter(
 
     /// <remarks>
     /// The capabilities are the optional features that the code generator
-    /// recorded for the generated OpenCL C source. Without them, the
-    /// accelerator would try to build a kernel that uses e.g. <c>double</c> on
-    /// a device without fp64 and fail.
+    /// recorded for the generated OpenCL C source, and the sub-group functions
+    /// the code generator emitted. Without them, the accelerator would try to
+    /// build a kernel that uses e.g. <c>double</c> on a device without fp64 and
+    /// fail.
     /// </remarks>
     public override void EmitRequiredCapabilitiesProperty(LauncherEmissionContext ctx)
     {
         var features = ctx.RequiredFeatures;
+        var warpUsage = ctx.WarpUsage;
         var required = new List<string>();
         if (features.HasFlag(KernelFeatures.Float64))
             required.Add("Float64 = true");
@@ -82,7 +86,8 @@ sealed class OpenCLCompiledKernelEmitter(
             required.Add("Float16 = true");
         if (features.HasFlag(KernelFeatures.Int64Atomics))
             required.Add("Int64Atomics = true");
-        if (features.HasFlag(KernelFeatures.SubGroups))
+        if (features.HasFlag(KernelFeatures.SubGroups) ||
+            warpUsage != WarpUsage.None)
             required.Add("SubGroups = true");
         if (features.HasFlag(KernelFeatures.WorkGroupCollectives))
             required.Add("WorkGroupCollectives = true");
@@ -94,13 +99,16 @@ sealed class OpenCLCompiledKernelEmitter(
 
         // The accelerator checks the sub-group size of kernels using sub-groups
         // when it loads them: kernels of the Intel and AMD targets are compiled for
-        // one sub-group size, and kernels of the generic target support sub-groups
-        // of at least MinUnknownSubGroupSize work-items.
-        if (!features.HasFlag(KernelFeatures.SubGroups))
+        // one sub-group size, which the Intel target also requests from the
+        // compiler, and kernels of the generic target support sub-groups of at
+        // least MinUnknownSubGroupSize work-items.
+        if (warpUsage == WarpUsage.None)
             return;
         ctx.WriteLine(subGroupSize is int size
             ? $"public override int RequiredSubGroupSize => {size};"
             : "public override int MinSubGroupSize => " +
                 $"{OpenCLBackend.MinUnknownSubGroupSize};");
+        if (OpenCLBackend.PinsSubGroupSize(vendor, subGroupSize, warpUsage))
+            ctx.WriteLine("public override bool PinsSubGroupSize => true;");
     }
 }

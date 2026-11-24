@@ -29,6 +29,7 @@ sealed class OpenCLAmdBackend(int clcMajor, int clcMinor) :
         new OpenCLCompiledKernelEmitter(
             clcMajor,
             clcMinor,
+            Vendor,
             CurrentWarpSize,
             KernelEmbedMode.Binary);
 

@@ -325,6 +325,52 @@ unsafe partial class CLAPI
     }
 
     /// <summary>
+    /// Resolves device information as array of typed structure values of type
+    /// <typeparamref name="T"/> whose length the device reports.
+    /// </summary>
+    /// <typeparam name="T">The target type.</typeparam>
+    /// <param name="device">The device.</param>
+    /// <param name="type">The information type.</param>
+    /// <param name="elements">
+    /// The resolved elements, or an empty array if the query failed.
+    /// </param>
+    /// <returns>The error code.</returns>
+    public CLError GetDeviceInfoArray<T>(
+        IntPtr device,
+        CLDeviceInfoType type,
+        out T[] elements)
+        where T : unmanaged
+    {
+        elements = [];
+        var size = IntPtr.Zero;
+        var error = clGetDeviceInfo(
+            device,
+            type,
+            IntPtr.Zero,
+            null,
+            new IntPtr(&size));
+        if (error != CLError.CL_SUCCESS)
+            return error;
+
+        int length = (int)(size.ToInt64() / Interop.SizeOf<T>());
+        if (length < 1)
+            return CLError.CL_SUCCESS;
+        var result = new T[length];
+        fixed (T* ptr = &result[0])
+        {
+            error = clGetDeviceInfo(
+                device,
+                type,
+                new IntPtr(Interop.SizeOf<T>() * length),
+                ptr,
+                IntPtr.Zero);
+        }
+        if (error == CLError.CL_SUCCESS)
+            elements = result;
+        return error;
+    }
+
+    /// <summary>
     /// Resolves an extension delegate for the given platform.
     /// </summary>
     /// <typeparam name="T">The delegate type.</typeparam>
