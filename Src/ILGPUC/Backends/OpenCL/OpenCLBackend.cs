@@ -17,9 +17,8 @@ using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
-using System.Collections.Generic;
 using System;
-using System.Text.RegularExpressions;
+using System.Collections.Generic;
 
 namespace ILGPUC.Backends.OpenCL;
 
@@ -95,30 +94,23 @@ partial class OpenCLBackend(
     /// <remarks>
     /// Kernels whose generated code uses sub-group functions depend on the
     /// sub-group size. An Intel kernel of a known warp size requires it with
-    /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c>, which OpenCL C front
-    /// ends parse without the <c>cl_intel_required_subgroup_size</c> macro.
+    /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c> that the language
+    /// configuration emits with the entry point.
     /// Kernels without sub-group functions keep the choice of the compiler.
     /// </remarks>
     protected override CodeGenerationResult GenerateCode(
         Module module,
         EntryPointLaunch launch)
     {
-        var result = base.GenerateCode(module, launch) with
+        var warpUsage = GetWarpUsage(module);
+        var languageConfig = (CLLanguageConfiguration)LanguageConfiguration;
+        if (PinsSubGroupSize(Vendor, CurrentWarpSize, warpUsage))
         {
-            WarpUsage = GetWarpUsage(module),
-        };
-        if (!PinsSubGroupSize(Vendor, CurrentWarpSize, result.WarpUsage))
-            return result;
-
-        // The entry point is the only function emitted with the kernel qualifier
-        var attribute =
-            $"__attribute__((intel_reqd_sub_group_size({CurrentWarpSize})))" +
-            Environment.NewLine;
-        var sourceCode = EntryPointRegex().Replace(
-            result.SourceCode,
-            attribute + "$0",
-            count: 1);
-        return result with { SourceCode = sourceCode };
+            languageConfig = languageConfig.WithRequiredSubGroupSize(
+                CurrentWarpSize!.Value);
+        }
+        var codeGenerator = new CodeGenerator(module, languageConfig, launch);
+        return codeGenerator.GenerateCode() with { WarpUsage = warpUsage };
     }
 
     /// <summary>
@@ -183,9 +175,6 @@ partial class OpenCLBackend(
                 WarpUsage.Operations,
             _ => WarpUsage.None,
         };
-
-    [GeneratedRegex(@"^__kernel ", RegexOptions.Multiline)]
-    private static partial Regex EntryPointRegex();
 
     /// <inheritdoc/>
     /// <remarks>

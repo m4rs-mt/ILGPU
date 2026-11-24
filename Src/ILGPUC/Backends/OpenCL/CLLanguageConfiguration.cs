@@ -33,15 +33,33 @@ enum CLVendor
 /// </summary>
 /// <param name="vendor">The OpenCL vendor.</param>
 /// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
+/// <param name="requiredSubGroupSize">
+/// The sub-group size the entry point requests from the OpenCL compiler with
+/// <c>intel_reqd_sub_group_size</c>, if any.
+/// </param>
 sealed class CLLanguageConfiguration(
     CLVendor vendor,
-    ILGPU.Runtime.OpenCL.CLCVersion cVersion)
+    ILGPU.Runtime.OpenCL.CLCVersion cVersion,
+    int? requiredSubGroupSize = null)
     : LanguageConfiguration
 {
     /// <summary>
     /// Returns the vendor whose intrinsics the generated code uses.
     /// </summary>
     public CLVendor Vendor => vendor;
+
+    /// <summary>
+    /// Returns the sub-group size the entry point requests from the OpenCL
+    /// compiler, if any.
+    /// </summary>
+    public int? RequiredSubGroupSize => requiredSubGroupSize;
+
+    /// <summary>
+    /// Returns a configuration whose entry point requires the given sub-group size.
+    /// </summary>
+    /// <param name="subGroupSize">The sub-group size the entry point requires.</param>
+    public CLLanguageConfiguration WithRequiredSubGroupSize(int subGroupSize) =>
+        new(vendor, cVersion, subGroupSize);
 
     /// <inheritdoc/>
     public override string GetAddressSpaceKeyword(MemoryAddressSpace addressSpace) =>
@@ -159,7 +177,15 @@ sealed class CLLanguageConfiguration(
         || addressSpace == MemoryAddressSpace.Global;
 
     /// <inheritdoc/>
-    public override string KernelAttribute => "__kernel";
+    /// <remarks>
+    /// An entry point that requires its sub-group size is marked with
+    /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c>, which OpenCL C front
+    /// ends parse without the <c>cl_intel_required_subgroup_size</c> macro.
+    /// </remarks>
+    public override string KernelAttribute =>
+        requiredSubGroupSize is int size
+            ? $"__attribute__((intel_reqd_sub_group_size({size}))) __kernel"
+            : "__kernel";
 
     /// <summary>
     /// The suffix of the byte-offset parameter that follows every buffer

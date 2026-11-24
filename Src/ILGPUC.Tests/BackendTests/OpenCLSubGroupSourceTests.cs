@@ -137,12 +137,18 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         Generic,
     }
 
-    private static Backend CreateBackend(Target target) => target switch
+    private static Backend CreateBackend(Target target, bool workGroupFunctions = true)
     {
-        Target.Intel => new OpenCLIntelBackend(2, 0),
-        Target.Amd => new OpenCLAmdBackend(2, 0),
-        _ => new OpenCLBackend(2, 0),
-    };
+        // OpenCL C 1.2 has no work-group reductions and scans: group collectives
+        // are lowered to sub-group functions
+        var (major, minor) = workGroupFunctions ? (2, 0) : (1, 2);
+        return target switch
+        {
+            Target.Intel => new OpenCLIntelBackend(major, minor),
+            Target.Amd => new OpenCLAmdBackend(major, minor),
+            _ => new OpenCLBackend(major, minor),
+        };
+    }
 
     /// <summary>
     /// Generates the OpenCL C source, the warp operations and the compiled kernel
@@ -150,7 +156,8 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// </summary>
     private (string Source, WarpUsage Usage, string Wrapper) Generate(
         string kernelName,
-        Target target)
+        Target target,
+        bool workGroupFunctions = true)
     {
         var kernel = typeof(Kernels).GetMethod(
             kernelName,
@@ -163,7 +170,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             helper.TypeManager,
             module);
 
-        var backend = CreateBackend(target);
+        var backend = CreateBackend(target, workGroupFunctions);
         var compiled = backend.GenerateCode(properties, helper.TypeManager, optimized);
         using var generator = new CompiledKernelGenerator(
             backend.CreateCompiledKernelEmitter(),
@@ -220,6 +227,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.WarpVoteKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 0)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
@@ -321,13 +329,27 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.ReduceKernel))]
     [InlineData(nameof(Kernels.RotateKernel))]
     [InlineData(nameof(Kernels.LaneIndexKernel))]
-    public void IntelSubGroupKernels_RequireTheirSubGroupSize(string kernelName)
+    public void IntelSubGroupKernels_RequireTheirSubGroupSize(string kernelName) =>
+        AssertRequiresSubGroupSize(kernelName, workGroupFunctions: true);
+
+    /// <summary>
+    /// Without the work-group functions of OpenCL C 2.0, group reductions and scans
+    /// are lowered to sub-group functions, whose kernels require the sub-group size
+    /// as well.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.GroupReduceKernel))]
+    [InlineData(nameof(Kernels.GroupScanKernel))]
+    public void IntelGroupCollectivesWithoutWorkGroupFunctions_RequireTheirSubGroupSize(
+        string kernelName) =>
+        AssertRequiresSubGroupSize(kernelName, workGroupFunctions: false);
+
+    private void AssertRequiresSubGroupSize(string kernelName, bool workGroupFunctions)
     {
-        var (source, _, _) = Generate(kernelName, Target.Intel);
+        var (source, _, _) = Generate(kernelName, Target.Intel, workGroupFunctions);
         Assert.Matches(SubGroupFunctionRegex(), source);
-        var newLine = Regex.Escape(Environment.NewLine);
         Assert.Matches(
-            $"(?m)^{Regex.Escape(RequiredSubGroupSizeAttribute)}{newLine}" +
+            $"(?m)^{Regex.Escape(RequiredSubGroupSizeAttribute)} " +
             "__kernel void \\w+\\(",
             source);
         Assert.Single(Regex.Matches(source, Regex.Escape(RequiredSubGroupSizeAttribute)));
@@ -335,6 +357,25 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             "cl_intel_required_subgroup_size",
             source,
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The entry-point qualifier is owned by the language configuration, which
+    /// adds the sub-group size request to it only if it is asked to.
+    /// </summary>
+    [Fact]
+    public void LanguageConfiguration_OwnsTheSubGroupSizeRequestOfTheEntryPoint()
+    {
+        var plain = new CLLanguageConfiguration(CLVendor.Intel, CLCVersion.CL20);
+        Assert.Equal("__kernel", plain.KernelAttribute);
+        Assert.Null(plain.RequiredSubGroupSize);
+
+        var requiring = plain.WithRequiredSubGroupSize(16);
+        Assert.Equal(16, requiring.RequiredSubGroupSize);
+        Assert.Equal(
+            RequiredSubGroupSizeAttribute + " __kernel",
+            requiring.KernelAttribute);
+        Assert.Equal("__kernel", plain.KernelAttribute);
     }
 
     /// <summary>
@@ -353,8 +394,8 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// <summary>
     /// Kernels without sub-group functions do not depend on the sub-group size and
     /// keep the choice of the compiler, including kernels that read the folded warp
-    /// dimension and kernels with group-level votes, and the AMD and generic
-    /// targets do not use the Intel attribute.
+    /// dimension, kernels with group-level votes and work-group reductions, and the
+    /// AMD and generic targets do not use the Intel attribute.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel)]

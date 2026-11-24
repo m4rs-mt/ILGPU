@@ -120,6 +120,33 @@ public class CLCompiledKernel(
     }
 
     /// <summary>
+    /// Verifies the sub-group size of a loaded kernel with the sub-group information
+    /// the driver reports for it. The driver is only queried for kernels that depend
+    /// on the sub-group size, and for the size the kernel requested from the compiler
+    /// only if it requested one.
+    /// </summary>
+    /// <param name="getInfo">
+    /// Returns the sub-group information of the loaded kernel of the given type
+    /// (the sizes of its largest group), or null if the driver does not report it.
+    /// </param>
+    /// <exception cref="CLSubGroupSizeException">
+    /// See <see cref="VerifySubGroupSize(int?, int?)"/>.
+    /// </exception>
+    public void VerifyLoadedSubGroupSize(Func<CLKernelSubGroupInfoType, int?> getInfo)
+    {
+        ArgumentNullException.ThrowIfNull(getInfo);
+        if (!DependsOnSubGroupSize)
+            return;
+        const CLKernelSubGroupInfoType MaxSize =
+            CLKernelSubGroupInfoType.CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR;
+        const CLKernelSubGroupInfoType CompileSize =
+            CLKernelSubGroupInfoType.CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL;
+        VerifySubGroupSize(
+            getInfo(MaxSize),
+            PinsSubGroupSize ? getInfo(CompileSize) : null);
+    }
+
+    /// <summary>
     /// Verifies that this kernel supports the sub-group size the device runs it in.
     /// </summary>
     /// <param name="subGroupSize">

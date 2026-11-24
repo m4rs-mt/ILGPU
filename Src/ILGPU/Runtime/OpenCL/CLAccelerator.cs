@@ -372,19 +372,8 @@ public sealed class CLAccelerator : Accelerator
         try
         {
             var localGroupSizes = GetMaxLocalGroupSizes(kernel);
-            clCompiledKernel.VerifySubGroupSize(
-                GetKernelSubGroupInfo(
-                    kernel,
-                    CLKernelSubGroupInfoType
-                        .CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR,
-                    localGroupSizes),
-                clCompiledKernel.PinsSubGroupSize
-                    ? GetKernelSubGroupInfo(
-                        kernel,
-                        CLKernelSubGroupInfoType
-                            .CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL,
-                        localGroupSizes)
-                    : null);
+            clCompiledKernel.VerifyLoadedSubGroupSize(
+                type => GetKernelSubGroupInfo(kernel, type, localGroupSizes));
         }
         catch
         {

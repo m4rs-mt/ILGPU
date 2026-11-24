@@ -13,6 +13,7 @@ using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -290,6 +291,98 @@ public sealed class CLSubGroupSizeCheckTests
         Assert.False(PlainKernel.DependsOnSubGroupSize);
         Assert.False(PlainKernel.PinsSubGroupSize);
         PlainKernel.VerifySubGroupSize(subGroupSize, compileSize);
+    }
+
+    #endregion
+
+    #region Loaded kernels
+
+    /// <summary>
+    /// Answers the sub-group queries of the accelerator for a loaded kernel and
+    /// records which of them the kernel check asks for.
+    /// </summary>
+    private sealed class DriverAnswers(int? maxSize, int? compileSize)
+    {
+        public List<CLKernelSubGroupInfoType> Queries { get; } = [];
+
+        public int? Get(CLKernelSubGroupInfoType type)
+        {
+            Queries.Add(type);
+            return type switch
+            {
+                CLKernelSubGroupInfoType.CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR =>
+                    maxSize,
+                CLKernelSubGroupInfoType.CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL =>
+                    compileSize,
+                _ => throw new InvalidOperationException(type.ToString()),
+            };
+        }
+    }
+
+    /// <summary>
+    /// The accelerator hands the queries of the driver to the kernel check, which
+    /// only asks for the required size of kernels that request one.
+    /// </summary>
+    [Fact]
+    public void LoadedKernels_AreCheckedWithTheQueriesTheyNeed()
+    {
+        var intel = new DriverAnswers(16, 16);
+        IntelKernel.VerifyLoadedSubGroupSize(intel.Get);
+        Assert.Equal(
+            [
+                CLKernelSubGroupInfoType.CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR,
+                CLKernelSubGroupInfoType.CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL,
+            ],
+            intel.Queries);
+
+        foreach (var (kernel, size) in new[] { (AmdKernel, 64), (GenericKernel, 32) })
+        {
+            var answers = new DriverAnswers(size, 0);
+            kernel.VerifyLoadedSubGroupSize(answers.Get);
+            Assert.Equal(
+                [CLKernelSubGroupInfoType.CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR],
+                answers.Queries);
+        }
+    }
+
+    /// <summary>
+    /// Kernels without a dependency on the sub-group size do not query the driver.
+    /// </summary>
+    [Fact]
+    public void LoadedPlainKernels_DoNotQueryTheDriver()
+    {
+        var answers = new DriverAnswers(1, 0);
+        PlainKernel.VerifyLoadedSubGroupSize(answers.Get);
+        Assert.Empty(answers.Queries);
+        Assert.Throws<ArgumentNullException>(
+            () => IntelKernel.VerifyLoadedSubGroupSize(null!));
+    }
+
+    /// <summary>
+    /// The answers of the driver are rejected like the values the kernel is verified
+    /// with directly.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(IntelKernel), 16, 8, CLSubGroupSizeError.RequestNotKept)]
+    [InlineData(nameof(IntelKernel), 32, 16, CLSubGroupSizeError.DifferentSize)]
+    [InlineData(nameof(IntelKernel), null, 16, CLSubGroupSizeError.UnknownSize)]
+    [InlineData(nameof(AmdKernel), 32, null, CLSubGroupSizeError.DifferentSize)]
+    [InlineData(nameof(GenericKernel), 4, null, CLSubGroupSizeError.SizeTooSmall)]
+    [InlineData(nameof(GenericKernel), null, null, CLSubGroupSizeError.UnknownSize)]
+    public void LoadedKernels_RejectTheAnswersOfTheDriver(
+        string kernelName,
+        int? maxSize,
+        int? compileSize,
+        CLSubGroupSizeError error)
+    {
+        var kernel = kernelName switch
+        {
+            nameof(IntelKernel) => IntelKernel,
+            nameof(AmdKernel) => AmdKernel,
+            _ => GenericKernel,
+        };
+        var answers = new DriverAnswers(maxSize, compileSize);
+        AssertRejected(() => kernel.VerifyLoadedSubGroupSize(answers.Get), error);
     }
 
     #endregion
