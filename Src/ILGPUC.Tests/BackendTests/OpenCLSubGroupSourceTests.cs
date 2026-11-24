@@ -21,6 +21,7 @@ using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis;
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -664,6 +665,17 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             generic,
             StringComparison.Ordinal);
         Assert.DoesNotContain("cl_intel_subgroups", generic, StringComparison.Ordinal);
+
+        // The relative shuffles are an extension of their own, which the AMD target
+        // enables as well, and the Intel target neither
+        var (amd, _, _) = Generate(kernelName, Target.Amd);
+        foreach (var source in new[] { generic, amd })
+        {
+            Assert.Contains(
+                "#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle_relative : enable",
+                source,
+                StringComparison.Ordinal);
+        }
         Assert.Matches(
             @"\bsub_group_shuffle\((\(int\))?[^(),]+, " +
                 @"\(uint\)(\w+) < " +
@@ -685,6 +697,34 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             @"\bintel_sub_group_shuffle_down\(((\(int\))?[^(),]+), \1, ",
             intel);
         Assert.Matches(@"\bintel_sub_group_shuffle_xor\(", intel);
+        Assert.DoesNotContain("cl_khr_subgroup_shuffle", intel, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The Khronos shuffles of the generic target compile with clang for SPIR-V,
+    /// which is the compiler of the AMD targets and not that of Intel: the claim that
+    /// the shuffles are vendor-neutral does not rest on ocloc alone. Skipped where
+    /// the clang compiler is not available.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(ShuffleKernelNames))]
+    [Trait("Backend", "OpenCL")]
+    public async Task GenericTarget_KhronosShufflesCompileWithClang(string kernelName)
+    {
+        var manager = await CompilerManagerFactory.ResolveAsync(
+            CompilationTarget.OpenCLAmd);
+        var capabilities = await manager.GetCapabilitiesAsync(
+            System.Threading.CancellationToken.None);
+        Skip.IfNot(
+            capabilities.Compilers.Any(
+                compiler => compiler.Target == CompilationTarget.OpenCLAmd &&
+                    compiler.Available),
+            "The clang compiler for SPIR-V is not available");
+        var (compiled, _) = GenerateKernel(kernelName, Target.Generic);
+        var result = await new OpenCLAmdBackend(2, 0, OpenCLTargets.AmdWavefrontSize)
+            .CompileSourceAsync(compiled, manager, new CompilationProperties());
+        Assert.NotNull(result);
+        Assert.True(result.Success, result.StdErr);
     }
 
     /// <summary>

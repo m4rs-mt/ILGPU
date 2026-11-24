@@ -20,6 +20,12 @@ namespace ILGPUC.Backends.OpenCL;
 /// <summary>
 /// Identifies the OpenCL vendor for intrinsic selection.
 /// </summary>
+/// <remarks>
+/// The vendor selects the family of the intrinsics: <see cref="Intel"/> the Intel
+/// intrinsics of <c>cl_intel_subgroups</c>, every other value the Khronos
+/// intrinsics. <see cref="Amd"/> and <see cref="Generic"/> differ only in the
+/// macros that count the sub-groups.
+/// </remarks>
 enum CLVendor
 {
     /// <summary>Intel GPU (uses cl_intel_subgroups).</summary>
@@ -325,7 +331,13 @@ sealed class CLLanguageConfiguration(
         if (vendor == CLVendor.Intel)
             yield return "#pragma OPENCL EXTENSION cl_intel_subgroups : enable";
         else
+        {
+            // The shuffles and the relative shuffles (sub_group_shuffle_up and
+            // sub_group_shuffle_down) are separate extensions
             yield return "#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle : enable";
+            yield return
+                "#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle_relative : enable";
+        }
 
         // OpenCL C disallows half variables and arithmetic without
         // cl_khr_fp16 (clang: "declaring variable of type '__private half'
