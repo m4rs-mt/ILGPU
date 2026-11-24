@@ -172,6 +172,13 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     private static partial Regex SubGroupFunctionRegex();
 
     /// <summary>
+    /// The built-ins that return the size of the current sub-group or the largest
+    /// sub-group of the kernel.
+    /// </summary>
+    [GeneratedRegex(@"\bget_(max_)?sub_group_size\s*\(\s*\)")]
+    private static partial Regex SubGroupSizeRegex();
+
+    /// <summary>
     /// The shuffle functions of cl_khr_subgroup_shuffle,
     /// cl_khr_subgroup_shuffle_relative and cl_intel_subgroups.
     /// </summary>
@@ -319,15 +326,16 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 
     /// <summary>
     /// The Intel target folds the warp dimension to 16, which the generic target
-    /// leaves to the sub-group size of the device.
+    /// leaves to the sub-group size of the device, whichever of the two size
+    /// built-ins it reads.
     /// </summary>
     [Fact]
     public void IntelTarget_FoldsTheWarpDimension()
     {
         var (intel, _, _) = Generate(nameof(Kernels.RotateKernel), Target.Intel);
         var (generic, _, _) = Generate(nameof(Kernels.RotateKernel), Target.Generic);
-        Assert.DoesNotContain("get_sub_group_size()", intel, StringComparison.Ordinal);
-        Assert.Contains("get_sub_group_size()", generic, StringComparison.Ordinal);
+        Assert.DoesNotMatch(SubGroupSizeRegex(), intel);
+        Assert.Matches(SubGroupSizeRegex(), generic);
     }
 
     /// <summary>
