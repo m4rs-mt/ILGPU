@@ -46,7 +46,8 @@ partial class OpenCLBackend(
     /// the smallest sub-group size of Intel GPUs. The accelerator rejects kernels
     /// using sub-groups on devices that run them in smaller sub-groups.
     /// </summary>
-    public const int MinUnknownSubGroupSize = 8;
+    public const int MinUnknownSubGroupSize =
+        LowerGroupCollectives.MinUnknownWarpSize;
 
     /// <summary>
     /// Returns the warp size (sub_group_size) for this OpenCL target.
@@ -125,6 +126,12 @@ partial class OpenCLBackend(
     /// the values of its methods that the code generator emits as sub-group
     /// functions.
     /// </summary>
+    /// <remarks>
+    /// The accelerator specializer folds reads of the warp dimension to a constant
+    /// if the target has a known warp size. A kernel that only reads the warp
+    /// dimension on such a target therefore has no warp operations: its sub-group
+    /// size is neither required of the compiler nor checked at load.
+    /// </remarks>
     /// <param name="module">The module after all transformations.</param>
     internal static WarpUsage GetWarpUsage(Module module)
     {

@@ -185,10 +185,10 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     private static partial Regex SubGroupFunctionRegex();
 
     /// <summary>
-    /// The built-ins that return the size of the current sub-group or the largest
-    /// sub-group of the kernel.
+    /// The built-in that returns the largest sub-group of the kernel, which the
+    /// OpenCL code generator emits for the warp dimension.
     /// </summary>
-    [GeneratedRegex(@"\bget_(max_)?sub_group_size\s*\(\s*\)")]
+    [GeneratedRegex(@"\bget_max_sub_group_size\s*\(\s*\)")]
     private static partial Regex SubGroupSizeRegex();
 
     /// <summary>
@@ -339,8 +339,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 
     /// <summary>
     /// The Intel target folds the warp dimension to 16, which the generic target
-    /// leaves to the sub-group size of the device, whichever of the two size
-    /// built-ins it reads.
+    /// leaves to the sub-group size of the device.
     /// </summary>
     [Fact]
     public void IntelTarget_FoldsTheWarpDimension()
