@@ -33,7 +33,7 @@ namespace ILGPUC.Backends.OpenCL;
 /// using sub-group functions, which the Intel target requests from the compiler
 /// and which the accelerator checks when it loads the kernel.
 /// </remarks>
-partial class OpenCLBackend(
+class OpenCLBackend(
     int clcMajor,
     int clcMinor,
     CLVendor vendor = CLVendor.Intel,
