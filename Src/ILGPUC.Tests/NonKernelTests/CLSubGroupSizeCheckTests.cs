@@ -226,6 +226,14 @@ public sealed class CLSubGroupSizeCheckTests
             "--opencl-target intel: 16, amd32: 32, amd: 64 work-items",
             exception.Message,
             StringComparison.Ordinal);
+
+        // The generic target shuffles with the Intel built-ins, which AMD drivers
+        // do not provide
+        Assert.Contains(
+            "kernels of the generic target that shuffle also require the " +
+                "cl_intel_subgroups extension",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     [Theory]
