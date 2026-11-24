@@ -227,11 +227,12 @@ public sealed class CLSubGroupSizeCheckTests
             exception.Message,
             StringComparison.Ordinal);
 
-        // The generic target shuffles with the Intel built-ins, which AMD drivers
-        // do not provide
+        // The generic target shuffles with the Khronos shuffle built-ins, which
+        // need extensions beyond cl_khr_subgroups
         Assert.Contains(
             "kernels of the generic target that shuffle also require the " +
-                "cl_intel_subgroups extension",
+                "cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative " +
+                "extensions",
             exception.Message,
             StringComparison.Ordinal);
     }
