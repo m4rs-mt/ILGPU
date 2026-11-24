@@ -491,6 +491,16 @@ public sealed class CLAccelerator : Accelerator
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A kernel compiled for a sub-group size that the device does not provide
+    /// (<see cref="CLSubGroupSizeException"/>) is incompatible with the device, as
+    /// a kernel that requires capabilities the device lacks.
+    /// </remarks>
+    protected override bool IsKernelIncompatibility(Exception exception) =>
+        exception is CLSubGroupSizeException ||
+        base.IsKernelIncompatibility(exception);
+
+    /// <inheritdoc/>
     protected override AcceleratorStream CreateStreamInternal(
         AcceleratorStreamFlags flags) =>
         new CLStream(this, flags);
