@@ -18,9 +18,16 @@ namespace ILGPUC.Backends.OpenCL;
 /// OpenCL-specific compiled kernel emitter that generates classes deriving from
 /// CLCompiledKernel.
 /// </summary>
+/// <param name="clcMajor">The major OpenCL C version.</param>
+/// <param name="clcMinor">The minor OpenCL C version.</param>
+/// <param name="subGroupSize">
+/// The sub-group size the kernels are compiled for, or null if the driver picks it.
+/// </param>
+/// <param name="embedMode">The kernel embedding mode.</param>
 sealed class OpenCLCompiledKernelEmitter(
     int clcMajor,
     int clcMinor,
+    int? subGroupSize,
     KernelEmbedMode embedMode = KernelEmbedMode.Source) : CompiledKernelEmitter
 {
     public override string BaseClassName => "CLCompiledKernel";
@@ -84,5 +91,16 @@ sealed class OpenCLCompiledKernelEmitter(
         ctx.WriteLine(required.Count == 0
             ? "    new CLAcceleratorCapabilities();"
             : $"    new CLAcceleratorCapabilities {{ {string.Join(", ", required)} }};");
+
+        // The accelerator checks the sub-group size of kernels using sub-groups
+        // when it loads them: kernels of the Intel and AMD targets are compiled for
+        // one sub-group size, and kernels of the generic target support sub-groups
+        // of at least MinUnknownSubGroupSize work-items.
+        if (!features.HasFlag(KernelFeatures.SubGroups))
+            return;
+        ctx.WriteLine(subGroupSize is int size
+            ? $"public override int RequiredSubGroupSize => {size};"
+            : "public override int MinSubGroupSize => " +
+                $"{OpenCLBackend.MinUnknownSubGroupSize};");
     }
 }

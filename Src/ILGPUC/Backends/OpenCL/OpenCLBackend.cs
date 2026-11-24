@@ -11,21 +11,39 @@
 
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
+using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.Transformations;
 using System.Collections.Generic;
+using System;
+using System.Text.RegularExpressions;
 
 namespace ILGPUC.Backends.OpenCL;
 
 /// <summary>
 /// Represents an ILGPU backend for OpenCL.
 /// </summary>
-class OpenCLBackend(
+/// <remarks>
+/// Without a warp size (the generic target), the sub-group size is the one the
+/// driver picks at run time. With a warp size (the Intel and AMD targets), the
+/// compiler folds the warp dimension and sizes the shared memory of the group
+/// collectives for it: the sub-group size is then a requirement that the Intel
+/// target requests from the compiler and that the accelerator checks when it loads
+/// the kernel.
+/// </remarks>
+partial class OpenCLBackend(
     int clcMajor,
     int clcMinor,
     CLVendor vendor = CLVendor.Intel,
     int? warpSize = null) :
     Backend(BackendType.OpenCL, AcceleratorType.OpenCL, new CLAcceleratorCapabilities())
 {
+    /// <summary>
+    /// The smallest sub-group size that kernels of the generic target support:
+    /// the smallest sub-group size of Intel GPUs. The accelerator rejects kernels
+    /// using sub-groups on devices that run them in smaller sub-groups.
+    /// </summary>
+    public const int MinUnknownSubGroupSize = 8;
+
     /// <summary>
     /// Returns the warp size (sub_group_size) for this OpenCL target.
     /// </summary>
@@ -43,7 +61,43 @@ class OpenCLBackend(
 
     /// <inheritdoc/>
     public override CompiledKernelEmitter CreateCompiledKernelEmitter() =>
-        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor);
+        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor, CurrentWarpSize);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// An Intel kernel using sub-groups requires the sub-group size it was compiled
+    /// for (<c>cl_intel_required_subgroup_size</c>), as the Intel compilers would
+    /// otherwise pick a sub-group size per kernel. Kernels without sub-group
+    /// functions do not depend on the sub-group size and keep the choice.
+    /// </remarks>
+    protected override CodeGenerationResult GenerateCode(
+        Module module,
+        EntryPointLaunch launch)
+    {
+        var result = base.GenerateCode(module, launch);
+        var codeVendor = ((CLLanguageConfiguration)LanguageConfiguration).Vendor;
+        if (codeVendor != CLVendor.Intel
+            || CurrentWarpSize is not int subGroupSize
+            || !result.RequiredFeatures.HasFlag(KernelFeatures.SubGroups))
+        {
+            return result;
+        }
+
+        // The entry point is the only function emitted with the kernel qualifier
+        var newLine = Environment.NewLine;
+        var attribute =
+            "#ifdef cl_intel_required_subgroup_size" + newLine +
+            $"__attribute__((intel_reqd_sub_group_size({subGroupSize})))" + newLine +
+            "#endif" + newLine;
+        var sourceCode = EntryPointRegex().Replace(
+            result.SourceCode,
+            attribute + "$0",
+            count: 1);
+        return result with { SourceCode = sourceCode };
+    }
+
+    [GeneratedRegex(@"^__kernel ", RegexOptions.Multiline)]
+    private static partial Regex EntryPointRegex();
 
     /// <inheritdoc/>
     /// <remarks>

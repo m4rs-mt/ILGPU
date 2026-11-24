@@ -38,6 +38,11 @@ sealed class CLLanguageConfiguration(
     ILGPU.Runtime.OpenCL.CLCVersion cVersion)
     : LanguageConfiguration
 {
+    /// <summary>
+    /// Returns the vendor whose intrinsics the generated code uses.
+    /// </summary>
+    public CLVendor Vendor => vendor;
+
     /// <inheritdoc/>
     public override string GetAddressSpaceKeyword(MemoryAddressSpace addressSpace) =>
         addressSpace switch

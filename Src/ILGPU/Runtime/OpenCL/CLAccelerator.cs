@@ -331,7 +331,48 @@ public sealed class CLAccelerator : Accelerator
         var clCompiledKernel = (CLCompiledKernel)compiledKernel;
 
         // Load new compiled program kernel
-        return new CLKernel(this, clCompiledKernel);
+        var kernel = new CLKernel(this, clCompiledKernel);
+        if (!clCompiledKernel.DependsOnSubGroupSize)
+            return kernel;
+
+        // Verify that the device runs the kernel in sub-groups of a size the kernel
+        // was compiled for
+        try
+        {
+            clCompiledKernel.VerifySubGroupSize(GetSubGroupSize(kernel));
+        }
+        catch
+        {
+            kernel.Dispose();
+            throw;
+        }
+        return kernel;
+    }
+
+    /// <summary>
+    /// Returns the size of the sub-groups the device runs the given kernel in, or
+    /// null if it cannot be determined.
+    /// </summary>
+    /// <param name="kernel">The loaded kernel.</param>
+    /// <returns>The sub-group size of the largest group of the kernel.</returns>
+    private int? GetSubGroupSize(CLKernel kernel)
+    {
+        int groupSize = CurrentAPI.GetKernelWorkGroupInfo<IntPtr>(
+            kernel.KernelPtr,
+            DeviceId,
+            CLKernelWorkGroupInfoType.CL_KERNEL_WORK_GROUP_SIZE).ToInt32();
+        var localGroupSizes = new IntPtr[]
+        {
+            new(XMath.Clamp(groupSize, 1, MaxNumThreadsPerGroup))
+        };
+        return Device.TryGetKernelSubGroupInfo(
+            kernel.KernelPtr,
+            DeviceId,
+            CLKernelSubGroupInfoType.CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR,
+            localGroupSizes,
+            out IntPtr subGroupSize)
+            ? subGroupSize.ToInt32()
+            : null;
     }
 
     /// <summary>

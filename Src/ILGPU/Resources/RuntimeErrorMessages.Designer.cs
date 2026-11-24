@@ -694,6 +694,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device.
+        /// </summary>
+        internal static string NotSupportedOpenCLSubGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedOpenCLSubGroupSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators..
         /// </summary>
         internal static string LaunchExtentOutOfRange
@@ -701,6 +712,28 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; requires sub-groups of at least {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items.
+        /// </summary>
+        internal static string NotSupportedOpenCLMinSubGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedOpenCLMinSubGroupSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; depends on the sub-group size, which the OpenCL device does not report.
+        /// </summary>
+        internal static string UnknownOpenCLSubGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("UnknownOpenCLSubGroupSize", resourceCulture);
             }
         }
 

@@ -9,8 +9,10 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using static ILGPU.Runtime.OpenCL.CLAPI;
 
@@ -60,6 +62,68 @@ public class CLCompiledKernel(
     /// <inheritdoc/>
     public override AcceleratorCapabilities RequiredCapabilities =>
         new CLAcceleratorCapabilities();
+
+    /// <summary>
+    /// Returns the sub-group size this kernel was compiled for, or 0 if the kernel
+    /// does not depend on one. The accelerator rejects the kernel on devices that run
+    /// it in sub-groups of another size.
+    /// </summary>
+    public virtual int RequiredSubGroupSize => 0;
+
+    /// <summary>
+    /// Returns the smallest sub-group size this kernel supports, or 0 if the kernel
+    /// supports every sub-group size. The accelerator rejects the kernel on devices
+    /// that run it in smaller sub-groups.
+    /// </summary>
+    public virtual int MinSubGroupSize => 0;
+
+    /// <summary>
+    /// Returns true if this kernel depends on the sub-group size of the device.
+    /// </summary>
+    public bool DependsOnSubGroupSize =>
+        RequiredSubGroupSize > 0 || MinSubGroupSize > 0;
+
+    /// <summary>
+    /// Verifies that this kernel supports the sub-group size of the device.
+    /// </summary>
+    /// <param name="subGroupSize">
+    /// The size of the sub-groups the device runs this kernel in, or null if it is
+    /// unknown.
+    /// </param>
+    /// <exception cref="CLException">
+    /// The kernel depends on the sub-group size and does not support the given one,
+    /// or the given one is unknown.
+    /// </exception>
+    public void VerifySubGroupSize(int? subGroupSize)
+    {
+        if (!DependsOnSubGroupSize)
+            return;
+        if (subGroupSize is not int size || size < 1)
+        {
+            throw new CLException(string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.UnknownOpenCLSubGroupSize,
+                KernelName));
+        }
+        if (RequiredSubGroupSize > 0 && size != RequiredSubGroupSize)
+        {
+            throw new CLException(string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.NotSupportedOpenCLSubGroupSize,
+                KernelName,
+                RequiredSubGroupSize,
+                size));
+        }
+        if (size < MinSubGroupSize)
+        {
+            throw new CLException(string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.NotSupportedOpenCLMinSubGroupSize,
+                KernelName,
+                MinSubGroupSize,
+                size));
+        }
+    }
 
     /// <inheritdoc/>
     public override string GetSourceAsString() =>
