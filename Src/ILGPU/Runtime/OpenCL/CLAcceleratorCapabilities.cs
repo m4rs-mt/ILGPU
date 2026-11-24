@@ -42,6 +42,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
             "cl_khr_int64_base_atomics",
             "cl_khr_int64_extended_atomics");
 
+    /// <summary>
+    /// Extensions required for the Khronos sub-group shuffles.
+    /// </summary>
+    internal static readonly ImmutableArray<string> SubGroupShuffleExtensions =
+        ImmutableArray.Create(
+            "cl_khr_subgroup_shuffle",
+            "cl_khr_subgroup_shuffle_relative");
+
     private static void CheckFlag(string name, bool device, bool required)
     {
         if (required && !device)
@@ -104,6 +112,15 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     public bool WorkGroupCollectives { get; init; }
 
     /// <summary>
+    /// Returns true if the Khronos sub-group shuffles are supported: the
+    /// <c>sub_group_shuffle</c> and <c>sub_group_shuffle_xor</c> functions of
+    /// <c>cl_khr_subgroup_shuffle</c> and the <c>sub_group_shuffle_up</c> and
+    /// <c>sub_group_shuffle_down</c> functions of
+    /// <c>cl_khr_subgroup_shuffle_relative</c>.
+    /// </summary>
+    public bool SubGroupShuffles { get; init; }
+
+    /// <summary>
     /// Returns the list of OpenCL extensions implied by the active capability flags.
     /// </summary>
     public ImmutableArray<string> Extensions
@@ -114,6 +131,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
             if (Float16)      builder.AddRange(Float16Extensions);
             if (Float64)      builder.AddRange(Float64Extensions);
             if (Int64Atomics) builder.AddRange(Int64AtomicsExtensions);
+            if (SubGroupShuffles) builder.AddRange(SubGroupShuffleExtensions);
             return builder.ToImmutable();
         }
     }
@@ -136,6 +154,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
         if (req.Int64Atomics && !Int64Atomics) return false;
         if (req.SubGroups && !SubGroups) return false;
         if (req.WorkGroupCollectives && !WorkGroupCollectives) return false;
+        if (req.SubGroupShuffles && !SubGroupShuffles) return false;
         return true;
     }
 
@@ -155,6 +174,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
             nameof(WorkGroupCollectives),
             WorkGroupCollectives,
             req.WorkGroupCollectives);
+        CheckFlag(nameof(SubGroupShuffles),    SubGroupShuffles,    req.SubGroupShuffles);
     }
 
     #endregion
