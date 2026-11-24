@@ -121,7 +121,7 @@ This generates separate `CompiledKernel` classes and registrars for each backend
 ## OpenCL Targets
 
 `--opencl-target` (pass it with `ILGPUBackendOptions`) selects the OpenCL devices the
-kernels are compiled for. Several targets can be given at once.
+kernels are compiled for.
 
 | Target | Sub-group size | Sub-group functions | Native compiler |
 |--------|----------------|---------------------|-----------------|

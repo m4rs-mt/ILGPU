@@ -46,7 +46,7 @@ Set in any `<PropertyGroup>` in the consumer's csproj. All optional.
 ## OpenCL Targets
 
 `--opencl-target` (pass it with `ILGPUBackendOptions`) selects the OpenCL devices the
-kernels are compiled for. Several targets can be given at once.
+kernels are compiled for.
 
 | Target | Sub-group size | Sub-group functions | Native compiler |
 |--------|----------------|---------------------|-----------------|
