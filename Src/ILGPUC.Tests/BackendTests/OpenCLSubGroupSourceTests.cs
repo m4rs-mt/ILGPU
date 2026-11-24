@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
+using ILGPUC.Frontend;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis;
@@ -23,6 +24,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
+using Group = ILGPU.Group;
 
 namespace ILGPUC.Tests.BackendTests;
 
@@ -32,7 +34,7 @@ namespace ILGPUC.Tests.BackendTests;
 /// dimension to 16 and 64 at compile time, the generic target leaves the sub-group
 /// size to the driver.
 /// </summary>
-public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
+public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 {
     #region Kernels
 
@@ -67,6 +69,42 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
                 Warp.Barrier();
         }
 
+        public static void LaneIndexKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Warp.LaneIndex;
+        }
+
+        public static void WarpVoteKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Warp.BarrierAnd(data[index] > 0) ? 1 : 0;
+        }
+
+        public static void GroupReduceKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.Reduce(data[index], 0, (a, b) => a + b);
+        }
+
+        public static void GroupVoteKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            Group.Barrier();
+            data[index] = Group.BarrierAnd(data[index] > 0) ? 1 : 0;
+        }
+
+        public static void WarpDimensionKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Warp.Dimension;
+        }
+
         public static void AddKernel(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data)
@@ -94,10 +132,12 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     };
 
     /// <summary>
-    /// Generates the OpenCL C source and the compiled kernel class of the given
-    /// kernel for the given target.
+    /// Generates the OpenCL C source, the warp operations and the compiled kernel
+    /// class of the given kernel for the given target.
     /// </summary>
-    private (string Source, string Wrapper) Generate(string kernelName, Target target)
+    private (string Source, WarpUsage Usage, string Wrapper) Generate(
+        string kernelName,
+        Target target)
     {
         var kernel = typeof(Kernels).GetMethod(
             kernelName,
@@ -119,10 +159,24 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             compiled,
             Guid.NewGuid());
         var wrapper = generator.Generate().SourceCode;
-        output.WriteLine($"// {target} {kernelName}");
+        output.WriteLine($"// {target} {kernelName}: {compiled.WarpUsage}");
         output.WriteLine(compiled.SourceCode);
-        return (compiled.SourceCode, wrapper);
+        return (compiled.SourceCode, compiled.WarpUsage, wrapper);
     }
+
+    /// <summary>
+    /// Every sub-group function of the OpenCL C built-ins and of
+    /// cl_intel_subgroups, which the generated code calls for warp operations.
+    /// </summary>
+    [GeneratedRegex(@"\b(intel_)?sub_group_\w+\s*\(|\bget_(max_)?sub_group_\w+\s*\(")]
+    private static partial Regex SubGroupFunctionRegex();
+
+    /// <summary>
+    /// The shuffle functions of cl_khr_subgroup_shuffle,
+    /// cl_khr_subgroup_shuffle_relative and cl_intel_subgroups.
+    /// </summary>
+    [GeneratedRegex(@"\b(intel_)?sub_group_shuffle\w*\s*\(")]
+    private static partial Regex ShuffleFunctionRegex();
 
     #endregion
 
@@ -130,26 +184,137 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         "__attribute__((intel_reqd_sub_group_size(16)))";
 
     /// <summary>
+    /// The backend reads the warp operations of a kernel from the values that the
+    /// code generator emits as sub-group functions. The Intel and AMD targets fold
+    /// the warp dimension to a constant, the generic target asks the device.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, 3)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, 3)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, 3)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Intel, 3)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, 1)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Amd, 1)]
+    [InlineData(nameof(Kernels.WarpBarrierKernel), Target.Intel, 1)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, 1)]
+    [InlineData(nameof(Kernels.WarpVoteKernel), Target.Intel, 1)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 0)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
+    [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.AddKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.AddKernel), Target.Generic, 0)]
+    public void WarpUsage_NamesTheEmittedSubGroupFunctions(
+        string kernelName,
+        Target target,
+        int expected)
+    {
+        var (source, usage, _) = Generate(kernelName, target);
+        Assert.Equal((WarpUsage)expected, usage);
+        Assert.Equal(usage != WarpUsage.None, SubGroupFunctionRegex().IsMatch(source));
+    }
+
+    /// <summary>
+    /// The warp operations agree with the sub-group functions of the generated
+    /// source for every registered kernel and every OpenCL target.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(
+        nameof(KernelRegistry.AllKernelNames),
+        MemberType = typeof(KernelRegistry))]
+    public void WarpUsage_MatchesTheSubGroupFunctionsOfEveryKernel(string kernelName)
+    {
+        var unsupported = BackendCapabilities.GetUnsupported(
+            BackendType.OpenCL,
+            KernelRegistry.GetRequiredCapabilities(kernelName));
+        Skip.If(
+            unsupported != BackendCapability.None,
+            $"OpenCL does not support: {unsupported}");
+
+        var kernel = KernelRegistry.Resolve(kernelName);
+        var properties = new CompilationProperties();
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        foreach (var target in Enum.GetValues<Target>())
+        {
+            CodeGenerationResult compiled;
+            try
+            {
+                compiled = Generate(helper, kernel, properties, target);
+            }
+            catch (NotSupportedException exception) when (target == Target.Generic)
+            {
+                // Without a warp size, warp radix sorts and warp reductions of
+                // other operations than addition, minimum and maximum are not
+                // lowered yet
+                output.WriteLine($"{target}: {exception.Message}");
+                continue;
+            }
+            var source = compiled.SourceCode;
+            var usage = compiled.WarpUsage;
+            Assert.True(
+                (usage != WarpUsage.None) == SubGroupFunctionRegex().IsMatch(source),
+                $"{target}: warp usage {usage}, source:{Environment.NewLine}{source}");
+            Assert.True(
+                ((usage & WarpUsage.Shuffles) != 0) ==
+                    ShuffleFunctionRegex().IsMatch(source),
+                $"{target}: warp usage {usage}, source:{Environment.NewLine}{source}");
+        }
+    }
+
+    /// <summary>
+    /// Generates the code of a registered kernel for the given target.
+    /// </summary>
+    private static CodeGenerationResult Generate(
+        CompilationHelper helper,
+        MethodInfo kernel,
+        CompilationProperties properties,
+        Target target) =>
+        AssertionRecorder.Run(() =>
+        {
+            var module = helper.CompileToModule(
+                kernel,
+                properties,
+                BackendType.OpenCL,
+                null,
+                out var failedMethods);
+            var optimized = properties.OptimizationLevel.CreateTransformer()
+                .Apply(properties, helper.TypeManager, module);
+            FailedMethodVerifier.Verify(optimized, failedMethods);
+            return CreateBackend(target).GenerateCode(
+                properties,
+                helper.TypeManager,
+                optimized);
+        });
+
+    /// <summary>
     /// The Intel compilers pick the sub-group size of each kernel (8, 16 or 32
     /// lanes) unless the kernel requires one, but the Intel target compiles the
     /// kernels for sub-groups of 16 lanes: kernels using sub-groups require them.
-    /// The attribute is only defined with cl_intel_required_subgroup_size.
+    /// OpenCL C front ends parse the attribute without the
+    /// cl_intel_required_subgroup_size macro, which some do not define, so the
+    /// attribute is not conditional.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel))]
     [InlineData(nameof(Kernels.ReduceKernel))]
     [InlineData(nameof(Kernels.RotateKernel))]
+    [InlineData(nameof(Kernels.LaneIndexKernel))]
     public void IntelSubGroupKernels_RequireTheirSubGroupSize(string kernelName)
     {
-        var (source, _) = Generate(kernelName, Target.Intel);
-        Assert.Matches(@"\b(intel_)?sub_group_\w+\s*\(", source);
+        var (source, _, _) = Generate(kernelName, Target.Intel);
+        Assert.Matches(SubGroupFunctionRegex(), source);
         var newLine = Regex.Escape(Environment.NewLine);
         Assert.Matches(
-            $"(?m)^#ifdef cl_intel_required_subgroup_size{newLine}" +
-            Regex.Escape(RequiredSubGroupSizeAttribute) + newLine +
-            $"#endif{newLine}__kernel void \\w+\\(",
+            $"(?m)^{Regex.Escape(RequiredSubGroupSizeAttribute)}{newLine}" +
+            "__kernel void \\w+\\(",
             source);
         Assert.Single(Regex.Matches(source, Regex.Escape(RequiredSubGroupSizeAttribute)));
+        Assert.DoesNotContain(
+            "cl_intel_required_subgroup_size",
+            source,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -159,24 +324,28 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Fact]
     public void IntelTarget_FoldsTheWarpDimension()
     {
-        var (intel, _) = Generate(nameof(Kernels.RotateKernel), Target.Intel);
-        var (generic, _) = Generate(nameof(Kernels.RotateKernel), Target.Generic);
+        var (intel, _, _) = Generate(nameof(Kernels.RotateKernel), Target.Intel);
+        var (generic, _, _) = Generate(nameof(Kernels.RotateKernel), Target.Generic);
         Assert.DoesNotContain("get_sub_group_size()", intel, StringComparison.Ordinal);
         Assert.Contains("get_sub_group_size()", generic, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Kernels without sub-group functions do not depend on the sub-group size and
-    /// keep the choice of the compiler, and the AMD and generic targets do not use
-    /// the Intel attribute.
+    /// keep the choice of the compiler, including kernels that read the folded warp
+    /// dimension and kernels with group-level votes, and the AMD and generic
+    /// targets do not use the Intel attribute.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel)]
+    [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic)]
     public void OtherKernels_DoNotRequireASubGroupSize(string kernelName, Target target)
     {
-        var (source, _) = Generate(kernelName, target);
+        var (source, _, _) = Generate(kernelName, target);
         Assert.DoesNotContain("intel_reqd_sub_group_size", source);
         Assert.DoesNotContain("cl_intel_required_subgroup_size", source);
     }
@@ -184,32 +353,72 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// <summary>
     /// The compiled kernel classes of kernels using sub-groups tell the accelerator
     /// the sub-group size the kernel was compiled for (Intel and AMD targets) or the
-    /// smallest one it supports (generic target), which it checks when it loads them.
+    /// smallest one it supports (generic target), which it checks when it loads them,
+    /// and whether the kernel requests it from the compiler (Intel target).
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel,
-        "public override int RequiredSubGroupSize => 16;")]
+        "public override int RequiredSubGroupSize => 16;", true)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Intel,
-        "public override int RequiredSubGroupSize => 16;")]
+        "public override int RequiredSubGroupSize => 16;", true)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Intel,
+        "public override int RequiredSubGroupSize => 16;", true)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd,
-        "public override int RequiredSubGroupSize => 64;")]
+        "public override int RequiredSubGroupSize => 64;", false)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd,
+        "public override int RequiredSubGroupSize => 64;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic,
-        "public override int MinSubGroupSize => 8;")]
+        "public override int MinSubGroupSize => 8;", false)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic,
+        "public override int MinSubGroupSize => 8;", false)]
     public void SubGroupKernelClasses_DeclareTheirSubGroupSize(
         string kernelName,
         Target target,
-        string declaration)
+        string declaration,
+        bool pins)
     {
-        var (_, wrapper) = Generate(kernelName, target);
+        var (_, _, wrapper) = Generate(kernelName, target);
         Assert.Contains("SubGroups = true", wrapper, StringComparison.Ordinal);
         Assert.Contains(declaration, wrapper, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(wrapper, @"\bint (Required|Min)SubGroupSize\b"));
+        Assert.Equal(
+            pins,
+            wrapper.Contains(
+                "public override bool PinsSubGroupSize => true;",
+                StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The AMD target uses the Khronos shuffles, which need cl_khr_subgroup_shuffle
+    /// and cl_khr_subgroup_shuffle_relative beyond cl_khr_subgroups: its shuffle
+    /// kernels require both. Its other sub-group functions and the Intel shuffles
+    /// of the other targets do not.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, true)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Amd, true)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Amd, false)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, false)]
+    public void ShuffleKernelClasses_RequireTheShufflesOfTheirTarget(
+        string kernelName,
+        Target target,
+        bool requiresShuffles)
+    {
+        var (source, _, wrapper) = Generate(kernelName, target);
+        Assert.Equal(
+            requiresShuffles,
+            Regex.IsMatch(source, @"\bsub_group_shuffle(_up|_down|_xor)?\("));
+        Assert.Equal(
+            requiresShuffles,
+            wrapper.Contains("SubGroupShuffles = true", StringComparison.Ordinal));
     }
 
     /// <summary>
     /// The compiled kernel classes build against the runtime, and the accelerator
-    /// check of their sub-group size accepts the size they were compiled for and
-    /// rejects the sizes a device may run them in otherwise.
+    /// checks of their sub-group size accept the size they were compiled for and
+    /// reject the sizes a device may run them in otherwise.
     /// </summary>
     [Theory]
     [InlineData(Target.Intel, 16, 8)]
@@ -222,9 +431,44 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         int supported,
         int rejected)
     {
+        var kernel = CreateCompiledKernel(target);
+        Assert.True(kernel.DependsOnSubGroupSize);
+        Assert.Equal(target == Target.Intel, kernel.PinsSubGroupSize);
+        kernel.VerifySubGroupSize(supported, target == Target.Intel ? 16 : null);
+        var exception = Assert.Throws<CLSubGroupSizeException>(
+            () => kernel.VerifySubGroupSize(rejected));
+        Assert.Equal(kernel.KernelName, exception.KernelName);
+        Assert.Equal(rejected, exception.DeviceSubGroupSize);
+    }
+
+    /// <summary>
+    /// The Intel kernel class is rejected on a device without sub-groups of 16
+    /// lanes, and if the driver did not keep the size the kernel requests.
+    /// </summary>
+    [Fact]
+    public void IntelKernelClass_ChecksTheDeviceAndTheRequestedSize()
+    {
+        var kernel = CreateCompiledKernel(Target.Intel);
+        kernel.VerifyDeviceSubGroupSizes([16, 32]);
+        Assert.Equal(
+            CLSubGroupSizeError.SizeNotSupportedByDevice,
+            Assert.Throws<CLSubGroupSizeException>(
+                () => kernel.VerifyDeviceSubGroupSizes([8, 32])).Error);
+        Assert.Equal(
+            CLSubGroupSizeError.RequestNotKept,
+            Assert.Throws<CLSubGroupSizeException>(
+                () => kernel.VerifySubGroupSize(16, 0)).Error);
+    }
+
+    /// <summary>
+    /// Builds the compiled kernel class of a kernel using sub-groups for the given
+    /// target with Roslyn and creates an instance.
+    /// </summary>
+    private CLCompiledKernel CreateCompiledKernel(Target target)
+    {
         // A kernel without views: the classes of view arguments are emitted
         // separately from the compiled kernel class
-        var (_, wrapper) = Generate(nameof(Kernels.WarpBarrierKernel), target);
+        var (_, _, wrapper) = Generate(nameof(Kernels.WarpBarrierKernel), target);
         var compilation = RoslynCompiler.CreateCompilation(
             [wrapper],
             $"SubGroupKernel{target}",
@@ -239,10 +483,7 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         var kernelType = Assert.Single(
             assembly.GetTypes(),
             type => typeof(CLCompiledKernel).IsAssignableFrom(type));
-        var kernel = (CLCompiledKernel)Activator.CreateInstance(kernelType)!;
-        Assert.True(kernel.DependsOnSubGroupSize);
-        kernel.VerifySubGroupSize(supported);
-        Assert.Throws<CLException>(() => kernel.VerifySubGroupSize(rejected));
+        return (CLCompiledKernel)Activator.CreateInstance(kernelType)!;
     }
 
     /// <summary>
@@ -254,8 +495,9 @@ public sealed class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(Target.Generic)]
     public void OtherKernelClasses_DoNotDeclareASubGroupSize(Target target)
     {
-        var (_, wrapper) = Generate(nameof(Kernels.AddKernel), target);
+        var (_, _, wrapper) = Generate(nameof(Kernels.AddKernel), target);
         Assert.DoesNotContain("SubGroups = true", wrapper, StringComparison.Ordinal);
         Assert.DoesNotContain("SubGroupSize", wrapper, StringComparison.Ordinal);
+        Assert.DoesNotContain("SubGroupShuffles", wrapper, StringComparison.Ordinal);
     }
 }
