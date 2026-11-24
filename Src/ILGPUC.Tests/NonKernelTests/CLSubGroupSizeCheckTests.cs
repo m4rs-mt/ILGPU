@@ -214,12 +214,18 @@ public sealed class CLSubGroupSizeCheckTests
     [Fact]
     public void AmdKernels_RejectWavefrontsOfTheOtherSize()
     {
-        AssertRejected(
+        var exception = AssertRejected(
             () => AmdKernel.VerifySubGroupSize(32),
             CLSubGroupSizeError.DifferentSize);
         AssertRejected(
             () => Amd32Kernel.VerifySubGroupSize(64),
             CLSubGroupSizeError.DifferentSize);
+
+        // The message names the target of every sub-group size
+        Assert.Contains(
+            "--opencl-target intel: 16, amd32: 32, amd: 64 work-items",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     [Theory]

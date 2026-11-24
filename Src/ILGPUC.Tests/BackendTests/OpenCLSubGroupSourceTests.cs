@@ -31,8 +31,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// <summary>
 /// Checks of the sub-group handling of the OpenCL targets in the generated OpenCL C
 /// source and compiled kernel classes. The Intel and AMD targets fold the warp
-/// dimension to 16 and 64 at compile time, the generic target leaves the sub-group
-/// size to the driver.
+/// dimension to 16, 64 and 32 at compile time, the generic target leaves the
+/// sub-group size to the driver.
 /// </summary>
 public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 {
@@ -127,13 +127,14 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The OpenCL targets: the Intel target (16 lanes), the AMD target (64 lanes)
-    /// and the generic target (the driver picks).
+    /// The OpenCL targets: the Intel target (16 lanes), the AMD targets (64 and 32
+    /// lanes) and the generic target (the driver picks).
     /// </summary>
     public enum Target
     {
         Intel,
         Amd,
+        Amd32,
         Generic,
     }
 
@@ -144,10 +145,14 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         var (major, minor) = workGroupFunctions ? (2, 0) : (1, 2);
         return target switch
         {
-            Target.Intel => new OpenCLIntelBackend(major, minor),
-            Target.Amd => new OpenCLAmdBackend(
-                major, minor, OpenCLTargets.AmdWavefrontSize),
-            _ => new OpenCLBackend(major, minor),
+            Target.Intel => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Intel, major, minor),
+            Target.Amd => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Amd, major, minor),
+            Target.Amd32 => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Amd32, major, minor),
+            _ => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Source, major, minor),
         };
     }
 
@@ -219,6 +224,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, 3)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, 3)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32, 3)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, 3)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Intel, 3)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, 1)]
@@ -232,6 +238,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd32, 0)]
     [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.AddKernel), Target.Generic, 0)]
@@ -393,6 +400,22 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The AMD targets fold the warp dimension to their wavefront size.
+    /// </summary>
+    [Theory]
+    [InlineData(Target.Amd, 64)]
+    [InlineData(Target.Amd32, 32)]
+    public void AmdTargets_FoldTheWarpDimensionToTheirWavefrontSize(
+        Target target,
+        int wavefrontSize)
+    {
+        var (source, _, _) = Generate(nameof(Kernels.WarpDimensionKernel), target);
+        Assert.DoesNotMatch(SubGroupSizeRegex(), source);
+        Assert.Matches($@"= {wavefrontSize};", source);
+        Assert.Equal(wavefrontSize, CreateBackend(target).CurrentWarpSize);
+    }
+
+    /// <summary>
     /// Kernels without sub-group functions do not depend on the sub-group size and
     /// keep the choice of the compiler, including kernels that read the folded warp
     /// dimension, kernels with group-level votes and work-group reductions, and the
@@ -404,6 +427,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel)]
     [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic)]
     public void OtherKernels_DoNotRequireASubGroupSize(string kernelName, Target target)
     {
@@ -429,6 +453,10 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         "public override int RequiredSubGroupSize => 64;", false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd,
         "public override int RequiredSubGroupSize => 64;", false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32,
+        "public override int RequiredSubGroupSize => 32;", false)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd32,
+        "public override int RequiredSubGroupSize => 32;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic,
         "public override int MinSubGroupSize => 8;", false)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic,
@@ -459,6 +487,8 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, true)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Amd, true)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32, true)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Amd32, false)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Amd, false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, false)]
@@ -544,6 +574,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(Target.Intel, 16, 8)]
     [InlineData(Target.Intel, 16, 32)]
     [InlineData(Target.Amd, 64, 32)]
+    [InlineData(Target.Amd32, 32, 64)]
     [InlineData(Target.Generic, 8, 4)]
     [InlineData(Target.Generic, 32, 4)]
     public void SubGroupKernelClasses_CheckTheSubGroupSize(
@@ -614,6 +645,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Target.Intel)]
     [InlineData(Target.Amd)]
+    [InlineData(Target.Amd32)]
     [InlineData(Target.Generic)]
     public void OtherKernelClasses_DoNotDeclareASubGroupSize(Target target)
     {
