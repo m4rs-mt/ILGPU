@@ -225,6 +225,12 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("UnknownMax1024Device16", null, 1024, 16, true),
         new("UnknownMax1024Device32", null, 1024, 32, true),
         new("UnknownMax1024Device64", null, 1024, 64, true),
+        // Warps of more lanes than a byte counts: a CPU with 512 SIMD lanes,
+        // whose groups are one warp, and an OpenCL device whose sub-group is
+        // the whole X dimension of a work-group, of a size unknown at compile
+        // time
+        new("SingleWarp512", 512, 512, 512),
+        new("UnknownMax1024Device512", null, 1024, 512, true),
         // OpenCL C 2.0 with the native work-group reductions and scans
         new("NativeUnknownMax512Device16", null, 512, 16, true, true),
         new("NativeWarps16Max1024", 16, 1024, 16, false, true),

@@ -147,6 +147,14 @@ sealed class LowerGroupCollectives(
     private const int RadixDigitBits = 2;
 
     /// <summary>
+    /// The largest number of lanes of a warp whose counts of the digit values of
+    /// a group radix sort fit into the bytes of an int. Warps of more lanes, such
+    /// as the SIMD lanes of a wide CPU or a sub-group of an OpenCL device of a
+    /// size unknown at compile time, count in 16-bit fields of a long.
+    /// </summary>
+    private const int MaxByteCountLanes = 255;
+
+    /// <summary>
     /// The largest number of passes over the module that lower the collectives
     /// of a warp size unknown at compile time, one collective per block and pass.
     /// </summary>
@@ -269,12 +277,12 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// True if a group radix sort branches, so that only the first warp scans
     /// the counts of the warps (see <see cref="LowerRadixSort"/>), which splits
-    /// its block: not if every group is one warp or the target ranks with native
-    /// group collectives.
+    /// its block: not if every group is one warp or the kernel ranks with native
+    /// group collectives (see <see cref="UsesNativeGroupCollectives"/>).
     /// </summary>
     private bool LowersRadixSortInSite =>
         !_singleWarp &&
-        !specification.HasGroupFeatures(
+        !UsesNativeGroupCollectives(
             GroupCollectiveFeatures.WorkGroupReduce |
             GroupCollectiveFeatures.WorkGroupScan);
 
@@ -1956,9 +1964,11 @@ sealed class LowerGroupCollectives(
     /// <see cref="PrepareWarpSlots"/>)</item>
     /// <item>Extract the current digit from the element of each thread</item>
     /// <item>Per-warp exclusive scan and total of a flag with one byte per
-    /// digit value: the rank of an element among the elements of its digit
-    /// value in its warp, and the counts of the digit values of the warp; all
-    /// lanes store the counts to scratch[warpIdx], barrier</item>
+    /// digit value (16 bits of a long if a warp can have more than
+    /// <see cref="MaxByteCountLanes"/> lanes): the rank of an element among
+    /// the elements of its digit value in its warp, and the counts of the digit
+    /// values of the warp; all lanes store the counts to scratch[warpIdx],
+    /// barrier</item>
     /// <item>Only the first warp, in a branch that the other warps skip,
     /// splits the counts of every warp into two ints of two 16-bit fields (the
     /// counts of a group need more than a byte), scans both across the warps,
@@ -2063,6 +2073,7 @@ sealed class LowerGroupCollectives(
                 sharedData,
                 readBackAddr,
                 native: false,
+                wideCounts: _lanes > MaxByteCountLanes,
                 orderScatters: !specification.LockstepWarps);
         }
         if (UsesNativeGroupCollectives(
@@ -2078,6 +2089,7 @@ sealed class LowerGroupCollectives(
                 sharedData,
                 readBackAddr,
                 native: true,
+                wideCounts: true,
                 orderScatters: true);
         }
 
@@ -2087,18 +2099,25 @@ sealed class LowerGroupCollectives(
         // 1 of every warp, the slot that nobody reads, the totals of the digit
         // values 0 and 1 and of 2 and 3 (if the warp size is unknown), and the
         // published offsets (or prefixes) of the digit values 2 and 3 of every
-        // warp, in 16-bit fields. The slot that nobody reads stays in the layout
+        // warp, in 16-bit fields. If a warp can have more lanes than a byte
+        // counts, such as a sub-group of a size unknown at compile time, the
+        // counts of a warp are four 16-bit fields of a long, and the scratch
+        // holds longs. The slot that nobody reads stays in the layout
         // of the radix sort although it never reads it: the layout is that of the
         // scratch view of the reductions and scans that publish (the warps that
         // have nothing to publish store to the slot that nobody reads), so dropping
         // it would move the slots after it and change the slot counts that the
         // slot count tests pin.
-        var intType = transform.ModuleBuilder.GetPrimitiveType(
-            BasicValueType.Int32);
+        bool wideCounts = _loopsOverRounds || _lanes > MaxByteCountLanes;
+        var scratchType = transform.ModuleBuilder.GetPrimitiveType(
+            wideCounts ? BasicValueType.Int64 : BasicValueType.Int32);
+        Value scratchZero = wideCounts
+            ? transform.CreatePrimitiveValue(location, 0L)
+            : zero;
         var sharedScratch = CreateScratchView(
             transform,
             location,
-            intType,
+            scratchType,
             publishes: true,
             publishedTotals: 2,
             publishedSets: 2);
@@ -2129,7 +2148,7 @@ sealed class LowerGroupCollectives(
                 location,
                 sharedScratch,
                 laneIdx,
-                zero,
+                scratchZero,
                 sort)
             : null;
 
@@ -2150,28 +2169,43 @@ sealed class LowerGroupCollectives(
                 Math.Min(RadixDigitBits, numBits - shift));
 
             // --- Step 3: Rank in the warp and counts of the warp ---
-            // One byte per digit value: the warp exclusive scan of the flags
-            // ranks every element among the elements of its digit value in its
-            // warp, and the warp all-reduce counts the elements of every digit
-            // value. The stores to the per-warp slots follow the publish barrier
-            // of the previous pass, after which no thread loads them.
-            var byteShift = transform.CreateArithmetic(
+            // One byte (or 16 bits) per digit value: the warp exclusive scan of
+            // the flags ranks every element among the elements of its digit
+            // value in its warp, and the warp all-reduce counts the elements of
+            // every digit value. The stores to the per-warp slots follow the
+            // publish barrier of the previous pass, after which no thread loads
+            // them.
+            Value fieldShift = transform.CreateArithmetic(
                 location,
                 digit,
-                transform.CreatePrimitiveValue(location, 3),
+                transform.CreatePrimitiveValue(location, wideCounts ? 4 : 3),
                 BinaryArithmeticKind.Shl).AsNotNull();
+            Value scratchOne = one;
+            if (wideCounts)
+            {
+                fieldShift = transform.CreateConvertToInt64(location, fieldShift)
+                    .AsNotNull();
+                scratchOne = transform.CreatePrimitiveValue(location, 1L);
+            }
             var flag = transform.CreateArithmetic(
                 location,
-                one,
-                byteShift,
+                scratchOne,
+                fieldShift,
                 BinaryArithmeticKind.Shl).AsNotNull();
             var warpRanks = transform.CreateWarpScan(
                 location, flag, BinaryArithmeticKind.Add,
-                ArithmeticFlags.None, WarpScanKind.Exclusive, zero).AsNotNull();
+                ArithmeticFlags.None, WarpScanKind.Exclusive, scratchZero)
+                .AsNotNull();
             var warpCounts = transform.CreateWarpReduce(
                 location, flag, BinaryArithmeticKind.Add,
                 ArithmeticFlags.None, WarpReduceKind.AllReduce).AsNotNull();
-            var rank = ExtractField(transform, location, warpRanks, byteShift, 0xFF);
+            var rank = ExtractField(
+                transform,
+                location,
+                warpRanks,
+                fieldShift,
+                wideCounts ? 0xFFFF : 0xFF);
+            rank = ConvertToInt32(transform, location, rank);
             var storeScratchAddr = transform.CreateLoadElementAddress(
                 location, sharedScratch, warpIdx).AsNotNull();
             transform.CreateStore(location, storeScratchAddr, warpCounts);
@@ -2198,7 +2232,7 @@ sealed class LowerGroupCollectives(
                     location,
                     sharedScratch,
                     warpIdx,
-                    zero,
+                    scratchZero,
                     numWarps,
                     BinaryArithmeticKind.Add,
                     ArithmeticFlags.None,
@@ -2210,8 +2244,10 @@ sealed class LowerGroupCollectives(
             }
             else
             {
+                // Known warp sizes have at most MaxByteCountLanes lanes, so the
+                // counts, prefixes and offsets are ints here
                 var counts = LoadWarpSlots(
-                    firstWarp, location, sharedScratch, laneIdx, zero, numWarps);
+                    firstWarp, location, sharedScratch, laneIdx, scratchZero, numWarps);
                 var lowCounts = new Value[counts.Length];
                 var highCounts = new Value[counts.Length];
                 for (int round = 0; round < counts.Length; ++round)
@@ -2222,10 +2258,10 @@ sealed class LowerGroupCollectives(
                 }
                 var (lowPrefixes, lowTotal) = CreateCrossWarpScan(
                     firstWarp, location, lowCounts, BinaryArithmeticKind.Add,
-                    ArithmeticFlags.None, zero, computesTotal: true);
+                    ArithmeticFlags.None, scratchZero, computesTotal: true);
                 var (highPrefixes, highTotal) = CreateCrossWarpScan(
                     firstWarp, location, highCounts, BinaryArithmeticKind.Add,
-                    ArithmeticFlags.None, zero, computesTotal: true);
+                    ArithmeticFlags.None, scratchZero, computesTotal: true);
 
                 // The first warp knows the totals, so it publishes the offsets
                 for (int round = 0; round < counts.Length; ++round)
@@ -2274,27 +2310,35 @@ sealed class LowerGroupCollectives(
             if (_loopsOverRounds)
             {
                 // The totals are complete after the last round only, so every
-                // thread adds the totals of the smaller digit values
-                var lowPrefix = LoadPublishedSlot(
+                // thread adds the totals of the smaller digit values. The
+                // published prefixes and totals have two 16-bit fields, so they
+                // fit into an int also if the scratch holds longs
+                var lowPrefix = ConvertToInt32(transform, location, LoadPublishedSlot(
                     transform,
                     location,
                     sharedScratch,
                     warpIdx,
-                    transform.CreatePrimitiveValue(location, lowBase));
-                var highPrefix = LoadPublishedSlot(
+                    transform.CreatePrimitiveValue(location, lowBase)));
+                var highPrefix = ConvertToInt32(transform, location, LoadPublishedSlot(
                     transform,
                     location,
                     sharedScratch,
                     warpIdx,
                     transform.CreatePrimitiveValue(location, highBase),
-                    barrier: false);
+                    barrier: false));
                 var allOffsets = AddTotalsBelow(
                     transform,
                     location,
                     lowPrefix,
                     highPrefix,
-                    transform.CreateLoad(location, totalLowAddr).AsNotNull(),
-                    transform.CreateLoad(location, totalHighAddr).AsNotNull());
+                    ConvertToInt32(
+                        transform,
+                        location,
+                        transform.CreateLoad(location, totalLowAddr).AsNotNull()),
+                    ConvertToInt32(
+                        transform,
+                        location,
+                        transform.CreateLoad(location, totalHighAddr).AsNotNull()));
                 offsets = transform.CreatePredicate(
                     location,
                     isHigh,
@@ -2304,7 +2348,7 @@ sealed class LowerGroupCollectives(
             else
             {
                 // The published offsets of the two digit values of the element
-                offsets = LoadPublishedSlot(
+                offsets = ConvertToInt32(transform, location, LoadPublishedSlot(
                     transform,
                     location,
                     sharedScratch,
@@ -2314,9 +2358,9 @@ sealed class LowerGroupCollectives(
                         isHigh,
                         transform.CreatePrimitiveValue(location, highBase),
                         transform.CreatePrimitiveValue(location, lowBase))
-                        .AsNotNull());
+                        .AsNotNull()));
             }
-            var fieldShift = transform.CreateArithmetic(
+            var offsetShift = transform.CreateArithmetic(
                 location,
                 transform.CreateArithmetic(
                     location,
@@ -2327,7 +2371,7 @@ sealed class LowerGroupCollectives(
                 BinaryArithmeticKind.Shl).AsNotNull();
             var target = transform.CreateArithmetic(
                 location,
-                ExtractField(transform, location, offsets, fieldShift, 0xFFFF),
+                ExtractField(transform, location, offsets, offsetShift, 0xFFFF),
                 rank,
                 BinaryArithmeticKind.Add).AsNotNull();
 
@@ -2349,6 +2393,17 @@ sealed class LowerGroupCollectives(
 
         return element;
     }
+
+    /// <summary>
+    /// Converts a long to an int, and keeps an int.
+    /// </summary>
+    private static Value ConvertToInt32(
+        BasicBlockTransform transform,
+        Location location,
+        Value value) =>
+        value.BasicValueType == BasicValueType.Int64
+            ? transform.CreateConvertToInt32(location, value).AsNotNull()
+            : value;
 
     /// <summary>
     /// Extracts the digit of the given number of bits from the given bit on of
@@ -2400,15 +2455,37 @@ sealed class LowerGroupCollectives(
             BinaryArithmeticKind.And).AsNotNull();
 
     /// <summary>
-    /// Splits the counts of the four digit values of a warp, one per byte, into
-    /// the counts of the digit values 0 and 1 and of 2 and 3, in the two 16-bit
-    /// fields of two ints, so that the sums of the counts of all warps fit.
+    /// Splits the counts of the four digit values of a warp, one per byte of an
+    /// int, into the counts of the digit values 0 and 1 and of 2 and 3, in the
+    /// two 16-bit fields of two ints, so that the sums of the counts of all
+    /// warps fit. Counts in the four 16-bit fields of a long are split into the
+    /// two halves of the long, which stay longs.
     /// </summary>
     private static Value[] SplitDigitCounts(
         BasicBlockTransform transform,
         Location location,
         Value counts)
     {
+        if (counts.BasicValueType == BasicValueType.Int64)
+        {
+            var halfMask = transform.CreatePrimitiveValue(location, 0xFFFF_FFFFL);
+            var lowHalf = transform.CreateArithmetic(
+                location,
+                counts,
+                halfMask,
+                BinaryArithmeticKind.And).AsNotNull();
+            var highHalf = transform.CreateArithmetic(
+                location,
+                transform.CreateArithmetic(
+                    location,
+                    counts,
+                    transform.CreatePrimitiveValue(location, 32L),
+                    BinaryArithmeticKind.Shr).AsNotNull(),
+                halfMask,
+                BinaryArithmeticKind.And).AsNotNull();
+            return [lowHalf, highHalf];
+        }
+
         Value And(Value value, int mask) =>
             transform.CreateArithmetic(
                 location,
@@ -2497,13 +2574,10 @@ sealed class LowerGroupCollectives(
     /// <remarks>
     /// <para>
     /// If every group of the target is one warp, these are warp collectives over
-    /// the bytes of an int, and the elements move through shared memory with a
-    /// group barrier after the scatter of every digit, which orders it before
-    /// the read-backs.
-    /// A byte holds the counts of warps of up to 256 lanes (a count of 256 is
-    /// the only count of the warp, and its carry reaches only the fields of
-    /// digit values without elements), so wider warps, such as on the CPU with
-    /// more SIMD lanes, use the 16-bit fields of a long.
+    /// the bytes of an int, or over the 16-bit fields of a long in warps of more
+    /// than <see cref="MaxByteCountLanes"/> lanes (<paramref name="wideCounts"/>),
+    /// and the elements move through shared memory with a group barrier after
+    /// the scatter of every digit, which orders it before the read-backs.
     /// </para>
     /// <para>
     /// If the kernel uses the native group reductions and scans of the target
@@ -2523,7 +2597,7 @@ sealed class LowerGroupCollectives(
     /// previous iteration of a loop.
     /// </para>
     /// </remarks>
-    private Value LowerRankedRadixSort(
+    private static Value LowerRankedRadixSort(
         BasicBlockTransform transform,
         Location location,
         Value data,
@@ -2532,23 +2606,24 @@ sealed class LowerGroupCollectives(
         Value sharedData,
         Value readBackAddr,
         bool native,
+        bool wideCounts,
         bool orderScatters)
     {
-        // A field per digit value: bytes of an int in a warp of up to 256 lanes,
-        // 16 bits of a long in a group or a wider warp
-        bool wide = native || _lanes > 256;
-        int fieldBits = wide ? 16 : 8;
+        // A field per digit value: bytes of an int in a warp of at most
+        // MaxByteCountLanes lanes, 16 bits of a long in larger warps and in a
+        // group
+        int fieldBits = wideCounts ? 16 : 8;
         long fieldMask = (1L << fieldBits) - 1;
-        Value zero = wide
+        Value zero = wideCounts
             ? transform.CreatePrimitiveValue(location, 0L)
             : transform.CreatePrimitiveValue(location, 0);
-        Value one = wide
+        Value one = wideCounts
             ? transform.CreatePrimitiveValue(location, 1L)
             : transform.CreatePrimitiveValue(location, 1);
 
         // A multiplication by ones in every field but the first sums the fields
         // below every field (the counts of the smaller digit values)
-        Value belowFactor = wide
+        Value belowFactor = wideCounts
             ? transform.CreatePrimitiveValue(location, 0x0001_0001_0001_0000L)
             : transform.CreatePrimitiveValue(location, 0x0101_0100);
 
@@ -2565,9 +2640,9 @@ sealed class LowerGroupCollectives(
             Value fieldShift = transform.CreateArithmetic(
                 location,
                 digit,
-                transform.CreatePrimitiveValue(location, wide ? 4 : 3),
+                transform.CreatePrimitiveValue(location, wideCounts ? 4 : 3),
                 BinaryArithmeticKind.Shl).AsNotNull();
-            if (wide)
+            if (wideCounts)
             {
                 fieldShift = transform.CreateConvertToInt64(location, fieldShift)
                     .AsNotNull();
@@ -2602,7 +2677,7 @@ sealed class LowerGroupCollectives(
                 ExtractField(transform, location, below, fieldShift, fieldMask),
                 ExtractField(transform, location, ranks, fieldShift, fieldMask),
                 BinaryArithmeticKind.Add).AsNotNull();
-            if (wide)
+            if (wideCounts)
                 target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
             // The ranking collectives order no shared memory unless the lanes of
