@@ -388,16 +388,19 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     /// <summary>
     /// Returns the pointer cast to the atomic operand type in the address
     /// space of the target (local for shared memory, global for global memory).
-    /// Atomics on pointers into any other address space are rejected: casting
-    /// a generic pointer to global would be undefined if it points to shared
-    /// memory.
+    /// Generic pointers are global pointers: the backend rejects every generic
+    /// pointer that can point into shared or local memory at compile time
+    /// (<c>Backend.VerifyNoGenericAddressSpaces</c>) and declares the others
+    /// global, such as the targets of atomics without optimizations, which infer
+    /// no address space. Atomics on pointers into any other address space are
+    /// rejected.
     /// </summary>
     private static string AtomicCast(string typeName, MemoryAddressSpace addressSpace)
     {
         var space = addressSpace switch
         {
             MemoryAddressSpace.Shared => "local",
-            MemoryAddressSpace.Global => "global",
+            MemoryAddressSpace.Global or MemoryAddressSpace.Generic => "global",
             _ => throw new NotSupportedException(
                 $"Atomic operations on {addressSpace} pointers are not " +
                 "supported in OpenCL; the pointer must point to global or " +
