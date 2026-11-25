@@ -11,8 +11,10 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPU.Runtime.OpenCL;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
+using ILGPUC.IR;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System.Reflection;
@@ -139,6 +141,27 @@ public sealed class OpenCLCVersionSourceTests
         Assert.Matches(
             @"\(\(int\)popcount\(~\(ulong\)\w+ & \(\(ulong\)\w+ - 1ul\)\)\)",
             source);
+    }
+
+    /// <summary>
+    /// The emitter writes the expression that the host check below evaluates: the
+    /// popcount of the unsigned operand without its trailing zeros, with the one
+    /// of the type of the operand.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "((int)popcount(~(uint)x & ((uint)x - 1u)))")]
+    [InlineData(true, "((int)popcount(~(ulong)x & ((ulong)x - 1ul)))")]
+    public void TrailingZeroCountExpression_IsThePinnedTemplate(
+        bool is64Bit,
+        string expected)
+    {
+        var type = is64Bit
+            ? ArithmeticBasicValueType.UInt64
+            : ArithmeticBasicValueType.UInt32;
+        var emitter = new CLIntrinsicEmitter(CLVendor.Generic, CLCVersion.CL12);
+        Assert.Equal(expected, emitter.EmitTrailingZeroCount("x", type));
+        var cl20 = new CLIntrinsicEmitter(CLVendor.Generic, CLCVersion.CL20);
+        Assert.Equal("(int)ctz(x)", cl20.EmitTrailingZeroCount("x", type));
     }
 
     /// <summary>

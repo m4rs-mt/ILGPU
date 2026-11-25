@@ -616,8 +616,8 @@ An accelerator whose device does not provide the work-group functions (but sub-g
 instead of the kernel, and launches of the kernel run it; its `KernelLoadStatus` is `Loaded` with
 `UsesFallbackVariant`.
 Devices with the work-group functions load the kernel itself.
-Kernels that call `Group.Broadcast`, `Group.BarrierPopCount`, `Group.BarrierAnd` or `Group.BarrierOr` get no fallback
-variant: their native work-group functions are kept in explicitly grouped kernels.
+The fallback variant lowers group broadcasts and the votes of `Group.BarrierPopCount`, `Group.BarrierAnd` and
+`Group.BarrierOr` like the reductions and scans, so kernels that use them get a fallback variant as well.
 
 The fallback variant is part of the generated kernel class, adds the code of one more kernel to the assembly and a
 second backend pass to the build of the kernel.

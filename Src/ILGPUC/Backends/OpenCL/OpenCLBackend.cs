@@ -189,17 +189,6 @@ class OpenCLBackend(
     }
 
     /// <summary>
-    /// Returns true if the given module has a group broadcast or the vote of a
-    /// group predicate barrier, which are work-group functions that the generic
-    /// lowering of the fallback variant does not replace.
-    /// </summary>
-    /// <param name="module">The module after all transformations.</param>
-    private static bool UsesGroupBroadcastOrVote(Module module) =>
-        EnumerateValues(module).Any(
-            value => value is Broadcast { Kind: BroadcastKind.GroupLevel } or
-                PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel });
-
-    /// <summary>
     /// Returns the warp operations of a single value, as
     /// <see cref="CLIntrinsicEmitter"/> emits it.
     /// </summary>
@@ -248,9 +237,7 @@ class OpenCLBackend(
     /// a variant with the generic lowering of these collectives (sub-group
     /// functions and shared memory), which the accelerator loads on devices
     /// without <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/>.
-    /// Implicitly grouped kernels use the generic lowering anyway. Kernels with a
-    /// group broadcast or the vote of a group predicate barrier get no variant,
-    /// since their native functions stay in it: it is not generated at all.
+    /// Implicitly grouped kernels use the generic lowering anyway.
     /// </remarks>
     protected override ArchitectureSpecification? GetFallbackVariantSpecification(
         ArchitectureSpecification specification,
@@ -258,7 +245,6 @@ class OpenCLBackend(
         Module module) =>
         result.UsesNativeGroupCollectives &&
         specification.AllThreadsReachGroupCollectives &&
-        !UsesGroupBroadcastOrVote(module) &&
         specification.GroupFeatures != GroupCollectiveFeatures.None
             ? specification with { GroupFeatures = GroupCollectiveFeatures.None }
             : null;

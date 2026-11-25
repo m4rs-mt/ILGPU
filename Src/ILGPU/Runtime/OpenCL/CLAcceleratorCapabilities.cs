@@ -88,7 +88,8 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
 
     /// <summary>
     /// Returns the OpenCL C version: for a device, the version it builds kernels
-    /// for (<see cref="CLDevice.CLStdVersion"/>); for a kernel, the version it was
+    /// for (<see cref="CLDevice.CLStdVersion"/>), which is not the C version that
+    /// <see cref="CLDevice.CVersion"/> reports; for a kernel, the version it was
     /// compiled for, which the device has to support. The default version 0.0
     /// requires no version.
     /// </summary>

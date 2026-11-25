@@ -164,20 +164,6 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
         nameof(GroupedKernels.BroadcastTypesKernel),
     ];
 
-    /// <summary>
-    /// The variant kernels that also have a fallback variant on OpenCL: those with
-    /// work-group reductions, scans or radix sorts, whereas group broadcasts get
-    /// none.
-    /// </summary>
-    private static readonly HashSet<string> OpenCLFallbackKernels =
-    [
-        nameof(GroupedKernels.ReduceKernel),
-        nameof(GroupedKernels.AllReduceKernel),
-        nameof(GroupedKernels.InclusiveScanKernel),
-        nameof(GroupedKernels.ExclusiveScanKernel),
-        nameof(GroupedKernels.RadixSortKernel),
-    ];
-
     public static TheoryData<BackendType, string, int> VariantCases()
     {
         var data = new TheoryData<BackendType, string, int>();
@@ -583,10 +569,9 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             $"\"{variant.Code.EntryPointName}\",",
             wrapper,
             StringComparison.Ordinal);
-        // OpenCL kernels with work-group reductions, scans or radix sorts also
-        // have a fallback variant (group broadcasts get none)
-        bool fallback = backend == BackendType.OpenCL &&
-            OpenCLFallbackKernels.Contains(kernelName);
+        // OpenCL kernels with work-group functions (reductions, scans, radix sorts
+        // and broadcasts) also have a fallback variant
+        bool fallback = backend == BackendType.OpenCL;
         Assert.Equal(fallback, compiled.FallbackVariant is not null);
         Assert.Equal(fallback ? 3 : 2, GuidRegex().Matches(wrapper).Count);
         Assert.Contains(

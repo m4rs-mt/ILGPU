@@ -107,7 +107,9 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     /// <remarks>
     /// <c>ctz</c> is an OpenCL C 2.0 built-in. Below OpenCL C 2.0, the trailing
     /// zeros are the set bits of <c>~x &amp; (x - 1)</c>, computed on the unsigned
-    /// type: all bits for zero, as <c>ctz</c> returns the bit width for zero.
+    /// type: all bits for zero, as <c>ctz</c> returns the bit width for zero. The
+    /// argument is always the name of a variable, so evaluating it several times
+    /// in the expression has no side effects.
     /// </remarks>
     public override string EmitTrailingZeroCount(
         string arg,
@@ -465,18 +467,23 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     /// System-level fences use the device scope, the widest scope available
     /// without shared virtual memory.
     /// </remarks>
-    public override string EmitMemoryFence(MemoryBarrierKind kind) =>
-        !_hasCL20BuiltIns
+    public override string EmitMemoryFence(MemoryBarrierKind kind)
+    {
+        bool isGroupLevel = kind == MemoryBarrierKind.GroupLevel;
+        if (!_hasCL20BuiltIns)
+        {
             // Below OpenCL C 2.0, fences have no scope (atomic_work_item_fence is
             // an OpenCL C 2.0 built-in)
-            ? kind == MemoryBarrierKind.GroupLevel
+            return isGroupLevel
                 ? EmitMemoryFence()
-                : "mem_fence(CLK_GLOBAL_MEM_FENCE)"
-            : kind == MemoryBarrierKind.GroupLevel
+                : "mem_fence(CLK_GLOBAL_MEM_FENCE)";
+        }
+        return isGroupLevel
             ? "atomic_work_item_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE, " +
                 "memory_order_seq_cst, memory_scope_work_group)"
             : "atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, " +
                 "memory_order_seq_cst, memory_scope_device)";
+    }
 
     /// <inheritdoc/>
     public override string EmitPredicateBarrier(

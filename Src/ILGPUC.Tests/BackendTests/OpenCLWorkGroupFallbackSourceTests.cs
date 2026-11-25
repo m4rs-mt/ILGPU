@@ -130,7 +130,8 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
     }
 
     /// <summary>
-    /// The explicitly grouped kernels whose collectives use work-group functions.
+    /// The explicitly grouped kernels whose collectives use work-group functions,
+    /// including group broadcasts, which the fallback lowers as well.
     /// </summary>
     public static TheoryData<string, string> FallbackCases()
     {
@@ -143,6 +144,10 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
             data.Add(nameof(FallbackKernels.ExclusiveScanAddFloat), target);
             data.Add(nameof(FallbackKernels.RadixSortInt), target);
             data.Add(nameof(FallbackKernels.AllReduceAddScalar), target);
+
+            // Group broadcasts are lowered in the fallback as well
+            data.Add(nameof(FallbackKernels.GroupedBroadcastInt), target);
+            data.Add(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), target);
         }
         return data;
     }
@@ -236,12 +241,21 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
         var fallback = Assert.IsType<FallbackVariant>(compiled.FallbackVariant).Code;
         Assert.False(fallback.UsesNativeGroupCollectives);
         Assert.DoesNotMatch(WorkGroupFunctionRegex(), fallback.SourceCode);
-        Assert.Contains("sub_group_", fallback.SourceCode, StringComparison.Ordinal);
         Assert.Contains(
             "barrier(CLK_LOCAL_MEM_FENCE",
             fallback.SourceCode,
             StringComparison.Ordinal);
-        Assert.NotEqual(WarpUsage.None, fallback.WarpUsage);
+
+        // A lone broadcast exchanges its value through local memory and uses no
+        // sub-group function
+        if (kernelName != nameof(FallbackKernels.GroupedBroadcastInt))
+        {
+            Assert.Contains(
+                "sub_group_",
+                fallback.SourceCode,
+                StringComparison.Ordinal);
+            Assert.NotEqual(WarpUsage.None, fallback.WarpUsage);
+        }
         Assert.Equal(
             compiled.EntryPointParamTypeNames,
             fallback.EntryPointParamTypeNames);
@@ -277,20 +291,15 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
     }
 
     /// <summary>
-    /// Kernels without native work-group reductions, scans or radix sorts get
-    /// no fallback variant: implicitly grouped kernels (generic lowering), a
-    /// reduction without a native operation, kernels with a group broadcast,
-    /// which the fallback would still emit as a work-group function, and
-    /// kernels for OpenCL C 1.2, which has no work-group functions.
+    /// Kernels without native work-group functions get no fallback variant:
+    /// implicitly grouped kernels (generic lowering), a reduction without a native
+    /// operation, and kernels for OpenCL C 1.2, which has no work-group functions.
     /// </summary>
     [Theory]
     [InlineData(nameof(FallbackKernels.ImplicitAllReduceAddInt), "source")]
     [InlineData(nameof(FallbackKernels.ImplicitAllReduceAddInt), "intel")]
     [InlineData(nameof(FallbackKernels.AllReduceMulInt), "intel")]
     [InlineData(nameof(FallbackKernels.AllReduceMulInt), "amd")]
-    [InlineData(nameof(FallbackKernels.GroupedBroadcastInt), "source")]
-    [InlineData(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), "source")]
-    [InlineData(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), "intel")]
     [InlineData(nameof(FallbackKernels.AllReduceAddInt), "cl12")]
     [InlineData(nameof(FallbackKernels.RadixSortInt), "cl12")]
     public void KernelsWithoutNativeGroupCollectives_GetNoFallback(
@@ -318,16 +327,16 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
     }
 
     /// <summary>
-    /// A kernel whose only native group collective is a broadcast, which the
-    /// fallback keeps, gets no fallback variant, and the variant is not generated
-    /// and discarded: the code of the kernel is the only code that is generated.
-    /// A kernel with a native group reduction is generated twice.
+    /// A kernel with a native group broadcast or a native group reduction gets a
+    /// fallback variant, as the fallback lowers the broadcasts as well, so its
+    /// code is generated twice, once with the native work-group functions and once
+    /// for the variant.
     /// </summary>
     [Theory]
-    [InlineData(nameof(FallbackKernels.GroupedBroadcastInt), 1)]
-    [InlineData(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), 1)]
+    [InlineData(nameof(FallbackKernels.GroupedBroadcastInt), 2)]
+    [InlineData(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), 2)]
     [InlineData(nameof(FallbackKernels.AllReduceAddInt), 2)]
-    public void FallbackVariant_IsNotGeneratedWhenItCannotLowerTheCollectives(
+    public void FallbackVariant_IsGeneratedForEveryNativeCollective(
         string kernelName,
         int expectedNumGeneratedModules)
     {

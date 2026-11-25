@@ -268,13 +268,16 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// True if the target is OpenCL C below 2.0, which has no work-group
     /// functions (<c>work_group_broadcast</c>, <c>work_group_reduce_add</c>,
-    /// <c>work_group_all</c> and <c>work_group_any</c>): group broadcasts and
-    /// group predicate barriers are lowered as on the other backends.
+    /// <c>work_group_all</c> and <c>work_group_any</c>), or a fallback variant for
+    /// devices without them, whose specification has no group collective features:
+    /// group broadcasts and group predicate barriers are lowered as on the other
+    /// backends.
     /// </summary>
     private readonly bool _lacksWorkGroupFunctions =
         specification.Capabilities is CLAcceleratorCapabilities { CVersion: var version }
         && version != default
-        && version < CLCVersion.CL20;
+        && (version < CLCVersion.CL20 ||
+            specification.GroupFeatures == GroupCollectiveFeatures.None);
 
     /// <summary>
     /// Maps IR values that need lowering.
