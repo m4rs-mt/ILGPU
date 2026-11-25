@@ -146,40 +146,67 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         }
 
         public static void InclusiveScanAddIntFiveIdentity(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.InclusiveScan(data[index], 5, Add);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.InclusiveScan(data[i], 5, Add);
+        }
 
         public static void ExclusiveScanAddIntFiveIdentity(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], 5, Add);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], 5, Add);
+        }
 
         public static void InclusiveScanMinFloatOneIdentity(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.InclusiveScan(data[index], 1.0f, XMath.Min);
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.InclusiveScan(data[i], 1.0f, XMath.Min);
+        }
 
         public static void ExclusiveScanAddFloatHalfIdentity(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], 0.5f, (a, b) => a + b);
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], 0.5f, (a, b) => a + b);
+        }
 
         public static void AllReduceAddIntFiveIdentity(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], 5, Add);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], 5, Add);
+        }
 
         public static void ReduceMinUIntFiveIdentity(
-            Index1D index, ArrayView1D<uint, Stride1D.Dense> data) =>
-            data[index] = Group.Reduce(data[index], 5u, XMath.Min);
+            KernelIndex index, ArrayView1D<uint, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.Reduce(data[i], 5u, XMath.Min);
+        }
 
         public static void AllReduceMaxFloatOneIdentity(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], 1.0f, XMath.Max);
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], 1.0f, XMath.Max);
+        }
 
         public static void AllReduceAddLongRuntimeIdentity(
-            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], data[0], (a, b) => a + b);
+            KernelIndex index, ArrayView1D<long, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], data[0], (a, b) => a + b);
+        }
 
         public static void InclusiveScanAddLongRuntimeIdentity(
-            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
-            data[index] = Group.InclusiveScan(data[index], data[0], (a, b) => a + b);
+            KernelIndex index, ArrayView1D<long, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.InclusiveScan(data[i], data[0], (a, b) => a + b);
+        }
 
         // Generic lowering: exclusive minimums and maximums of floats, as the
         // value that the native scan gives the first work-item is unverified
