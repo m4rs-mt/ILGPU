@@ -87,6 +87,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     public override bool FP4 { get; init; }
 
     /// <summary>
+    /// Returns the OpenCL C version: for a device, the version it builds kernels
+    /// for (<see cref="CLDevice.CLStdVersion"/>); for a kernel, the version it was
+    /// compiled for, which the device has to support. The default version 0.0
+    /// requires no version.
+    /// </summary>
+    public CLCVersion CVersion { get; init; }
+
+    /// <summary>
     /// Returns true if generic address space is supported.
     /// </summary>
     public bool GenericAddressSpace { get; init; }
@@ -185,6 +193,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     {
         if (kernelRequirements is not CLAcceleratorCapabilities req)
             return false;
+        if (req.CVersion > CVersion) return false;
         if (req.Float16 && !Float16) return false;
         if (req.Float64 && !Float64) return false;
         if (req.GenericAddressSpace && !GenericAddressSpace) return false;
@@ -203,6 +212,11 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
             throw new CapabilityNotSupportedException(
                 $"Kernel targets {kernelRequirements.AcceleratorType} but device is OpenCL.");
 
+        if (req.CVersion > CVersion)
+            throw new CapabilityNotSupportedException(
+                $"Kernel requires OpenCL C {req.CVersion.Major}.{req.CVersion.Minor} " +
+                "which is not available on this device (OpenCL C " +
+                $"{CVersion.Major}.{CVersion.Minor}).");
         CheckFlag(nameof(Float16),             Float16,             req.Float16);
         CheckFlag(nameof(Float64),             Float64,             req.Float64);
         CheckFlag(nameof(GenericAddressSpace), GenericAddressSpace, req.GenericAddressSpace);

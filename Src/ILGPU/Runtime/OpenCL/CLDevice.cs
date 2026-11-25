@@ -483,6 +483,7 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             NonUniformWorkGroups = HasNonUniformWorkGroups(
                 DeviceVersion,
                 QueryNonUniformWorkGroupSupport),
+            CVersion = CLStdVersion,
             Float16 = HasAllExtensions(CLAcceleratorCapabilities.Float16Extensions),
             Float64 = HasAllExtensions(CLAcceleratorCapabilities.Float64Extensions),
             Int64Atomics = HasAllExtensions(

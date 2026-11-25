@@ -61,8 +61,12 @@ public class CLCompiledKernel(
     public string? BuildOptions { get; } = buildOptions;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Kernels compiled by ILGPUC also require the optional OpenCL features their
+    /// code uses.
+    /// </remarks>
     public override AcceleratorCapabilities RequiredCapabilities =>
-        new CLAcceleratorCapabilities();
+        new CLAcceleratorCapabilities { CVersion = CVersion };
 
     /// <summary>
     /// Returns the sub-group size this kernel was compiled for, or 0 if the kernel

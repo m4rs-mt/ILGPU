@@ -605,8 +605,8 @@ public sealed class StaticTableSourceTests
         return helper.GenerateBackendCode(
             kernel,
             BackendType.OpenCL,
-            new OpenCLIntelBackend(major, minor),
-            InlineArrays).SourceCode;
+            InlineArrays,
+            new OpenCLIntelBackend(major, minor)).SourceCode;
     }
 
     /// <summary>

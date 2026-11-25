@@ -34,14 +34,19 @@ namespace ILGPUC.Backends.OpenCL;
 /// using sub-group functions, which the Intel target requests from the compiler
 /// and which the accelerator checks when it loads the kernel. The generic target
 /// shuffles with the Khronos sub-group shuffles, which devices of every vendor can
-/// provide, instead of the Intel ones.
+/// provide, instead of the Intel ones. The capabilities of the backend carry the
+/// OpenCL C version it generates code for, which decides the built-in functions
+/// it can use.
 /// </remarks>
 class OpenCLBackend(
     int clcMajor,
     int clcMinor,
     CLVendor vendor = CLVendor.Generic,
     int? warpSize = null) :
-    Backend(BackendType.OpenCL, AcceleratorType.OpenCL, new CLAcceleratorCapabilities())
+    Backend(
+        BackendType.OpenCL,
+        AcceleratorType.OpenCL,
+        new CLAcceleratorCapabilities { CVersion = new(clcMajor, clcMinor) })
 {
     /// <summary>
     /// The smallest sub-group size that kernels of the generic target support:
