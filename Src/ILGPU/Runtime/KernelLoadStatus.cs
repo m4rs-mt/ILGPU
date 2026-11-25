@@ -79,4 +79,12 @@ public sealed record KernelLoadStatus(
     /// kernel that is not loaded.
     /// </summary>
     public bool IsOptional { get; init; }
+
+    /// <summary>
+    /// Returns true if the accelerator loaded the fallback variant of the kernel
+    /// (see <see cref="CompiledKernel.FallbackVariant"/>) instead of the kernel,
+    /// because its device does not provide the capabilities the kernel requires,
+    /// and launches of the kernel run the variant.
+    /// </summary>
+    public bool UsesFallbackVariant { get; init; }
 }

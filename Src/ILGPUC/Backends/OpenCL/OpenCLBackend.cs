@@ -212,6 +212,24 @@ class OpenCLBackend(
 
     /// <inheritdoc/>
     /// <remarks>
+    /// OpenCL C 3.0 makes the work-group functions optional: an explicitly
+    /// grouped kernel whose group reductions, scans or radix sorts use them gets
+    /// a variant with the generic lowering of these collectives (sub-group
+    /// functions and shared memory), which the accelerator loads on devices
+    /// without <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/>.
+    /// Implicitly grouped kernels use the generic lowering anyway.
+    /// </remarks>
+    protected override ArchitectureSpecification? GetFallbackVariantSpecification(
+        ArchitectureSpecification specification,
+        CodeGenerationResult result) =>
+        result.UsesNativeGroupCollectives &&
+        specification.AllThreadsReachGroupCollectives &&
+        specification.GroupFeatures != GroupCollectiveFeatures.None
+            ? specification with { GroupFeatures = GroupCollectiveFeatures.None }
+            : null;
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// OpenCL C 2.0 has the work-group reductions and scans; OpenCL C 3.0 makes
     /// them optional, so kernels that use them require
     /// <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/> (see

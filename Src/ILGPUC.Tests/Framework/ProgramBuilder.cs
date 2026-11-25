@@ -468,6 +468,7 @@ sealed class ProgramBuilder : DisposeBase
         // which the driver would compile again when the program runs.
         byte[]? compiledBinary = null;
         byte[]? singleWarpBinary = null;
+        byte[]? fallbackBinary = null;
         if (backend.CreateCompiledKernelEmitter().EmbedMode == KernelEmbedMode.Binary)
         {
             // GenerateWrapper is synchronous; match the existing
@@ -497,6 +498,17 @@ sealed class ProgramBuilder : DisposeBase
                     properties,
                     $"{kernelName ?? method.Name} (single warp)");
             }
+
+            // The fallback variant of the kernel is compiled as well
+            if (compiled.FallbackVariant is { } fallback)
+            {
+                fallbackBinary = CompileNative(
+                    backend,
+                    fallback.Code,
+                    compilerManager,
+                    properties,
+                    $"{kernelName ?? method.Name} (fallback)");
+            }
         }
 
         // Generate CompiledKernel wrapper
@@ -512,7 +524,8 @@ sealed class ProgramBuilder : DisposeBase
             launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
             displayName: displayName,
-            singleWarpBinary: singleWarpBinary);
+            singleWarpBinary: singleWarpBinary,
+            fallbackBinary: fallbackBinary);
 
         var genResult = kernelGen.Generate();
 

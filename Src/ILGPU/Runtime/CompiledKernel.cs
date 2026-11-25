@@ -147,6 +147,20 @@ public abstract class CompiledKernel(
     public virtual int? SingleWarpGroupSize => null;
 
     /// <summary>
+    /// Returns the fallback variant of this kernel, or <see langword="null"/> if it
+    /// has none: the code of this kernel for devices that cannot run this kernel,
+    /// which requires fewer capabilities. ILGPUC compiles a fallback variant of
+    /// OpenCL kernels that use the work-group collective functions, which OpenCL
+    /// C 3.0 makes optional, whose group collectives use sub-group functions and
+    /// shared memory instead. An accelerator whose device does not provide the
+    /// <see cref="RequiredCapabilities"/> of this kernel, but those of the variant,
+    /// loads the variant instead of this kernel, and launches of this kernel run
+    /// it (see <see cref="KernelLoadStatus.UsesFallbackVariant"/>).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public virtual CompiledKernel? FallbackVariant => null;
+
+    /// <summary>
     /// The slot of the loaded kernel in the kernel table of every accelerator, or -1
     /// if it has not been assigned yet.
     /// </summary>

@@ -199,9 +199,60 @@ public sealed partial class KernelLoadingTests
     }
 
     /// <summary>
+    /// A CPU compiled kernel that counts how often an accelerator loads it, with an
+    /// optional fallback variant, that requires the capabilities of an OpenCL
+    /// device if it is incompatible, which no CPU device provides, and that
+    /// optionally fails to load.
+    /// </summary>
+    private sealed class TestCPUFallbackKernel(
+        string displayName,
+        bool incompatible,
+        CompiledKernel? fallback = null,
+        Func<Exception>? failure = null) :
+        CPUCompiledKernel(
+            Guid.NewGuid(),
+            "KernelEntryPoint",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            8,
+            "TestCPUKernel")
+    {
+        private int _numLoads;
+
+        /// <summary>
+        /// Returns how often an accelerator loaded this kernel.
+        /// </summary>
+        public int NumLoads => Volatile.Read(ref _numLoads);
+
+        public override string DisplayName => displayName;
+
+        public override AcceleratorCapabilities RequiredCapabilities =>
+            incompatible
+                ? new CLAcceleratorCapabilities { WorkGroupCollectives = true }
+                : base.RequiredCapabilities;
+
+        public override CompiledKernel? FallbackVariant => fallback;
+
+        /// <summary>
+        /// Read once by every load of the kernel.
+        /// </summary>
+        public override int? MaxNumThreadsPerGroup
+        {
+            get
+            {
+                Interlocked.Increment(ref _numLoads);
+                if (failure is not null)
+                    throw failure();
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
     /// A Metal compiled kernel that counts how often an accelerator loads it, and
     /// optionally provides a precompiled library that Metal tries to load first,
-    /// a single-warp variant, or is the single-warp variant of another kernel.
+    /// a single-warp variant or a fallback variant, or is the single-warp variant
+    /// of another kernel.
     /// </summary>
     private sealed class TestMetalKernel(
         string source,
@@ -210,7 +261,8 @@ public sealed partial class KernelLoadingTests
         byte[]? binary = null,
         Guid? id = null,
         CompiledKernel? variant = null,
-        int? singleWarpGroupSize = null) :
+        int? singleWarpGroupSize = null,
+        CompiledKernel? fallback = null) :
         MetalCompiledKernel(
             id ?? Guid.NewGuid(),
             "FillKernel",
@@ -233,6 +285,8 @@ public sealed partial class KernelLoadingTests
         public override CompiledKernel? SingleWarpVariant => variant;
 
         public override int? SingleWarpGroupSize => singleWarpGroupSize;
+
+        public override CompiledKernel? FallbackVariant => fallback;
 
         /// <summary>
         /// Read once by every load of the kernel, after Metal has built it.
@@ -1106,5 +1160,142 @@ public sealed partial class KernelLoadingTests
             GetVariant<MetalKernel>(accelerator.DefaultStream, compiledKernel));
         Assert.Same(status, accelerator.GetKernelStatus(variant));
         Assert.Equal(1, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// A kernel that the device cannot run is loaded as its fallback variant, which
+    /// its launches run; its status is loaded and tells that it uses the variant.
+    /// </summary>
+    [Fact]
+    public void IncompatibleKernel_LoadsItsFallbackVariant()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var fallback = new TestCPUFallbackKernel("TestCPUKernel (fallback)", false);
+        var compiledKernel = new TestCPUFallbackKernel(
+            "TestCPUKernel",
+            true,
+            fallback);
+
+        var kernel = GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel);
+        Assert.Same(fallback, kernel.CompiledKernel);
+        Assert.Same(
+            kernel,
+            GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(0, compiledKernel.NumLoads);
+        Assert.Equal(1, fallback.NumLoads);
+
+        var status = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal("TestCPUKernel", status.KernelName);
+        Assert.Equal(KernelLoadState.Loaded, status.State);
+        Assert.True(status.UsesFallbackVariant);
+        Assert.False(status.IsOptional);
+        Assert.Null(status.Reason);
+        Assert.Same(status, accelerator.GetKernelStatus("TestCPUKernel"));
+    }
+
+    /// <summary>
+    /// A kernel that the device can run is loaded itself, not its fallback variant.
+    /// </summary>
+    [Fact]
+    public void CompatibleKernel_DoesNotLoadItsFallbackVariant()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var fallback = new TestCPUFallbackKernel("TestCPUKernel (fallback)", false);
+        var compiledKernel = new TestCPUFallbackKernel(
+            "TestCPUKernel",
+            false,
+            fallback);
+
+        var kernel = GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel);
+        Assert.Same(compiledKernel, kernel.CompiledKernel);
+        Assert.Equal(1, compiledKernel.NumLoads);
+        Assert.Equal(0, fallback.NumLoads);
+        var status = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal(KernelLoadState.Loaded, status.State);
+        Assert.False(status.UsesFallbackVariant);
+    }
+
+    /// <summary>
+    /// A kernel whose fallback variant the device cannot run either is
+    /// incompatible with the reason of the kernel, and neither is loaded.
+    /// </summary>
+    [Fact]
+    public void IncompatibleKernelAndFallbackVariant_ReportTheKernel()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var fallback = new TestCPUFallbackKernel("TestCPUKernel (fallback)", true);
+        var compiledKernel = new TestCPUFallbackKernel(
+            "TestCPUKernel",
+            true,
+            fallback);
+
+        var exception = Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        var status = exception.Status!;
+        Assert.Equal("TestCPUKernel", status.KernelName);
+        Assert.Equal(KernelLoadState.Incompatible, status.State);
+        Assert.False(status.UsesFallbackVariant);
+        Assert.Equal(
+            "the device does not provide the capabilities the kernel requires",
+            status.Reason);
+        Assert.IsType<CapabilityNotSupportedException>(status.Exception);
+        Assert.Equal(0, compiledKernel.NumLoads);
+        Assert.Equal(0, fallback.NumLoads);
+    }
+
+    /// <summary>
+    /// A kernel that the device can run but that fails to load, for example
+    /// because the driver rejects it, keeps its failure: the fallback variant is
+    /// only for devices that cannot run the kernel.
+    /// </summary>
+    [Fact]
+    public void FailedKernel_DoesNotLoadItsFallbackVariant()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var fallback = new TestCPUFallbackKernel("TestCPUKernel (fallback)", false);
+        var compiledKernel = new TestCPUFallbackKernel(
+            "TestCPUKernel",
+            false,
+            fallback,
+            () => new InvalidOperationException("the driver rejected the kernel"));
+
+        var exception = Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(KernelLoadState.Failed, exception.Status!.State);
+        Assert.Equal("the driver rejected the kernel", exception.Status.Reason);
+        Assert.Equal(1, compiledKernel.NumLoads);
+        Assert.Equal(0, fallback.NumLoads);
+    }
+
+    /// <summary>
+    /// A Metal kernel for a newer GPU family than the device is loaded as its
+    /// fallback variant for the family of the device, which Metal builds.
+    /// </summary>
+    [SkippableFact]
+    public void Metal_NewerGPUFamily_LoadsItsFallbackVariant()
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var family = accelerator.Device.GPUFamily;
+        var fallback = new TestMetalKernel(MetalSource, family);
+        var compiledKernel = new TestMetalKernel(
+            MetalSource,
+            family + 1,
+            fallback: fallback);
+
+        MetalKernel? kernel = null;
+        RunInAutoreleasePool(() =>
+            kernel = GetKernel<MetalKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Same(fallback, kernel!.CompiledKernel);
+        Assert.NotEqual(IntPtr.Zero, kernel.PipelineState);
+        Assert.Equal(0, compiledKernel.NumLoads);
+        Assert.Equal(1, fallback.NumLoads);
+        var status = accelerator.GetKernelStatus(compiledKernel);
+        Assert.Equal(KernelLoadState.Loaded, status.State);
+        Assert.True(status.UsesFallbackVariant);
     }
 }

@@ -70,6 +70,11 @@ readonly record struct LauncherGenerationResult(
 /// The single-warp variant of the kernel, which the launcher runs for groups
 /// of at most one warp, or <see langword="null"/> if the kernel has none.
 /// </param>
+/// <param name="FallbackVariant">
+/// The fallback variant of the kernel, which accelerators load instead of the
+/// kernel on devices that cannot run it, or <see langword="null"/> if the kernel
+/// has none.
+/// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
     string EntryPointName,
@@ -82,7 +87,8 @@ readonly record struct CodeGenerationResult(
     WarpUsage WarpUsage = WarpUsage.None,
     bool UsesNativeGroupCollectives = false,
     int? MaxNumThreadsPerGroup = null,
-    SingleWarpVariant? SingleWarpVariant = null);
+    SingleWarpVariant? SingleWarpVariant = null,
+    FallbackVariant? FallbackVariant = null);
 
 /// <summary>
 /// Describes the hardware warp operations that generated code uses.
@@ -120,6 +126,16 @@ enum WarpUsage
 /// variant assume, and the largest group the variant runs.
 /// </param>
 sealed record class SingleWarpVariant(CodeGenerationResult Code, int GroupSize);
+
+/// <summary>
+/// The fallback variant of a kernel: the code of the kernel without the native
+/// group collectives that are optional on the devices of the backend, such as
+/// the OpenCL work-group functions, for devices that do not provide them.
+/// </summary>
+/// <param name="Code">
+/// The generated code of the variant. It takes the parameters of the kernel.
+/// </param>
+sealed record class FallbackVariant(CodeGenerationResult Code);
 
 /// <summary>
 /// Abstract base class for generating source code from ILGPU IR.

@@ -352,12 +352,50 @@ sealed class CompilationHelper : DisposeBase
     /// the given launch of the kernel gets via the native compiler, or returns
     /// <see langword="null"/> if it gets no variant.
     /// </summary>
-    public async Task<CompilationResult?> CompileSingleWarpVariantToNativeAsync(
+    public Task<CompilationResult?> CompileSingleWarpVariantToNativeAsync(
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch launch,
         CompilationProperties? props = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        CompileVariantToNativeAsync(
+            method,
+            backend,
+            launch,
+            result => result.SingleWarpVariant?.Code,
+            props,
+            ct);
+
+    /// <summary>
+    /// Stage 2b for the fallback variant of a kernel: compiles the variant that
+    /// the given launch of the kernel gets via the native compiler, or returns
+    /// <see langword="null"/> if it gets no variant.
+    /// </summary>
+    public Task<CompilationResult?> CompileFallbackVariantToNativeAsync(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch launch,
+        CompilationProperties? props = null,
+        CancellationToken ct = default) =>
+        CompileVariantToNativeAsync(
+            method,
+            backend,
+            launch,
+            result => result.FallbackVariant?.Code,
+            props,
+            ct);
+
+    /// <summary>
+    /// Compiles the variant of a kernel that the given selector returns via the
+    /// native compiler, or returns <see langword="null"/> if it returns none.
+    /// </summary>
+    private async Task<CompilationResult?> CompileVariantToNativeAsync(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch launch,
+        Func<CodeGenerationResult, CodeGenerationResult?> selectVariant,
+        CompilationProperties? props,
+        CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
         var rawModule = CompileToModule(
@@ -370,7 +408,7 @@ sealed class CompilationHelper : DisposeBase
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(
             properties, _typeManager, optimizedModule, launch);
-        if (codeGenResult.SingleWarpVariant is not { } variant)
+        if (selectVariant(codeGenResult) is not { } variant)
             return null;
 
         var target = Availability.MapToTarget(backend)
@@ -379,7 +417,7 @@ sealed class CompilationHelper : DisposeBase
         var compilerManager = await CompilerManagerFactory
             .ResolveAsync(target, ct).ConfigureAwait(false);
         return await backendInstance
-            .CompileSourceAsync(variant.Code, compilerManager, properties, ct)
+            .CompileSourceAsync(variant, compilerManager, properties, ct)
             .ConfigureAwait(false);
     }
 

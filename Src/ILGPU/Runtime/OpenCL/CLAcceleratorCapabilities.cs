@@ -127,11 +127,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// Explicitly grouped kernels require them if they use a group broadcast or
     /// a group vote, or if they are compiled for OpenCL C 2.0 or later and use a
     /// group reduction, scan or radix sort of a kind that has a native
-    /// work-group function. Devices without them do not load such kernels.
-    /// Implicitly grouped kernels never require them: their group broadcasts,
-    /// votes, reductions, scans and radix sorts are lowered to sub-group
-    /// functions and shared memory, so they require <see cref="SubGroups"/>
-    /// instead.
+    /// work-group function. Devices without them load the fallback variant of
+    /// such a kernel instead (see <see cref="CompiledKernel.FallbackVariant"/>),
+    /// whose group reductions, scans and radix sorts use sub-group functions and
+    /// shared memory, if it has one: kernels with a group broadcast or a group
+    /// vote have none, and none are compiled with <c>--fallback-variants
+    /// false</c>. Implicitly grouped kernels never require them: their group
+    /// broadcasts, votes, reductions, scans and radix sorts are lowered to
+    /// sub-group functions and shared memory.
     /// </remarks>
     public bool WorkGroupCollectives { get; init; }
 
