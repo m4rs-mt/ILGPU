@@ -495,7 +495,8 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     /// A group radix sort ranks the elements of every 2-bit digit with a
     /// work-group exclusive scan and counts the digit values with a work-group
     /// reduction, both of a long with one 16-bit field per digit value; a
-    /// barrier before the scatter of every digit but the first and one after it.
+    /// barrier before the scatter of every digit, as the work-group functions
+    /// order no local memory, and one after it.
     /// </summary>
     [Theory]
     [MemberData(nameof(Targets))]
@@ -506,7 +507,7 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             16,
             Regex.Matches(source, @"work_group_scan_exclusive_add\(").Count);
         Assert.Equal(16, Regex.Matches(source, @"work_group_reduce_add\(").Count);
-        Assert.Equal(2 * 16 - 1, CountGroupBarriers(source));
+        Assert.Equal(2 * 16, CountGroupBarriers(source));
         Assert.DoesNotContain("sub_group", source);
     }
 

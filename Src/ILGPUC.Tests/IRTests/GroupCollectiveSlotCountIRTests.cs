@@ -44,7 +44,10 @@ namespace ILGPUC.Tests.IRTests;
 /// fails on shared memory accesses out of bounds, on races between warps and on
 /// branches that split a warp. For targets whose warp lanes do not run in
 /// lockstep (<see cref="ArchitectureSpecification.LockstepWarps"/>), such as GPU
-/// warps, it also fails on races between the lanes of a warp.
+/// warps, it also fails on races between the lanes of a warp. The native group
+/// reductions and scans of OpenCL synchronize the warps but order no shared
+/// memory, as the OpenCL C specification gives the work-group functions no
+/// memory ordering.
 /// </summary>
 public sealed class GroupCollectiveSlotCountIRTests
 {
@@ -154,10 +157,12 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// <summary>
     /// A target to lower for: the warp size of the specification (null if
     /// unknown at compile time), the largest group, the warp size of the
-    /// simulated device, whether the warp dimension of a short last warp is
-    /// its number of lanes, as the sub-group size of OpenCL is, the accelerator
-    /// type of the collectives that every backend lowers, and the group sizes
-    /// to simulate, if not the default ones.
+    /// simulated device, whether the warp dimension of a short last warp is its
+    /// number of lanes, as the sub-group size of OpenCL is, whether the target
+    /// has the native group reductions and scans of OpenCL C 2.0, which
+    /// explicitly grouped launches use, the accelerator type of the collectives
+    /// that every backend lowers, and the group sizes to simulate, if not the
+    /// default ones.
     /// </summary>
     public sealed record Target(
         string Name,
@@ -165,6 +170,7 @@ public sealed class GroupCollectiveSlotCountIRTests
         int MaxNumThreadsPerGroup,
         int DeviceWarpSize,
         bool ShortLastWarpDimension = false,
+        bool NativeGroupCollectives = false,
         AcceleratorType AcceleratorType = AcceleratorType.CPU,
         int[]? GroupSizes = null);
 
@@ -219,6 +225,9 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("UnknownMax1024Device16", null, 1024, 16, true),
         new("UnknownMax1024Device32", null, 1024, 32, true),
         new("UnknownMax1024Device64", null, 1024, 64, true),
+        // OpenCL C 2.0 with the native work-group reductions and scans
+        new("NativeUnknownMax512Device16", null, 512, 16, true, true),
+        new("NativeWarps16Max1024", 16, 1024, 16, false, true),
     ];
 
     public static TheoryData<string, string> Cases()
@@ -235,6 +244,16 @@ public sealed class GroupCollectiveSlotCountIRTests
                 // warps have the same warp dimension
                 if (kernel == nameof(SlotCountKernels.GroupBroadcast) &&
                     target.ShortLastWarpDimension)
+                {
+                    continue;
+                }
+
+                // Group-level predicate barriers and broadcasts are lowered on
+                // Metal only, which has no native group reductions
+                if (target.NativeGroupCollectives &&
+                    kernel is nameof(SlotCountKernels.GroupBarrierPopCount) or
+                        nameof(SlotCountKernels.GroupBarrierAnd) or
+                        nameof(SlotCountKernels.GroupBroadcast))
                 {
                     continue;
                 }
@@ -430,22 +449,28 @@ public sealed class GroupCollectiveSlotCountIRTests
             nameof(SlotCountKernels.GroupBarrierAnd) or
             nameof(SlotCountKernels.GroupBroadcast)
             ? new MetalAcceleratorCapabilities()
-            : target.AcceleratorType switch
-            {
-                AcceleratorType.Cuda => CudaAcceleratorCapabilities.FromArchitecture(
-                    new AcceleratorArchitecture(7, 0)),
-                AcceleratorType.ROCm => ROCmAcceleratorCapabilities
-                    .FromArchitectureString(
-                        target.WarpSize == 64 ? "gfx90a" : "gfx1030"),
-                AcceleratorType.OpenCL => new CLAcceleratorCapabilities(),
-                _ => CPUAcceleratorCapabilities.Default,
-            };
+            : target.NativeGroupCollectives
+                ? new CLAcceleratorCapabilities()
+                : target.AcceleratorType switch
+                {
+                    AcceleratorType.Cuda => CudaAcceleratorCapabilities.FromArchitecture(
+                        new AcceleratorArchitecture(7, 0)),
+                    AcceleratorType.ROCm => ROCmAcceleratorCapabilities
+                        .FromArchitectureString(
+                            target.WarpSize == 64 ? "gfx90a" : "gfx1030"),
+                    AcceleratorType.OpenCL => new CLAcceleratorCapabilities(),
+                    _ => CPUAcceleratorCapabilities.Default,
+                };
         var specification = new ArchitectureSpecification(
             capabilities,
             target.WarpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            target.MaxNumThreadsPerGroup)
+            target.MaxNumThreadsPerGroup,
+            GroupFeatures: target.NativeGroupCollectives
+                ? GroupCollectiveFeatures.WorkGroupReduce |
+                    GroupCollectiveFeatures.WorkGroupScan
+                : GroupCollectiveFeatures.None)
         {
             GroupedLaunch = groupedLaunch,
             ExactGroupThreadCount = exactGroupThreadCount,
@@ -1078,24 +1103,83 @@ public sealed class GroupCollectiveSlotCountIRTests
                         Barrier: RunWarp(warp, ref positions[warp]),
                         Call: _calls[warp]))
                     .ToArray();
-                _cells.Clear();
                 Assert.True(
                     barriers.All(barrier => barrier == barriers[0]),
                     "the warps reach different barriers, or some of them return " +
                     "before a barrier");
                 if (barriers[0].Barrier is null)
                     break;
+
+                // A barrier orders shared memory, a native group collective
+                // does not: the accesses before and after it stay in one phase
+                if (barriers[0].Barrier is Barrier)
+                    _cells.Clear();
+                else
+                    RunGroupCollective(barriers[0].Barrier!);
             }
             return _callResults;
         }
 
         /// <summary>
-        /// Runs a warp from its position to the next barrier, which it returns,
-        /// or to its return from its last call, for which it returns null. A
-        /// warp that returns from an earlier call starts its next call without a
-        /// barrier.
+        /// Runs a native group reduction or scan, which every thread of the
+        /// group has reached.
         /// </summary>
-        private Barrier? RunWarp(int warp, ref (BasicBlock Block, int Index) position)
+        private void RunGroupCollective(Value value)
+        {
+            var threads = Enumerable.Range(0, _groupSize).ToArray();
+            switch (value)
+            {
+                case GroupReduce reduce:
+                {
+                    long total = threads
+                        .Select(thread => AsLong(Evaluate(reduce.Variable, thread)))
+                        .Aggregate((left, right) => Apply(
+                            reduce.IntrinsicOp!.Value,
+                            reduce.BasicValueType,
+                            left,
+                            right));
+                    foreach (int thread in threads)
+                    {
+                        // Only the first thread gets the result of a reduction
+                        _results[thread][reduce] =
+                            reduce.Kind == GroupReduceKind.AllReduce || thread == 0
+                                ? total
+                                : 0x5EED;
+                    }
+                    break;
+                }
+                case GroupScan scan:
+                {
+                    var op = scan.IntrinsicOp!.Value;
+                    object? prefix = scan.Kind == GroupScanKind.Exclusive
+                        ? Evaluate(scan.Identity, 0)
+                        : null;
+                    foreach (int thread in threads)
+                    {
+                        long data = AsLong(Evaluate(scan.Variable, thread));
+                        long inclusive = prefix is null
+                            ? data
+                            : Apply(op, scan.BasicValueType, AsLong(prefix), data);
+                        _results[thread][scan] = scan.Kind == GroupScanKind.Exclusive
+                            ? AsLong(prefix!)
+                            : inclusive;
+                        prefix = inclusive;
+                    }
+                    break;
+                }
+                default:
+                    throw new NotSupportedException(
+                        $"cannot simulate {value.GetType().Name} {value}");
+            }
+        }
+
+        /// <summary>
+        /// Runs a warp from its position to the next barrier or native group
+        /// collective, which it returns, or to its return from its last call,
+        /// for which it returns null. A warp that returns from an earlier call
+        /// starts its next call without a barrier.
+        /// </summary>
+        private Value? RunWarp(int warp, ref (BasicBlock Block, int Index) position)
         {
             var (block, index) = position;
             var lanes = GetLanes(warp).ToArray();
@@ -1114,6 +1198,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                         Assert.Equal(BarrierKind.GroupLevel, barrier.Kind);
                         position = (block, index);
                         return barrier;
+                    }
+                    if (value is GroupReduce or GroupScan)
+                    {
+                        position = (block, index);
+                        return value;
                     }
                     RunOperation(value, _operation++, warp);
                     continue;

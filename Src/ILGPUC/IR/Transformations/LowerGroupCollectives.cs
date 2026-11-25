@@ -2517,13 +2517,10 @@ sealed class LowerGroupCollectives(
     /// (<see cref="ArchitectureSpecification.LockstepWarps"/>), in which case
     /// every lane has read back its element before any lane scatters the next
     /// one. Otherwise (<paramref name="orderScatters"/>), a barrier before the
-    /// scatter of every digit but the first keeps it from overwriting an
-    /// element that another thread has not read back. In a group of one warp,
-    /// whose warp collectives synchronize no threads, the first scatter needs
-    /// this barrier as well: the previous call from the same call site, such as
-    /// in the previous iteration of a loop, ends with the read-backs of its last
-    /// digit. The native group collectives of a group with several warps
-    /// separate them.
+    /// scatter of every digit keeps it from overwriting an element that another
+    /// thread has not read back, in the previous digit or, before the first
+    /// digit, in the previous call from the same call site, such as in the
+    /// previous iteration of a loop.
     /// </para>
     /// </remarks>
     private Value LowerRankedRadixSort(
@@ -2608,7 +2605,12 @@ sealed class LowerGroupCollectives(
             if (wide)
                 target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
-            if (orderScatters && (shift > 0 || !native))
+            // The ranking collectives order no shared memory unless the lanes of
+            // a warp run in lockstep: the barrier keeps the scatter from
+            // overwriting an element that another thread has not read back, in
+            // the previous digit or, before the first digit, in the previous call
+            // from the same call site
+            if (orderScatters)
                 transform.CreateBarrier(location, BarrierKind.GroupLevel);
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
