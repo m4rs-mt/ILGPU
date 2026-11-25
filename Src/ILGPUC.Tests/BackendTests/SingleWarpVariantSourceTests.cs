@@ -568,7 +568,12 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             $"\"{variant.Code.EntryPointName}\",",
             wrapper,
             StringComparison.Ordinal);
-        Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
+        // OpenCL kernels with work-group reductions, scans or radix sorts also
+        // have a fallback variant (group broadcasts get none)
+        bool fallback = backend == BackendType.OpenCL &&
+            !kernelName.StartsWith("Broadcast", StringComparison.Ordinal);
+        Assert.Equal(fallback, compiled.FallbackVariant is not null);
+        Assert.Equal(fallback ? 3 : 2, GuidRegex().Matches(wrapper).Count);
         Assert.Contains(
             $"unchecked((uint)(config.GroupSize - 1)) < {warpSize}u",
             wrapper,

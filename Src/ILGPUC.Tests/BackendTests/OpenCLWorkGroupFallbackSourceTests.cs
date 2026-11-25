@@ -245,7 +245,12 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
         Assert.Equal(
             compiled.EntryPointParamTypeNames,
             fallback.EntryPointParamTypeNames);
-        Assert.Null(compiled.SingleWarpVariant);
+
+        // The targets of a known sub-group size also give the kernel a
+        // single-warp variant, which needs no work-group function either; the
+        // fallback has none
+        Assert.Equal(target != "source", compiled.SingleWarpVariant is not null);
+        Assert.Null(fallback.SingleWarpVariant);
     }
 
     /// <summary>
@@ -341,16 +346,23 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
         Assert.Matches(
             @"DisplayName => ""\w*AllReduceAddInt\w* \(fallback\)"";",
             wrapper);
-        Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
+        // The kernel, its single-warp variant of the Intel sub-group size and its
+        // fallback variant
+        Assert.Equal(3, GuidRegex().Matches(wrapper).Count);
 
-        // The capabilities of the kernel precede the nested class
+        // The capabilities of the kernel precede the nested classes
         var parts = wrapper.Split("internal sealed class Fallback");
         Assert.Equal(2, parts.Length);
+        var kernelPart = parts[0].Split("internal sealed class SingleWarp");
+        Assert.Equal(2, kernelPart.Length);
         Assert.Contains(
             "WorkGroupCollectives = true",
-            parts[0],
+            kernelPart[0],
             StringComparison.Ordinal);
-        Assert.DoesNotContain("SubGroups = true", parts[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "SubGroups = true",
+            kernelPart[0],
+            StringComparison.Ordinal);
         Assert.DoesNotContain(
             "WorkGroupCollectives = true",
             parts[1],
