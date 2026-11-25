@@ -445,6 +445,7 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
 
         var withoutWorkGroupCollectives = new CLAcceleratorCapabilities
         {
+            CVersion = kernel.CVersion,
             Float16 = true,
             Float64 = true,
             GenericAddressSpace = true,

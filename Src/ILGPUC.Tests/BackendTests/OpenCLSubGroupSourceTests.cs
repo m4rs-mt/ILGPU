@@ -763,6 +763,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
             nameof(Kernels.WarpShuffleBarrierKernel));
         var intelDevice = new CLAcceleratorCapabilities
         {
+            CVersion = kernel.CVersion,
             GenericAddressSpace = true,
             SubGroups = true,
             IntelSubGroupShuffles = true,

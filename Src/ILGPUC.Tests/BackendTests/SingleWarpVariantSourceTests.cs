@@ -795,11 +795,13 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
-            "new CLAcceleratorCapabilities { WorkGroupCollectives = true };",
+            "new CLAcceleratorCapabilities { CVersion = new CLCVersion(2, 0), " +
+                "WorkGroupCollectives = true };",
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
-            "new CLAcceleratorCapabilities { SubGroups = true };",
+            "new CLAcceleratorCapabilities { CVersion = new CLCVersion(2, 0), " +
+                "SubGroups = true };",
             wrapper,
             StringComparison.Ordinal);
     }
