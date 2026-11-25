@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using System.Collections.Generic;
@@ -41,15 +42,15 @@ enum CLVendor
 /// <summary>
 /// OpenCL-specific language configuration.
 /// </summary>
-/// <param name="vendor">The OpenCL vendor.</param>
-/// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
+/// <param name="vendor">The vendor whose intrinsics the generated code uses.</param>
+/// <param name="cVersion">The OpenCL C version of the generated code.</param>
 /// <param name="requiredSubGroupSize">
 /// The sub-group size the entry point requests from the OpenCL compiler with
 /// <c>intel_reqd_sub_group_size</c>, if any.
 /// </param>
 sealed class CLLanguageConfiguration(
     CLVendor vendor,
-    ILGPU.Runtime.OpenCL.CLCVersion cVersion,
+    CLCVersion cVersion,
     int? requiredSubGroupSize = null)
     : LanguageConfiguration
 {

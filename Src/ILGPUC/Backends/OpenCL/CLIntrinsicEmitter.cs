@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.PureValues;
@@ -22,12 +23,18 @@ namespace ILGPUC.Backends.OpenCL;
 /// Intrinsic emitter for OpenCL C with type-specific function selection.
 /// OpenCL uses overloaded built-in functions that work for all float types.
 /// </summary>
-/// <param name="vendor">The OpenCL vendor.</param>
-/// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
-sealed class CLIntrinsicEmitter(
-    CLVendor vendor,
-    ILGPU.Runtime.OpenCL.CLCVersion cVersion) : IntrinsicEmitter
+/// <param name="vendor">The vendor whose intrinsics the generated code uses.</param>
+/// <param name="cVersion">
+/// The OpenCL C version of the generated code. Below OpenCL C 2.0, the built-in
+/// functions that OpenCL C 2.0 introduced are not used.
+/// </param>
+sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : IntrinsicEmitter
 {
+    /// <summary>
+    /// True if the generated code may use the built-in functions of OpenCL C 2.0.
+    /// </summary>
+    private readonly bool _hasCL20BuiltIns = cVersion >= CLCVersion.CL20;
+
     #region Mathematical Operations
 
     // OpenCL math functions are overloaded for all float types
@@ -97,10 +104,24 @@ sealed class CLIntrinsicEmitter(
         $"(int)clz({arg})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// <c>ctz</c> is an OpenCL C 2.0 built-in. Below OpenCL C 2.0, the trailing
+    /// zeros are the set bits of <c>~x &amp; (x - 1)</c>, computed on the unsigned
+    /// type: all bits for zero, as <c>ctz</c> returns the bit width for zero.
+    /// </remarks>
     public override string EmitTrailingZeroCount(
         string arg,
-        ArithmeticBasicValueType type) =>
-        $"(int)ctz({arg})";
+        ArithmeticBasicValueType type)
+    {
+        if (_hasCL20BuiltIns)
+            return $"(int)ctz({arg})";
+
+        var (typeName, one) =
+            type is ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt64
+            ? ("ulong", "1ul")
+            : ("uint", "1u");
+        return $"((int)popcount(~({typeName}){arg} & (({typeName}){arg} - {one})))";
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -442,7 +463,13 @@ sealed class CLIntrinsicEmitter(
     /// without shared virtual memory.
     /// </remarks>
     public override string EmitMemoryFence(MemoryBarrierKind kind) =>
-        kind == MemoryBarrierKind.GroupLevel
+        !_hasCL20BuiltIns
+            // Below OpenCL C 2.0, fences have no scope (atomic_work_item_fence is
+            // an OpenCL C 2.0 built-in)
+            ? kind == MemoryBarrierKind.GroupLevel
+                ? EmitMemoryFence()
+                : "mem_fence(CLK_GLOBAL_MEM_FENCE)"
+            : kind == MemoryBarrierKind.GroupLevel
             ? "atomic_work_item_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE, " +
                 "memory_order_seq_cst, memory_scope_work_group)"
             : "atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, " +
@@ -454,6 +481,8 @@ sealed class CLIntrinsicEmitter(
         PredicateBarrierKind kind,
         PredicateBarrierPredicateKind predicateKind)
     {
+        if (kind == PredicateBarrierKind.GroupLevel)
+            ThrowIfNoWorkGroupFunctions();
         var (prefix, barrier) = kind == PredicateBarrierKind.GroupLevel
             ? ("work_group", EmitBarrier())
             : ("sub_group", EmitWarpBarrier());
@@ -516,6 +545,9 @@ sealed class CLIntrinsicEmitter(
         BroadcastKind kind,
         ArithmeticBasicValueType type)
     {
+        if (kind == BroadcastKind.GroupLevel)
+            ThrowIfNoWorkGroupFunctions();
+
         // OpenCL supports both sub-group (warp) and work-group level broadcasts
         if (kind == BroadcastKind.WarpLevel)
             Require(KernelFeatures.SubGroups);
@@ -525,6 +557,21 @@ sealed class CLIntrinsicEmitter(
             BroadcastKind.GroupLevel => $"work_group_broadcast({variable}, {origin})",
             _ => throw new NotSupportedException("Unknown broadcast kind."),
         };
+    }
+
+    /// <summary>
+    /// Throws if the generated code may not use the work-group functions of
+    /// OpenCL C 2.0. Group broadcasts and group predicate barriers are lowered
+    /// without them for OpenCL C below 2.0 and never reach the emitter.
+    /// </summary>
+    private void ThrowIfNoWorkGroupFunctions()
+    {
+        if (!_hasCL20BuiltIns)
+        {
+            throw new NotSupportedException(
+                "Work-group functions require OpenCL C 2.0, but the code is " +
+                $"generated for OpenCL C {cVersion.Major}.{cVersion.Minor}");
+        }
     }
 
     /// <inheritdoc/>
