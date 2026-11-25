@@ -302,6 +302,54 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
     }
 
     /// <summary>
+    /// A backend that counts how often it generates code.
+    /// </summary>
+    private sealed class CountingBackend() : OpenCLBackend(2, 0)
+    {
+        public int NumGeneratedModules { get; private set; }
+
+        protected override CodeGenerationResult GenerateCode(
+            ILGPUC.IR.ModuleValues.Module module,
+            EntryPointLaunch launch)
+        {
+            ++NumGeneratedModules;
+            return base.GenerateCode(module, launch);
+        }
+    }
+
+    /// <summary>
+    /// A kernel whose only native group collective is a broadcast, which the
+    /// fallback keeps, gets no fallback variant, and the variant is not generated
+    /// and discarded: the code of the kernel is the only code that is generated.
+    /// A kernel with a native group reduction is generated twice.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(FallbackKernels.GroupedBroadcastInt), 1)]
+    [InlineData(nameof(FallbackKernels.GroupedBroadcastAllReduceInt), 1)]
+    [InlineData(nameof(FallbackKernels.AllReduceAddInt), 2)]
+    public void FallbackVariant_IsNotGeneratedWhenItCannotLowerTheCollectives(
+        string kernelName,
+        int expectedNumGeneratedModules)
+    {
+        var properties = new CompilationProperties
+        {
+            EnableSingleWarpVariants = false,
+        };
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var module = helper.CompileToModule(GetKernel(kernelName), properties);
+        module = properties.OptimizationLevel.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            module);
+        var backend = new CountingBackend();
+        var compiled = backend.GenerateCode(properties, helper.TypeManager, module);
+        Assert.Equal(expectedNumGeneratedModules, backend.NumGeneratedModules);
+        Assert.Equal(
+            expectedNumGeneratedModules == 2,
+            compiled.FallbackVariant is not null);
+    }
+
+    /// <summary>
     /// Fallback variants are on by default, and the switch turns them off.
     /// </summary>
     [Theory]

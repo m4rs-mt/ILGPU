@@ -617,7 +617,7 @@ instead of the kernel, and launches of the kernel run it; its `KernelLoadStatus`
 `UsesFallbackVariant`.
 Devices with the work-group functions load the kernel itself.
 Kernels that call `Group.Broadcast`, `Group.BarrierPopCount`, `Group.BarrierAnd` or `Group.BarrierOr` get no fallback
-variant, as these are work-group functions on OpenCL in every kernel.
+variant: their native work-group functions are kept in explicitly grouped kernels.
 
 The fallback variant is part of the generated kernel class, adds the code of one more kernel to the assembly and a
 second backend pass to the build of the kernel.

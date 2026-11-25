@@ -439,7 +439,9 @@ partial class Accelerator
     /// <returns>The compiled kernel or its fallback variant.</returns>
     /// <exception cref="CapabilityNotSupportedException">
     /// The device can run neither the kernel nor its fallback variant. The reason
-    /// is the one of the kernel.
+    /// is the one of the kernel, followed by the one of the fallback variant if
+    /// the exception of the kernel is a <see cref="CapabilityNotSupportedException"/>
+    /// (the exception of the kernel is its inner exception then).
     /// </exception>
     private CompiledKernel CheckKernelOrFallbackCompatibility(
         CompiledKernel compiledKernel)
@@ -453,8 +455,21 @@ partial class Accelerator
             compiledKernel.FallbackVariant is { } fallback &&
             IsKernelIncompatibility(exception))
         {
-            if (!IsCompatibleKernel(fallback))
+            var fallbackException = GetKernelIncompatibility(fallback);
+            if (fallbackException is not null)
+            {
+                // Report both reasons: the fallback variant can be incompatible
+                // for another reason than the kernel
+                if (exception is CapabilityNotSupportedException)
+                {
+                    throw new CapabilityNotSupportedException(
+                        exception.Message +
+                        " Its fallback variant is incompatible as well: " +
+                        fallbackException.Message,
+                        exception);
+                }
                 throw;
+            }
             Trace.WriteLine(
                 $"Kernel '{compiledKernel.DisplayName}' is loaded as its fallback " +
                 $"variant on {KernelLoadTargetName}: {exception.Message}");
@@ -463,19 +478,20 @@ partial class Accelerator
     }
 
     /// <summary>
-    /// Returns true if the device of this accelerator can run the given compiled
-    /// kernel (see <see cref="CheckKernelCompatibility"/>).
+    /// Returns the exception that tells why the device of this accelerator cannot
+    /// run the given compiled kernel (see <see cref="CheckKernelCompatibility"/>),
+    /// or null if it can.
     /// </summary>
-    private bool IsCompatibleKernel(CompiledKernel compiledKernel)
+    private Exception? GetKernelIncompatibility(CompiledKernel compiledKernel)
     {
         try
         {
             CheckKernelCompatibility(compiledKernel);
-            return true;
+            return null;
         }
         catch (Exception exception) when (IsKernelIncompatibility(exception))
         {
-            return false;
+            return exception;
         }
     }
 

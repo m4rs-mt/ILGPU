@@ -1219,7 +1219,8 @@ public sealed partial class KernelLoadingTests
 
     /// <summary>
     /// A kernel whose fallback variant the device cannot run either is
-    /// incompatible with the reason of the kernel, and neither is loaded.
+    /// incompatible with the reasons of both, the one of the fallback variant after
+    /// the one of the kernel, and neither is loaded.
     /// </summary>
     [Fact]
     public void IncompatibleKernelAndFallbackVariant_ReportTheKernel()
@@ -1238,10 +1239,14 @@ public sealed partial class KernelLoadingTests
         Assert.Equal("TestCPUKernel", status.KernelName);
         Assert.Equal(KernelLoadState.Incompatible, status.State);
         Assert.False(status.UsesFallbackVariant);
+        const string Reason =
+            "the device does not provide the capabilities the kernel requires";
         Assert.Equal(
-            "the device does not provide the capabilities the kernel requires",
+            $"{Reason} Its fallback variant is incompatible as well: {Reason}",
             status.Reason);
         Assert.IsType<CapabilityNotSupportedException>(status.Exception);
+        Assert.IsType<CapabilityNotSupportedException>(
+            status.Exception!.InnerException);
         Assert.Equal(0, compiledKernel.NumLoads);
         Assert.Equal(0, fallback.NumLoads);
     }

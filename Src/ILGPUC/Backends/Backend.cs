@@ -212,13 +212,15 @@ abstract class Backend(
     /// </summary>
     /// <param name="specification">The specification of the launch.</param>
     /// <param name="result">The generated code of the kernel.</param>
+    /// <param name="module">The final module of the kernel.</param>
     /// <returns>
     /// The specification of the variant, or <see langword="null"/> if the
     /// kernel gets no variant.
     /// </returns>
     protected virtual ArchitectureSpecification? GetFallbackVariantSpecification(
         ArchitectureSpecification specification,
-        CodeGenerationResult result) =>
+        CodeGenerationResult result,
+        Module module) =>
         null;
 
     /// <summary>
@@ -340,7 +342,7 @@ abstract class Backend(
         // The variants are generated from the same module after the kernel, so
         // that the code of the kernel does not depend on them
         if (properties.EnableFallbackVariants &&
-            GetFallbackVariantSpecification(specification, result) is
+            GetFallbackVariantSpecification(specification, result, finalModule) is
                 { } fallbackSpecification)
         {
             var fallback = GenerateVariant(
