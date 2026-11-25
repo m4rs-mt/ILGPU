@@ -185,8 +185,8 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("Warps32Max1024", 32, 1024, 32),
         // The CPU: every group is one warp
         new("SingleWarp8", 8, 8, 8),
-        // The widest warp whose counts fit a byte (a count of 256 carries into
-        // the fields of digit values without elements only), and one lane less
+        // 255 lanes is the widest warp whose counts fit a byte, and 256 lanes is
+        // the first warp that needs the 16-bit fields of a long
         new("SingleWarp255", 255, 255, 255),
         new("SingleWarp256", 256, 256, 256),
         // Groups of one GPU warp, whose lanes do not run in lockstep: CUDA, and
@@ -228,6 +228,9 @@ public sealed class GroupCollectiveSlotCountIRTests
         // the whole X dimension of a work-group, of a size unknown at compile
         // time
         new("SingleWarp512", 512, 512, 512),
+        // A known warp of more lanes than a byte counts in a group of several
+        // warps, whose counts are split into ints after the cross-warp scan
+        new("Warps512Max1024", 512, 1024, 512),
         new("UnknownMax1024Device512", null, 1024, 512, true),
         // OpenCL C 2.0 with the native work-group reductions and scans
         new("NativeUnknownMax512Device16", null, 512, 16, true, true),

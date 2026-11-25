@@ -2244,8 +2244,10 @@ sealed class LowerGroupCollectives(
             }
             else
             {
-                // Known warp sizes have at most MaxByteCountLanes lanes, so the
-                // counts, prefixes and offsets are ints here
+                // The warp size is known: the counts of a warp are the bytes of an
+                // int, or the 16-bit fields of a long if the warp has more than
+                // MaxByteCountLanes lanes, and are split into two ints below, so
+                // the prefixes and offsets are ints here
                 var counts = LoadWarpSlots(
                     firstWarp, location, sharedScratch, laneIdx, scratchZero, numWarps);
                 var lowCounts = new Value[counts.Length];

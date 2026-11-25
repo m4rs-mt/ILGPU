@@ -194,6 +194,16 @@ class OpenCLBackend(
     /// broadcast, the vote of a group predicate barrier, or a group reduction or
     /// scan that the group collective lowering keeps for the backend.
     /// </summary>
+    /// <remarks>
+    /// This is a predicate over the final IR of its own that has to stay in sync
+    /// with the emitter and the lowering: the requirement of work-group functions
+    /// is decided from the final IR in one walk, independently of which values
+    /// the emitter reached and in which order, instead of from a flag that the
+    /// emitter records while it emits. The test
+    /// <c>UsesNativeGroupCollectives_MatchesTheWorkGroupFunctionsOfEveryKernel</c>
+    /// guards that the predicate matches the work-group functions of the emitted
+    /// code.
+    /// </remarks>
     private static bool IsWorkGroupFunction(Value value) =>
         value is Broadcast { Kind: BroadcastKind.GroupLevel } or
             PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel } or
