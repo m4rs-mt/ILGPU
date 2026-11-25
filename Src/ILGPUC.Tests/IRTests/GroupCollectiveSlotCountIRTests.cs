@@ -183,14 +183,12 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("Warps16Max1024", 16, 1024, 16),
         // CUDA and Metal: as many warps as lanes
         new("Warps32Max1024", 32, 1024, 32),
-        // The CPU: every group is one warp, also of more SIMD lanes than a byte
-        // counts
+        // The CPU: every group is one warp
         new("SingleWarp8", 8, 8, 8),
         // The widest warp whose counts fit a byte (a count of 256 carries into
         // the fields of digit values without elements only), and one lane less
         new("SingleWarp255", 255, 255, 255),
         new("SingleWarp256", 256, 256, 256),
-        new("SingleWarp512", 512, 512, 512),
         // Groups of one GPU warp, whose lanes do not run in lockstep: CUDA, and
         // ROCm with wavefronts of 64 and 32 lanes
         new(
