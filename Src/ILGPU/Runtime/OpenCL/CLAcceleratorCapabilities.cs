@@ -109,11 +109,11 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// </summary>
     /// <remarks>
     /// Kernels require them if their generated code uses sub-group functions. This
-    /// includes the group reductions, scans and radix sorts of implicitly grouped
-    /// kernels, which use the generic lowering with sub-group functions instead of
-    /// the native work-group functions (and pin the sub-group size on the Intel
-    /// target): a device with the work-group functions but without sub-groups does
-    /// not load them.
+    /// includes the group reductions, scans, radix sorts and votes of implicitly
+    /// grouped kernels, which use the generic lowering with sub-group functions
+    /// instead of the native work-group functions (and pin the sub-group size on
+    /// the Intel target): a device with the work-group functions but without
+    /// sub-groups does not load them.
     /// </remarks>
     public bool SubGroups { get; init; }
 
@@ -130,7 +130,8 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// work-group function. Devices without them do not load such kernels.
     /// Implicitly grouped kernels never require them: their group broadcasts,
     /// votes, reductions, scans and radix sorts are lowered to sub-group
-    /// functions and shared memory.
+    /// functions and shared memory, so they require <see cref="SubGroups"/>
+    /// instead.
     /// </remarks>
     public bool WorkGroupCollectives { get; init; }
 
