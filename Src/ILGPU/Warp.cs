@@ -443,6 +443,11 @@ public static partial class Warp
     /// </typeparam>
     /// <param name="value">The original value in the current lane.</param>
     /// <returns>The sorted value for the current lane.</returns>
+    /// <remarks>
+    /// A warp that runs fewer lanes than the warp size, such as the last warp of a
+    /// group or of an implicitly grouped launch, sorts the values of the lanes that
+    /// run, which have to be the first lanes of the warp.
+    /// </remarks>
     [WarpIntrinsic]
     public static T RadixSort<T, TRadixSortOperation>(T value)
         where T : unmanaged

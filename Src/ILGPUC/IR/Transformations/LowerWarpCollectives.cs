@@ -174,6 +174,33 @@ sealed class LowerWarpCollectives(
     }
 
     /// <summary>
+    /// Creates the number of lanes of the current warp that run, which every lane of
+    /// the warp receives: a native warp sum of 1 on Metal (<c>simd_sum</c>) and
+    /// OpenCL (<c>sub_group_reduce_add</c>), and the population count of a ballot
+    /// (a warp-level <see cref="PredicateBarrier"/>) on the other targets.
+    /// </summary>
+    private Value CreateRunningLaneCount(
+        BasicBlockTransform transform,
+        Location location)
+    {
+        if (specification.AcceleratorType is
+            AcceleratorType.Metal or AcceleratorType.OpenCL)
+        {
+            return transform.CreateWarpReduce(
+                location,
+                transform.CreatePrimitiveValue(location, 1),
+                BinaryArithmeticKind.Add,
+                ArithmeticFlags.None,
+                WarpReduceKind.AllReduce).AsNotNull();
+        }
+        return transform.CreateBarrier(
+            location,
+            PredicateBarrierKind.WarpLevel,
+            transform.CreatePrimitiveValue(location, true),
+            PredicateBarrierPredicateKind.PopCount).AsNotNull();
+    }
+
+    /// <summary>
     /// Lowers a <see cref="WarpReduce"/> to an unrolled shuffle sequence.
     /// Skips lowering when the backend supports native emission for the
     /// recognized intrinsic operation.
@@ -311,6 +338,17 @@ sealed class LowerWarpCollectives(
     /// radix sort sequence. The algorithm processes one bit at a time,
     /// performing an inclusive scan and per-lane scatter via shuffles.
     /// </summary>
+    /// <remarks>
+    /// A warp can run fewer lanes than the warp size, such as the last warp of a
+    /// group or of an implicitly grouped launch, whose threads beyond the extent
+    /// return. The sequence assumes that the running lanes are a prefix of the warp
+    /// (lanes 0 to n - 1), as they are in these cases, and sorts the values of these
+    /// lanes: the scans read lower lanes only, the last running lane provides the
+    /// number of 0-bits, and the scatter reads the targets and values of all lanes,
+    /// those of the lanes that do not run being undefined, from the last lane to the
+    /// first, so that the running lane that moves to a lane, which is below every
+    /// lane that does not run, is applied last.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? LowerRadixSort(
         BasicBlockTransform transform,
@@ -330,7 +368,7 @@ sealed class LowerWarpCollectives(
         var value = transform.Rewrite(sort.Variable).AsNotNull();
         var zero = transform.CreatePrimitiveValue(location, 0);
         var one = transform.CreatePrimitiveValue(location, 1);
-        var lastLane = transform.CreatePrimitiveValue(location, ws - 1);
+        Value? lastLane = null;
         var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
         var extractTarget = (ModuleValues.Method)extractMethod;
 
@@ -380,7 +418,12 @@ sealed class LowerWarpCollectives(
                     .AsNotNull();
             }
 
-            // key1 += Shuffle(key0, warpSize - 1) (total count of 0-bits)
+            // key1 += Shuffle(key0, last running lane) (total count of 0-bits)
+            lastLane ??= transform.CreateArithmetic(
+                location,
+                CreateRunningLaneCount(transform, location),
+                one,
+                BinaryArithmeticKind.Sub).AsNotNull();
             var totalKey0 = transform.CreateShuffle(
                 location, key0, lastLane, ShuffleKind.Generic).AsNotNull();
             key1 = transform.CreateArithmetic(
@@ -395,9 +438,10 @@ sealed class LowerWarpCollectives(
             var target = transform.CreatePredicate(
                 location, keyIsZero, key0Minus1, key1Minus1).AsNotNull();
 
-            // Scatter via per-lane shuffle (unrolled over warp size)
+            // Scatter via per-lane shuffle (unrolled over warp size), from the last
+            // lane to the first
             var newElement = defaultValue;
-            for (int k = 0; k < ws; k++)
+            for (int k = ws - 1; k >= 0; --k)
             {
                 var kValue = transform.CreatePrimitiveValue(location, k);
                 var targetLane = transform.CreateShuffle(
