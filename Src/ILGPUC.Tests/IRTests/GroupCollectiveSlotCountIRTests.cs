@@ -837,6 +837,10 @@ public sealed class GroupCollectiveSlotCountIRTests
         var target = Targets.Single(t => t.Name == targetName);
         foreach (bool groupedLaunch in new[] { false, true })
         {
+            // Explicitly grouped launches of targets with native work-group
+            // collectives rank with them and scan no counts of warps
+            if (groupedLaunch && target.NativeGroupCollectives)
+                continue;
             var (specification, method) = Lower(
                 nameof(SlotCountKernels.GroupRadixSort),
                 target,
