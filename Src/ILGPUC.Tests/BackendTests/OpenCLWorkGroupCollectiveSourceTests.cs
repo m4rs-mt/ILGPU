@@ -30,7 +30,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// 32- and 64-bit integers and of floats, except for exclusive minimum and
 /// maximum scans of floats, keep the generic lowering for other operations,
 /// types and identities and in implicitly grouped kernels, whose work-items
-/// beyond the extent return before the body, and require the work-group
+/// beyond the extent return before the body, which lower group broadcasts and
+/// votes as well, and require the work-group
 /// collective functions, which OpenCL C 3.0 makes optional, of every kernel
 /// whose generated code uses one.
 /// </summary>
@@ -280,8 +281,8 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
 
-        // Existing work-group functions: broadcast and votes, in implicitly
-        // and explicitly grouped kernels
+        // Work-group broadcast and votes, in implicitly and explicitly grouped
+        // kernels: only the explicitly grouped ones use the work-group functions
         public static void BroadcastInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.Broadcast(data[index], 3);
@@ -290,11 +291,33 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.BarrierPopCount(data[index] != 0);
 
+        public static void BarrierAnd(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.BarrierAnd(data[index] != 0) ? 1 : 0;
+
+        public static void BarrierOr(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.BarrierOr(data[index] != 0) ? 1 : 0;
+
         public static void GroupedBroadcastInt(
             KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
         {
             int i = GetIndex(index);
             data[i] = Group.Broadcast(data[i], 3);
+        }
+
+        public static void GroupedBarrierPopCount(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.BarrierPopCount(data[i] != 0);
+        }
+
+        public static void GroupedBarrierOr(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.BarrierOr(data[i] != 0) ? 1 : 0;
         }
 
         public static void GroupedBarrierAnd(
@@ -571,6 +594,59 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     }
 
     /// <summary>
+    /// A group broadcast and the votes of the group predicate barriers of an
+    /// implicitly grouped kernel are lowered as well, as the work-items beyond
+    /// the extent return before the body and every work-item of the work-group
+    /// must reach a work-group function: the broadcast exchanges its value
+    /// through local memory, and the votes reduce with sub-group functions and
+    /// barriers. The same operations of explicitly grouped kernels stay native.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void ImplicitlyGroupedKernels_LowerBroadcastsAndVotes(string target)
+    {
+        // The native vote synchronizes the group before it combines the
+        // predicate
+        const string VoteBarrier =
+            "(barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE), ";
+        (string Implicit, string Grouped, string Call)[] cases =
+        [
+            (
+                nameof(WorkGroupKernels.BroadcastInt),
+                nameof(WorkGroupKernels.GroupedBroadcastInt),
+                "work_group_broadcast("
+            ),
+            (
+                nameof(WorkGroupKernels.BarrierPopCount),
+                nameof(WorkGroupKernels.GroupedBarrierPopCount),
+                VoteBarrier + "work_group_reduce_add(("
+            ),
+            (
+                nameof(WorkGroupKernels.BarrierAnd),
+                nameof(WorkGroupKernels.GroupedBarrierAnd),
+                VoteBarrier + "(work_group_all("
+            ),
+            (
+                nameof(WorkGroupKernels.BarrierOr),
+                nameof(WorkGroupKernels.GroupedBarrierOr),
+                VoteBarrier + "(work_group_any("
+            ),
+        ];
+        foreach (var (implicitKernel, groupedKernel, call) in cases)
+        {
+            var implicitSource = GenerateSource(implicitKernel, target);
+            Assert.True(
+                !implicitSource.Contains("work_group_", StringComparison.Ordinal),
+                $"{implicitKernel}: unexpected work-group function in\n" +
+                implicitSource);
+            Assert.True(
+                CountGroupBarriers(implicitSource) >= 2,
+                $"{implicitKernel}: expected barriers in\n{implicitSource}");
+            Assert.Contains(call, GenerateSource(groupedKernel, target));
+        }
+    }
+
+    /// <summary>
     /// The same collectives of explicitly grouped kernels are the native
     /// work-group functions, without a group barrier, and the radix sort ranks
     /// with work-group scans (see <see cref="GroupRadixSort_RanksWithWorkGroupScans"/>).
@@ -614,20 +690,23 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
 
     /// <summary>
     /// The generated code of a kernel tells whether it uses work-group
-    /// functions: the native reductions and scans of explicitly grouped kernels,
-    /// the work-group broadcast and the votes of the predicate barriers. The
-    /// same reductions, scans and radix sorts of implicitly grouped kernels, a
-    /// reduction without a native operation and a kernel with only a barrier
-    /// use none.
+    /// functions: the native reductions and scans, the work-group broadcast and
+    /// the votes of the predicate barriers of explicitly grouped kernels. The
+    /// same collectives of implicitly grouped kernels, a reduction without a
+    /// native operation and a kernel with only a barrier use none.
     /// </summary>
     [Theory]
     [InlineData(nameof(WorkGroupKernels.AllReduceAddInt), true)]
     [InlineData(nameof(WorkGroupKernels.ExclusiveScanAddFloat), true)]
     [InlineData(nameof(WorkGroupKernels.RadixSortInt), true)]
-    [InlineData(nameof(WorkGroupKernels.BroadcastInt), true)]
-    [InlineData(nameof(WorkGroupKernels.BarrierPopCount), true)]
     [InlineData(nameof(WorkGroupKernels.GroupedBroadcastInt), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBarrierPopCount), true)]
     [InlineData(nameof(WorkGroupKernels.GroupedBarrierAnd), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBarrierOr), true)]
+    [InlineData(nameof(WorkGroupKernels.BroadcastInt), false)]
+    [InlineData(nameof(WorkGroupKernels.BarrierPopCount), false)]
+    [InlineData(nameof(WorkGroupKernels.BarrierAnd), false)]
+    [InlineData(nameof(WorkGroupKernels.BarrierOr), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitAllReduceAddInt), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitReduceMinUInt), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitInclusiveScanMaxLong), false)]
@@ -660,15 +739,18 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     /// <summary>
     /// Every kernel whose generated code calls a work-group function requires
     /// <c>WorkGroupCollectives</c>, including the work-group broadcast and the
-    /// votes of the predicate barriers; implicitly grouped kernels with group
-    /// reductions, scans or radix sorts and a kernel with only a barrier do not.
+    /// votes of the predicate barriers of explicitly grouped kernels; implicitly
+    /// grouped kernels with group collectives and a kernel with only a barrier
+    /// do not.
     /// </summary>
     [Theory]
     [InlineData(nameof(WorkGroupKernels.AllReduceAddInt), true)]
     [InlineData(nameof(WorkGroupKernels.ExclusiveScanAddFloat), true)]
     [InlineData(nameof(WorkGroupKernels.RadixSortInt), true)]
-    [InlineData(nameof(WorkGroupKernels.BroadcastInt), true)]
-    [InlineData(nameof(WorkGroupKernels.BarrierPopCount), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBroadcastInt), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBarrierPopCount), true)]
+    [InlineData(nameof(WorkGroupKernels.BroadcastInt), false)]
+    [InlineData(nameof(WorkGroupKernels.BarrierPopCount), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitAllReduceAddInt), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitExclusiveScanAddFloat), false)]
     [InlineData(nameof(WorkGroupKernels.ImplicitRadixSortInt), false)]

@@ -58,7 +58,9 @@ public sealed class PredicateBarrierSourceTests
     /// <summary>
     /// Every native form synchronizes its group or warp before it combines the
     /// predicate. The CUDA and ROCm warp votes and the ROCm group votes order no
-    /// memory themselves, so the warp or group barrier comes first.
+    /// memory themselves, so the warp or group barrier comes first. The OpenCL
+    /// group votes are native work-group functions in explicitly grouped kernels
+    /// only (see <see cref="OpenCLWorkGroupCollectiveSourceTests"/>).
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda, GroupPopCount, "= __syncthreads_count(")]
@@ -88,15 +90,6 @@ public sealed class PredicateBarrierSourceTests
         "= (" + ROCmWarpBarrier + "(int)__popcll(__ballot(")]
     [InlineData(BackendType.ROCm, WarpAnd, "= (" + ROCmWarpBarrier + "(__all(")]
     [InlineData(BackendType.ROCm, WarpOr, "= (" + ROCmWarpBarrier + "(__any(")]
-    [InlineData(
-        BackendType.OpenCL,
-        GroupPopCount,
-        "= (" + CLGroupBarrier + "work_group_reduce_add((")]
-    [InlineData(
-        BackendType.OpenCL,
-        GroupAnd,
-        "= (" + CLGroupBarrier + "(work_group_all(")]
-    [InlineData(BackendType.OpenCL, GroupOr, "= (" + CLGroupBarrier + "(work_group_any(")]
     [InlineData(
         BackendType.OpenCL,
         WarpPopCount,
@@ -228,10 +221,6 @@ public sealed class PredicateBarrierSourceTests
         "(__syncwarp(), __popc(__ballot_sync(" + CudaWarpMask)]
     [InlineData(BackendType.ROCm, GroupOrUnused, "(__syncthreads(), (__syncthreads_or(")]
     [InlineData(BackendType.ROCm, WarpPopCountUnused, "(" + ROCmWarpBarrier)]
-    [InlineData(
-        BackendType.OpenCL,
-        GroupOrUnused,
-        "(" + CLGroupBarrier + "(work_group_any(")]
     [InlineData(BackendType.OpenCL, WarpPopCountUnused, "(" + CLWarpBarrier)]
     [InlineData(BackendType.Metal, GroupOrUnused, MetalGroupBarrier)]
     [InlineData(BackendType.Metal, WarpPopCountUnused, "(" + MetalWarpBarrier)]
@@ -242,6 +231,26 @@ public sealed class PredicateBarrierSourceTests
     {
         var source = GenerateSource(backend, kernelName);
         Assert.Contains(expected, source, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The kernels of this class are implicitly grouped, whose work-items beyond
+    /// the extent return before the body, so the OpenCL group votes, which every
+    /// work-item of the work-group must reach, are lowered to sub-group
+    /// reductions and group barriers instead of the work-group functions.
+    /// </summary>
+    [Theory]
+    [InlineData(GroupPopCount)]
+    [InlineData(GroupAnd)]
+    [InlineData(GroupOr)]
+    [InlineData(GroupOrUnused)]
+    public void GroupPredicateBarrier_OpenCL_IsLoweredInImplicitlyGroupedKernels(
+        string kernelName)
+    {
+        var source = GenerateSource(BackendType.OpenCL, kernelName);
+        Assert.DoesNotContain("work_group_", source, StringComparison.Ordinal);
+        Assert.Contains(CLGroupBarrier[..^2], source, StringComparison.Ordinal);
+        AssertNoSelfAssignment(source);
     }
 
     /// <summary>

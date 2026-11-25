@@ -716,7 +716,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// over the rounds for an unknown warp size and promotes the locals to phis,
     /// and runs the final IR that the code generator receives on the simulator.
     /// </summary>
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(OpenCLCases))]
     public void GroupCollective_FinalOpenCLIR_ComputesResultsOfGroupsWithManyWarps(
         string kernelName,
@@ -754,19 +754,6 @@ public sealed class GroupCollectiveSlotCountIRTests
                 method = candidate;
         }
         Assert.NotNull(method);
-
-        // The simulator does not run the native work-group reductions and
-        // scans of OpenCL yet. Every other value it cannot simulate still
-        // fails the test.
-        bool hasNativeGroupCollective = false;
-        foreach (var block in method.Blocks)
-        {
-            foreach (var (value, _) in block.BasicBlockValues)
-                hasNativeGroupCollective |= value is GroupReduce or GroupScan;
-        }
-        Skip.If(
-            hasNativeGroupCollective,
-            "native work-group reductions and scans are not simulated yet");
 
         AssertSimulatedResults(method, kernelName, target, specification);
     }

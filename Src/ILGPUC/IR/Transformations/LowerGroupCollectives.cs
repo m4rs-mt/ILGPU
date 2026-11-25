@@ -218,6 +218,18 @@ sealed class LowerGroupCollectives(
     private readonly bool _initFree = specification.AllThreadsReachGroupCollectives;
 
     /// <summary>
+    /// True if the target emits group broadcasts and votes as native work-group
+    /// functions, which every work-item of a group must reach, but some
+    /// work-items of an implicitly grouped launch do not (see
+    /// <see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>),
+    /// as on OpenCL: its implicitly grouped kernels lower them like the group
+    /// reductions and scans.
+    /// </summary>
+    private readonly bool _lowersWorkGroupFunctions =
+        specification.AcceleratorType == AcceleratorType.OpenCL &&
+        !specification.AllThreadsReachGroupCollectives;
+
+    /// <summary>
     /// The entry point of the module whose collectives are lowered.
     /// </summary>
     private Method? _entryPoint;
@@ -429,11 +441,14 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Returns true if a group-level <see cref="Broadcast"/> needs lowering:
     /// on backends without a native group broadcast (CUDA, ROCm and Metal), and
-    /// in groups of one GPU warp (see <see cref="_warpBroadcasts"/>).
+    /// in groups of one GPU warp (see <see cref="_warpBroadcasts"/>), and on
+    /// targets whose native broadcast not every thread reaches (see
+    /// <see cref="_lowersWorkGroupFunctions"/>).
     /// </summary>
     private bool LowersBroadcast(Broadcast broadcast) =>
         broadcast.Kind == BroadcastKind.GroupLevel &&
         (_warpBroadcasts ||
+            _lowersWorkGroupFunctions ||
             specification.AcceleratorType is AcceleratorType.Cuda or
                 AcceleratorType.ROCm or AcceleratorType.Metal);
 
@@ -717,11 +732,14 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Returns true if a group-level <see cref="PredicateBarrier"/> needs
-    /// lowering: on backends without a native group vote (Metal).
+    /// lowering: on backends without a native group vote (Metal), and on targets
+    /// whose native vote not every thread reaches (see
+    /// <see cref="_lowersWorkGroupFunctions"/>).
     /// </summary>
     private bool LowersPredicateBarrier(PredicateBarrier barrier) =>
         barrier.Kind == PredicateBarrierKind.GroupLevel &&
-        specification.AcceleratorType == AcceleratorType.Metal;
+        (specification.AcceleratorType == AcceleratorType.Metal ||
+            _lowersWorkGroupFunctions);
 
     /// <summary>
     /// Lowers a group-level <see cref="PredicateBarrier"/> on backends without

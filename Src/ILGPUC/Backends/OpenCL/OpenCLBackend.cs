@@ -216,8 +216,11 @@ class OpenCLBackend(
     /// them optional, so kernels that use them require
     /// <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/> (see
     /// <see cref="OpenCLCompiledKernelEmitter"/>). Only explicitly grouped
-    /// kernels use them, whose work-items all reach the group collectives (see
+    /// kernels use them, and the group broadcast and the votes of the group
+    /// predicate barriers, which are work-group functions as well: their
+    /// work-items all reach the group collectives (see
     /// <see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>).
+    /// Implicitly grouped kernels lower them to the generic code.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(

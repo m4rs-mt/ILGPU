@@ -58,8 +58,7 @@ public sealed class GroupBroadcastSourceTests
         BackendType.Cuda =>
             @"\(int\)threadIdx\.x == 0 \?",
         BackendType.ROCm => @"\(int\)hipThreadIdx_x == 0 \?",
-        BackendType.OpenCL =>
-            @"work_group_broadcast\(\(int\)get_local_id\(0\), 0\)",
+        BackendType.OpenCL => @"\(int\)get_local_id\(0\) == 0 \?",
         _ => @"\(int\)thread_position_in_threadgroup\.x == 0 \?",
     };
 
@@ -74,8 +73,8 @@ public sealed class GroupBroadcastSourceTests
         BackendType.ROCm =>
             @"\(int\)hipThreadIdx_x == \(int\)hipBlockDim_x - 1 \?",
         BackendType.OpenCL =>
-            @"work_group_broadcast\(\(int\)get_local_id\(0\), " +
-            @"\(int\)get_enqueued_local_size\(0\) - 1\)",
+            @"\(int\)get_local_id\(0\) == " +
+            @"\(int\)get_enqueued_local_size\(0\) - 1 \?",
         _ => @"== \(int\)dispatch_threads_per_threadgroup\.x - 1 \?",
     };
 
