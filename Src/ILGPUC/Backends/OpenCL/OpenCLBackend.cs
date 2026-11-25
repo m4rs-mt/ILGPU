@@ -99,12 +99,14 @@ class OpenCLBackend(
     /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c> that the language
     /// configuration emits with the entry point.
     /// Kernels without sub-group functions keep the choice of the compiler.
+    /// Kernels whose generated code uses work-group functions require them from
+    /// the device (see <see cref="OpenCLCompiledKernelEmitter"/>).
     /// </remarks>
     protected override CodeGenerationResult GenerateCode(
         Module module,
         EntryPointLaunch launch)
     {
-        var warpUsage = GetWarpUsage(module);
+        var (warpUsage, usesWorkGroupFunctions) = GetCollectiveUsage(module);
         var languageConfig = (CLLanguageConfiguration)LanguageConfiguration;
         if (PinsSubGroupSize(Vendor, CurrentWarpSize, warpUsage))
         {
@@ -112,13 +114,18 @@ class OpenCLBackend(
                 CurrentWarpSize!.Value);
         }
         var codeGenerator = new CodeGenerator(module, languageConfig, launch);
-        return codeGenerator.GenerateCode() with { WarpUsage = warpUsage };
+        return codeGenerator.GenerateCode() with
+        {
+            WarpUsage = warpUsage,
+            UsesNativeGroupCollectives = usesWorkGroupFunctions,
+        };
     }
 
     /// <summary>
-    /// Returns the warp operations of the generated code of the given module:
+    /// Returns the warp operations of the generated code of the given module,
     /// the values of its methods that the code generator emits as sub-group
-    /// functions.
+    /// functions, and whether it uses work-group functions, the values that the
+    /// code generator emits as work-group functions.
     /// </summary>
     /// <remarks>
     /// The accelerator specializer folds reads of the warp dimension to a constant
@@ -127,9 +134,11 @@ class OpenCLBackend(
     /// size is neither required of the compiler nor checked at load.
     /// </remarks>
     /// <param name="module">The module after all transformations.</param>
-    internal static WarpUsage GetWarpUsage(Module module)
+    internal static (WarpUsage WarpUsage, bool UsesWorkGroupFunctions)
+        GetCollectiveUsage(Module module)
     {
         var usage = WarpUsage.None;
+        bool usesWorkGroupFunctions = false;
         var visited = new HashSet<Value>();
         var worklist = new Stack<Value>();
         foreach (var method in module.Methods)
@@ -151,11 +160,12 @@ class OpenCLBackend(
                 if (value is Method or TypeValue or BasicBlock || !visited.Add(value))
                     continue;
                 usage |= GetWarpUsage(value);
+                usesWorkGroupFunctions |= IsWorkGroupFunction(value);
                 foreach (var operand in value.Values)
                     worklist.Push(operand);
             }
         }
-        return usage;
+        return (usage, usesWorkGroupFunctions);
     }
 
     /// <summary>
@@ -178,12 +188,26 @@ class OpenCLBackend(
             _ => WarpUsage.None,
         };
 
+    /// <summary>
+    /// Returns true if <see cref="CLIntrinsicEmitter"/> emits the given value as
+    /// a work-group function, which OpenCL C 3.0 makes optional: a group
+    /// broadcast, the vote of a group predicate barrier, or a group reduction or
+    /// scan that the group collective lowering keeps for the backend.
+    /// </summary>
+    private static bool IsWorkGroupFunction(Value value) =>
+        value is Broadcast { Kind: BroadcastKind.GroupLevel } or
+            PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel } or
+            GroupReduce or
+            GroupScan;
+
     /// <inheritdoc/>
     /// <remarks>
     /// OpenCL C 2.0 has the work-group reductions and scans; OpenCL C 3.0 makes
     /// them optional, so kernels that use them require
     /// <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/> (see
-    /// <see cref="OpenCLCompiledKernelEmitter"/>).
+    /// <see cref="OpenCLCompiledKernelEmitter"/>). Only explicitly grouped
+    /// kernels use them, whose work-items all reach the group collectives (see
+    /// <see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>).
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(

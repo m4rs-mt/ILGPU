@@ -457,8 +457,6 @@ sealed class CLIntrinsicEmitter(
         var (prefix, barrier) = kind == PredicateBarrierKind.GroupLevel
             ? ("work_group", EmitBarrier())
             : ("sub_group", EmitWarpBarrier());
-        if (kind == PredicateBarrierKind.GroupLevel)
-            Require(KernelFeatures.WorkGroupCollectives);
         var vote = predicateKind switch
         {
             PredicateBarrierPredicateKind.PopCount =>
@@ -521,8 +519,6 @@ sealed class CLIntrinsicEmitter(
         // OpenCL supports both sub-group (warp) and work-group level broadcasts
         if (kind == BroadcastKind.WarpLevel)
             Require(KernelFeatures.SubGroups);
-        else
-            Require(KernelFeatures.WorkGroupCollectives);
         return kind switch
         {
             BroadcastKind.WarpLevel => $"sub_group_broadcast({variable}, {origin})",
@@ -580,7 +576,6 @@ sealed class CLIntrinsicEmitter(
         GroupReduceKind kind,
         ArithmeticBasicValueType type)
     {
-        Require(KernelFeatures.WorkGroupCollectives);
         var intrinsic = operation switch
         {
             BinaryArithmeticKind.Add => "work_group_reduce_add",
@@ -599,7 +594,6 @@ sealed class CLIntrinsicEmitter(
         GroupScanKind kind,
         ArithmeticBasicValueType type)
     {
-        Require(KernelFeatures.WorkGroupCollectives);
         var prefix = kind == GroupScanKind.Inclusive
             ? "work_group_scan_inclusive"
             : "work_group_scan_exclusive";

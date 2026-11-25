@@ -14,6 +14,7 @@ using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
+using ILGPUC.Frontend;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System;
@@ -25,11 +26,13 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Checks that the OpenCL backends emit the native work-group reductions and
-/// scans for additions, minimums and maximums of 32- and 64-bit integers and of
-/// floats, except for exclusive minimum and maximum scans of floats, keep the
-/// generic lowering for other operations, types and identities, and require
-/// the work-group collective functions, which OpenCL C 3.0 makes optional, of
-/// every kernel that uses one.
+/// scans in explicitly grouped kernels for additions, minimums and maximums of
+/// 32- and 64-bit integers and of floats, except for exclusive minimum and
+/// maximum scans of floats, keep the generic lowering for other operations,
+/// types and identities and in implicitly grouped kernels, whose work-items
+/// beyond the extent return before the body, and require the work-group
+/// collective functions, which OpenCL C 3.0 makes optional, of every kernel
+/// whose generated code uses one.
 /// </summary>
 public sealed class OpenCLWorkGroupCollectiveSourceTests
 {
@@ -45,61 +48,102 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
 
         private static int Mul(int a, int b) => a * b;
 
+        private static int GetIndex(KernelIndex index) =>
+            (int)index.GridIndex * Group.Dimension + index.GroupIndex;
+
+        // Explicitly grouped kernels: every work-item of a work-group reaches
+        // the collectives, so the native work-group functions apply
         public static void AllReduceAddInt(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], 0, Add);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], 0, Add);
+        }
 
         public static void ReduceMinUInt(
-            Index1D index, ArrayView1D<uint, Stride1D.Dense> data) =>
-            data[index] = Group.Reduce(data[index], uint.MaxValue, XMath.Min);
+            KernelIndex index, ArrayView1D<uint, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.Reduce(data[i], uint.MaxValue, XMath.Min);
+        }
 
         public static void InclusiveScanMaxLong(
-            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
-            data[index] = Group.InclusiveScan(data[index], long.MinValue, XMath.Max);
+            KernelIndex index, ArrayView1D<long, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.InclusiveScan(data[i], long.MinValue, XMath.Max);
+        }
 
         public static void ExclusiveScanMinULong(
-            Index1D index, ArrayView1D<ulong, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], ulong.MaxValue, XMath.Min);
+            KernelIndex index, ArrayView1D<ulong, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], ulong.MaxValue, XMath.Min);
+        }
 
         public static void ExclusiveScanAddFloat(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], 0.0f, (a, b) => a + b);
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], 0.0f, (a, b) => a + b);
+        }
 
         public static void ExclusiveScanMaxInt(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], int.MinValue, XMath.Max);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], int.MinValue, XMath.Max);
+        }
 
         public static void InclusiveScanMinFloat(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.InclusiveScan(
-                data[index],
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.InclusiveScan(
+                data[i],
                 float.PositiveInfinity,
                 XMath.Min);
+        }
 
         public static void AllReduceMaxDouble(
-            Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(
-                data[index],
+            KernelIndex index, ArrayView1D<double, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(
+                data[i],
                 double.NegativeInfinity,
                 XMath.Max);
+        }
 
         public static void AllReduceAddHalf(
-            Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], Half.Zero, (a, b) => a + b);
+            KernelIndex index, ArrayView1D<Half, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], Half.Zero, (a, b) => a + b);
+        }
 
         public static void AllReduceMaxShort(
-            Index1D index, ArrayView1D<short, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], short.MinValue, XMath.Max);
+            KernelIndex index, ArrayView1D<short, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], short.MinValue, XMath.Max);
+        }
 
         // Generic lowering: no native operation
         public static void AllReduceMulInt(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.AllReduce(data[index], 1, Mul);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.AllReduce(data[i], 1, Mul);
+        }
 
         // Native scans of the neutral element, which the identity is applied to
         public static void ExclusiveScanMaxIntZeroIdentity(
-            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(data[index], 0, XMath.Max);
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(data[i], 0, XMath.Max);
+        }
 
         public static void InclusiveScanAddIntFiveIdentity(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
@@ -140,38 +184,77 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         // Generic lowering: exclusive minimums and maximums of floats, as the
         // value that the native scan gives the first work-item is unverified
         public static void ExclusiveScanMaxFloat(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(
-                data[index],
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(
+                data[i],
                 float.NegativeInfinity,
                 XMath.Max);
+        }
 
         public static void ExclusiveScanMinFloat(
-            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(
-                data[index],
+            KernelIndex index, ArrayView1D<float, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(
+                data[i],
                 float.PositiveInfinity,
                 XMath.Min);
+        }
 
         public static void ExclusiveScanMinDouble(
-            Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(
-                data[index],
+            KernelIndex index, ArrayView1D<double, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(
+                data[i],
                 double.PositiveInfinity,
                 XMath.Min);
+        }
 
         public static void ExclusiveScanMaxHalf(
-            Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
-            data[index] = Group.ExclusiveScan(
-                data[index],
+            KernelIndex index, ArrayView1D<Half, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.ExclusiveScan(
+                data[i],
                 Half.NegativeInfinity,
                 XMath.Max);
+        }
 
         public static void RadixSortInt(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.RadixSort<int, AscendingInt32>(data[i]);
+        }
+
+        // Implicitly grouped kernels: the work-items beyond the extent of a
+        // partial last work-group return before the body and reach no
+        // collective, so the generic lowering applies
+        public static void ImplicitAllReduceAddInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.AllReduce(data[index], 0, Add);
+
+        public static void ImplicitReduceMinUInt(
+            Index1D index, ArrayView1D<uint, Stride1D.Dense> data) =>
+            data[index] = Group.Reduce(data[index], uint.MaxValue, XMath.Min);
+
+        public static void ImplicitInclusiveScanMaxLong(
+            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
+            data[index] = Group.InclusiveScan(data[index], long.MinValue, XMath.Max);
+
+        public static void ImplicitExclusiveScanAddFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Group.ExclusiveScan(data[index], 0.0f, (a, b) => a + b);
+
+        public static void ImplicitRadixSortInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
 
-        // Existing work-group functions: broadcast and votes
+        // Existing work-group functions: broadcast and votes, in implicitly
+        // and explicitly grouped kernels
         public static void BroadcastInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.Broadcast(data[index], 3);
@@ -179,6 +262,20 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         public static void BarrierPopCount(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Group.BarrierPopCount(data[index] != 0);
+
+        public static void GroupedBroadcastInt(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.Broadcast(data[i], 3);
+        }
+
+        public static void GroupedBarrierAnd(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Group.BarrierAnd(data[i] != 0) ? 1 : 0;
+        }
 
         public static void BarrierOnly(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data)
@@ -209,9 +306,9 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             BindingFlags.Public | BindingFlags.Static)!;
 
     /// <summary>
-    /// Generates the OpenCL C source of the given kernel for the given target.
+    /// Generates the code of the given kernel for the given target.
     /// </summary>
-    private static string GenerateSource(string kernelName, string target)
+    private static CodeGenerationResult Generate(string kernelName, string target)
     {
         using var helper = new CompilationHelper(BackendType.OpenCL);
         var properties = new CompilationProperties();
@@ -221,9 +318,21 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             helper.TypeManager,
             module);
         return CreateBackend(target)
-            .GenerateCode(properties, helper.TypeManager, module)
-            .SourceCode;
+            .GenerateCode(properties, helper.TypeManager, module);
     }
+
+    /// <summary>
+    /// Generates the OpenCL C source of the given kernel for the given target.
+    /// </summary>
+    private static string GenerateSource(string kernelName, string target) =>
+        Generate(kernelName, target).SourceCode;
+
+    /// <summary>
+    /// The work-group functions, which OpenCL C 3.0 makes optional: broadcasts,
+    /// votes, reductions and scans.
+    /// </summary>
+    private static Regex WorkGroupFunctionRegex() =>
+        new(@"\bwork_group_(broadcast|all|any|reduce_\w+|scan_\w+)\s*\(");
 
     private static int CountGroupBarriers(string source) =>
         Regex.Matches(source, @"(?<![\w_])barrier\(CLK_LOCAL_MEM_FENCE").Count;
@@ -295,7 +404,10 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
                 source.Contains("work_group_reduce", StringComparison.Ordinal) ||
                 source.Contains("work_group_scan", StringComparison.Ordinal),
                 $"{kernel}: unexpected work-group function in\n{source}");
-            Assert.True(CountGroupBarriers(source) >= 3, $"{kernel}: expected barriers");
+
+            // Without the init of the slots, as every work-item of an explicitly
+            // grouped kernel reaches the collective
+            Assert.True(CountGroupBarriers(source) >= 2, $"{kernel}: expected barriers");
         }
     }
 
@@ -399,9 +511,86 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     }
 
     /// <summary>
-    /// Every kernel that calls a work-group function requires
-    /// <c>WorkGroupCollectives</c>, including the work-group broadcast and the
-    /// votes of the predicate barriers; a kernel with only a barrier does not.
+    /// A group reduction, scan or radix sort of an implicitly grouped kernel
+    /// keeps the generic lowering, with the init of the per-warp slots of the
+    /// warps that return before the collective: the work-group functions must be
+    /// reached by every work-item of the work-group, and the work-items of a
+    /// partial last work-group beyond the extent return before the body.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void ImplicitlyGroupedKernels_KeepTheGenericLowering(string target)
+    {
+        string[] kernels =
+        [
+            nameof(WorkGroupKernels.ImplicitAllReduceAddInt),
+            nameof(WorkGroupKernels.ImplicitReduceMinUInt),
+            nameof(WorkGroupKernels.ImplicitInclusiveScanMaxLong),
+            nameof(WorkGroupKernels.ImplicitExclusiveScanAddFloat),
+            nameof(WorkGroupKernels.ImplicitRadixSortInt),
+        ];
+        foreach (var kernel in kernels)
+        {
+            var source = GenerateSource(kernel, target);
+            Assert.True(
+                !source.Contains("work_group_", StringComparison.Ordinal),
+                $"{kernel}: unexpected work-group function in\n{source}");
+            Assert.True(
+                source.Contains("sub_group_", StringComparison.Ordinal),
+                $"{kernel}: expected sub-group functions in\n{source}");
+            Assert.True(CountGroupBarriers(source) >= 3, $"{kernel}: expected barriers");
+        }
+    }
+
+    /// <summary>
+    /// The same collectives of explicitly grouped kernels are the native
+    /// work-group functions, without a group barrier, and the radix sort ranks
+    /// with work-group scans (see <see cref="GroupRadixSort_RanksWithWorkGroupScans"/>).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void ExplicitlyGroupedKernels_EmitWorkGroupFunctions(string target)
+    {
+        (string Implicit, string Grouped, string Call)[] cases =
+        [
+            (
+                nameof(WorkGroupKernels.ImplicitAllReduceAddInt),
+                nameof(WorkGroupKernels.AllReduceAddInt),
+                "work_group_reduce_add("
+            ),
+            (
+                nameof(WorkGroupKernels.ImplicitReduceMinUInt),
+                nameof(WorkGroupKernels.ReduceMinUInt),
+                "work_group_reduce_min((uint)("
+            ),
+            (
+                nameof(WorkGroupKernels.ImplicitInclusiveScanMaxLong),
+                nameof(WorkGroupKernels.InclusiveScanMaxLong),
+                "work_group_scan_inclusive_max("
+            ),
+            (
+                nameof(WorkGroupKernels.ImplicitExclusiveScanAddFloat),
+                nameof(WorkGroupKernels.ExclusiveScanAddFloat),
+                "work_group_scan_exclusive_add("
+            ),
+        ];
+        foreach (var (implicitKernel, groupedKernel, call) in cases)
+        {
+            var implicitSource = GenerateSource(implicitKernel, target);
+            var groupedSource = GenerateSource(groupedKernel, target);
+            Assert.DoesNotContain(call, implicitSource);
+            Assert.Contains(call, groupedSource);
+            Assert.Equal(0, CountGroupBarriers(groupedSource));
+        }
+    }
+
+    /// <summary>
+    /// The generated code of a kernel tells whether it uses work-group
+    /// functions: the native reductions and scans of explicitly grouped kernels,
+    /// the work-group broadcast and the votes of the predicate barriers. The
+    /// same reductions, scans and radix sorts of implicitly grouped kernels, a
+    /// reduction without a native operation and a kernel with only a barrier
+    /// use none.
     /// </summary>
     [Theory]
     [InlineData(nameof(WorkGroupKernels.AllReduceAddInt), true)]
@@ -409,6 +598,52 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     [InlineData(nameof(WorkGroupKernels.RadixSortInt), true)]
     [InlineData(nameof(WorkGroupKernels.BroadcastInt), true)]
     [InlineData(nameof(WorkGroupKernels.BarrierPopCount), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBroadcastInt), true)]
+    [InlineData(nameof(WorkGroupKernels.GroupedBarrierAnd), true)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitAllReduceAddInt), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitReduceMinUInt), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitInclusiveScanMaxLong), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitExclusiveScanAddFloat), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitRadixSortInt), false)]
+    [InlineData(nameof(WorkGroupKernels.AllReduceMulInt), false)]
+    [InlineData(nameof(WorkGroupKernels.BarrierOnly), false)]
+    public void GeneratedCode_NamesItsWorkGroupFunctions(
+        string kernelName,
+        bool expected)
+    {
+        foreach (var target in new[] { "source", "intel", "amd" })
+        {
+            if (target == "source" &&
+                kernelName == nameof(WorkGroupKernels.AllReduceMulInt))
+            {
+                // No warp reduction of a product without the warp size
+                continue;
+            }
+            var compiled = Generate(kernelName, target);
+            Assert.True(
+                expected == compiled.UsesNativeGroupCollectives,
+                $"{target} {kernelName}: {compiled.UsesNativeGroupCollectives}");
+            Assert.Equal(
+                expected,
+                WorkGroupFunctionRegex().IsMatch(compiled.SourceCode));
+        }
+    }
+
+    /// <summary>
+    /// Every kernel whose generated code calls a work-group function requires
+    /// <c>WorkGroupCollectives</c>, including the work-group broadcast and the
+    /// votes of the predicate barriers; implicitly grouped kernels with group
+    /// reductions, scans or radix sorts and a kernel with only a barrier do not.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(WorkGroupKernels.AllReduceAddInt), true)]
+    [InlineData(nameof(WorkGroupKernels.ExclusiveScanAddFloat), true)]
+    [InlineData(nameof(WorkGroupKernels.RadixSortInt), true)]
+    [InlineData(nameof(WorkGroupKernels.BroadcastInt), true)]
+    [InlineData(nameof(WorkGroupKernels.BarrierPopCount), true)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitAllReduceAddInt), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitExclusiveScanAddFloat), false)]
+    [InlineData(nameof(WorkGroupKernels.ImplicitRadixSortInt), false)]
     [InlineData(nameof(WorkGroupKernels.AllReduceMulInt), false)]
     [InlineData(nameof(WorkGroupKernels.BarrierOnly), false)]
     public void WorkGroupFunctions_RequireWorkGroupCollectives(
@@ -420,5 +655,64 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
             GetKernel(kernelName),
             BackendType.OpenCL);
         Assert.Equal(required, wrapper.Contains("WorkGroupCollectives = true"));
+    }
+
+    /// <summary>
+    /// The code generator marks exactly the kernels whose generated source calls
+    /// a work-group function, for every registered kernel and every OpenCL
+    /// target.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(
+        nameof(KernelRegistry.AllKernelNames),
+        MemberType = typeof(KernelRegistry))]
+    public void UsesNativeGroupCollectives_MatchesTheWorkGroupFunctionsOfEveryKernel(
+        string kernelName)
+    {
+        var unsupported = BackendCapabilities.GetUnsupported(
+            BackendType.OpenCL,
+            KernelRegistry.GetRequiredCapabilities(kernelName));
+        Skip.If(
+            unsupported != BackendCapability.None,
+            $"OpenCL does not support: {unsupported}");
+
+        var kernel = KernelRegistry.Resolve(kernelName);
+        var properties = new CompilationProperties();
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        foreach (var target in new[] { "source", "intel", "amd" })
+        {
+            CodeGenerationResult compiled;
+            try
+            {
+                compiled = AssertionRecorder.Run(() =>
+                {
+                    var module = helper.CompileToModule(
+                        kernel,
+                        properties,
+                        BackendType.OpenCL,
+                        null,
+                        out var failedMethods);
+                    var optimized = properties.OptimizationLevel.CreateTransformer()
+                        .Apply(properties, helper.TypeManager, module);
+                    FailedMethodVerifier.Verify(optimized, failedMethods);
+                    return CreateBackend(target).GenerateCode(
+                        properties,
+                        helper.TypeManager,
+                        optimized);
+                });
+            }
+            catch (NotSupportedException) when (target == "source")
+            {
+                // Without a warp size, warp radix sorts and warp reductions of
+                // other operations than addition, minimum and maximum are not
+                // lowered yet
+                continue;
+            }
+            Assert.True(
+                compiled.UsesNativeGroupCollectives ==
+                    WorkGroupFunctionRegex().IsMatch(compiled.SourceCode),
+                $"{target}: {compiled.UsesNativeGroupCollectives}, source:" +
+                $"{Environment.NewLine}{compiled.SourceCode}");
+        }
     }
 }

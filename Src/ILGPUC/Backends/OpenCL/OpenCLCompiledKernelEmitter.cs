@@ -70,10 +70,10 @@ sealed class OpenCLCompiledKernelEmitter(
 
     /// <remarks>
     /// The capabilities are the optional features that the code generator
-    /// recorded for the generated OpenCL C source, and the sub-group functions
-    /// the code generator emitted. Without them, the accelerator would try to
-    /// build a kernel that uses e.g. <c>double</c> on a device without fp64 and
-    /// fail.
+    /// recorded for the generated OpenCL C source, and the sub-group and
+    /// work-group functions the code generator emitted. Without them, the
+    /// accelerator would try to build a kernel that uses e.g. <c>double</c> on a
+    /// device without fp64 and fail.
     /// </remarks>
     public override void EmitRequiredCapabilitiesProperty(LauncherEmissionContext ctx)
     {
@@ -89,7 +89,7 @@ sealed class OpenCLCompiledKernelEmitter(
         if (features.HasFlag(KernelFeatures.SubGroups) ||
             warpUsage != WarpUsage.None)
             required.Add("SubGroups = true");
-        if (features.HasFlag(KernelFeatures.WorkGroupCollectives))
+        if (ctx.UsesNativeGroupCollectives)
             required.Add("WorkGroupCollectives = true");
 
         // The shuffles come from extensions beyond cl_khr_subgroups: the Khronos

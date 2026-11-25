@@ -296,6 +296,12 @@ sealed class LauncherEmissionContext
     public WarpUsage WarpUsage { get; init; }
 
     /// <summary>
+    /// True if the generated device code calls native group collective
+    /// functions.
+    /// </summary>
+    public bool UsesNativeGroupCollectives { get; init; }
+
+    /// <summary>
     /// The expression of the compiled single-warp variant of the kernel, which the
     /// generated launcher runs for groups of at most
     /// <see cref="SingleWarpGroupSize"/> threads, or <see langword="null"/> if the

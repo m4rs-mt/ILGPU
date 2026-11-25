@@ -330,9 +330,9 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.WarpBarrierKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, 1)]
     [InlineData(nameof(Kernels.WarpVoteKernel), Target.Intel, 1)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 0)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 0)]
-    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 1)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 1)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
@@ -524,7 +524,6 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.AddKernel), Target.Intel)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel)]
     [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic)]
@@ -554,7 +553,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         "public override int RequiredSubGroupSize => 64;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32,
         "public override int RequiredSubGroupSize => 32;", false)]
-    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd32,
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Amd32,
         "public override int RequiredSubGroupSize => 32;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic,
         "public override int MinSubGroupSize => 8;", false)]

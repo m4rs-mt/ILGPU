@@ -509,21 +509,36 @@ sealed class LowerGroupCollectives(
         transform.CreateBarrier(location, BarrierKind.GroupLevel);
 
     /// <summary>
+    /// Returns true if the kernel uses the given native group collectives of
+    /// the target: only if every thread of a group reaches the group
+    /// collectives (<see cref="_initFree"/>), as the OpenCL work-group
+    /// functions must be reached by every work-item of the work-group. In
+    /// implicitly grouped launches, the work-items beyond the extent return
+    /// before the kernel body, so a partial last work-group keeps the generic
+    /// lowering, which initializes the slots of the warps that reach no
+    /// collective.
+    /// </summary>
+    private bool UsesNativeGroupCollectives(GroupCollectiveFeatures features) =>
+        !_singleWarp &&
+        _initFree &&
+        specification.HasGroupFeatures(features);
+
+    /// <summary>
     /// Returns true if the target reduces or scans a group natively with the
     /// given operation and type, as the OpenCL work-group functions do for an
     /// addition, a minimum or a maximum of 32- and 64-bit integers and of
     /// floats (half and double ones need the extensions that their kernels
-    /// require anyway). Other operations keep the generic lowering, and so do
-    /// exclusive minimum and maximum scans of floats (see
-    /// <see cref="IsNativeExclusiveIdentity"/>). 8- and 16-bit integers are
+    /// require anyway), and the kernel uses them (see
+    /// <see cref="UsesNativeGroupCollectives"/>). Other operations keep the
+    /// generic lowering, and so do exclusive minimum and maximum scans of floats
+    /// (see <see cref="IsNativeExclusiveIdentity"/>). 8- and 16-bit integers are
     /// widened to 32 bits in the IR and use the native functions.
     /// </summary>
     private bool HasNativeGroupCollective(
         GroupCollectiveFeatures feature,
         BinaryArithmeticKind? operation,
         BasicValueType type) =>
-        !_singleWarp &&
-        specification.HasGroupFeatures(feature) &&
+        UsesNativeGroupCollectives(feature) &&
         operation is BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
             BinaryArithmeticKind.Max &&
         type is BasicValueType.Int32 or BasicValueType.Int64 or
@@ -2050,7 +2065,7 @@ sealed class LowerGroupCollectives(
                 native: false,
                 orderScatters: !specification.LockstepWarps);
         }
-        if (specification.HasGroupFeatures(
+        if (UsesNativeGroupCollectives(
             GroupCollectiveFeatures.WorkGroupReduce |
             GroupCollectiveFeatures.WorkGroupScan))
         {
@@ -2491,9 +2506,10 @@ sealed class LowerGroupCollectives(
     /// more SIMD lanes, use the 16-bit fields of a long.
     /// </para>
     /// <para>
-    /// If the target has native group reductions and scans
-    /// (<paramref name="native"/>), these are group collectives over the 16-bit
-    /// fields of a long, which the backend emits natively.
+    /// If the kernel uses the native group reductions and scans of the target
+    /// (<paramref name="native"/>, see <see cref="UsesNativeGroupCollectives"/>),
+    /// these are group collectives over the 16-bit fields of a long, which the
+    /// backend emits natively.
     /// </para>
     /// <para>
     /// The collectives that rank the elements order no shared memory, unless

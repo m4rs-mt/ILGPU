@@ -115,6 +115,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// <c>work_group_scan_inclusive_min</c>: always in OpenCL C 2.0, optional in
     /// OpenCL C 3.0.
     /// </summary>
+    /// <remarks>
+    /// Kernels require them if they use a group broadcast or a group vote, or
+    /// if they are explicitly grouped, compiled for OpenCL C 2.0 or later and
+    /// use a group reduction, scan or radix sort of a kind that has a native
+    /// work-group function. Devices without them do not load such kernels.
+    /// Other group reductions, scans and radix sorts, including all of them in
+    /// implicitly grouped kernels, use sub-group functions and shared memory.
+    /// </remarks>
     public bool WorkGroupCollectives { get; init; }
 
     /// <summary>

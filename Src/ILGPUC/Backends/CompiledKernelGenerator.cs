@@ -1195,6 +1195,7 @@ sealed class CompiledKernelGenerator : DisposeBase
             NullSafeLocals = _module.EnableMetalNullSafeLocals,
             RequiredFeatures = compiled.RequiredFeatures,
             WarpUsage = compiled.WarpUsage,
+            UsesNativeGroupCollectives = compiled.UsesNativeGroupCollectives,
             SingleWarpVariantInstance = _compiled.SingleWarpVariant is not null
                 ? $"{ClassName}.{SingleWarpClassName}.Instance"
                 : null,
