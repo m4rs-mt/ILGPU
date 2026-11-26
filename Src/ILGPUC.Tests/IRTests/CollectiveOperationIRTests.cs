@@ -679,7 +679,7 @@ public sealed class CollectiveOperationIRTests
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedMaxKernel),
         BackendType.Cuda,
-        "__reduce_max_sync(__activemask(), (unsigned int)(")]
+        "__reduce_max_sync(ilgpu_warp_mask(), (unsigned int)(")]
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedMaxKernel),
         BackendType.ROCm,

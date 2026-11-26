@@ -148,24 +148,26 @@ public sealed class WarpCollectiveNativeSourceTests
 
     /// <summary>
     /// The 32-bit integer reductions on sm_80 are a single <c>__reduce_*_sync</c>
-    /// over the active lanes, with unsigned operands for an unsigned minimum or
+    /// over the lanes of the warp (the block warp mask, as for the shuffles), with
+    /// unsigned operands for an unsigned minimum or
     /// maximum and for the bitwise operations.
     /// </summary>
     [Theory]
     [InlineData(
         nameof(NativeWarpKernels.AllReduceAddInt),
-        "__reduce_add_sync(__activemask(), ")]
+        "__reduce_add_sync(ilgpu_warp_mask(), ")]
     [InlineData(
         nameof(NativeWarpKernels.AllReduceMinUInt),
-        "((int)__reduce_min_sync(__activemask(), (unsigned int)(")]
+        "((int)__reduce_min_sync(ilgpu_warp_mask(), (unsigned int)(")]
     [InlineData(
         nameof(NativeWarpKernels.ReduceXorInt),
-        "((int)__reduce_xor_sync(__activemask(), (unsigned int)(")]
+        "((int)__reduce_xor_sync(ilgpu_warp_mask(), (unsigned int)(")]
     public void Cuda_Sm80_ReducesInt32Natively(string kernel, string call)
     {
         var source = GenerateSource(BackendType.Cuda, kernel);
         Assert.Contains(call, source);
         Assert.DoesNotContain(CudaShuffle, source);
+        Assert.DoesNotMatch(@"__reduce_\w+_sync\(__activemask", source);
     }
 
     /// <summary>

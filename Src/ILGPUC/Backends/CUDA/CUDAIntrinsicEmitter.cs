@@ -576,8 +576,9 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
                 "Warp reduce/scan must be lowered to shuffles before codegen");
         }
 
-        // __activemask() combines the active lanes, as the shuffles do
-        var call = $"__reduce_{name}_sync(__activemask(), ";
+        // The block warp mask names the lanes of the warp, as the shuffles do:
+        // __activemask() would name only the lanes that happen to be converged
+        var call = $"__reduce_{name}_sync({WarpMask}, ";
         bool unsigned = type == ArithmeticBasicValueType.UInt32 ||
             operation is BinaryArithmeticKind.And or BinaryArithmeticKind.Or or
                 BinaryArithmeticKind.Xor;
