@@ -57,8 +57,9 @@ enum GroupCollectiveFeatures
     WaveReduceDpp = 1 << 3,
 
     /// <summary>
-    /// A warp ballot with a population count, which counts and ranks the lanes
-    /// of a warp whose value is 0 or 1.
+    /// Counts and ranks the lanes of a warp whose value is 0 or 1, with a warp
+    /// ballot and a population count, or on targets without ballots with warp sums
+    /// and prefix sums.
     /// </summary>
     BallotRank = 1 << 4,
 }

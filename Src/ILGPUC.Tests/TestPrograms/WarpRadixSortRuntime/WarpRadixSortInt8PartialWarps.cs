@@ -98,7 +98,7 @@ static class Program
     /// number of values that differ from the expected order of the values of
     /// the warp's lanes.
     /// </summary>
-    static int Run<T>(
+    static string Run<T>(
         int warpSize,
         int[] groupSizes,
         Func<int, T> generate,
@@ -106,6 +106,16 @@ static class Program
         Func<IEnumerable<T>, IEnumerable<T>> sort)
         where T : unmanaged, IEquatable<T>
     {
+        // No group size to run is no reason to pass: only a warp of one lane has no
+        // partial warps, which is reported explicitly
+        if (groupSizes.Length == 0)
+        {
+            return warpSize > 1
+                ? throw new InvalidOperationException(
+                    "No group size to run for a warp size of " + warpSize)
+                : "skipped";
+        }
+
         int wrong = 0;
         foreach (int groupSize in groupSizes)
         {
@@ -127,7 +137,7 @@ static class Program
                 }
             }
         }
-        return wrong;
+        return wrong.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     static sbyte[] AscendingInt8(AcceleratorStream stream, sbyte[] data, int groupSize)
