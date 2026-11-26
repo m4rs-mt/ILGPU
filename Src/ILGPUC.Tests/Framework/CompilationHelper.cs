@@ -260,6 +260,26 @@ sealed class CompilationHelper : DisposeBase
     }
 
     /// <summary>
+    /// Stage 2: generate backend source code with the given backend, such as a
+    /// backend for another architecture than <see cref="CreateBackend"/> uses.
+    /// </summary>
+    internal CodeGenerationResult GenerateBackendCode(
+        MethodInfo method,
+        Backend backendInstance,
+        CompilationProperties? props = null)
+    {
+        var properties = props ?? new CompilationProperties();
+        var rawModule = CompileToModule(
+            method, properties, backendInstance.BackendType, null, out var failedMethods);
+
+        var optTransformer = properties.OptimizationLevel.CreateTransformer();
+        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+
+        return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
+    }
+
+    /// <summary>
     /// Stage 2a: generate backend source code and the C# launcher wrapper for the
     /// given launch, without native compilation, with the test backend of the
     /// given type or the given backend instance.

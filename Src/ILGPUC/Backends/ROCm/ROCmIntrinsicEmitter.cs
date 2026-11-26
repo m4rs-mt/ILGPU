@@ -471,6 +471,8 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"(int)__popcll(__ballot({predicate}))",
+            PredicateBarrierPredicateKind.ExclusivePopCount =>
+                $"((int)__popcll(__ballot({predicate}) & __lanemask_lt()))",
             PredicateBarrierPredicateKind.And => $"(__all({predicate}) != 0)",
             _ => $"(__any({predicate}) != 0)",
         };
@@ -519,22 +521,102 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The wavefront reduction <c>__ockl_wfred_&lt;op&gt;_&lt;type&gt;</c> of
+    /// the device library, which gives every lane the result.
+    /// </remarks>
     public override string EmitWarpReduce(
         string variable,
         BinaryArithmeticKind operation,
         WarpReduceKind kind,
         ArithmeticBasicValueType type) =>
-        throw new NotSupportedException(
-            "Warp reduce/scan must be lowered to shuffles before codegen");
+        EmitWaveCall(
+            GetWaveFunction("wfred", operation, type),
+            variable,
+            string.Empty,
+            type);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The wavefront scan <c>__ockl_wfscan_&lt;op&gt;_&lt;type&gt;(x, inclusive)</c>
+    /// of the device library, whose exclusive form gives the first lane the
+    /// neutral element.
+    /// </remarks>
     public override string EmitWarpScan(
         string variable,
         BinaryArithmeticKind operation,
         WarpScanKind kind,
         ArithmeticBasicValueType type) =>
-        throw new NotSupportedException(
-            "Warp reduce/scan must be lowered to shuffles before codegen");
+        EmitWaveCall(
+            GetWaveFunction("wfscan", operation, type),
+            variable,
+            kind == WarpScanKind.Inclusive ? ", true" : ", false",
+            type);
+
+    /// <summary>
+    /// Returns the name and the C type of the device library function
+    /// <c>__ockl_&lt;function&gt;_&lt;op&gt;_&lt;type&gt;</c> for the given operation
+    /// and type, which the bitwise operations take as signed integers.
+    /// </summary>
+    /// <param name="function">The function (<c>wfred</c> or <c>wfscan</c>).</param>
+    /// <param name="operation">The operation.</param>
+    /// <param name="type">The operand type.</param>
+    internal static (string Name, string TypeName) GetWaveFunction(
+        string function,
+        BinaryArithmeticKind operation,
+        ArithmeticBasicValueType type)
+    {
+        var op = operation switch
+        {
+            BinaryArithmeticKind.Add => "add",
+            BinaryArithmeticKind.Min => "min",
+            BinaryArithmeticKind.Max => "max",
+            BinaryArithmeticKind.And => "and",
+            BinaryArithmeticKind.Or => "or",
+            BinaryArithmeticKind.Xor => "xor",
+            _ => null,
+        };
+        var (suffix, typeName) = type switch
+        {
+            ArithmeticBasicValueType.Int32 => ("i32", "int"),
+            ArithmeticBasicValueType.UInt32 => ("u32", "unsigned int"),
+            ArithmeticBasicValueType.Int64 => ("i64", "long long"),
+            ArithmeticBasicValueType.UInt64 => ("u64", "unsigned long long"),
+            ArithmeticBasicValueType.Float32 when op is "add" or "min" or "max" =>
+                ("f32", "float"),
+            ArithmeticBasicValueType.Float64 when op is "add" or "min" or "max" =>
+                ("f64", "double"),
+            _ => (null, null),
+        };
+        if (op is null || suffix is null || typeName is null)
+        {
+            throw new NotSupportedException(
+                "Warp reduce/scan must be lowered to shuffles before codegen");
+        }
+        return ($"__ockl_{function}_{op}_{suffix}", typeName);
+    }
+
+    /// <summary>
+    /// Emits a call of a device library function, converting an unsigned
+    /// operand and the result, as the value itself has a signed type.
+    /// </summary>
+    private static string EmitWaveCall(
+        (string Name, string TypeName) function,
+        string variable,
+        string arguments,
+        ArithmeticBasicValueType type)
+    {
+        var signedType = type switch
+        {
+            ArithmeticBasicValueType.UInt32 => "int",
+            ArithmeticBasicValueType.UInt64 => "long long",
+            _ => null,
+        };
+        return signedType is null
+            ? $"{function.Name}({variable}{arguments})"
+            : $"(({signedType}){function.Name}(" +
+                $"({function.TypeName})({variable}){arguments}))";
+    }
 
     #endregion
 

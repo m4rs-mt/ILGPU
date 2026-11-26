@@ -1,0 +1,401 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: WarpCollectiveNativeSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.Runtime;
+using ILGPU.Runtime.Cuda;
+using ILGPUC.Backends;
+using ILGPUC.Backends.Cuda;
+using ILGPUC.IR;
+using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
+using System;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks that CUDA and ROCm reduce and scan warps natively where the target can:
+/// <c>__reduce_*_sync</c> for 32-bit integers on sm_80 and newer, the wavefront
+/// reductions and scans <c>__ockl_wfred_*</c> and <c>__ockl_wfscan_*</c> of the
+/// ROCm device library, and ballot counts for sums of values that are 0 or 1,
+/// and that every other case keeps the shuffles.
+/// </summary>
+public sealed class WarpCollectiveNativeSourceTests
+{
+    /// <summary>
+    /// Warp collectives with the operations and types that select a form.
+    /// </summary>
+    private static class NativeWarpKernels
+    {
+        public static void AllReduceAddInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => a + b);
+
+        public static void AllReduceMinUInt(
+            Index1D index, ArrayView1D<uint, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => Math.Min(a, b));
+
+        public static void ReduceXorInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.Reduce(data[index], (a, b) => a ^ b);
+
+        public static void AllReduceAddLong(
+            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => a + b);
+
+        public static void AllReduceMaxFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => Math.Max(a, b));
+
+        public static void AllReduceMulInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => a * b);
+
+        public static void InclusiveScanMaxInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.InclusiveScan(data[index], (a, b) => Math.Max(a, b));
+
+        public static void ExclusiveScanMinInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(
+                data[index],
+                int.MaxValue,
+                (a, b) => Math.Min(a, b));
+
+        public static void ExclusiveScanAddNonNeutralInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], 5, (a, b) => a + b);
+
+        public static void ExclusiveScanAddNegativeZeroFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], -0.0f, (a, b) => a + b);
+
+        public static void BitCounts(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int bit = data[index] > 0 ? 1 : 0;
+            data[index] =
+                Warp.AllReduce(bit, (a, b) => a + b) +
+                Warp.ExclusiveScan(bit, 0, (a, b) => a + b) * 64 +
+                Warp.InclusiveScan(bit, (a, b) => a + b) * 4096;
+        }
+    }
+
+    private const string CudaReduce = "__reduce_";
+    private const string CudaShuffle = "__shfl_";
+    private const string CudaBallotCount =
+        "__popc(__ballot_sync(__activemask(), ";
+    private const string CudaBallotRank =
+        "((1u << (threadIdx.x & (warpSize - 1))) - 1u))";
+    private const string RocmShuffle = "__shfl";
+    private const string RocmBallotCount = "(int)__popcll(__ballot(";
+    private const string RocmBallotRank = " & __lanemask_lt()))";
+
+    /// <summary>
+    /// The 32-bit integer reductions on sm_80 are a single <c>__reduce_*_sync</c>
+    /// over the active lanes, with unsigned operands for an unsigned minimum or
+    /// maximum and for the bitwise operations.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceAddInt),
+        "__reduce_add_sync(__activemask(), ")]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceMinUInt),
+        "((int)__reduce_min_sync(__activemask(), (unsigned int)(")]
+    [InlineData(
+        nameof(NativeWarpKernels.ReduceXorInt),
+        "((int)__reduce_xor_sync(__activemask(), (unsigned int)(")]
+    public void Cuda_Sm80_ReducesInt32Natively(string kernel, string call)
+    {
+        var source = GenerateSource(BackendType.Cuda, kernel);
+        Assert.Contains(call, source);
+        Assert.DoesNotContain(CudaShuffle, source);
+    }
+
+    /// <summary>
+    /// The other reductions and all scans keep the shuffles on CUDA.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(NativeWarpKernels.AllReduceAddLong))]
+    [InlineData(nameof(NativeWarpKernels.AllReduceMaxFloat))]
+    [InlineData(nameof(NativeWarpKernels.AllReduceMulInt))]
+    [InlineData(nameof(NativeWarpKernels.InclusiveScanMaxInt))]
+    [InlineData(nameof(NativeWarpKernels.ExclusiveScanMinInt))]
+    public void Cuda_Sm80_KeepsShufflesForOtherCollectives(string kernel)
+    {
+        var source = GenerateSource(BackendType.Cuda, kernel);
+        Assert.Contains(CudaShuffle, source);
+        Assert.DoesNotContain(CudaReduce, source);
+    }
+
+    /// <summary>
+    /// Architectures before sm_80 have no <c>__reduce_*_sync</c>.
+    /// </summary>
+    [Fact]
+    public void Cuda_Sm75_KeepsShufflesForInt32Reductions()
+    {
+        var source = GenerateSource(
+            new CudaBackend(CudaArchitecture.SM_75, CudaInstructionSet.ISA_75),
+            nameof(NativeWarpKernels.AllReduceAddInt));
+        Assert.Contains("__shfl_xor_sync(ilgpu_warp_mask(), ", source);
+        Assert.DoesNotContain(CudaReduce, source);
+    }
+
+    /// <summary>
+    /// The ROCm reductions and scans call the device library, which the source
+    /// declares, as the HIP headers declare only some of the reductions.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceAddInt),
+        "__ockl_wfred_add_i32(",
+        "int __ockl_wfred_add_i32(int)")]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceMinUInt),
+        "((int)__ockl_wfred_min_u32((unsigned int)(",
+        "unsigned int __ockl_wfred_min_u32(unsigned int)")]
+    [InlineData(
+        nameof(NativeWarpKernels.ReduceXorInt),
+        "__ockl_wfred_xor_i32(",
+        "int __ockl_wfred_xor_i32(int)")]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceAddLong),
+        "__ockl_wfred_add_i64(",
+        "long long __ockl_wfred_add_i64(long long)")]
+    [InlineData(
+        nameof(NativeWarpKernels.AllReduceMaxFloat),
+        "__ockl_wfred_max_f32(",
+        "float __ockl_wfred_max_f32(float)")]
+    [InlineData(
+        nameof(NativeWarpKernels.InclusiveScanMaxInt),
+        "__ockl_wfscan_max_i32(",
+        "int __ockl_wfscan_max_i32(int, bool)")]
+    [InlineData(
+        nameof(NativeWarpKernels.ExclusiveScanMinInt),
+        "__ockl_wfscan_min_i32(",
+        "int __ockl_wfscan_min_i32(int, bool)")]
+    public void Rocm_ReducesAndScansNatively(
+        string kernel,
+        string call,
+        string declaration)
+    {
+        var source = GenerateSource(BackendType.ROCm, kernel);
+        Assert.Contains(call, source);
+        Assert.Contains($"extern \"C\" __device__ {declaration};", source);
+        Assert.DoesNotContain(RocmShuffle, source);
+    }
+
+    /// <summary>
+    /// Inclusive scans pass true and exclusive scans false to the device library.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(NativeWarpKernels.InclusiveScanMaxInt), ", true)")]
+    [InlineData(nameof(NativeWarpKernels.ExclusiveScanMinInt), ", false)")]
+    public void Rocm_PassesTheScanKind(string kernel, string argument)
+    {
+        var source = GenerateSource(BackendType.ROCm, kernel);
+        Assert.Matches(
+            @"__ockl_wfscan_\w+\([^;]*" + Regex.Escape(argument) + ";",
+            source);
+    }
+
+    /// <summary>
+    /// Operations the device library has no reduction for keep the shuffles.
+    /// </summary>
+    [Fact]
+    public void Rocm_KeepsShufflesForMultiplications()
+    {
+        var source = GenerateSource(
+            BackendType.ROCm,
+            nameof(NativeWarpKernels.AllReduceMulInt));
+        Assert.Contains("__shfl_xor(", source);
+        Assert.DoesNotContain("__ockl_", source);
+    }
+
+    /// <summary>
+    /// The native exclusive scans give the first lane the neutral element, so an
+    /// exclusive scan with another identity keeps the shuffles and the identity.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        BackendType.Cuda,
+        nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.ExclusiveScanAddNegativeZeroFloat))]
+    public void ExclusiveScan_WithOtherIdentity_KeepsShuffles(
+        BackendType backend,
+        string kernel)
+    {
+        var source = GenerateSource(backend, kernel);
+        Assert.Contains("__shfl_up", source);
+        Assert.DoesNotContain("__ockl_", source);
+        Assert.DoesNotContain("__ballot", source);
+        Assert.DoesNotContain(CudaReduce, source);
+    }
+
+    /// <summary>
+    /// Sums and prefix sums of values that are 0 or 1 count the lanes of a warp
+    /// ballot, on every CUDA architecture and on ROCm.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void BitCounts_UseBallots(BackendType backend)
+    {
+        var source = GenerateSource(backend, nameof(NativeWarpKernels.BitCounts));
+        AssertBallots(backend, source, counts: 1, ranks: 2);
+    }
+
+    /// <summary>
+    /// The ballot counts do not need sm_80.
+    /// </summary>
+    [Fact]
+    public void BitCounts_Sm75_UseBallots()
+    {
+        var source = GenerateSource(
+            new CudaBackend(CudaArchitecture.SM_75, CudaInstructionSet.ISA_75),
+            nameof(NativeWarpKernels.BitCounts));
+        AssertBallots(BackendType.Cuda, source, counts: 1, ranks: 2);
+    }
+
+    /// <summary>
+    /// The group radix sort ranks the keys of every bit with a ballot instead of
+    /// a warp exclusive scan and a warp sum of shuffles.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void GroupRadixSort_RanksBitsWithBallots(BackendType backend)
+    {
+        var source = GenerateSource(
+            typeof(RadixSortKernels).GetMethod(
+                nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel))!,
+            backend);
+        AssertBallots(backend, source, counts: 32, ranks: 32);
+    }
+
+    /// <summary>
+    /// The IR of the group radix sort counts the lanes below every lane on CUDA
+    /// and ROCm only.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, true)]
+    [InlineData(BackendType.ROCm, true)]
+    [InlineData(BackendType.Metal, false)]
+    [InlineData(BackendType.OpenCL, false)]
+    [InlineData(BackendType.CPU, false)]
+    public void GroupRadixSort_IR_RanksWithBallotsOnCudaAndRocmOnly(
+        BackendType backend,
+        bool ballots)
+    {
+        var kernel = typeof(RadixSortKernels).GetMethod(
+            nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel))!;
+        using var helper = new CompilationHelper(backend);
+        var ir = AssertionRecorder.Run(() => helper.GetNormalizedIR(
+            kernel,
+            IRDumpPoint.AfterBackendTransforms));
+        Assert.Equal(
+            ballots ? 32 : 0,
+            Regex.Matches(ir, @"@ilgpu\.predicate_barrier\.exclusive_popcount\(")
+                .Count);
+    }
+
+    /// <summary>
+    /// The native forms compile with nvcc (sm_80) and hipcc (gfx1100), which
+    /// links the device library functions.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceAddInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinUInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.ReduceXorInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinUInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ReduceXorInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddLong))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMaxFloat))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanMaxInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ExclusiveScanMinInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.BitCounts))]
+    public async Task NativeForms_CompileNatively(BackendType backend, string kernel)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(backend),
+            $"Native compiler for {backend} is not available");
+
+        using var helper = new CompilationHelper(backend);
+        var result = await helper.CompileToNativeAsync(GetKernel(kernel), backend);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
+    }
+
+    /// <summary>
+    /// Asserts the number of ballot counts and ranks in the source.
+    /// </summary>
+    private static void AssertBallots(
+        BackendType backend,
+        string source,
+        int counts,
+        int ranks)
+    {
+        var (count, rank) = backend == BackendType.Cuda
+            ? (CudaBallotCount, CudaBallotRank)
+            : (RocmBallotCount, RocmBallotRank);
+        int all = Regex.Matches(source, Regex.Escape(count)).Count;
+        int ranked = Regex.Matches(source, Regex.Escape(rank)).Count;
+        Assert.Equal(ranks, ranked);
+        Assert.Equal(counts + ranks, all);
+    }
+
+    /// <summary>
+    /// Returns a kernel of <see cref="NativeWarpKernels"/>.
+    /// </summary>
+    private static MethodInfo GetKernel(string name) =>
+        typeof(NativeWarpKernels).GetMethod(name)!;
+
+    /// <summary>
+    /// Generates the source of a kernel of <see cref="NativeWarpKernels"/>.
+    /// </summary>
+    private static string GenerateSource(BackendType backend, string kernel) =>
+        GenerateSource(GetKernel(kernel), backend);
+
+    /// <summary>
+    /// Generates the source of the given kernel.
+    /// </summary>
+    private static string GenerateSource(MethodInfo kernel, BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        return AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, backend)).SourceCode;
+    }
+
+    /// <summary>
+    /// Generates the source of a kernel of <see cref="NativeWarpKernels"/> with
+    /// the given backend.
+    /// </summary>
+    private static string GenerateSource(Backend backendInstance, string kernel)
+    {
+        using var helper = new CompilationHelper(backendInstance.BackendType);
+        return AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(GetKernel(kernel), backendInstance))
+            .SourceCode;
+    }
+}

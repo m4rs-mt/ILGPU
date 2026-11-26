@@ -27,6 +27,14 @@ namespace ILGPUC.IR.Transformations;
 /// with the warp size provided by the injected
 /// <see cref="ArchitectureSpecification"/>.
 /// </summary>
+/// <remarks>
+/// The <see cref="ArchitectureSpecification.GroupFeatures"/> of CUDA and ROCm keep
+/// the nodes that the target reduces or scans natively, and turn sums and prefix
+/// sums of values that are 0 or 1 into counts of a warp ballot. The native forms
+/// combine the active lanes only, which is correct for the full warps and the
+/// partial last warp of a group (a prefix of active lanes) that the warp
+/// collectives support.
+/// </remarks>
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">The target architecture specification.</param>
 sealed class LowerWarpCollectives(
@@ -68,7 +76,42 @@ sealed class LowerWarpCollectives(
             // (for partial SIMD groups in the last launch chunk)
             // contribute the identity instead of polluting the result.
             AcceleratorType.CPU => true,
-            // CUDA, ROCm: no native warp reduce, must be lowered
+            // CUDA (sm_80 and newer): __reduce_{add,min,max}_sync for 32-bit
+            // integers and __reduce_{and,or,xor}_sync on their bits
+            _ when specification.HasGroupFeatures(
+                GroupCollectiveFeatures.WarpReduceSync) =>
+                type == BasicValueType.Int32 && op is
+                    BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
+                    BinaryArithmeticKind.Max or BinaryArithmeticKind.And or
+                    BinaryArithmeticKind.Or or BinaryArithmeticKind.Xor,
+            // ROCm: __ockl_wfred_<op>_<type> of the device library
+            _ when specification.HasGroupFeatures(
+                GroupCollectiveFeatures.WaveReduceDpp) =>
+                SupportsWaveOperation(op, type),
+            // CUDA before sm_80: no native warp reduce, must be lowered
+            _ => false
+        };
+
+    /// <summary>
+    /// Returns true if the ROCm device library has a wavefront reduction and
+    /// scan (<c>__ockl_wfred_*</c>, <c>__ockl_wfscan_*</c>) for the given
+    /// operation and type: add, min and max of 32-bit and 64-bit integers and
+    /// floats, and the bitwise operations of 32-bit and 64-bit integers.
+    /// </summary>
+    private static bool SupportsWaveOperation(
+        BinaryArithmeticKind op,
+        BasicValueType type) =>
+        op switch
+        {
+            BinaryArithmeticKind.Add or
+            BinaryArithmeticKind.Min or
+            BinaryArithmeticKind.Max => type is
+                BasicValueType.Int32 or BasicValueType.Int64 or
+                BasicValueType.Float32 or BasicValueType.Float64,
+            BinaryArithmeticKind.And or
+            BinaryArithmeticKind.Or or
+            BinaryArithmeticKind.Xor => type is
+                BasicValueType.Int32 or BasicValueType.Int64,
             _ => false
         };
 
@@ -76,10 +119,11 @@ sealed class LowerWarpCollectives(
     /// Returns true if the target backend supports native emission for the
     /// given warp scan operation.
     /// </summary>
-    private bool SupportsNativeWarpScan(
-        BinaryArithmeticKind op,
-        BasicValueType type) =>
-        specification.AcceleratorType switch
+    private bool SupportsNativeWarpScan(WarpScan scan)
+    {
+        var op = scan.IntrinsicOp!.Value;
+        var type = scan.BasicValueType;
+        return specification.AcceleratorType switch
         {
             // Metal: simd_prefix_{inclusive,exclusive}_{sum,product}
             // (32-bit and smaller types only)
@@ -91,8 +135,98 @@ sealed class LowerWarpCollectives(
                 BinaryArithmeticKind.Max,
             // CPU uses a direct masked-scan helper.
             AcceleratorType.CPU => true,
+            // ROCm: __ockl_wfscan_<op>_<type> of the device library, whose
+            // exclusive form gives the first lane the neutral element
+            _ when specification.HasGroupFeatures(
+                GroupCollectiveFeatures.WaveReduceDpp) =>
+                SupportsWaveOperation(op, type) &&
+                (scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)),
             _ => false
         };
+    }
+
+    /// <summary>
+    /// Returns true if the identity of the given exclusive scan is the constant
+    /// neutral element of its operation, which the native exclusive scans of
+    /// the device library and of the ballot give the first lane.
+    /// </summary>
+    private static bool HasNeutralIdentity(WarpScan scan)
+    {
+        if (scan.Identity is not PrimitiveValue identity)
+            return false;
+        bool unsigned = scan.IsUnsigned;
+        return (scan.IntrinsicOp!.Value, identity.BasicValueType) switch
+        {
+            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor, BasicValueType.Int32) =>
+                identity.Int32Value == 0,
+            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor, BasicValueType.Int64) =>
+                identity.Int64Value == 0,
+            (BinaryArithmeticKind.And, BasicValueType.Int32) =>
+                identity.Int32Value == -1,
+            (BinaryArithmeticKind.And, BasicValueType.Int64) =>
+                identity.Int64Value == -1,
+            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
+                identity.Int32Value == (unsigned ? -1 : int.MaxValue),
+            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
+                identity.Int64Value == (unsigned ? -1 : long.MaxValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
+                identity.Int32Value == (unsigned ? 0 : int.MinValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
+                identity.Int64Value == (unsigned ? 0 : long.MinValue),
+            // +0.0, not -0.0, as the device library uses
+            (BinaryArithmeticKind.Add, BasicValueType.Float32) =>
+                identity.Float32Value == 0.0f &&
+                !float.IsNegative(identity.Float32Value),
+            (BinaryArithmeticKind.Add, BasicValueType.Float64) =>
+                identity.Float64Value == 0.0 &&
+                !double.IsNegative(identity.Float64Value),
+            (BinaryArithmeticKind.Min, BasicValueType.Float32) =>
+                float.IsPositiveInfinity(identity.Float32Value),
+            (BinaryArithmeticKind.Min, BasicValueType.Float64) =>
+                double.IsPositiveInfinity(identity.Float64Value),
+            (BinaryArithmeticKind.Max, BasicValueType.Float32) =>
+                float.IsNegativeInfinity(identity.Float32Value),
+            (BinaryArithmeticKind.Max, BasicValueType.Float64) =>
+                double.IsNegativeInfinity(identity.Float64Value),
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Returns the condition of a sum or prefix sum whose 32-bit operand is 1
+    /// if the condition holds and 0 otherwise, which a warp ballot counts, or
+    /// null if the target has no ballot ranks or the operand has another form.
+    /// </summary>
+    private Value? TryGetBallotCondition(
+        BasicBlockTransform transform,
+        BinaryArithmeticKind op,
+        Value variable)
+    {
+        if (!specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank) ||
+            op != BinaryArithmeticKind.Add ||
+            variable is not Predicate
+            {
+                BasicValueType: BasicValueType.Int32,
+                TrueValue: PrimitiveValue trueValue,
+                FalseValue: PrimitiveValue falseValue,
+            } predicate)
+        {
+            return null;
+        }
+
+        var condition = transform.Rewrite(predicate.Condition).AsNotNull();
+        return (trueValue.Int32Value, falseValue.Int32Value) switch
+        {
+            (1, 0) => condition,
+            (0, 1) => transform.CreateArithmetic(
+                predicate.Location,
+                condition,
+                UnaryArithmeticKind.Not).AsNotNull(),
+            _ => null
+        };
+    }
 
     /// <summary>
     /// Maps IR values that need lowering.
@@ -213,6 +347,20 @@ sealed class LowerWarpCollectives(
         reduce = TryConvertToIntrinsic(transform, reduce)
             ?? throw CollectiveDiagnostics.UnsupportedOperation(reduce);
 
+        // A sum of values that are 0 or 1 is the number of lanes of a ballot,
+        // which both kinds give every lane
+        if (TryGetBallotCondition(
+            transform,
+            reduce.IntrinsicOp!.Value,
+            reduce.Variable) is Value condition)
+        {
+            return transform.CreateBarrier(
+                reduce.Location,
+                PredicateBarrierKind.WarpLevel,
+                condition,
+                PredicateBarrierPredicateKind.PopCount);
+        }
+
         // If the backend supports this operation natively, leave the node
         // for the ExpressionEmitter to emit via IntrinsicEmitter.
         if (reduce.HasIntrinsicOperation
@@ -262,7 +410,30 @@ sealed class LowerWarpCollectives(
         if (!scan.HasIntrinsicOperation)
             throw CollectiveDiagnostics.UnsupportedOperation(scan);
 
-        if (SupportsNativeWarpScan(scan.IntrinsicOp!.Value, scan.BasicValueType))
+        // A prefix sum of values that are 0 or 1 counts the lanes of a ballot
+        // below the current lane (0 in the first lane, so the identity of an
+        // exclusive scan must be 0), plus the own value of an inclusive scan
+        if ((scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)) &&
+            TryGetBallotCondition(
+                transform,
+                scan.IntrinsicOp!.Value,
+                scan.Variable) is Value condition)
+        {
+            var exclusive = transform.CreateBarrier(
+                scan.Location,
+                PredicateBarrierKind.WarpLevel,
+                condition,
+                PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull();
+            return scan.Kind == WarpScanKind.Exclusive
+                ? exclusive
+                : transform.CreateArithmetic(
+                    scan.Location,
+                    exclusive,
+                    transform.Rewrite(scan.Variable).AsNotNull(),
+                    BinaryArithmeticKind.Add);
+        }
+
+        if (SupportsNativeWarpScan(scan))
             return scan;
 
         if (!_warpSize.HasValue)

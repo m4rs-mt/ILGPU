@@ -22,14 +22,14 @@ using System.Globalization;
 namespace ILGPUC.IR.Transformations;
 
 /// <summary>
-/// The native group collectives of a target, which the lowering of group
-/// collectives uses instead of its generic forms.
+/// The native collective operations of a target, which the collective lowerings
+/// use instead of their generic forms.
 /// </summary>
 [Flags]
 enum GroupCollectiveFeatures
 {
     /// <summary>
-    /// No native group collectives.
+    /// No native collective operations.
     /// </summary>
     None = 0,
 
@@ -43,6 +43,24 @@ enum GroupCollectiveFeatures
     /// <c>work_group_scan_{inclusive,exclusive}_{add,min,max}</c>.
     /// </summary>
     WorkGroupScan = 1 << 1,
+
+    /// <summary>
+    /// CUDA <c>__reduce_{add,min,max,and,or,xor}_sync</c> (sm_80 and newer) for
+    /// warp reductions of 32-bit integers.
+    /// </summary>
+    WarpReduceSync = 1 << 2,
+
+    /// <summary>
+    /// ROCm <c>__ockl_wfred_*</c> and <c>__ockl_wfscan_*</c> (DPP) for warp
+    /// reductions and scans.
+    /// </summary>
+    WaveReduceDpp = 1 << 3,
+
+    /// <summary>
+    /// A warp ballot with a population count, which counts and ranks the lanes
+    /// of a warp whose value is 0 or 1.
+    /// </summary>
+    BallotRank = 1 << 4,
 }
 
 /// <summary>
@@ -81,7 +99,7 @@ enum GroupCollectiveFeatures
 /// True if this accelerator flushes denormals to zero in every math mode, so
 /// that <see cref="XMath.FlushToZero"/> is always true.
 /// </param>
-/// <param name="GroupFeatures">The native group collectives of the target.</param>
+/// <param name="GroupFeatures">The native collective operations of the target.</param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
@@ -143,7 +161,8 @@ sealed record class ArchitectureSpecification(
         GroupedLaunch || ExactGroupThreadCount;
 
     /// <summary>
-    /// Returns true if the target has all of the given native group collectives.
+    /// Returns true if the target has all of the given native collective
+    /// operations.
     /// </summary>
     public bool HasGroupFeatures(GroupCollectiveFeatures features) =>
         (GroupFeatures & features) == features;

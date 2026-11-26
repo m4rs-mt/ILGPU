@@ -489,6 +489,10 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"__popc(__ballot_sync(__activemask(), {predicate}))",
+            // The lanes below this lane: (1 << lane) - 1
+            PredicateBarrierPredicateKind.ExclusivePopCount =>
+                $"__popc(__ballot_sync(__activemask(), {predicate}) & " +
+                "((1u << (threadIdx.x & (warpSize - 1))) - 1u))",
             PredicateBarrierPredicateKind.And =>
                 $"(__all_sync(__activemask(), {predicate}) != 0)",
             _ => $"(__any_sync(__activemask(), {predicate}) != 0)",
@@ -542,13 +546,45 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// <c>__reduce_*_sync</c> (sm_80 and newer) of 32-bit integers, which gives
+    /// every lane the result: the minimum and maximum have signed and unsigned
+    /// overloads, the bitwise operations only unsigned ones. The other
+    /// reductions are lowered to shuffles before code generation.
+    /// </remarks>
     public override string EmitWarpReduce(
         string variable,
         BinaryArithmeticKind operation,
         WarpReduceKind kind,
-        ArithmeticBasicValueType type) =>
-        throw new NotSupportedException(
-            "Warp reduce/scan must be lowered to shuffles before codegen");
+        ArithmeticBasicValueType type)
+    {
+        var name = operation switch
+        {
+            BinaryArithmeticKind.Add => "add",
+            BinaryArithmeticKind.Min => "min",
+            BinaryArithmeticKind.Max => "max",
+            BinaryArithmeticKind.And => "and",
+            BinaryArithmeticKind.Or => "or",
+            BinaryArithmeticKind.Xor => "xor",
+            _ => null,
+        };
+        if (name is null ||
+            type is not (ArithmeticBasicValueType.Int32 or
+                ArithmeticBasicValueType.UInt32))
+        {
+            throw new NotSupportedException(
+                "Warp reduce/scan must be lowered to shuffles before codegen");
+        }
+
+        // __activemask() combines the active lanes, as the shuffles do
+        var call = $"__reduce_{name}_sync(__activemask(), ";
+        bool unsigned = type == ArithmeticBasicValueType.UInt32 ||
+            operation is BinaryArithmeticKind.And or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor;
+        return unsigned
+            ? $"((int){call}(unsigned int)({variable})))"
+            : $"{call}{variable})";
+    }
 
     /// <inheritdoc/>
     public override string EmitWarpScan(

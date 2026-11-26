@@ -78,7 +78,7 @@ public sealed class CudaSourceTests
     [Theory]
     [InlineData(
         typeof(WarpReduceKernels),
-        nameof(WarpReduceKernels.WarpAllReduceAddKernel))]
+        nameof(WarpReduceKernels.WarpExclusiveScanAddKernel))]
     [InlineData(
         typeof(WarpReduceKernels),
         nameof(WarpReduceKernels.WarpInclusiveScanAddKernel))]

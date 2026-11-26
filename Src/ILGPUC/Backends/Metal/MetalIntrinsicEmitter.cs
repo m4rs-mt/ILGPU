@@ -452,7 +452,9 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
                 $"(int)simd_sum(({predicate}) ? 1u : 0u)",
             PredicateBarrierPredicateKind.And =>
                 $"simd_min(({predicate}) ? 1u : 0u) != 0u",
-            _ => $"simd_max(({predicate}) ? 1u : 0u) != 0u",
+            PredicateBarrierPredicateKind.Or =>
+                $"simd_max(({predicate}) ? 1u : 0u) != 0u",
+            _ => base.EmitPredicateBarrier(predicate, kind, predicateKind),
         };
         return $"({EmitWarpBarrier()}, {vote})";
     }

@@ -55,6 +55,7 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
     /// <remarks>
     /// The fast math of nvcc flushes denormals to zero (see
     /// <see cref="GetMathFlags(CompilationProperties)"/>).
+    /// Every architecture has warp ballots; <c>__reduce_*_sync</c> needs sm_80.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -67,7 +68,11 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             MaxStaticSharedMemoryBytes: 48 * 1024,
             // CUDA has 64 KB of constant memory for the variables of a module
             MaxConstantMemoryBytes: 64 * 1024,
-            FastMathFlushesToZero: true);
+            FastMathFlushesToZero: true,
+            GroupFeatures: GroupCollectiveFeatures.BallotRank |
+                (arch.Major >= 8
+                    ? GroupCollectiveFeatures.WarpReduceSync
+                    : GroupCollectiveFeatures.None));
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

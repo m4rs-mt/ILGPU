@@ -760,9 +760,14 @@ internal sealed class LLVMIRPrinter
                 return;
 
             case PredicateBarrier pb:
+                // The per-lane count has a name of its own, since it is no vote
                 Def(pb,
                     $"call {T(pb.Type)} " +
-                    $"@ilgpu.predicate_barrier(i1 {N(pb.Predicate)})");
+                    (pb.PredicateKind ==
+                        PredicateBarrierPredicateKind.ExclusivePopCount
+                        ? "@ilgpu.predicate_barrier.exclusive_popcount"
+                        : "@ilgpu.predicate_barrier") +
+                    $"(i1 {N(pb.Predicate)})");
                 return;
 
             case Broadcast bc:
