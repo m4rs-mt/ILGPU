@@ -450,6 +450,10 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"(int)simd_sum(({predicate}) ? 1u : 0u)",
+            // The lanes of the ballot below this lane (a SIMD group has 32)
+            PredicateBarrierPredicateKind.ExclusivePopCount =>
+                $"(int)popcount((uint)(ulong)simd_ballot({predicate}) & " +
+                $"((1u << {EmitLaneIdx(0)}) - 1u))",
             PredicateBarrierPredicateKind.And =>
                 $"simd_min(({predicate}) ? 1u : 0u) != 0u",
             PredicateBarrierPredicateKind.Or =>

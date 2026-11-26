@@ -58,6 +58,7 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
     /// (<c>dispatchThreads</c>), and <c>[[threads_per_threadgroup]]</c> is the
     /// size of the last, smaller threadgroup, so the group thread count is
     /// exact.
+    /// <c>simd_ballot</c> gives the ballot ranks.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -74,7 +75,8 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             // builds a library with a program-scope constant table of 8 MB). The
             // constant address space is also the only place the tables can go
             MaxConstantMemoryBytes: null,
-            AlwaysFlushesToZero: true)
+            AlwaysFlushesToZero: true,
+            GroupFeatures: GroupCollectiveFeatures.BallotRank)
         {
             ExactGroupThreadCount = true,
         };

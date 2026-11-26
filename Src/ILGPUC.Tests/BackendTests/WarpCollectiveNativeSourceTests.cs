@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
 using ILGPUC.Backends;
@@ -29,8 +30,9 @@ namespace ILGPUC.Tests.BackendTests;
 /// Checks that CUDA and ROCm reduce and scan warps natively where the target can:
 /// <c>__reduce_*_sync</c> for 32-bit integers on sm_80 and newer, the wavefront
 /// reductions and scans <c>__ockl_wfred_*</c> and <c>__ockl_wfscan_*</c> of the
-/// ROCm device library, and ballot counts for sums of values that are 0 or 1,
-/// and that every other case keeps the shuffles.
+/// ROCm device library, and ballot counts for sums of values that are 0 or 1 and
+/// for the ranks of warp radix sorts (also on Metal), and that every other case
+/// keeps the shuffles.
 /// </summary>
 public sealed class WarpCollectiveNativeSourceTests
 {
@@ -134,6 +136,18 @@ public sealed class WarpCollectiveNativeSourceTests
                 Warp.ExclusiveScan(bit, 0, (a, b) => a + b) * 64 +
                 Warp.InclusiveScan(bit, (a, b) => a + b) * 4096;
         }
+
+        public static void WarpRadixSortInt16(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data) =>
+            data[index] = Warp.RadixSort<short, AscendingInt16>(data[index]);
+
+        public static void WarpRadixSortDescendingUInt8(
+            Index1D index, ArrayView1D<byte, Stride1D.Dense> data) =>
+            data[index] = Warp.RadixSort<byte, DescendingUInt8>(data[index]);
+
+        public static void WarpRadixSortInt64(
+            Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
+            data[index] = Warp.RadixSort<long, AscendingInt64>(data[index]);
     }
 
     private const string CudaReduce = "__reduce_";
@@ -144,6 +158,8 @@ public sealed class WarpCollectiveNativeSourceTests
     private const string RocmShuffle = "__shfl";
     private const string RocmBallotCount = "(int)__popcll(__ballot(";
     private const string RocmBallotRank = " & __lanemask_lt()))";
+    private const string MetalBallotCount = "(int)simd_sum((";
+    private const string MetalBallotRank = "(int)popcount((uint)(ulong)simd_ballot(";
 
     /// <summary>
     /// The 32-bit integer reductions on sm_80 are a single <c>__reduce_*_sync</c>
@@ -349,11 +365,12 @@ public sealed class WarpCollectiveNativeSourceTests
 
     /// <summary>
     /// Sums and prefix sums of values that are 0 or 1 count the lanes of a warp
-    /// ballot, on every CUDA architecture and on ROCm.
+    /// ballot, on every CUDA architecture, on ROCm and on Metal.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.Metal)]
     public void BitCounts_UseBallots(BackendType backend)
     {
         var source = GenerateSource(backend, nameof(NativeWarpKernels.BitCounts));
@@ -380,6 +397,7 @@ public sealed class WarpCollectiveNativeSourceTests
     [Theory]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.Metal)]
     public void GroupRadixSort_RanksDigitsWithoutBallots(BackendType backend)
     {
         var source = GenerateSource(
@@ -390,21 +408,69 @@ public sealed class WarpCollectiveNativeSourceTests
     }
 
     /// <summary>
-    /// The IR of the group radix sort ranks its 2-bit digits with warp scans on
-    /// every target, so it counts the lanes below no lane.
+    /// The warp radix sort ranks the lanes of every bit of its keys with a count of
+    /// the lanes below and a count of all lanes of a ballot, instead of scans of
+    /// shuffles, for keys of every width.
     /// </summary>
     [Theory]
-    [InlineData(BackendType.Cuda, false)]
-    [InlineData(BackendType.ROCm, false)]
-    [InlineData(BackendType.Metal, false)]
-    [InlineData(BackendType.OpenCL, false)]
-    [InlineData(BackendType.CPU, false)]
-    public void GroupRadixSort_IR_RanksDigitsWithoutBallots(
+    [InlineData(BackendType.Cuda, 32)]
+    [InlineData(BackendType.ROCm, 32)]
+    [InlineData(BackendType.Metal, 32)]
+    [InlineData(BackendType.Cuda, 16)]
+    [InlineData(BackendType.ROCm, 16)]
+    [InlineData(BackendType.Metal, 16)]
+    [InlineData(BackendType.Cuda, 8)]
+    [InlineData(BackendType.ROCm, 8)]
+    [InlineData(BackendType.Metal, 8)]
+    [InlineData(BackendType.Cuda, 64)]
+    [InlineData(BackendType.ROCm, 64)]
+    [InlineData(BackendType.Metal, 64)]
+    public void WarpRadixSort_RanksBitsWithBallots(BackendType backend, int bits)
+    {
+        var source = GenerateSource(GetWarpRadixSortKernel(bits), backend);
+        AssertBallots(backend, source, counts: bits, ranks: bits);
+        Assert.DoesNotContain(
+            backend switch
+            {
+                BackendType.Cuda => "__shfl_up_sync(",
+                BackendType.ROCm => "__shfl_up(",
+                _ => "simd_shuffle_up(",
+            },
+            source);
+    }
+
+    /// <summary>
+    /// The IR of the warp radix sort counts the lanes below every lane for every bit
+    /// on the targets with ballot ranks only; the group radix sort ranks its 2-bit
+    /// digits with warp scans instead.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
+        BackendType.Cuda, false)]
+    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
+        BackendType.ROCm, false)]
+    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
+        BackendType.Metal, false)]
+    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
+        BackendType.OpenCL, false)]
+    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
+        BackendType.CPU, false)]
+    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
+        BackendType.Cuda, true)]
+    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
+        BackendType.ROCm, true)]
+    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
+        BackendType.Metal, true)]
+    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
+        BackendType.OpenCL, false)]
+    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
+        BackendType.CPU, false)]
+    public void RadixSorts_IR_RankWithBallotsOnTargetsWithBallots(
+        string kernelName,
         BackendType backend,
         bool ballots)
     {
-        var kernel = typeof(RadixSortKernels).GetMethod(
-            nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel))!;
+        var kernel = typeof(RadixSortKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
         var ir = AssertionRecorder.Run(() => helper.GetNormalizedIR(
             kernel,
@@ -416,9 +482,9 @@ public sealed class WarpCollectiveNativeSourceTests
     }
 
     /// <summary>
-    /// The native forms compile with nvcc (sm_80) and hipcc (gfx1100), which
-    /// links the device library functions, and so do the shuffles that the
-    /// float and half collectives keep on ROCm.
+    /// The native forms compile with nvcc (sm_80), hipcc (gfx1100), which links
+    /// the device library functions, and the Metal compiler, and so do the
+    /// shuffles that the float and half collectives keep on ROCm.
     /// </summary>
     [SkippableTheory]
     [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceAddInt))]
@@ -435,6 +501,18 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanMaxInt))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ExclusiveScanMinInt))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(
+        BackendType.Metal,
+        nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt64))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt64))]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt64))]
     public async Task NativeForms_CompileNatively(BackendType backend, string kernel)
     {
         Skip.IfNot(
@@ -457,6 +535,16 @@ public sealed class WarpCollectiveNativeSourceTests
         int counts,
         int ranks)
     {
+        if (backend == BackendType.Metal)
+        {
+            Assert.Equal(
+                counts,
+                Regex.Matches(source, Regex.Escape(MetalBallotCount)).Count);
+            Assert.Equal(
+                ranks,
+                Regex.Matches(source, Regex.Escape(MetalBallotRank)).Count);
+            return;
+        }
         var (count, rank) = backend == BackendType.Cuda
             ? (CudaBallotCount, CudaBallotRank)
             : (RocmBallotCount, RocmBallotRank);
@@ -465,6 +553,19 @@ public sealed class WarpCollectiveNativeSourceTests
         Assert.Equal(ranks, ranked);
         Assert.Equal(counts + ranks, all);
     }
+
+    /// <summary>
+    /// Returns the warp radix sort of keys with the given number of bits.
+    /// </summary>
+    private static MethodInfo GetWarpRadixSortKernel(int bits) =>
+        bits switch
+        {
+            8 => GetKernel(nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8)),
+            16 => GetKernel(nameof(NativeWarpKernels.WarpRadixSortInt16)),
+            64 => GetKernel(nameof(NativeWarpKernels.WarpRadixSortInt64)),
+            _ => typeof(RadixSortKernels).GetMethod(
+                nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel))!,
+        };
 
     /// <summary>
     /// Returns a kernel of <see cref="NativeWarpKernels"/>.

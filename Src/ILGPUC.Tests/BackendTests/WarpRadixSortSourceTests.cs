@@ -30,10 +30,7 @@ public sealed class WarpRadixSortSourceTests(ITestOutputHelper output)
     /// </summary>
     public static TheoryData<BackendType, string> Targets => new()
     {
-        { BackendType.Cuda, "__popc(__ballot_sync(__activemask(), true))" },
-        { BackendType.ROCm, "__popcll(__ballot(true))" },
         { BackendType.OpenCL, "sub_group_reduce_add(1)" },
-        { BackendType.Metal, "simd_sum(1)" },
     };
 
     /// <summary>
