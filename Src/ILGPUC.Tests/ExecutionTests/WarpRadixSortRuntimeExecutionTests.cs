@@ -224,9 +224,6 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
     [SkippableFact]
     public Task WarpRadixSort_PartialWarps_ProducesCorrectOutput()
     {
-        Skip.If(
-            Backend == BackendType.CPU,
-            "The CPU backend does not sort the lanes of partial warps yet");
         return VerifyPartialWarpProgramAsync(
             "WarpRadixSortPartialWarps.cs",
             PartialWarpKernels,
@@ -241,9 +238,6 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
     [SkippableFact]
     public Task WarpRadixSortInt8_PartialWarps_ProducesCorrectOutput()
     {
-        Skip.If(
-            Backend == BackendType.CPU,
-            "The CPU backend does not compile warp radix sorts of 8-bit keys yet");
         return VerifyPartialWarpProgramAsync(
             "WarpRadixSortInt8PartialWarps.cs",
             Int8PartialWarpKernels,
