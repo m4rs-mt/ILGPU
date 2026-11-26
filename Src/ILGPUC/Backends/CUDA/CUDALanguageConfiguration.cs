@@ -230,8 +230,8 @@ class CudaLanguageConfiguration : LanguageConfiguration
     /// <remarks>
     /// The warps of a block consist of consecutive linear thread indices, X
     /// fastest, so a mask of the lanes below the X thread index is wrong in
-    /// blocks of several rows, such as those of implicitly grouped 2D and 3D
-    /// launches. CUDA C has no built-in for the register, which costs no more
+    /// blocks of several rows. The mask of the register is independent of the
+    /// block shape. CUDA C has no built-in for the register, which costs no more
     /// than the X thread index.
     /// </remarks>
     private static readonly string[] LaneMaskLtDefinition =

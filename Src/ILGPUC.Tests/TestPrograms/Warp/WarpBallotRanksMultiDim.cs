@@ -12,11 +12,11 @@
 // Test program: WarpBallotRanksMultiDim
 // Exclusive and inclusive warp prefix sums of values that are 0 or 1, which count
 // the lanes of a warp ballot below the current lane, in implicitly grouped 2D and
-// 3D launches. A 10x7 extent runs as one block of 10x7 threads and a 4x2x4 extent
-// as one block of 4x2x4 threads, so both blocks have several rows. The warps of a
-// block are formed from the linear thread index in the block (X fastest), so the
-// lanes below a thread are those with a smaller linear index in its warp, not
-// those with a smaller X index.
+// 3D launches. A 10x7 extent and a 4x2x4 extent each run as one linear launch,
+// and the program checks the ranks of the rebuilt 2D and 3D index. The warps are
+// formed from the linear thread index (X fastest), so the lanes below a thread
+// are those with a smaller linear index in its warp, not those with a smaller X
+// index.
 // Expected output: 2D rank mismatches 0, 3D rank mismatches 0.
 
 using System;
