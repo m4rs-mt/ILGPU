@@ -140,8 +140,7 @@ public sealed class WarpCollectiveNativeSourceTests
     private const string CudaShuffle = "__shfl_";
     private const string CudaBallotCount =
         "__popc(__ballot_sync(__activemask(), ";
-    private const string CudaBallotRank =
-        "((1u << (threadIdx.x & (warpSize - 1))) - 1u))";
+    private const string CudaBallotRank = " & ilgpu_lanemask_lt())";
     private const string RocmShuffle = "__shfl";
     private const string RocmBallotCount = "(int)__popcll(__ballot(";
     private const string RocmBallotRank = " & __lanemask_lt()))";

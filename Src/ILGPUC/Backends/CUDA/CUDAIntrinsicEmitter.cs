@@ -489,10 +489,11 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"__popc(__ballot_sync(__activemask(), {predicate}))",
-            // The lanes below this lane: (1 << lane) - 1
+            // The lanes below this lane, which the X thread index does not give
+            // in blocks of several rows
             PredicateBarrierPredicateKind.ExclusivePopCount =>
                 $"__popc(__ballot_sync(__activemask(), {predicate}) & " +
-                "((1u << (threadIdx.x & (warpSize - 1))) - 1u))",
+                $"{CudaLanguageConfiguration.LaneMaskLt}())",
             PredicateBarrierPredicateKind.And =>
                 $"(__all_sync(__activemask(), {predicate}) != 0)",
             _ => $"(__any_sync(__activemask(), {predicate}) != 0)",
