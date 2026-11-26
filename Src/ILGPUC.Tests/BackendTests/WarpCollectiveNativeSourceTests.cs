@@ -453,7 +453,7 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
         BackendType.Metal, false)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.OpenCL, false)]
+        BackendType.OpenCL, true)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
         BackendType.CPU, false)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
@@ -463,7 +463,7 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
         BackendType.Metal, true)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.OpenCL, false)]
+        BackendType.OpenCL, true)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
         BackendType.CPU, false)]
     public void RadixSorts_IR_RankWithBallotsOnTargetsWithBallots(

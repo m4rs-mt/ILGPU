@@ -30,12 +30,13 @@ namespace ILGPUC.IR.Transformations;
 /// <remarks>
 /// The <see cref="ArchitectureSpecification.GroupFeatures"/> of CUDA and ROCm keep
 /// the nodes that the target reduces or scans natively. Targets with ballot ranks
-/// (CUDA, ROCm and Metal) turn sums and prefix sums of values that are 0 or 1 into
-/// counts of a warp ballot (warp predicate barriers, which Metal emits as SIMD-group
-/// sums and prefix sums), and rank the lanes of a warp radix sort with them. The
-/// native forms combine the active lanes only, which is correct for the full warps
-/// and the partial last warp of a group (a prefix of active lanes) that the warp
-/// collectives support.
+/// (CUDA, ROCm, Metal and OpenCL) turn sums and prefix sums of values that are 0 or
+/// 1 into counts of a warp ballot (warp predicate barriers, which Metal emits as
+/// SIMD-group sums and prefix sums, and OpenCL without <c>cl_khr_subgroup_ballot</c>
+/// as sub-group sums and prefix sums), and rank the lanes of a warp radix sort with
+/// them. The native forms combine the active lanes only, which is correct for the
+/// full warps and the partial last warp of a group (a prefix of active lanes) that
+/// the warp collectives support.
 /// </remarks>
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">The target architecture specification.</param>

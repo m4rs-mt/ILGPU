@@ -486,6 +486,12 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The sub-group counts call the macros that
+    /// <see cref="CLLanguageConfiguration.GetPragmas"/> defines, which count the
+    /// lanes of a ballot if the device compiler defines
+    /// <c>cl_khr_subgroup_ballot</c>.
+    /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
         PredicateBarrierKind kind,
@@ -498,6 +504,12 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
             : ("sub_group", EmitWarpBarrier());
         var vote = predicateKind switch
         {
+            PredicateBarrierPredicateKind.PopCount
+                when kind == PredicateBarrierKind.WarpLevel =>
+                $"{CLLanguageConfiguration.SubGroupPopCount}({predicate})",
+            PredicateBarrierPredicateKind.ExclusivePopCount
+                when kind == PredicateBarrierKind.WarpLevel =>
+                $"{CLLanguageConfiguration.SubGroupExclusivePopCount}({predicate})",
             PredicateBarrierPredicateKind.PopCount =>
                 $"{prefix}_reduce_add(({predicate}) ? 1 : 0)",
             PredicateBarrierPredicateKind.And =>

@@ -260,6 +260,9 @@ class OpenCLBackend(
     /// work-items all reach the group collectives (see
     /// <see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>).
     /// Implicitly grouped kernels lower them to the generic code.
+    /// The ballot ranks use <c>sub_group_ballot</c> if the device compiler defines
+    /// <c>cl_khr_subgroup_ballot</c>, and the sub-group sums and exclusive prefix
+    /// sums of <c>cl_khr_subgroups</c> otherwise.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -276,10 +279,11 @@ class OpenCLBackend(
             // Arrays in the global address space at program scope need OpenCL C 2.x;
             // C 1.x does not have them and C 3.0 makes them an optional feature
             SupportsProgramScopeGlobals: clcMajor == 2,
-            GroupFeatures: clcMajor >= 2
-                ? GroupCollectiveFeatures.WorkGroupReduce |
-                    GroupCollectiveFeatures.WorkGroupScan
-                : GroupCollectiveFeatures.None);
+            GroupFeatures: GroupCollectiveFeatures.BallotRank |
+                (clcMajor >= 2
+                    ? GroupCollectiveFeatures.WorkGroupReduce |
+                        GroupCollectiveFeatures.WorkGroupScan
+                    : GroupCollectiveFeatures.None));
 
     /// <summary>
     /// Returns the OpenCL build options of the math mode, flushing denormals to
