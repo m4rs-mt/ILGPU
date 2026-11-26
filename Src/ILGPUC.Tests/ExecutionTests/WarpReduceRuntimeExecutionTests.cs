@@ -110,4 +110,119 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
             ],
             ["10 10 10 10", "1 3 6 10"]);
     }
+
+    /// <summary>
+    /// Warp reductions and scans of integers, which CUDA (sm_80 and newer) and ROCm
+    /// reduce and scan natively, and sums and prefix sums of 0 and 1, which these
+    /// targets count with warp ballots, are correct in groups of one row with a
+    /// short last warp and in groups of several rows, whose lanes continue across
+    /// the rows.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpNativeCollectives_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpNativeCollectivesRuntime.cs",
+            [
+                "Kernels.CountOnesKernel",
+                "Kernels.CountZerosKernel",
+                "Kernels.ReduceCountKernel",
+                "Kernels.InclusiveRankKernel",
+                "Kernels.ExclusiveRankKernel",
+                "Kernels.ExclusiveRankZerosKernel",
+                "Kernels.InclusiveRankZerosKernel",
+                "Kernels.AllReduceAddInt32Kernel",
+                "Kernels.InclusiveScanAddInt32Kernel",
+                "Kernels.AllReduceMinInt32Kernel",
+                "Kernels.InclusiveScanMinInt32Kernel",
+                "Kernels.AllReduceMaxInt32Kernel",
+                "Kernels.InclusiveScanMaxInt32Kernel",
+                "Kernels.AllReduceXorInt32Kernel",
+                "Kernels.InclusiveScanXorInt32Kernel",
+                "Kernels.AllReduceAndInt32Kernel",
+                "Kernels.AllReduceOrInt32Kernel",
+                "Kernels.InclusiveScanAndInt32Kernel",
+                "Kernels.ReduceAddInt32Kernel",
+                "Kernels.ReduceMaxInt32Kernel",
+                "Kernels.ExclusiveScanAddInt32Kernel",
+                "Kernels.ExclusiveScanMaxInt32Kernel",
+                "Kernels.ExclusiveScanMinInt32Kernel",
+                "Kernels.AllReduceMinUInt32Kernel",
+                "Kernels.AllReduceMaxUInt32Kernel",
+                "Kernels.InclusiveScanMinUInt32Kernel",
+                "Kernels.ExclusiveScanMinUInt32Kernel",
+                "Kernels.ExclusiveScanMaxUInt32Kernel",
+                "Kernels.AllReduceAddInt64Kernel",
+                "Kernels.AllReduceMinInt64Kernel",
+                "Kernels.AllReduceMaxInt64Kernel",
+                "Kernels.InclusiveScanAddInt64Kernel",
+                "Kernels.InclusiveScanMaxInt64Kernel",
+                "Kernels.ExclusiveScanAddInt64Kernel",
+                "Kernels.ExclusiveScanMinInt64Kernel"
+            ],
+            [
+                "count ones wrong 0",
+                "count zeros wrong 0",
+                "reduce count wrong 0",
+                "inclusive rank wrong 0",
+                "exclusive rank wrong 0",
+                "exclusive rank zeros wrong 0",
+                "inclusive rank zeros wrong 0",
+                "all reduce add int32 wrong 0",
+                "inclusive add int32 wrong 0",
+                "all reduce min int32 wrong 0",
+                "inclusive min int32 wrong 0",
+                "all reduce max int32 wrong 0",
+                "inclusive max int32 wrong 0",
+                "all reduce xor int32 wrong 0",
+                "inclusive xor int32 wrong 0",
+                "all reduce and int32 wrong 0",
+                "all reduce or int32 wrong 0",
+                "inclusive and int32 wrong 0",
+                "reduce add int32 wrong 0",
+                "reduce max int32 wrong 0",
+                "exclusive add int32 wrong 0",
+                "exclusive max int32 wrong 0",
+                "exclusive min int32 wrong 0",
+                "all reduce min uint32 wrong 0",
+                "all reduce max uint32 wrong 0",
+                "inclusive min uint32 wrong 0",
+                "exclusive min uint32 wrong 0",
+                "exclusive max uint32 wrong 0",
+                "all reduce add int64 wrong 0",
+                "all reduce min int64 wrong 0",
+                "all reduce max int64 wrong 0",
+                "inclusive add int64 wrong 0",
+                "inclusive max int64 wrong 0",
+                "exclusive add int64 wrong 0",
+                "exclusive min int64 wrong 0"
+            ]);
+    }
+
+    /// <summary>
+    /// Sums and prefix sums of 0 and 1 and integer sums in one arm of a conditional
+    /// expression combine the values of the lanes taking that arm only.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpBallotInBranch_Runtime_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is not (BackendType.CPU or BackendType.Metal),
+            "Warp collectives in divergent control flow are undefined on " +
+            Backend);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpBallotInBranchRuntime.cs",
+            [
+                "Kernels.CountEvenKernel",
+                "Kernels.InclusiveRankEvenKernel",
+                "Kernels.ExclusiveRankEvenKernel",
+                "Kernels.SumEvenKernel",
+            ],
+            [
+                "count even wrong 0",
+                "inclusive rank even wrong 0",
+                "exclusive rank even wrong 0",
+                "sum even wrong 0",
+            ]);
+    }
 }
