@@ -123,14 +123,16 @@ public sealed class WarpBallotRankLaneMaskTests
     }
 
     /// <summary>
-    /// The group radix sort ranks the keys of all 32 bits with the lane mask.
+    /// The group radix sort ranks its 2-bit digits with warp scans, not ballot
+    /// ranks, so its source defines no lane mask.
     /// </summary>
     [Fact]
-    public void Cuda_GroupRadixSort_RanksWithLaneMaskRegister()
+    public void Cuda_GroupRadixSort_DefinesNoLaneMask()
     {
         var source = GenerateSource(BackendType.Cuda, GroupRadixSortKernel);
-        Assert.Equal(32, Count(source, LaneMask));
-        Assert.Equal(1, Count(source, LaneMaskDefinition));
+        Assert.Equal(0, Count(source, LaneMask));
+        Assert.DoesNotContain("ilgpu_lanemask_lt", source);
+        Assert.DoesNotContain("%%lanemask_lt", source);
     }
 
     /// <summary>
