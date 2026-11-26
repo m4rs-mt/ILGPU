@@ -54,11 +54,12 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
     /// Apple GPUs flush float denormals to zero in every math mode: the Metal
     /// compiler marks every library with <c>air.compile.denorms_disable</c> and
     /// has no option to keep them (measured on an Apple M4 Max).
+    /// The ballot ranks are SIMD-group prefix sums and sums of 0 or 1
+    /// (<c>simd_prefix_exclusive_sum</c>, <c>simd_sum</c>).
     /// Implicitly grouped launches dispatch exactly their extent
     /// (<c>dispatchThreads</c>), and <c>[[threads_per_threadgroup]]</c> is the
     /// size of the last, smaller threadgroup, so the group thread count is
     /// exact.
-    /// <c>simd_ballot</c> gives the ballot ranks.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(

@@ -31,7 +31,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// <c>__reduce_*_sync</c> for 32-bit integers on sm_80 and newer, the wavefront
 /// reductions and scans <c>__ockl_wfred_*</c> and <c>__ockl_wfscan_*</c> of the
 /// ROCm device library, and ballot counts for sums of values that are 0 or 1 and
-/// for the ranks of warp radix sorts (also on Metal), and that every other case
+/// for the ranks of warp radix sorts (also on Metal, as SIMD-group sums and prefix
+/// sums), and that every other case
 /// keeps the shuffles.
 /// </summary>
 public sealed class WarpCollectiveNativeSourceTests
@@ -159,7 +160,7 @@ public sealed class WarpCollectiveNativeSourceTests
     private const string RocmBallotCount = "(int)__popcll(__ballot(";
     private const string RocmBallotRank = " & __lanemask_lt()))";
     private const string MetalBallotCount = "(int)simd_sum((";
-    private const string MetalBallotRank = "(int)popcount((uint)(ulong)simd_ballot(";
+    private const string MetalBallotRank = "(int)simd_prefix_exclusive_sum((";
 
     /// <summary>
     /// The 32-bit integer reductions on sm_80 are a single <c>__reduce_*_sync</c>
@@ -537,6 +538,7 @@ public sealed class WarpCollectiveNativeSourceTests
     {
         if (backend == BackendType.Metal)
         {
+            Assert.DoesNotContain("simd_ballot(", source);
             Assert.Equal(
                 counts,
                 Regex.Matches(source, Regex.Escape(MetalBallotCount)).Count);

@@ -450,10 +450,11 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         {
             PredicateBarrierPredicateKind.PopCount =>
                 $"(int)simd_sum(({predicate}) ? 1u : 0u)",
-            // The lanes of the ballot below this lane (a SIMD group has 32)
+            // A prefix sum, not the lanes of a simd_ballot below this lane: the
+            // Metal compiler gets SIMD-group votes of signed 8- and 16-bit
+            // compares with constants wrong, but not sums of them
             PredicateBarrierPredicateKind.ExclusivePopCount =>
-                $"(int)popcount((uint)(ulong)simd_ballot({predicate}) & " +
-                $"((1u << {EmitLaneIdx(0)}) - 1u))",
+                $"(int)simd_prefix_exclusive_sum(({predicate}) ? 1u : 0u)",
             PredicateBarrierPredicateKind.And =>
                 $"simd_min(({predicate}) ? 1u : 0u) != 0u",
             PredicateBarrierPredicateKind.Or =>

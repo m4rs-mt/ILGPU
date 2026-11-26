@@ -225,4 +225,26 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
                 "sum even wrong 0",
             ]);
     }
+
+    /// <summary>
+    /// Warp and group exclusive scans and a warp sum of 0 or 1 from a compare of a
+    /// signed 16-bit value with a constant: the Metal compiler gets a SIMD-group
+    /// vote of such a compare wrong, but not a SIMD-group sum or prefix sum of it.
+    /// </summary>
+    [SkippableFact]
+    public async Task NarrowCompareScans_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/NarrowCompareScansRuntime.cs",
+            [
+                "Kernels.ShortExclusiveScan",
+                "Kernels.ShortAllReduce",
+                "Kernels.ShortGroupExclusiveScan",
+            ],
+            [
+                "ShortExclusiveScan 0",
+                "ShortAllReduce 0",
+                "ShortGroupExclusiveScan 0",
+            ]);
+    }
 }

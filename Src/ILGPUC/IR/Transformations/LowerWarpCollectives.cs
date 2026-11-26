@@ -31,7 +31,8 @@ namespace ILGPUC.IR.Transformations;
 /// The <see cref="ArchitectureSpecification.GroupFeatures"/> of CUDA and ROCm keep
 /// the nodes that the target reduces or scans natively. Targets with ballot ranks
 /// (CUDA, ROCm and Metal) turn sums and prefix sums of values that are 0 or 1 into
-/// counts of a warp ballot, and rank the lanes of a warp radix sort with them. The
+/// counts of a warp ballot (warp predicate barriers, which Metal emits as SIMD-group
+/// sums and prefix sums), and rank the lanes of a warp radix sort with them. The
 /// native forms combine the active lanes only, which is correct for the full warps
 /// and the partial last warp of a group (a prefix of active lanes) that the warp
 /// collectives support.
@@ -645,9 +646,9 @@ sealed class LowerWarpCollectives(
     /// are a prefix. The scatter reads the targets and values of all lanes, those
     /// of the inactive lanes being undefined; it reads them from the last lane to
     /// the first, so that the active lane that moves to a lane, which is below
-    /// every inactive lane, is applied last. Values narrower than 32 bits are
-    /// shuffled as 32-bit integers: the Metal compiler drops the lanes of
-    /// <c>simd_ballot</c> in kernels that also shuffle 16-bit values.
+    /// every inactive lane, is applied last. Metal counts the lanes with
+    /// SIMD-group sums and prefix sums instead of ballots (see
+    /// <c>MetalIntrinsicEmitter.EmitPredicateBarrier</c>).
     /// </remarks>
     private static Value LowerRadixSortBitWithBallots(
         BasicBlockTransform transform,
@@ -675,67 +676,19 @@ sealed class LowerWarpCollectives(
         var target = transform.CreatePredicate(
             location, keyIsZero, zerosBelow, oneTarget).AsNotNull();
 
-        var wideValue = WidenToInt32(transform, location, value);
-        var newElement = WidenToInt32(transform, location, defaultValue);
+        var newElement = defaultValue;
         for (int k = warpSize - 1; k >= 0; --k)
         {
             var kValue = transform.CreatePrimitiveValue(location, k);
             var targetLane = transform.CreateShuffle(
                 location, target, kValue, ShuffleKind.Generic).AsNotNull();
             var retrievedElement = transform.CreateShuffle(
-                location, wideValue, kValue, ShuffleKind.Generic).AsNotNull();
+                location, value, kValue, ShuffleKind.Generic).AsNotNull();
             var isMyLane = transform.CreateCompare(
                 location, targetLane, laneIdx, CompareKind.Equal);
             newElement = transform.CreatePredicate(
                 location, isMyLane, retrievedElement, newElement).AsNotNull();
         }
-        return NarrowFromInt32(transform, location, newElement, value.Type);
-    }
-
-    /// <summary>
-    /// Returns the bits of a value narrower than 32 bits as a 32-bit integer, and
-    /// every other value unchanged.
-    /// </summary>
-    private static Value WidenToInt32(
-        BasicBlockTransform transform,
-        Location location,
-        Value value)
-    {
-        var basicValueType = value.BasicValueType;
-        if (basicValueType == BasicValueType.Float16)
-        {
-            value = transform.CreateFloatAsIntCast(location, value).AsNotNull();
-            basicValueType = BasicValueType.Int16;
-        }
-        return basicValueType < BasicValueType.Int32
-            ? transform.CreateConvert(
-                location,
-                value,
-                transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32))
-                .AsNotNull()
-            : value;
-    }
-
-    /// <summary>
-    /// Converts a value that <see cref="WidenToInt32"/> widened back to the given
-    /// type.
-    /// </summary>
-    private static Value NarrowFromInt32(
-        BasicBlockTransform transform,
-        Location location,
-        Value value,
-        TypeValue type)
-    {
-        if (value.Type == type)
-            return value;
-        var basicValueType = ((PrimitiveType)type).BasicValueType;
-        if (basicValueType != BasicValueType.Float16)
-            return transform.CreateConvert(location, value, type).AsNotNull();
-        var bits = transform.CreateConvert(
-            location,
-            value,
-            transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int16))
-            .AsNotNull();
-        return transform.CreateIntAsFloatCast(location, bits).AsNotNull();
+        return newElement;
     }
 }
