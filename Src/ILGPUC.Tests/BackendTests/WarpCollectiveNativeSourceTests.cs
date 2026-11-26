@@ -372,32 +372,33 @@ public sealed class WarpCollectiveNativeSourceTests
     }
 
     /// <summary>
-    /// The group radix sort ranks the keys of every bit with a ballot instead of
-    /// a warp exclusive scan and a warp sum of shuffles.
+    /// The group radix sort ranks the keys of every 2-bit digit with one warp scan
+    /// of a flag with a byte per digit value, which is no sum of values that are 0
+    /// or 1, so it counts no lanes of ballots.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.ROCm)]
-    public void GroupRadixSort_RanksBitsWithBallots(BackendType backend)
+    public void GroupRadixSort_RanksDigitsWithoutBallots(BackendType backend)
     {
         var source = GenerateSource(
             typeof(RadixSortKernels).GetMethod(
                 nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel))!,
             backend);
-        AssertBallots(backend, source, counts: 32, ranks: 32);
+        AssertBallots(backend, source, counts: 0, ranks: 0);
     }
 
     /// <summary>
-    /// The IR of the group radix sort counts the lanes below every lane on CUDA
-    /// and ROCm only.
+    /// The IR of the group radix sort ranks its 2-bit digits with warp scans on
+    /// every target, so it counts the lanes below no lane.
     /// </summary>
     [Theory]
-    [InlineData(BackendType.Cuda, true)]
-    [InlineData(BackendType.ROCm, true)]
+    [InlineData(BackendType.Cuda, false)]
+    [InlineData(BackendType.ROCm, false)]
     [InlineData(BackendType.Metal, false)]
     [InlineData(BackendType.OpenCL, false)]
     [InlineData(BackendType.CPU, false)]
-    public void GroupRadixSort_IR_RanksWithBallotsOnCudaAndRocmOnly(
+    public void GroupRadixSort_IR_RanksDigitsWithoutBallots(
         BackendType backend,
         bool ballots)
     {
