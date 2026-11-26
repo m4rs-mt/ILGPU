@@ -93,27 +93,24 @@ sealed class LowerWarpCollectives(
         };
 
     /// <summary>
-    /// Returns true if the ROCm device library has a wavefront reduction and
-    /// scan (<c>__ockl_wfred_*</c>, <c>__ockl_wfscan_*</c>) for the given
-    /// operation and type: add, min and max of 32-bit and 64-bit integers and
-    /// floats, and the bitwise operations of 32-bit and 64-bit integers.
+    /// Returns true if the given operation and type use a wavefront reduction
+    /// and scan (<c>__ockl_wfred_*</c>, <c>__ockl_wfscan_*</c>) of the ROCm
+    /// device library: add, min, max and the bitwise operations of 32-bit and
+    /// 64-bit integers.
     /// </summary>
+    /// <remarks>
+    /// Floats keep the shuffles: the minimum and maximum of the device library
+    /// return the other operand if one operand is NaN, where the shuffles
+    /// return NaN, and its sums fill the lanes that a step shifts out with
+    /// +0.0, which turns a sum of -0.0 into +0.0.
+    /// </remarks>
     private static bool SupportsWaveOperation(
         BinaryArithmeticKind op,
         BasicValueType type) =>
-        op switch
-        {
-            BinaryArithmeticKind.Add or
-            BinaryArithmeticKind.Min or
-            BinaryArithmeticKind.Max => type is
-                BasicValueType.Int32 or BasicValueType.Int64 or
-                BasicValueType.Float32 or BasicValueType.Float64,
-            BinaryArithmeticKind.And or
-            BinaryArithmeticKind.Or or
-            BinaryArithmeticKind.Xor => type is
-                BasicValueType.Int32 or BasicValueType.Int64,
-            _ => false
-        };
+        type is BasicValueType.Int32 or BasicValueType.Int64 && op is
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
+            BinaryArithmeticKind.Max or BinaryArithmeticKind.And or
+            BinaryArithmeticKind.Or or BinaryArithmeticKind.Xor;
 
     /// <summary>
     /// Returns true if the target backend supports native emission for the
@@ -175,21 +172,6 @@ sealed class LowerWarpCollectives(
                 identity.Int32Value == (unsigned ? 0 : int.MinValue),
             (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
                 identity.Int64Value == (unsigned ? 0 : long.MinValue),
-            // +0.0, not -0.0, as the device library uses
-            (BinaryArithmeticKind.Add, BasicValueType.Float32) =>
-                identity.Float32Value == 0.0f &&
-                !float.IsNegative(identity.Float32Value),
-            (BinaryArithmeticKind.Add, BasicValueType.Float64) =>
-                identity.Float64Value == 0.0 &&
-                !double.IsNegative(identity.Float64Value),
-            (BinaryArithmeticKind.Min, BasicValueType.Float32) =>
-                float.IsPositiveInfinity(identity.Float32Value),
-            (BinaryArithmeticKind.Min, BasicValueType.Float64) =>
-                double.IsPositiveInfinity(identity.Float64Value),
-            (BinaryArithmeticKind.Max, BasicValueType.Float32) =>
-                float.IsNegativeInfinity(identity.Float32Value),
-            (BinaryArithmeticKind.Max, BasicValueType.Float64) =>
-                double.IsNegativeInfinity(identity.Float64Value),
             _ => false
         };
     }

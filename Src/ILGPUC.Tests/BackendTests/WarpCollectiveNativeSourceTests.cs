@@ -82,6 +82,49 @@ public sealed class WarpCollectiveNativeSourceTests
             Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
             data[index] = Warp.ExclusiveScan(data[index], -0.0f, (a, b) => a + b);
 
+        public static void AllReduceMinFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => MathF.Min(a, b));
+
+        public static void AllReduceAddFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => a + b);
+
+        public static void InclusiveScanAddFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.InclusiveScan(data[index], (a, b) => a + b);
+
+        public static void ExclusiveScanAddFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], 0.0f, (a, b) => a + b);
+
+        public static void InclusiveScanMaxFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.InclusiveScan(data[index], (a, b) => Math.Max(a, b));
+
+        public static void AllReduceMinDouble(
+            Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => Math.Min(a, b));
+
+        public static void InclusiveScanAddDouble(
+            Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
+            data[index] = Warp.InclusiveScan(data[index], (a, b) => a + b);
+
+        public static void AllReduceMinHalf(
+            Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+            data[index] = Warp.AllReduce(data[index], (a, b) => XMath.Min(a, b));
+
+        public static void GroupAllReduceMaxFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = ILGPU.Group.AllReduce(
+                data[index],
+                float.NegativeInfinity,
+                (a, b) => Math.Max(a, b));
+
+        public static void GroupInclusiveScanAddFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = ILGPU.Group.InclusiveScan(data[index], 0.0f, (a, b) => a + b);
+
         public static void BitCounts(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data)
         {
@@ -176,10 +219,6 @@ public sealed class WarpCollectiveNativeSourceTests
         "__ockl_wfred_add_i64(",
         "long long __ockl_wfred_add_i64(long long)")]
     [InlineData(
-        nameof(NativeWarpKernels.AllReduceMaxFloat),
-        "__ockl_wfred_max_f32(",
-        "float __ockl_wfred_max_f32(float)")]
-    [InlineData(
         nameof(NativeWarpKernels.InclusiveScanMaxInt),
         "__ockl_wfscan_max_i32(",
         "int __ockl_wfscan_max_i32(int, bool)")]
@@ -196,6 +235,63 @@ public sealed class WarpCollectiveNativeSourceTests
         Assert.Contains(call, source);
         Assert.Contains($"extern \"C\" __device__ {declaration};", source);
         Assert.DoesNotContain(RocmShuffle, source);
+    }
+
+    /// <summary>
+    /// The float, double and half reductions and scans keep the shuffles on CUDA
+    /// and ROCm, with the NaN guard of every minimum and maximum: the device
+    /// library's float functions ignore NaN operands (<c>llvm.minnum</c>) and
+    /// fill the lanes that a DPP step shifts out with +0.0, which turns a sum or
+    /// prefix of -0.0 into +0.0.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMaxFloat), true)]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinFloat), true)]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddFloat), false)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.InclusiveScanAddFloat),
+        false)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.ExclusiveScanAddFloat),
+        false)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.InclusiveScanMaxFloat),
+        true)]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinDouble), true)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.InclusiveScanAddDouble),
+        false)]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinHalf), true)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.GroupAllReduceMaxFloat),
+        true)]
+    [InlineData(
+        BackendType.ROCm,
+        nameof(NativeWarpKernels.GroupInclusiveScanAddFloat),
+        false)]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinFloat), true)]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinDouble), true)]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinHalf), true)]
+    [InlineData(
+        BackendType.Cuda,
+        nameof(NativeWarpKernels.GroupAllReduceMaxFloat),
+        true)]
+    public void FloatCollectives_KeepShufflesWithNaNGuards(
+        BackendType backend,
+        string kernel,
+        bool minMax)
+    {
+        var source = GenerateSource(backend, kernel);
+        Assert.Contains(backend == BackendType.Cuda ? CudaShuffle : RocmShuffle, source);
+        Assert.DoesNotContain("__ockl_", source);
+        Assert.DoesNotContain(CudaReduce, source);
+        if (minMax)
+            Assert.Contains("isnan(", source);
     }
 
     /// <summary>
@@ -319,7 +415,8 @@ public sealed class WarpCollectiveNativeSourceTests
 
     /// <summary>
     /// The native forms compile with nvcc (sm_80) and hipcc (gfx1100), which
-    /// links the device library functions.
+    /// links the device library functions, and so do the shuffles that the
+    /// float and half collectives keep on ROCm.
     /// </summary>
     [SkippableTheory]
     [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceAddInt))]
@@ -331,6 +428,8 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ReduceXorInt))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddLong))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMaxFloat))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanAddFloat))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinHalf))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanMaxInt))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ExclusiveScanMinInt))]
     [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.BitCounts))]

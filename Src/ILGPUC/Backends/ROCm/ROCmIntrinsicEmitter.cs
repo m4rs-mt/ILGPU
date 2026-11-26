@@ -556,7 +556,8 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
     /// <summary>
     /// Returns the name and the C type of the device library function
     /// <c>__ockl_&lt;function&gt;_&lt;op&gt;_&lt;type&gt;</c> for the given operation
-    /// and type, which the bitwise operations take as signed integers.
+    /// and integer type: unsigned operands use the <c>_u32</c> and <c>_u64</c>
+    /// functions of every operation, the bitwise ones included.
     /// </summary>
     /// <param name="function">The function (<c>wfred</c> or <c>wfscan</c>).</param>
     /// <param name="operation">The operation.</param>
@@ -582,10 +583,6 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
             ArithmeticBasicValueType.UInt32 => ("u32", "unsigned int"),
             ArithmeticBasicValueType.Int64 => ("i64", "long long"),
             ArithmeticBasicValueType.UInt64 => ("u64", "unsigned long long"),
-            ArithmeticBasicValueType.Float32 when op is "add" or "min" or "max" =>
-                ("f32", "float"),
-            ArithmeticBasicValueType.Float64 when op is "add" or "min" or "max" =>
-                ("f64", "double"),
             _ => (null, null),
         };
         if (op is null || suffix is null || typeName is null)

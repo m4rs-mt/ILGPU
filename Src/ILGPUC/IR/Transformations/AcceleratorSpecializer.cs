@@ -52,7 +52,7 @@ enum GroupCollectiveFeatures
 
     /// <summary>
     /// ROCm <c>__ockl_wfred_*</c> and <c>__ockl_wfscan_*</c> (DPP) for warp
-    /// reductions and scans.
+    /// reductions and scans of 32-bit and 64-bit integers.
     /// </summary>
     WaveReduceDpp = 1 << 3,
 
