@@ -127,18 +127,20 @@ public sealed class OpenCLSubGroupBallotSourceTests
     }
 
     /// <summary>
-    /// The group radix sort counts and ranks the keys of every bit in a warp with
-    /// the macros; the sums of the warps remain sub-group scans.
+    /// The group radix sort ranks the keys of every 2-bit digit with one warp scan
+    /// of a flag with a byte per digit value, which is no sum of values that are 0
+    /// or 1, so it uses and defines none of the macros.
     /// </summary>
     [Theory]
     [InlineData(Target.Intel)]
     [InlineData(Target.Amd)]
-    public void GroupRadixSort_RanksBitsWithBallotsIfTheDeviceHasThem(Target target)
+    public void GroupRadixSort_RanksDigitsWithoutBallots(Target target)
     {
         var source = GenerateSource(
             GetKernel(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel)),
             target);
-        AssertCounts(source, counts: 32, ranks: 32);
+        Assert.DoesNotContain(Guard, source);
+        Assert.DoesNotContain("ILGPU_SUB_GROUP", source);
     }
 
     /// <summary>

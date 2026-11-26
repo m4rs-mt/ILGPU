@@ -453,7 +453,7 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
         BackendType.Metal, false)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.OpenCL, true)]
+        BackendType.OpenCL, false)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
         BackendType.CPU, false)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
