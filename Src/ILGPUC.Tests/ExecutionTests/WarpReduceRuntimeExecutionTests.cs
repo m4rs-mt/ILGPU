@@ -114,9 +114,9 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
     /// <summary>
     /// Warp reductions and scans of integers, which CUDA (sm_80 and newer) and ROCm
     /// reduce and scan natively, and sums and prefix sums of 0 and 1, which these
-    /// targets count with warp ballots, are correct in groups of one row with a
-    /// short last warp and in groups of several rows, whose lanes continue across
-    /// the rows.
+    /// targets count with warp ballots, are correct in groups with a short
+    /// last warp and in groups of 8, 36, 39 and 96 threads given as 2D
+    /// configurations.
     /// </summary>
     [SkippableFact]
     public async Task WarpNativeCollectives_Runtime_ProducesCorrectOutput()

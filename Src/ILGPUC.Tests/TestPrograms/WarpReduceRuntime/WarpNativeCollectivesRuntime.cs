@@ -371,9 +371,9 @@ static class Program
         int warpSize = accelerator.WarpSize;
         int maxGroupSize = accelerator.MaxNumThreadsPerGroup;
 
-        // Groups of one row (with a short last warp if the size is not a multiple
-        // of the warp size) and of several rows, whose threads continue the lanes
-        // of the warp across the rows
+        // Groups of 1D sizes (with a short last warp if the size is not a multiple
+        // of the warp size) and of 2D configurations, which KernelConfig flattens
+        // to groups of that many threads
         var launches = new List<Launch>();
         foreach (int size in new[]
             { 5, 19, warpSize, warpSize + 1, 2 * warpSize })
@@ -604,9 +604,9 @@ static class Program
     /// from the expected values of the running lanes of their warp, whose warps
     /// start at every multiple of the warp size in every group (and only the first
     /// lane of each warp if the result is valid in the first lane only). The
-    /// all-reductions of 64-bit integers run in groups of full warps only on the
-    /// targets that reduce them with shuffles: the shuffles of a warp that runs
-    /// fewer lanes than the warp size read lanes that do not run.
+    /// all-reductions of 64-bit integers run in groups of full warps only, on every
+    /// target: the shuffles of a warp that runs fewer lanes than the warp size read
+    /// lanes that do not run.
     /// </summary>
     static (int Wrong, string First) Check<T>(
         AcceleratorStream stream,
