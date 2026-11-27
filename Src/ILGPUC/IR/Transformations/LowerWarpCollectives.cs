@@ -125,7 +125,10 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Returns true if the target backend supports native emission for the
-    /// given warp scan operation.
+    /// given warp scan. The native exclusive scans of Metal and OpenCL give the
+    /// first lane a fixed value instead of the identity of the scan, so an
+    /// exclusive scan is native there only if its identity is that value (see
+    /// <see cref="IsNativeExclusiveIdentity(WarpScan)"/>).
     /// </summary>
     private bool SupportsNativeWarpScan(WarpScan scan)
     {
@@ -136,12 +139,15 @@ sealed class LowerWarpCollectives(
             // Metal: simd_prefix_{inclusive,exclusive}_{sum,product}
             // (32-bit and smaller types only)
             AcceleratorType.Metal => !Is64Bit(type) && op is
-                BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul,
+                BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul &&
+                IsNativeExclusiveIdentity(scan),
             // OpenCL: sub_group_scan_{inclusive,exclusive}_add etc.
             AcceleratorType.OpenCL => op is
                 BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
-                BinaryArithmeticKind.Max,
-            // CPU uses a direct masked-scan helper.
+                BinaryArithmeticKind.Max &&
+                IsNativeExclusiveIdentity(scan),
+            // CPU uses a direct masked-scan helper, which starts exclusive
+            // scans at their identity.
             AcceleratorType.CPU => true,
             // ROCm: __ockl_wfscan_<op>_<type> of the device library, whose
             // exclusive form gives the first lane the neutral element
@@ -149,6 +155,52 @@ sealed class LowerWarpCollectives(
                 GroupCollectiveFeatures.WaveReduceDpp) =>
                 SupportsWaveOperation(op, type) &&
                 (scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)),
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Returns true if the given scan is inclusive, or exclusive with the
+    /// constant identity that the native exclusive scan of Metal or OpenCL
+    /// gives the first lane: 0 for an integer addition, 1 for a
+    /// multiplication, the largest value of the type for an integer minimum
+    /// and the smallest value for an integer maximum. A float addition gives
+    /// the first lane -0.0 on Metal (measured on Apple silicon) and +0.0 on
+    /// OpenCL (the value that the OpenCL work-group scans assume). Exclusive
+    /// minimums and maximums of floats are never native: the value that the
+    /// native scan gives the first lane (presumably infinity or minus
+    /// infinity) has not been verified on hardware yet.
+    /// </summary>
+    private bool IsNativeExclusiveIdentity(WarpScan scan)
+    {
+        if (scan.Kind == WarpScanKind.Inclusive)
+            return true;
+        if (scan.Identity is not PrimitiveValue identity)
+            return false;
+        bool metal = specification.AcceleratorType == AcceleratorType.Metal;
+        bool unsigned = scan.IsUnsigned;
+        return (scan.IntrinsicOp!.Value, scan.BasicValueType) switch
+        {
+            (BinaryArithmeticKind.Add, BasicValueType.Int8 or
+                BasicValueType.Int16 or BasicValueType.Int32 or
+                BasicValueType.Int64) => identity.IsZero,
+            (BinaryArithmeticKind.Add, BasicValueType.Float16 or
+                BasicValueType.Float32 or BasicValueType.Float64) =>
+                identity.IsZero && identity.IsNegativeZero == metal,
+            (BinaryArithmeticKind.Mul, BasicValueType.Int8 or
+                BasicValueType.Int16 or BasicValueType.Int32) =>
+                identity.HasIntValue(1),
+            (BinaryArithmeticKind.Mul, BasicValueType.Float16 or
+                BasicValueType.Float32) =>
+                identity.HasFloatValue(1.0f, 1.0),
+            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
+                identity.Int32Value == (unsigned ? -1 : int.MaxValue),
+            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
+                identity.Int64Value == (unsigned ? -1 : long.MaxValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
+                identity.Int32Value == (unsigned ? 0 : int.MinValue),
+            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
+                identity.Int64Value == (unsigned ? 0 : long.MinValue),
             _ => false
         };
     }

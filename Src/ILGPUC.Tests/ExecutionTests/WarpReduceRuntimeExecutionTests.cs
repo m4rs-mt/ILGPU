@@ -74,6 +74,26 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// The first lane of an exclusive scan receives the identity of the scan, also
+    /// one that is not the neutral element of the operation, with the sign of a
+    /// zero.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpExclusiveScanIdentity_Runtime_FirstLaneReceivesIdentity()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpExclusiveScanIdentityRuntime.cs",
+            [
+                "Kernels.AddFromFiveKernel",
+                "Kernels.MulFromFiveKernel",
+                "Kernels.AddFromPositiveZeroKernel",
+                "Kernels.AddFromNegativeZeroKernel",
+                "Kernels.AddHalfFromPositiveZeroKernel",
+            ],
+            ["5", "5 0 0 0", "+0", "-0", "+0"]);
+    }
+
+    /// <summary>
     /// Warp reductions and scans in one arm of a conditional expression combine
     /// the values of the lanes taking that arm only.
     /// </summary>

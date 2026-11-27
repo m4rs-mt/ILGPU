@@ -121,9 +121,6 @@ public sealed class MinMaxSourceTests
     [InlineData(
         BackendType.OpenCL, "WarpInclusiveScanMaxFloatKernel",
         "sub_group_scan_inclusive_max", 2)]
-    [InlineData(
-        BackendType.OpenCL, "WarpExclusiveScanMinFloatKernel",
-        "sub_group_scan_exclusive_min", 1)]
     public void WarpCollectives_OrderSignedZeros(
         BackendType backend,
         string kernelName,
@@ -140,6 +137,23 @@ public sealed class MinMaxSourceTests
         Assert.Equal(1, Count(source, "0x80000000u : 0u"));
         Assert.Contains("signbit(", source);
         Assert.Contains(expectedCalls == 2 ? " & ~(" : " | (", source);
+    }
+
+    /// <summary>
+    /// Exclusive scans of float minimums are not native on OpenCL: they are
+    /// lowered to shuffles, whose minimum orders the signed zeros itself.
+    /// </summary>
+    [Fact]
+    public void WarpExclusiveScan_LoweredMinimumOrdersSignedZeros()
+    {
+        var kernel = typeof(WarpReduceKernels).GetMethod(
+            "WarpExclusiveScanMinFloatKernel")!;
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.OpenCL).SourceCode;
+        Assert.Equal(0, Count(source, "sub_group_scan_exclusive_min("));
+        Assert.Contains("signbit(", source);
     }
 
     /// <summary>
