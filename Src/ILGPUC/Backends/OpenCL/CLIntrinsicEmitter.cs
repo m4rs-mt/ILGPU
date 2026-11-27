@@ -489,8 +489,9 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     /// <remarks>
     /// The sub-group counts call the macros that
     /// <see cref="CLLanguageConfiguration.GetPragmas"/> defines, which count the
-    /// lanes of a ballot if the device compiler defines
-    /// <c>cl_khr_subgroup_ballot</c>.
+    /// lanes of a ballot in the source of the generic target if the device compiler
+    /// defines <c>cl_khr_subgroup_ballot</c>, and sum the lanes of the sub-group
+    /// otherwise and for the Intel and AMD targets.
     /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,

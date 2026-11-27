@@ -12,6 +12,7 @@
 using ILGPU;
 using ILGPU.RadixSort;
 using ILGPU.Runtime;
+using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
@@ -35,7 +36,9 @@ namespace ILGPUC.Tests.IRTests;
 /// partial last sub-group of a work-group. No local device has such sub-groups, so
 /// the tests run the lowered IR of every lane on a lockstep simulator, in which the
 /// counts are those of the running lanes, as both forms of the OpenCL counts give,
-/// and a shuffle from a lane that does not run returns an arbitrary value.
+/// and a shuffle from a lane that does not run returns the lane index of the
+/// shuffling lane, which a scatter takes for its own target if it lets a lane that
+/// does not run override a lane that runs.
 /// </summary>
 public sealed class SubGroupBallotRankIRTests
 {
@@ -69,11 +72,6 @@ public sealed class SubGroupBallotRankIRTests
     }
 
     /// <summary>
-    /// The value of a shuffle from a lane that does not run.
-    /// </summary>
-    private const long Poison = 0x5EED;
-
-    /// <summary>
     /// The kernels and the sub-group sizes of the OpenCL targets.
     /// </summary>
     public static TheoryData<string, int> Kernels()
@@ -99,7 +97,11 @@ public sealed class SubGroupBallotRankIRTests
         int warpSize)
     {
         var kernel = typeof(RankKernels).GetMethod(kernelName)!;
-        var method = Lower(kernel, warpSize);
+        var method = Lower(
+            kernel,
+            warpSize,
+            new CLAcceleratorCapabilities(),
+            GroupCollectiveFeatures.BallotRank);
         bool ballots = false;
         foreach (var block in method.Blocks)
         {
@@ -107,7 +109,68 @@ public sealed class SubGroupBallotRankIRTests
                 ballots |= value.Value is PredicateBarrier;
         }
         Assert.True(ballots, "no ballot counts");
+        CheckRunningLanes(kernel, method, warpSize);
+    }
 
+    /// <summary>
+    /// The sorts of targets without ballot ranks count the running lanes of the
+    /// warp for the total of the 0-bits, which the targets with ballot ranks never
+    /// do (the CPU and the OpenCL form of the count are the two that remain, see
+    /// <c>LowerWarpCollectives</c>). The lowered sorts compute the results of the
+    /// running lanes of full and partial warps.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RankKernels.SortInt32), 16, false)]
+    [InlineData(nameof(RankKernels.SortInt32), 16, true)]
+    [InlineData(nameof(RankKernels.SortDescendingInt32), 32, false)]
+    [InlineData(nameof(RankKernels.SortDescendingInt32), 32, true)]
+    [InlineData(nameof(RankKernels.SortInt16), 16, false)]
+    [InlineData(nameof(RankKernels.SortInt16), 32, true)]
+    [InlineData(nameof(RankKernels.SortDescendingUInt8), 16, false)]
+    [InlineData(nameof(RankKernels.SortDescendingUInt8), 32, true)]
+    public void RunningLaneCount_ComputesTheResultsOfTheRunningLanes(
+        string kernelName,
+        int warpSize,
+        bool openCL)
+    {
+        var kernel = typeof(RankKernels).GetMethod(kernelName)!;
+        var method = Lower(
+            kernel,
+            warpSize,
+            openCL ? new CLAcceleratorCapabilities() : CPUAcceleratorCapabilities.Default,
+            GroupCollectiveFeatures.None);
+
+        // The running lane count: a warp ballot, or the sum of 1 of all lanes
+        bool counts = false;
+        foreach (var block in method.Blocks)
+        {
+            foreach (var value in block)
+            {
+                counts |= value.Value is PredicateBarrier
+                {
+                    PredicateKind: PredicateBarrierPredicateKind.PopCount
+                } or WarpReduce { Kind: WarpReduceKind.AllReduce };
+                Assert.False(
+                    value.Value is PredicateBarrier
+                    {
+                        PredicateKind: PredicateBarrierPredicateKind.ExclusivePopCount
+                    },
+                    "ballot ranks without the feature");
+            }
+        }
+        Assert.True(counts, "no running lane count");
+        CheckRunningLanes(kernel, method, warpSize);
+    }
+
+    /// <summary>
+    /// Runs the lowered method with lanes that run, and checks the results.
+    /// </summary>
+    private static void CheckRunningLanes(
+        MethodInfo kernel,
+        Method method,
+        int warpSize)
+    {
+        var kernelName = kernel.Name;
         var type = kernel.ReturnType;
         foreach (int lanes in new[] { 1, 3, warpSize / 2 + 1, warpSize - 1, warpSize })
         {
@@ -174,20 +237,24 @@ public sealed class SubGroupBallotRankIRTests
     }
 
     /// <summary>
-    /// Optimizes the given method and lowers its warp collectives for an OpenCL
-    /// target with sub-groups of the given size.
+    /// Optimizes the given method and lowers its warp collectives for a target of
+    /// the given capabilities and group features with warps of the given size.
     /// </summary>
-    private static Method Lower(MethodInfo kernel, int warpSize)
+    private static Method Lower(
+        MethodInfo kernel,
+        int warpSize,
+        AcceleratorCapabilities capabilities,
+        GroupCollectiveFeatures features)
     {
         using var helper = new CompilationHelper();
         var properties = new CompilationProperties();
         var specification = new ArchitectureSpecification(
-            new CLAcceleratorCapabilities(),
+            capabilities,
             warpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
             MaxNumThreadsPerGroup: 1024,
-            GroupFeatures: GroupCollectiveFeatures.BallotRank);
+            GroupFeatures: features);
         var lowered = AssertionRecorder.Run(() =>
         {
             var module = helper.CompileToModule(kernel, properties);
@@ -252,18 +319,37 @@ public sealed class SubGroupBallotRankIRTests
                     }
                     break;
                 }
+                case WarpReduce reduce:
+                {
+                    // The sum of the lanes that run
+                    Assert.Equal(WarpReduceKind.AllReduce, reduce.Kind);
+                    Assert.Equal(BinaryArithmeticKind.Add, reduce.IntrinsicOp);
+                    long sum = Enumerable.Range(0, lanes)
+                        .Sum(lane => Evaluate(reduce.Variable, lane, inputs));
+                    for (int lane = 0; lane < lanes; ++lane)
+                        _results[lane][reduce] = sum;
+                    break;
+                }
                 case Shuffle shuffle:
                 {
-                    Assert.Equal(ShuffleKind.Generic, shuffle.Kind);
+                    Assert.True(
+                        shuffle.Kind is ShuffleKind.Generic or ShuffleKind.Up,
+                        $"cannot simulate {shuffle.Kind}");
                     var data = Enumerable.Range(0, lanes)
                         .Select(lane => Evaluate(shuffle.Variable, lane, inputs))
                         .ToArray();
                     for (int lane = 0; lane < lanes; ++lane)
                     {
+                        // A lane that does not run holds a stale value: the lane
+                        // index of the shuffling lane makes the scatter of the
+                        // radix sort match its own lane, so that the result is
+                        // right only if the lanes that run are scattered last
                         long source = Evaluate(shuffle.Origin, lane, inputs);
+                        if (shuffle.Kind == ShuffleKind.Up)
+                            source = lane - source;
                         _results[lane][shuffle] = source >= 0 && source < lanes
                             ? data[source]
-                            : Poison;
+                            : lane;
                     }
                     break;
                 }
@@ -346,6 +432,9 @@ public sealed class SubGroupBallotRankIRTests
                 {
                     CompareKind.Equal =>
                         Evaluate(compare.Left, lane, inputs) ==
+                        Evaluate(compare.Right, lane, inputs),
+                    CompareKind.GreaterEqual =>
+                        Evaluate(compare.Left, lane, inputs) >=
                         Evaluate(compare.Right, lane, inputs),
                     CompareKind.GreaterThan =>
                         Evaluate(compare.Left, lane, inputs) >

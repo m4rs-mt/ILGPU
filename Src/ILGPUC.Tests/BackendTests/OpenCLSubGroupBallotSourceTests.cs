@@ -18,6 +18,8 @@ using ILGPUC.Compilers;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -27,10 +29,13 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Checks that OpenCL counts and ranks the lanes of a sub-group whose value is 0 or
-/// 1, in sums and prefix sums of such values and in the warp radix sorts, with a
-/// ballot of <c>cl_khr_subgroup_ballot</c> if the device compiler defines the
-/// extension, and with the sub-group sums of <c>cl_khr_subgroups</c> otherwise, and
-/// that both forms compile.
+/// 1, in sums and prefix sums of such values and in the warp radix sorts. The
+/// source of the generic target uses a ballot of <c>cl_khr_subgroup_ballot</c> if
+/// the device compiler, which builds it, defines the extension, and the sub-group
+/// sums of <c>cl_khr_subgroups</c> otherwise. The Intel and AMD targets compile
+/// to SPIR-V offline, where the macro of the extension does not say what the
+/// device has, so they use the sub-group sums, which the SPIR-V must not replace
+/// by the capability of the ballot. Both forms compile.
 /// </summary>
 public sealed class OpenCLSubGroupBallotSourceTests
 {
@@ -75,10 +80,21 @@ public sealed class OpenCLSubGroupBallotSourceTests
     private const string Rank = "ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT(";
 
     /// <summary>
-    /// The definitions of the counts: ballots with the extension, the sub-group
-    /// sum and exclusive prefix sum of the predicate as 1 or 0 without it.
+    /// The definitions of the counts as the sub-group sum and exclusive prefix sum
+    /// of the predicate as 1 or 0.
     /// </summary>
-    private static readonly string[] Macros =
+    private static readonly string[] SumMacros =
+    [
+        "#define ILGPU_SUB_GROUP_POPCOUNT(p) sub_group_reduce_add((p) ? 1 : 0)",
+        "#define ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT(p) " +
+            "sub_group_scan_exclusive_add((p) ? 1 : 0)",
+    ];
+
+    /// <summary>
+    /// The definitions of the counts of the generic target: ballots with the
+    /// extension, the sums without it.
+    /// </summary>
+    private static readonly string[] GenericMacros =
     [
         Guard,
         "#define ILGPU_SUB_GROUP_POPCOUNT(p) " +
@@ -86,11 +102,14 @@ public sealed class OpenCLSubGroupBallotSourceTests
         "#define ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT(p) " +
             "((int)sub_group_ballot_exclusive_scan(sub_group_ballot(p)))",
         "#else",
-        "#define ILGPU_SUB_GROUP_POPCOUNT(p) sub_group_reduce_add((p) ? 1 : 0)",
-        "#define ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT(p) " +
-            "sub_group_scan_exclusive_add((p) ? 1 : 0)",
+        .. SumMacros,
         "#endif",
     ];
+
+    /// <summary>
+    /// The SPIR-V capability of <c>sub_group_ballot</c>, <c>SubgroupBallotKHR</c>.
+    /// </summary>
+    private const uint SubgroupBallotKhrCapability = 4423;
 
     /// <summary>
     /// The OpenCL targets: Intel (sub-groups of 16), AMD (64) and the default
@@ -105,7 +124,9 @@ public sealed class OpenCLSubGroupBallotSourceTests
 
     /// <summary>
     /// Sums and prefix sums of values that are 0 or 1 and the pop count of a warp
-    /// barrier count the lanes with the macros, which the source defines once.
+    /// barrier count the lanes with the macros, which the source defines once: with
+    /// a guard on the ballot extension in the source of the generic target, and as
+    /// the sub-group sums, without any ballot, for the Intel and AMD targets.
     /// </summary>
     [Theory]
     [InlineData(Target.Intel, nameof(BallotKernels.BitCounts), 1, 2)]
@@ -114,15 +135,14 @@ public sealed class OpenCLSubGroupBallotSourceTests
     [InlineData(Target.Intel, nameof(BallotKernels.BarrierPopCount), 1, 0)]
     [InlineData(Target.Amd, nameof(BallotKernels.BarrierPopCount), 1, 0)]
     [InlineData(Target.Default, nameof(BallotKernels.BarrierPopCount), 1, 0)]
-    public void BitCounts_CountWithBallotsIfTheDeviceHasThem(
+    public void BitCounts_CountWithTheMacros(
         Target target,
         string kernel,
         int counts,
         int ranks)
     {
         var source = GenerateSource(GetKernel(kernel), target);
-        AssertCounts(source, counts, ranks);
-        AssertNoOtherSums(source);
+        AssertCounts(source, target, counts, ranks);
         Assert.DoesNotContain("sub_group_scan_inclusive_add(", source);
     }
 
@@ -156,13 +176,12 @@ public sealed class OpenCLSubGroupBallotSourceTests
     [InlineData(Target.Amd, 16)]
     [InlineData(Target.Amd, 32)]
     [InlineData(Target.Amd, 64)]
-    public void WarpRadixSort_RanksBitsWithBallotsIfTheDeviceHasThem(
+    public void WarpRadixSort_RanksBitsWithTheMacros(
         Target target,
         int bits)
     {
         var source = GenerateSource(GetWarpRadixSortKernel(bits), target);
-        AssertCounts(source, counts: bits, ranks: bits);
-        AssertNoOtherSums(source);
+        AssertCounts(source, target, counts: bits, ranks: bits);
         Assert.DoesNotContain("shuffle_up(", source);
     }
 
@@ -183,35 +202,25 @@ public sealed class OpenCLSubGroupBallotSourceTests
     }
 
     /// <summary>
-    /// The Intel compiler defines <c>cl_khr_subgroup_ballot</c> and compiles the
-    /// ballots; a device compiler without the extension, modeled by undefining
-    /// its macro, compiles the sub-group sums.
+    /// The source of the generic target compiles with the ballots if the device
+    /// compiler defines <c>cl_khr_subgroup_ballot</c> and with the sub-group sums
+    /// if it does not, modeled by forcing and by undefining the macro in a build
+    /// with ocloc. (The generic target has no warp radix sorts: they need a known
+    /// sub-group size.)
     /// </summary>
     [SkippableTheory]
     [InlineData(nameof(BallotKernels.BitCounts), true)]
     [InlineData(nameof(BallotKernels.BitCounts), false)]
     [InlineData(nameof(BallotKernels.BarrierPopCount), true)]
     [InlineData(nameof(BallotKernels.BarrierPopCount), false)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortDescendingUInt8), true)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortDescendingUInt8), false)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortInt16), true)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortInt16), false)]
-    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel), true)]
-    [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel), false)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortInt64), true)]
-    [InlineData(nameof(BallotKernels.WarpRadixSortInt64), false)]
-    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel), true)]
-    [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel), false)]
-    public async Task Counts_CompileWithAndWithoutTheExtension(
+    public async Task GenericSource_CompilesWithAndWithoutTheExtension(
         string kernel,
         bool extension)
     {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(BackendType.OpenCL),
-            "Native compiler for OpenCL is not available");
+        await SkipIfNoCompilerAsync(CompilationTarget.OpenCLIntel);
 
         var properties = new CompilationProperties();
-        var backend = CreateBackend(Target.Intel);
+        var backend = CreateBackend(Target.Default);
         using var helper = new CompilationHelper(BackendType.OpenCL);
         var source = AssertionRecorder.Run(() => helper.GenerateBackendCode(
             GetKernel(kernel),
@@ -222,40 +231,143 @@ public sealed class OpenCLSubGroupBallotSourceTests
                 "#error \"cl_khr_subgroup_ballot is not defined\"\n" +
                 "#endif\n"
             : "#undef cl_khr_subgroup_ballot\n";
-        source = source with { SourceCode = prefix + source.SourceCode };
 
+        // The generic backend compiles no SPIR-V: build the source with the
+        // compiler of the Intel target
         var manager = await CompilerManagerFactory.ResolveAsync(
             CompilationTarget.OpenCLIntel);
-        var result = await backend.CompileSourceAsync(source, manager, properties);
+        var result = await manager.CompileAsync(new CompileRequest
+        {
+            SourceCode = prefix + source.SourceCode,
+            Target = CompilationTarget.OpenCLIntel,
+            OutputType = OutputType.SpirV,
+        }, default);
 
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
 
     /// <summary>
-    /// Asserts the macro definitions and the number of counts and ranks.
+    /// The SPIR-V of the Intel and AMD targets compiles and needs no ballot
+    /// capability, whichever extension macros the offline compiler defines.
     /// </summary>
-    private static void AssertCounts(string source, int counts, int ranks)
+    [SkippableTheory]
+    [InlineData(Target.Intel, nameof(BallotKernels.BitCounts))]
+    [InlineData(Target.Intel, nameof(BallotKernels.BarrierPopCount))]
+    [InlineData(Target.Intel, nameof(BallotKernels.WarpRadixSortInt16))]
+    [InlineData(
+        Target.Intel,
+        nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel))]
+    [InlineData(Target.Intel, nameof(BallotKernels.WarpRadixSortInt64))]
+    [InlineData(Target.Amd, nameof(BallotKernels.BitCounts))]
+    [InlineData(Target.Amd, nameof(BallotKernels.BarrierPopCount))]
+    [InlineData(Target.Amd, nameof(BallotKernels.WarpRadixSortInt16))]
+    [InlineData(
+        Target.Amd,
+        nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel))]
+    [InlineData(Target.Amd, nameof(BallotKernels.WarpRadixSortInt64))]
+    [Trait("Backend", "OpenCL")]
+    public async Task SpirV_NeedsNoBallotCapability(Target target, string kernel)
     {
-        var lines = source.Split('\n');
-        int start = Array.FindIndex(lines, line => line.TrimEnd() == Guard);
-        Assert.True(start >= 0, $"no {Guard} in:\n{source}");
-        for (int i = 0; i < Macros.Length; ++i)
-            Assert.Equal(Macros[i], lines[start + i].TrimEnd());
-        Assert.Single(Regex.Matches(source, Regex.Escape(Guard)));
+        await SkipIfNoCompilerAsync(
+            target == Target.Intel
+                ? CompilationTarget.OpenCLIntel
+                : CompilationTarget.OpenCLAmd);
 
-        // The definitions name each macro twice
-        Assert.Equal(counts + 2, Regex.Matches(source, Regex.Escape(Count)).Count);
-        Assert.Equal(ranks + 2, Regex.Matches(source, Regex.Escape(Rank)).Count);
+        var properties = new CompilationProperties();
+        var backend = CreateBackend(target);
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var source = AssertionRecorder.Run(() => helper.GenerateBackendCode(
+            GetKernel(kernel),
+            backend,
+            properties));
+        var manager = await CompilerManagerFactory.ResolveAsync(
+            target == Target.Intel
+                ? CompilationTarget.OpenCLIntel
+                : CompilationTarget.OpenCLAmd);
+        var result = await backend.CompileSourceAsync(source, manager, properties);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
+        Assert.DoesNotContain(
+            SubgroupBallotKhrCapability,
+            GetCapabilities(Convert.FromBase64String(result.Output!)));
     }
 
     /// <summary>
-    /// Asserts that the macro definitions hold the only sub-group sums.
+    /// Skips the test if the compiler of the given target is not available.
     /// </summary>
-    private static void AssertNoOtherSums(string source)
+    private static async Task SkipIfNoCompilerAsync(CompilationTarget target)
     {
+        var manager = await CompilerManagerFactory.ResolveAsync(target);
+        var capabilities = await manager.GetCapabilitiesAsync(default);
+        Skip.IfNot(
+            capabilities.Compilers.Any(c => c.Target == target && c.Available),
+            $"Native compiler for {target} is not available");
+    }
+
+    /// <summary>
+    /// Returns the capabilities that a SPIR-V module declares.
+    /// </summary>
+    private static List<uint> GetCapabilities(byte[] spirv)
+    {
+        const int HeaderWords = 5;
+        const uint OpCapability = 17;
+        var words = new uint[spirv.Length / 4];
+        Buffer.BlockCopy(spirv, 0, words, 0, words.Length * 4);
+        Assert.Equal(0x07230203u, words[0]);
+
+        var capabilities = new List<uint>();
+        for (int i = HeaderWords; i < words.Length;)
+        {
+            uint opCode = words[i] & 0xFFFF;
+            int count = (int)(words[i] >> 16);
+            Assert.True(count > 0, "invalid SPIR-V instruction");
+            if (opCode == OpCapability)
+                capabilities.Add(words[i + 1]);
+            i += count;
+        }
+        return capabilities;
+    }
+
+    /// <summary>
+    /// Asserts the macro definitions of the given target and the number of counts
+    /// and ranks.
+    /// </summary>
+    private static void AssertCounts(
+        string source,
+        Target target,
+        int counts,
+        int ranks)
+    {
+        var macros = target == Target.Default ? GenericMacros : SumMacros;
+        var lines = source.Split('\n');
+        int start = Array.FindIndex(lines, line => line.TrimEnd() == macros[0]);
+        Assert.True(start >= 0, $"no {macros[0]} in:\n{source}");
+        for (int i = 0; i < macros.Length; ++i)
+            Assert.Equal(macros[i], lines[start + i].TrimEnd());
+
+        // The sums of the macro definitions are the only ones, and only the generic
+        // source has the guard and the ballots
         Assert.Single(Regex.Matches(source, @"sub_group_reduce_add\("));
         Assert.Single(Regex.Matches(source, @"sub_group_scan_exclusive_add\("));
+        Assert.Equal(
+            target == Target.Default ? 1 : 0,
+            Regex.Matches(source, Regex.Escape(Guard)).Count);
+        Assert.Equal(
+            target == Target.Default ? 2 : 0,
+            Regex.Matches(source, @"sub_group_ballot\(").Count);
+        if (target != Target.Default)
+            Assert.DoesNotContain("cl_khr_subgroup_ballot", source);
+
+        // The definitions name each macro twice (once in the sums only)
+        int definitions = target == Target.Default ? 2 : 1;
+        Assert.Equal(
+            counts + definitions,
+            Regex.Matches(source, Regex.Escape(Count)).Count);
+        Assert.Equal(
+            ranks + definitions,
+            Regex.Matches(source, Regex.Escape(Rank)).Count);
     }
 
     /// <summary>

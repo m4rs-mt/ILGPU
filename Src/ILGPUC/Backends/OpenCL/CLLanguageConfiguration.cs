@@ -356,8 +356,12 @@ sealed class CLLanguageConfiguration(
 
         if (UsesSubGroupCounts(module))
         {
-            foreach (var line in SubGroupCountMacros)
+            foreach (var line in vendor == CLVendor.Generic
+                ? SubGroupCountMacros
+                : SubGroupSumMacros)
+            {
                 yield return line;
+            }
         }
     }
 
@@ -374,15 +378,41 @@ sealed class CLLanguageConfiguration(
 
     /// <summary>
     /// The definitions of <see cref="SubGroupPopCount"/> and
-    /// <see cref="SubGroupExclusivePopCount"/>.
+    /// <see cref="SubGroupExclusivePopCount"/> as the sum and the exclusive prefix
+    /// sum of the sub-group functions of <c>cl_khr_subgroups</c> over the
+    /// predicate as 1 or 0, which count the lanes that run.
+    /// </summary>
+    /// <remarks>
+    /// The Intel and AMD targets compile the source to SPIR-V offline, where
+    /// the macro of <c>cl_khr_subgroup_ballot</c> does not say what the device
+    /// has: ocloc compiles for a fixed device (the broadest one), and the SPIR-V
+    /// target of clang defines the macros of all extensions. A guard on the macro
+    /// would always take the ballot, whose SPIR-V capability a device that lacks
+    /// the extension rejects when it builds the program. These targets therefore
+    /// use the sums, which need <c>cl_khr_subgroups</c> only, as kernels using
+    /// sub-groups already require.
+    /// </remarks>
+    private static readonly string[] SubGroupSumMacros =
+    [
+        $"#define {SubGroupPopCount}(p) sub_group_reduce_add((p) ? 1 : 0)",
+        $"#define {SubGroupExclusivePopCount}(p) " +
+            "sub_group_scan_exclusive_add((p) ? 1 : 0)",
+    ];
+
+    /// <summary>
+    /// The definitions of <see cref="SubGroupPopCount"/> and
+    /// <see cref="SubGroupExclusivePopCount"/> of the generic target.
     /// </summary>
     /// <remarks>
     /// Whether a device has <c>cl_khr_subgroup_ballot</c> is unknown when the
     /// kernel is generated, whereas the compiler of the device defines the macro
-    /// of the extension. Without the extension, the counts are the sum and the
-    /// exclusive prefix sum of the sub-group functions of <c>cl_khr_subgroups</c>
-    /// over the predicate as 1 or 0. Both count the lanes that run only.
+    /// of the extension while it builds the source of the generic target. Without
+    /// the extension, the counts are the sum and the exclusive prefix sum of the
+    /// sub-group functions of <c>cl_khr_subgroups</c> over the predicate as 1 or
+    /// 0. Both count the lanes that run only. The targets that embed SPIR-V use
+    /// <see cref="SubGroupSumMacros"/> instead.
     /// </remarks>
+    // Declared after SubGroupSumMacros, which it includes
     private static readonly string[] SubGroupCountMacros =
     [
         "#if defined(cl_khr_subgroup_ballot)",
@@ -391,9 +421,7 @@ sealed class CLLanguageConfiguration(
         $"#define {SubGroupExclusivePopCount}(p) " +
             "((int)sub_group_ballot_exclusive_scan(sub_group_ballot(p)))",
         "#else",
-        $"#define {SubGroupPopCount}(p) sub_group_reduce_add((p) ? 1 : 0)",
-        $"#define {SubGroupExclusivePopCount}(p) " +
-            "sub_group_scan_exclusive_add((p) ? 1 : 0)",
+        .. SubGroupSumMacros,
         "#endif",
     ];
 
