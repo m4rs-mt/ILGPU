@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Runtime.CompilerServices;
 
 namespace ILGPUC.IR.Transformations;
@@ -34,9 +35,10 @@ namespace ILGPUC.IR.Transformations;
 /// 1 into counts of a warp ballot (warp predicate barriers, which Metal emits as
 /// SIMD-group sums and prefix sums, and OpenCL as a ballot or as sub-group sums and
 /// prefix sums, see <c>CLLanguageConfiguration</c>), and rank the lanes of a warp
-/// radix sort with them. The native forms combine the active lanes only, which is
-/// correct for the full warps and the partial last warp of a group (a prefix of
-/// active lanes) that the warp collectives support.
+/// radix sort with them, which then moves the values of a warp through shared
+/// memory. The native forms combine the active lanes only, which is correct for the
+/// full warps and the partial last warp of a group (a prefix of active lanes) that
+/// the warp collectives support.
 /// </remarks>
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">The target architecture specification.</param>
@@ -44,6 +46,12 @@ sealed class LowerWarpCollectives(
     TransformationArgs args,
     ArchitectureSpecification specification) : Transformation(args)
 {
+    /// <summary>
+    /// The number of bits of the digits that a warp radix sort on a target with
+    /// ballot ranks sorts the values of a warp by in one pass.
+    /// </summary>
+    private const int BallotRadixDigitBits = 2;
+
     private readonly int? _warpSize = specification.WarpSize;
 
     /// <summary>
@@ -493,8 +501,9 @@ sealed class LowerWarpCollectives(
     /// Lowers a <see cref="WarpRadixSort"/> into an unrolled shuffle-based
     /// radix sort sequence. The algorithm processes one bit at a time,
     /// performing an inclusive scan and per-lane scatter via shuffles. Targets
-    /// with ballot ranks rank the lanes of every bit with warp ballots instead
-    /// of the scans.
+    /// with ballot ranks sort by 2-bit digits instead, which they rank with warp
+    /// ballots and scatter through shared memory (see
+    /// <see cref="LowerRadixSortWithBallots"/>).
     /// </summary>
     /// <remarks>
     /// A warp can run fewer lanes than the warp size, such as the last warp of a
@@ -532,6 +541,18 @@ sealed class LowerWarpCollectives(
         bool ballots =
             specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank);
 
+        if (ballots)
+        {
+            return LowerRadixSortWithBallots(
+                transform,
+                location,
+                value,
+                extractTarget,
+                laneIdx,
+                ws,
+                numBits);
+        }
+
         // Outer loop: one bit at a time (fully unrolled)
         for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
         {
@@ -547,19 +568,6 @@ sealed class LowerWarpCollectives(
             // key0 = (key == 0) ? 1 : 0
             var keyIsZero = transform.CreateCompare(
                 location, key, zero, CompareKind.Equal);
-            if (ballots)
-            {
-                value = LowerRadixSortBitWithBallots(
-                    transform,
-                    location,
-                    value,
-                    defaultValue,
-                    keyIsZero.AsNotNull(),
-                    laneIdx,
-                    ws);
-                continue;
-            }
-
             var key0 = transform.CreatePredicate(
                 location, keyIsZero, one, zero).AsNotNull();
             // key1 = 1 - key0
@@ -635,61 +643,159 @@ sealed class LowerWarpCollectives(
     }
 
     /// <summary>
-    /// Sorts the values of a warp by one bit of their keys with warp ballots. A
-    /// lane whose bit is 0 moves to the number of lanes below it whose bit is 0;
-    /// a lane whose bit is 1 moves behind all lanes whose bit is 0, to their
-    /// number plus the number of lanes below it whose bit is 1. Lanes with the
-    /// same bit keep their order.
+    /// Sorts the values of a warp on a target with ballot ranks, by digits of
+    /// <see cref="BallotRadixDigitBits"/> bits per pass. A lane whose digit is d
+    /// moves behind all lanes whose digit is below d, to their number plus the
+    /// number of lanes below it whose digit is d, so lanes with the same digit keep
+    /// their order. Warp ballots count the lanes of every digit value, and the
+    /// values move through shared memory: every lane stores its value to the slot
+    /// of its target and, after a warp barrier, loads the slot of its lane.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The slots of a warp are the elements of its lanes in a shared array of an
+    /// element per thread of the largest group of the target. A second warp
+    /// barrier after the loads keeps the next pass, and the next sort from the same
+    /// call site, from storing to a slot that a lane of the warp has not loaded
+    /// yet.
+    /// </para>
+    /// <para>
     /// The ballots count the active lanes only, and every lane below an active
-    /// lane is active, as the active lanes of the partial last warp of a group
-    /// are a prefix. The scatter reads the targets and values of all lanes, those
-    /// of the inactive lanes being undefined; it reads them from the last lane to
-    /// the first, so that the active lane that moves to a lane, which is below
-    /// every inactive lane, is applied last. Metal counts the lanes with
-    /// SIMD-group sums and prefix sums instead of ballots (see
+    /// lane is active, as the active lanes of the partial last warp of a group are
+    /// a prefix: the lanes below a lane whose digit has the largest value are the
+    /// lanes below it with any other digit and those with its digit, and the
+    /// targets of the active lanes are the slots of the active lanes. Metal counts
+    /// the lanes with SIMD-group sums and prefix sums instead of ballots (see
     /// <c>MetalIntrinsicEmitter.EmitPredicateBarrier</c>).
+    /// </para>
     /// </remarks>
-    private static Value LowerRadixSortBitWithBallots(
+    private static Value LowerRadixSortWithBallots(
         BasicBlockTransform transform,
         Location location,
         Value value,
-        Value defaultValue,
-        Value keyIsZero,
+        ModuleValues.Method extractTarget,
         Value laneIdx,
-        int warpSize)
+        int warpSize,
+        int numBits)
     {
-        var zerosBelow = transform.CreateBarrier(
+        var slotsGlobal = transform.ModuleBuilder.CreateScaledGlobal(
             location,
-            PredicateBarrierKind.WarpLevel,
-            keyIsZero,
-            PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull();
-        var zeros = transform.CreateBarrier(
+            value.Type,
+            MemoryAddressSpace.Shared,
+            1,
+            GlobalArrayScale.GroupThreads);
+        var slots = transform.CreateNewView(
             location,
-            PredicateBarrierKind.WarpLevel,
-            keyIsZero,
-            PredicateBarrierPredicateKind.PopCount).AsNotNull();
-        var onesBelow = transform.CreateArithmetic(
-            location, laneIdx, zerosBelow, BinaryArithmeticKind.Sub).AsNotNull();
-        var oneTarget = transform.CreateArithmetic(
-            location, zeros, onesBelow, BinaryArithmeticKind.Add).AsNotNull();
-        var target = transform.CreatePredicate(
-            location, keyIsZero, zerosBelow, oneTarget).AsNotNull();
+            slotsGlobal,
+            transform.CreateGroupDimensionValue(location)).AsNotNull();
+        var warpSlots = transform.CreateArithmetic(
+            location,
+            transform.CreateSubGroupIndexValue(location),
+            transform.CreatePrimitiveValue(location, warpSize),
+            BinaryArithmeticKind.Mul).AsNotNull();
+        var laneSlot = transform.CreateLoadElementAddress(
+            location,
+            slots,
+            transform.CreateArithmetic(
+                location, warpSlots, laneIdx, BinaryArithmeticKind.Add).AsNotNull())
+            .AsNotNull();
 
-        var newElement = defaultValue;
-        for (int k = warpSize - 1; k >= 0; --k)
+        for (int shift = 0; shift < numBits; shift += BallotRadixDigitBits)
         {
-            var kValue = transform.CreatePrimitiveValue(location, k);
-            var targetLane = transform.CreateShuffle(
-                location, target, kValue, ShuffleKind.Generic).AsNotNull();
-            var retrievedElement = transform.CreateShuffle(
-                location, value, kValue, ShuffleKind.Generic).AsNotNull();
-            var isMyLane = transform.CreateCompare(
-                location, targetLane, laneIdx, CompareKind.Equal);
-            newElement = transform.CreatePredicate(
-                location, isMyLane, retrievedElement, newElement).AsNotNull();
+            int digitValues = 1 << Math.Min(BallotRadixDigitBits, numBits - shift);
+            var callBuilder = transform.CreateCall(location, extractTarget);
+            callBuilder.Add(value);
+            callBuilder.Add(transform.CreatePrimitiveValue(location, shift));
+            callBuilder.Add(transform.CreatePrimitiveValue(location, digitValues - 1));
+            Value digit = callBuilder.Seal();
+
+            var target = CreateDigitTarget(
+                transform,
+                location,
+                digit,
+                digitValues,
+                laneIdx);
+
+            var targetSlot = transform.CreateLoadElementAddress(
+                location,
+                slots,
+                transform.CreateArithmetic(
+                    location, warpSlots, target, BinaryArithmeticKind.Add)
+                    .AsNotNull()).AsNotNull();
+            transform.CreateStore(
+                location,
+                targetSlot,
+                value);
+            transform.CreateBarrier(location, BarrierKind.WarpLevel);
+            value = transform.CreateLoad(location, laneSlot).AsNotNull();
+            transform.CreateBarrier(location, BarrierKind.WarpLevel);
         }
-        return newElement;
+        return value;
+    }
+
+    /// <summary>
+    /// Returns the position of the current lane in the order of the digits of a
+    /// warp: the number of lanes whose digit is below the digit of the lane plus
+    /// the number of lanes below the lane with the same digit.
+    /// </summary>
+    private static Value CreateDigitTarget(
+        BasicBlockTransform transform,
+        Location location,
+        Value digit,
+        int digitValues,
+        Value laneIdx)
+    {
+        Value target = laneIdx;
+        Value lanesOfLowerDigits = transform.CreatePrimitiveValue(location, 0);
+        Value lowerLanesOfOtherDigits = transform.CreatePrimitiveValue(location, 0);
+        for (int d = 0; d < digitValues; ++d)
+        {
+            var isDigit = transform.CreateCompare(
+                location,
+                digit,
+                transform.CreatePrimitiveValue(location, d),
+                CompareKind.Equal).AsNotNull();
+            // The lanes below with the largest digit are the lanes below with no
+            // other digit
+            var lowerLanes = d < digitValues - 1
+                ? transform.CreateBarrier(
+                    location,
+                    PredicateBarrierKind.WarpLevel,
+                    isDigit,
+                    PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull()
+                : transform.CreateArithmetic(
+                    location,
+                    laneIdx,
+                    lowerLanesOfOtherDigits,
+                    BinaryArithmeticKind.Sub).AsNotNull();
+            var digitTarget = transform.CreateArithmetic(
+                location,
+                lanesOfLowerDigits,
+                lowerLanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+            target = d == 0
+                ? digitTarget
+                : transform.CreatePredicate(location, isDigit, digitTarget, target)
+                    .AsNotNull();
+            if (d == digitValues - 1)
+                break;
+
+            lowerLanesOfOtherDigits = transform.CreateArithmetic(
+                location,
+                lowerLanesOfOtherDigits,
+                lowerLanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+            var lanes = transform.CreateBarrier(
+                location,
+                PredicateBarrierKind.WarpLevel,
+                isDigit,
+                PredicateBarrierPredicateKind.PopCount).AsNotNull();
+            lanesOfLowerDigits = transform.CreateArithmetic(
+                location,
+                lanesOfLowerDigits,
+                lanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+        }
+        return target;
     }
 }

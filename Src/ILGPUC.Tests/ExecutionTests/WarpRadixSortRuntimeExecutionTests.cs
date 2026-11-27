@@ -246,6 +246,44 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
             partial: true);
     }
 
+    private static readonly string[] CallSiteKernels =
+    [
+        "Kernels.LoopKernel",
+        "Kernels.TwoSortsKernel",
+        "Kernels.HelperKernel",
+        "Kernels.OddBitsKernel",
+        "Kernels.ImplicitKernel"
+    ];
+
+    private static readonly string[] CallSiteKinds =
+        ["loop", "two sorts", "helper", "odd bits stable", "implicit"];
+
+    /// <summary>
+    /// The lanes of every warp sort the values of their lanes when a sort runs
+    /// again from the same call site in a loop, when two sorts follow each other,
+    /// in a helper that is not inlined, for keys with an odd number of bits, and in
+    /// an implicitly grouped launch, in whole warps and (except on the CPU) in a
+    /// partial last warp.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpRadixSort_CallSites_ProducesCorrectOutput()
+    {
+        var result = await RunProgramAsync(
+            "TestPrograms/WarpRadixSortRuntime/WarpRadixSortCallSites.cs",
+            CallSiteKernels);
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+        string[] expected =
+        [
+            .. Array.ConvertAll(CallSiteKinds, kind => $"{kind} full wrong 0"),
+            .. Array.ConvertAll(CallSiteKinds, kind => $"{kind} partial wrong 0")
+        ];
+        // The CPU backend does not sort the lanes of partial warps yet
+        int lines = Backend == BackendType.CPU ? CallSiteKinds.Length : expected.Length;
+        Assert.True(result.StdOutLines.Length >= lines, "Missing output lines");
+        OutputVerifier.Verify(result.StdOutLines[..lines], expected[..lines]);
+    }
+
     /// <summary>
     /// Runs a program of partial warp sorts, which prints the number of wrong
     /// values of every kind for groups of whole warps and then for groups with a
