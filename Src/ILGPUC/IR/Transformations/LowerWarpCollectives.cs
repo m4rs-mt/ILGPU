@@ -654,6 +654,12 @@ sealed class LowerWarpCollectives(
     /// </summary>
     /// <remarks>
     /// <para>
+    /// Every target with <see cref="GroupCollectiveFeatures.BallotRank"/> takes this
+    /// path: CUDA, ROCm, Metal and OpenCL, whose sub-group barrier fences local
+    /// memory. Only the CPU and the targets without ballot ranks keep the shuffle
+    /// sort.
+    /// </para>
+    /// <para>
     /// The slots of a warp are the elements of its lanes in a shared array of an
     /// element per thread of the largest group of the target. Every sort gets its
     /// own array, so a kernel with several sorts of wide keys uses that much shared

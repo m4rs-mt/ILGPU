@@ -412,7 +412,10 @@ public sealed class WarpCollectiveNativeSourceTests
     /// The warp radix sort ranks the lanes of every 2-bit digit of its keys with
     /// counts of the lanes below and counts of all lanes of ballots of three of
     /// the four digit values, and moves the values of a warp through shared memory
-    /// instead of shuffles, for keys of every width.
+    /// instead of shuffles, for keys of every width. Every digit pass has two warp
+    /// barriers: one between the stores and the loads of the slots, and one after
+    /// the loads that keeps the next pass or sort from overwriting a slot that a
+    /// lane has not loaded yet.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda, 32)]
@@ -441,6 +444,26 @@ public sealed class WarpCollectiveNativeSourceTests
                 _ => "simd_shuffle",
             },
             source);
+        // Every digit pass stores to the slots, then waits for the lanes of the
+        // warp before loading and again before the next pass or sort may store.
+        // The barriers of the ballots are part of expressions, these are
+        // statements of their own.
+        string barrier = backend switch
+        {
+            BackendType.Cuda => "__syncwarp()",
+            BackendType.ROCm =>
+                "__builtin_amdgcn_fence(__ATOMIC_RELEASE, \"wavefront\"); " +
+                "__builtin_amdgcn_wave_barrier(); " +
+                "__builtin_amdgcn_fence(__ATOMIC_ACQUIRE, \"wavefront\")",
+            _ => "simdgroup_barrier(mem_flags::mem_device | " +
+                "mem_flags::mem_threadgroup)",
+        };
+        Assert.Equal(
+            bits / 2 * 2,
+            Regex.Matches(
+                source,
+                @"^\s*" + Regex.Escape(barrier) + @";\s*$",
+                RegexOptions.Multiline).Count);
         // The slots have the type of the values
         var slotType = bits switch
         {

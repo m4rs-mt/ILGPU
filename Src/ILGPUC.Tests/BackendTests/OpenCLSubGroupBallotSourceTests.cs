@@ -185,6 +185,17 @@ public sealed class OpenCLSubGroupBallotSourceTests
         var source = GenerateSource(GetWarpRadixSortKernel(bits), target);
         AssertCounts(source, target, counts: 3 * bits / 2, ranks: 3 * bits / 2);
         Assert.DoesNotContain("shuffle_up(", source);
+        // Every digit pass has two sub-group barriers of its own, between the
+        // stores and the loads of the slots and after the loads, so that the next
+        // pass or sort cannot overwrite a slot that a lane has not loaded yet.
+        // The barriers of the counts are part of expressions.
+        Assert.Equal(
+            bits / 2 * 2,
+            Regex.Matches(
+                source,
+                @"^\s*sub_group_barrier\(CLK_LOCAL_MEM_FENCE \| " +
+                @"CLK_GLOBAL_MEM_FENCE\);\s*$",
+                RegexOptions.Multiline).Count);
     }
 
     /// <summary>
