@@ -38,7 +38,10 @@ namespace ILGPUC.Tests.IRTests;
 /// counts are those of the running lanes, as both forms of the OpenCL counts give,
 /// and a shuffle from a lane that does not run returns the lane index of the
 /// shuffling lane, which a scatter takes for its own target if it lets a lane that
-/// does not run override a lane that runs.
+/// does not run override a lane that runs. The sorts move the values through the
+/// shared slots of the warp, which the simulator keeps in one memory of the warp:
+/// the stores of all lanes complete before the loads, so the warp barriers between
+/// them order nothing more.
 /// </summary>
 public sealed class SubGroupBallotRankIRTests
 {
@@ -70,6 +73,11 @@ public sealed class SubGroupBallotRankIRTests
                 Warp.InclusiveScan(bit, (a, b) => a + b) * 4096;
         }
     }
+
+    /// <summary>
+    /// The value of a load from a shared slot that no lane stored to.
+    /// </summary>
+    private const long Poison = 0x5EED;
 
     /// <summary>
     /// The kernels and the sub-group sizes of the OpenCL targets.
@@ -285,6 +293,11 @@ public sealed class SubGroupBallotRankIRTests
         private readonly Dictionary<Value, long>[] _results =
             [.. Enumerable.Range(0, lanes).Select(_ => new Dictionary<Value, long>())];
 
+        /// <summary>
+        /// The shared slots of the warp by their element index.
+        /// </summary>
+        private readonly Dictionary<long, long> _memory = [];
+
         public long[] Run(long[] inputs)
         {
             var block = method.EntryBlock;
@@ -353,6 +366,35 @@ public sealed class SubGroupBallotRankIRTests
                     }
                     break;
                 }
+                case Store store:
+                {
+                    var targets = Enumerable.Range(0, lanes)
+                        .Select(lane => Evaluate(store.Target, lane, inputs))
+                        .ToArray();
+                    var data = Enumerable.Range(0, lanes)
+                        .Select(lane => Evaluate(store.Value, lane, inputs))
+                        .ToArray();
+                    Assert.True(
+                        targets.Distinct().Count() == lanes,
+                        $"lanes store to the same slot: {string.Join(", ", targets)}");
+                    for (int lane = 0; lane < lanes; ++lane)
+                        _memory[targets[lane]] = data[lane];
+                    break;
+                }
+                case Load load:
+                    for (int lane = 0; lane < lanes; ++lane)
+                    {
+                        long source = Evaluate(load.Source, lane, inputs);
+                        _results[lane][load] = _memory.TryGetValue(
+                            source,
+                            out long data)
+                            ? data
+                            : Poison;
+                    }
+                    break;
+                case Barrier barrier:
+                    Assert.Equal(BarrierKind.WarpLevel, barrier.Kind);
+                    break;
                 case MethodCall call:
                     for (int lane = 0; lane < lanes; ++lane)
                     {
@@ -407,6 +449,12 @@ public sealed class SubGroupBallotRankIRTests
                         : primitive.Int64Value,
                 Parameter { Index: 0 } => inputs[lane],
                 SubGroupLaneIndexValue => lane,
+                // A single warp: its slots start at the first element of the slots
+                SubGroupIndexValue => 0L,
+                NewView => 0L,
+                LoadElementAddress address =>
+                    Evaluate(address.Source, lane, inputs) +
+                    Evaluate(address.Offset, lane, inputs),
                 BinaryArithmeticValue binary => Truncate(
                     binary.BasicValueType,
                     binary.Kind switch
