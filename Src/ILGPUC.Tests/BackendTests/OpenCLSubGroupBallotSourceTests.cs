@@ -164,8 +164,10 @@ public sealed class OpenCLSubGroupBallotSourceTests
     }
 
     /// <summary>
-    /// The warp radix sort ranks the lanes of every bit of its keys with the
-    /// counts instead of scans of shuffles, for keys of every width.
+    /// The warp radix sort ranks the lanes of every 2-bit digit of its keys with
+    /// the counts instead of scans of shuffles, for keys of every width: per
+    /// digit, it counts three of its four values in the warp and below every
+    /// lane, and the lanes of the fourth value follow from them.
     /// </summary>
     [Theory]
     [InlineData(Target.Intel, 8)]
@@ -181,7 +183,7 @@ public sealed class OpenCLSubGroupBallotSourceTests
         int bits)
     {
         var source = GenerateSource(GetWarpRadixSortKernel(bits), target);
-        AssertCounts(source, target, counts: bits, ranks: bits);
+        AssertCounts(source, target, counts: 3 * bits / 2, ranks: 3 * bits / 2);
         Assert.DoesNotContain("shuffle_up(", source);
     }
 
