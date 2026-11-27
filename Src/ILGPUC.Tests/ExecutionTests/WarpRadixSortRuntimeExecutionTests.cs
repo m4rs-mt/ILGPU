@@ -262,8 +262,7 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
     /// The lanes of every warp sort the values of their lanes when a sort runs
     /// again from the same call site in a loop, when two sorts follow each other,
     /// in a helper that is not inlined, for keys with an odd number of bits, and in
-    /// an implicitly grouped launch, in whole warps and (except on the CPU) in a
-    /// partial last warp.
+    /// an implicitly grouped launch, in whole warps and in a partial last warp.
     /// </summary>
     [SkippableFact]
     public async Task WarpRadixSort_CallSites_ProducesCorrectOutput()
@@ -278,10 +277,8 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
             .. Array.ConvertAll(CallSiteKinds, kind => $"{kind} full wrong 0"),
             .. Array.ConvertAll(CallSiteKinds, kind => $"{kind} partial wrong 0")
         ];
-        // The CPU backend does not sort the lanes of partial warps yet
-        int lines = Backend == BackendType.CPU ? CallSiteKinds.Length : expected.Length;
-        Assert.True(result.StdOutLines.Length >= lines, "Missing output lines");
-        OutputVerifier.Verify(result.StdOutLines[..lines], expected[..lines]);
+        Assert.True(result.StdOutLines.Length >= expected.Length, "Missing output lines");
+        OutputVerifier.Verify(result.StdOutLines[..expected.Length], expected);
     }
 
     /// <summary>

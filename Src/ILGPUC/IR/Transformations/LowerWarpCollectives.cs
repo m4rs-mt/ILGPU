@@ -527,16 +527,11 @@ sealed class LowerWarpCollectives(
         var location = sort.Location;
         int ws = _warpSize.Value;
         int numBits = sort.NumBits;
-        var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
         var extractMethod = transform.Rewrite(sort.ExtractRadixBitsMethod)
             .AsNotNull();
 
         var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
         var value = transform.Rewrite(sort.Variable).AsNotNull();
-        var zero = transform.CreatePrimitiveValue(location, 0);
-        var one = transform.CreatePrimitiveValue(location, 1);
-        Value? lastLane = null;
-        var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
         var extractTarget = (ModuleValues.Method)extractMethod;
         bool ballots =
             specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank);
@@ -552,6 +547,12 @@ sealed class LowerWarpCollectives(
                 ws,
                 numBits);
         }
+
+        var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
+        var zero = transform.CreatePrimitiveValue(location, 0);
+        var one = transform.CreatePrimitiveValue(location, 1);
+        Value? lastLane = null;
+        var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
 
         // Outer loop: one bit at a time (fully unrolled)
         for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
@@ -654,10 +655,11 @@ sealed class LowerWarpCollectives(
     /// <remarks>
     /// <para>
     /// The slots of a warp are the elements of its lanes in a shared array of an
-    /// element per thread of the largest group of the target. A second warp
-    /// barrier after the loads keeps the next pass, and the next sort from the same
-    /// call site, from storing to a slot that a lane of the warp has not loaded
-    /// yet.
+    /// element per thread of the largest group of the target. Every sort gets its
+    /// own array, so a kernel with several sorts of wide keys uses that much shared
+    /// memory for each of them. A second warp barrier after the loads keeps the
+    /// next pass, and the next sort from the same call site, from storing to a
+    /// slot that a lane of the warp has not loaded yet.
     /// </para>
     /// <para>
     /// The ballots count the active lanes only, and every lane below an active
