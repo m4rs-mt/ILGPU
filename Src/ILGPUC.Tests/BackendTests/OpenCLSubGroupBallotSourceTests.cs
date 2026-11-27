@@ -204,9 +204,9 @@ public sealed class OpenCLSubGroupBallotSourceTests
     /// <summary>
     /// The source of the generic target compiles with the ballots if the device
     /// compiler defines <c>cl_khr_subgroup_ballot</c> and with the sub-group sums
-    /// if it does not, modeled by forcing and by undefining the macro in a build
-    /// with ocloc. (The generic target has no warp radix sorts: they need a known
-    /// sub-group size.)
+    /// if it does not, modeled by requiring the macro (the build fails unless the
+    /// compiler defines it) and by undefining it in a build with ocloc. (The
+    /// generic target has no warp radix sorts: they need a known sub-group size.)
     /// </summary>
     [SkippableTheory]
     [InlineData(nameof(BallotKernels.BitCounts), true)]
