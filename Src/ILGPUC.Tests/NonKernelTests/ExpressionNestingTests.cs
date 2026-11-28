@@ -87,9 +87,11 @@ public sealed class ExpressionNestingTests
         private static int Collectives128(int x) => Collectives64(Collectives64(x));
         private static int Collectives256(int x) => Collectives128(Collectives128(x));
         private static int Collectives512(int x) => Collectives256(Collectives256(x));
+        private static int Collectives1024(int x) => Collectives512(Collectives512(x));
+        private static int Collectives2048(int x) => Collectives1024(Collectives1024(x));
 
         /// <summary>
-        /// A sequence of 512 warp collectives, which the values of a block chain
+        /// A sequence of 2,048 warp collectives, which the values of a block chain
         /// one after the other instead of nesting them as operands of a single
         /// expression.
         /// </summary>
@@ -99,7 +101,7 @@ public sealed class ExpressionNestingTests
         {
             // The condition of the branch ends the block with the last collective,
             // so the uses of the chain are computed from its end
-            if (Collectives512(data[index]) > 0)
+            if (Collectives2048(data[index]) > 0)
                 data[index] = 1;
         }
 
@@ -164,7 +166,9 @@ public sealed class ExpressionNestingTests
     /// The stack size of the thread that runs a single walk over the deep chain. The
     /// frames of a walk are small in the optimized (Release) build of the compiler,
     /// where a stack of <see cref="StackSize"/> bytes holds the whole chain, so the
-    /// walks run on a stack that even the optimized walks run out of.
+    /// walks run on a stack that even the optimized walks run out of. The thread
+    /// compiling the long block runs on the same stack, the smallest that .NET
+    /// provides, which keeps the sequence of collectives short.
     /// </summary>
     private const int WalkStackSize = 1 << 18;
 
@@ -172,12 +176,6 @@ public sealed class ExpressionNestingTests
     /// The stack size of the thread preparing the deep chain for the walks.
     /// </summary>
     private const int LargeStackSize = 256 << 20;
-
-    /// <summary>
-    /// The stack size of the thread compiling the long block, the smallest that
-    /// .NET provides, which keeps the sequence of collectives short.
-    /// </summary>
-    private const int SmallStackSize = 256 << 10;
 
     /// <summary>
     /// The location of the launch site errors without a source location are
@@ -323,10 +321,10 @@ public sealed class ExpressionNestingTests
 
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Equal(
-            "An expression in method 'DeepChainKernel' is nested too deeply to be " +
-            "compiled. Compute long chains of operations in a loop instead of " +
-            "unrolling them, or split them across methods marked with " +
-            "MethodImplOptions.NoInlining.",
+            "An expression or a block in method 'DeepChainKernel' is nested too " +
+            "deeply or too long to be compiled. Compute long chains of operations " +
+            "in a loop instead of unrolling them, or split them across methods " +
+            "marked with MethodImplOptions.NoInlining.",
             exception.Message);
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
@@ -340,7 +338,7 @@ public sealed class ExpressionNestingTests
             LaunchSite,
             out var diagnostic));
         Assert.Equal("ILGPU1200", diagnostic!.Id);
-        Assert.Contains("is nested too deeply", diagnostic.Message);
+        Assert.Contains("nested too deeply or too long", diagnostic.Message);
         var span = diagnostic.Location.GetLineSpan();
         Assert.Equal(location.FileName, span.Path);
         Assert.Equal(location.StartLine, span.StartLinePosition.Line + 1);
@@ -443,10 +441,11 @@ public sealed class ExpressionNestingTests
             CompileOnSmallStack(
                 nameof(Kernels.CollectiveChainKernel),
                 backendType,
-                SmallStackSize));
+                WalkStackSize));
 
         Assert.Equal("ILGPU1200", exception.Id);
-        Assert.Contains("is nested too deeply", exception.Message);
+        Assert.Contains("a block in method", exception.Message);
+        Assert.Contains("nested too deeply or too long", exception.Message);
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
             nameof(ExpressionNestingTests) + ".cs",
