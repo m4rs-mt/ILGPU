@@ -109,12 +109,16 @@ partial class BasicBlockBuilder
     /// The broadcast origin (thread index within a group or a warp).
     /// </param>
     /// <param name="kind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the broadcast values are unsigned integers.
+    /// </param>
     /// <returns>A node that represents the broadcast operation.</returns>
     public Value? CreateBroadcast(
         Location location,
         Value? variable,
         Value? origin,
-        BroadcastKind kind)
+        BroadcastKind kind,
+        bool isUnsigned = false)
     {
         if (variable is null || origin is null) return null;
 
@@ -126,7 +130,8 @@ partial class BasicBlockBuilder
                 GetInitializer(location),
                 variable,
                 origin,
-                kind));
+                kind,
+                isUnsigned));
     }
 
     /// <summary>
@@ -136,12 +141,16 @@ partial class BasicBlockBuilder
     /// <param name="variable">The variable.</param>
     /// <param name="origin">The shuffle origin (depends on the operation).</param>
     /// <param name="kind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the shuffled values are unsigned integers.
+    /// </param>
     /// <returns>A node that represents the shuffle operation.</returns>
     public Value? CreateShuffle(
         Location location,
         Value? variable,
         Value? origin,
-        ShuffleKind kind)
+        ShuffleKind kind,
+        bool isUnsigned = false)
     {
         if (variable is null || origin is null) return null;
 
@@ -151,7 +160,8 @@ partial class BasicBlockBuilder
                 GetInitializer(location),
                 variable,
                 origin,
-                kind));
+                kind,
+                isUnsigned));
     }
 
     /// <summary>

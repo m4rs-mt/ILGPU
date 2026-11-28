@@ -171,14 +171,19 @@ sealed partial class Broadcast : ThreadValue
     /// The source thread index within the group or warp.
     /// </param>
     /// <param name="broadcastKind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the broadcast values are unsigned integers.
+    /// </param>
     public Broadcast(
         in BasicBlockValueInitializer initializer,
         Value variable,
         Value origin,
-        BroadcastKind broadcastKind)
+        BroadcastKind broadcastKind,
+        bool isUnsigned)
         : base(initializer, variable.Type)
     {
         Kind = broadcastKind;
+        IsUnsigned = isUnsigned;
         Seal(variable, origin);
     }
 
@@ -187,16 +192,25 @@ sealed partial class Broadcast : ThreadValue
     /// </summary>
     public Value Origin => GetValue<Value>(1);
 
+    /// <summary>
+    /// Returns true if the broadcast values are unsigned integers, such as
+    /// <see cref="byte"/> and <see cref="ushort"/> values, whose result extends
+    /// with zeros. The types of the IR do not carry this signedness.
+    /// </summary>
+    public bool IsUnsigned { get; }
+
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
         rewriter.Builder.CreateBroadcast(
             Location,
             rewriter.Rewrite(Variable),
             rewriter.Rewrite(Origin),
-            Kind);
+            Kind,
+            IsUnsigned);
 
     /// <summary cref="Value.ToPrefixString"/>
-    protected override string ToPrefixString() => "broadcast" + Kind.ToString();
+    protected override string ToPrefixString() =>
+        "broadcast" + Kind.ToString() + (IsUnsigned ? ".Unsigned" : "");
 
     /// <inheritdoc cref="Value.ToArgString()"/>
     protected override string ToArgString() => $"{Variable}, {Origin}";
@@ -214,14 +228,19 @@ sealed partial class Shuffle : ThreadValue
     /// <param name="variable">The source variable value.</param>
     /// <param name="origin">The shuffle origin.</param>
     /// <param name="kind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the shuffled values are unsigned integers.
+    /// </param>
     public Shuffle(
         in BasicBlockValueInitializer initializer,
         Value variable,
         Value origin,
-        ShuffleKind kind)
+        ShuffleKind kind,
+        bool isUnsigned)
         : base(initializer, variable.Type)
     {
         Kind = kind;
+        IsUnsigned = isUnsigned;
         Seal(variable, origin);
     }
 
@@ -230,16 +249,25 @@ sealed partial class Shuffle : ThreadValue
     /// </summary>
     public Value Origin => GetValue<Value>(1);
 
+    /// <summary>
+    /// Returns true if the shuffled values are unsigned integers, such as
+    /// <see cref="byte"/> and <see cref="ushort"/> values, whose result extends
+    /// with zeros. The types of the IR do not carry this signedness.
+    /// </summary>
+    public bool IsUnsigned { get; }
+
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
         rewriter.Builder.CreateShuffle(
             Location,
             rewriter.Rewrite(Variable),
             rewriter.Rewrite(Origin),
-            Kind);
+            Kind,
+            IsUnsigned);
 
     /// <inheritdoc cref="Value.ToPrefixString"/>
-    protected override string ToPrefixString() => "shuffle" + Kind.ToString();
+    protected override string ToPrefixString() =>
+        "shuffle" + Kind.ToString() + (IsUnsigned ? ".Unsigned" : "");
 
     /// <inheritdoc cref="Value.ToArgString()"/>
     protected override string ToArgString() => $"{Variable}, {Origin}";

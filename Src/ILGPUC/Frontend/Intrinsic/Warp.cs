@@ -73,7 +73,8 @@ partial class Intrinsics
             context.Location,
             context.Pull(),
             context.Builder.CreatePrimitiveValue(context.Location, 0),
-            BroadcastKind.WarpLevel);
+            BroadcastKind.WarpLevel,
+            context.HasUnsignedReturnType);
 
     /// <summary>
     /// Handles warp dimension operations.
@@ -112,7 +113,8 @@ partial class Intrinsics
             context.Location,
             context.Pull(),
             context.Pull(),
-            kind);
+            kind,
+            context.HasUnsignedReturnType);
 
     /// <summary>
     /// Handles warp reduce/all-reduce operations with lambda binary operations.

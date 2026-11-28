@@ -104,7 +104,8 @@ partial class Intrinsics
             location,
             context.Pull(),
             sourceThread,
-            BroadcastKind.GroupLevel);
+            BroadcastKind.GroupLevel,
+            context.HasUnsignedReturnType);
     }
 
     /// <summary>
@@ -117,7 +118,8 @@ partial class Intrinsics
             context.Location,
             context.Pull(),
             context.Pull(),
-            BroadcastKind.GroupLevel);
+            BroadcastKind.GroupLevel,
+            context.HasUnsignedReturnType);
 
     /// <summary>
     /// Handles group dimension operations.
