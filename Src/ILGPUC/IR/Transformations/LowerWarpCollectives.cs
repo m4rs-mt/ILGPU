@@ -158,7 +158,8 @@ sealed class LowerWarpCollectives(
             _ when specification.HasGroupFeatures(
                 GroupCollectiveFeatures.WaveReduceDpp) =>
                 SupportsWaveOperation(op, type) &&
-                (scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)),
+                (scan.Kind == WarpScanKind.Inclusive ||
+                    HasNeutralIdentity(scan, identity)),
             _ => false
         };
     }

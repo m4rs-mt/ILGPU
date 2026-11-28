@@ -341,14 +341,13 @@ public sealed class WarpCollectiveNativeSourceTests
 
     /// <summary>
     /// The native exclusive scans give the first lane the neutral element, so an
-    /// exclusive scan with another identity keeps the shuffles and the identity.
+    /// exclusive scan with another identity keeps the shuffles where the backend
+    /// has no native scan of the type (ROCm combines a non-neutral integer
+    /// identity with its wavefront scan, see WarpExclusiveScanIdentitySourceTests).
     /// </summary>
     [Theory]
     [InlineData(
         BackendType.Cuda,
-        nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
-    [InlineData(
-        BackendType.ROCm,
         nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
     [InlineData(
         BackendType.ROCm,

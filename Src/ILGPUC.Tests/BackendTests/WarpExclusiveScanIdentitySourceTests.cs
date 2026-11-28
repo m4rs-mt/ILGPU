@@ -146,9 +146,12 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     private const string AddFive = @"\? 0 : \w+\) \+ 5;";
     private const string XorNinety = @"\? 0 : \w+\) \^ 90;";
     private const string NeutralZero = @"== 0 \? 0 : \w+;";
+    private const string RocmMax =
+        @"= \(int\)\(__lane_id\(\) % warpSize\) == 0 \? -INFINITY : \w+;" +
+        @"[^;]*fmaxf\((\w+), 3\.5f\)";
     private const string CudaMax =
-        @"fmaxf\(\(int\)\(threadIdx\.x & \(warpSize - 1\)\) == 0 \? -INFINITY : " +
-        @"\w+, 3\.5f\)";
+        @"= \(int\)\(threadIdx\.x & \(warpSize - 1\)\) == 0 \? -INFINITY : " +
+        @"\w+;[^;]*fmaxf\((\w+), 3\.5f\)";
 
     /// <summary>
     /// Metal keeps the native exclusive scan for 0 in an integer addition, -0.0 in
@@ -348,9 +351,7 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     [InlineData(BackendType.Cuda, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
     [InlineData(BackendType.Cuda, nameof(IdentityKernels.MaxThreeHalfFloat), CudaMax)]
     [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddZeroInt), NeutralZero)]
-    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddFiveInt), AddFive)]
-    [InlineData(BackendType.ROCm, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
-    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddZeroInt), NeutralZero)]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.MaxThreeHalfFloat), RocmMax)]
     [InlineData(BackendType.Metal, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
     [InlineData(BackendType.OpenCL, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
     public void Shuffles_NonNeutralIdentity_AppliesIdentityOnce(
@@ -360,6 +361,34 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     {
         var source = GenerateSource(backend, kernel);
         Assert.Matches(apply, source);
+    }
+
+    /// <summary>
+    /// ROCm combines an identity that is not the neutral element with the result
+    /// of the wavefront scan of the neutral element.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(IdentityKernels.AddFiveInt),
+        "__ockl_wfscan_add_i32(",
+        @"= \w+ \+ 5;")]
+    [InlineData(
+        nameof(IdentityKernels.XorNinetyInt),
+        "__ockl_wfscan_xor_i32(",
+        @"= \w+ \^ 90;")]
+    [InlineData(
+        nameof(IdentityKernels.MaxZeroInt),
+        "__ockl_wfscan_max_i32(",
+        @"max\(\w+, 0\)")]
+    public void Rocm_NonNeutralIdentity_AppliesIdentityToNativeScan(
+        string kernel,
+        string call,
+        string apply)
+    {
+        var source = GenerateSource(BackendType.ROCm, kernel);
+        Assert.Contains(call, source);
+        Assert.Matches(apply, source);
+        Assert.DoesNotContain("__shfl_up", source);
     }
 
     /// <summary>
