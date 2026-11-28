@@ -108,10 +108,17 @@ abstract class BasicBlockValue(
     static ValueClass IValueClassInformation.ValueClass => ValueClass.BasicBlock;
 
     /// <summary>
-    /// Returns the basic block this value belongs to.
+    /// Returns the basic block this value belongs to. A value continues the block
+    /// of its previous value of the same generation. The previous value of an
+    /// older generation, which a builder of a split block continues from, can
+    /// belong to another block than the builder, so that the value belongs to the
+    /// block of its builder.
     /// </summary>
     public BasicBlock BasicBlock { get; internal set; } =
-        initializer.Previous?.BasicBlock ?? initializer.BasicBlock;
+        initializer.Previous is { } previous &&
+        previous.Generation == initializer.Generation
+            ? previous.BasicBlock
+            : initializer.BasicBlock;
 
     /// <summary>
     /// Returns the previous value in the monad chain (or null if this is the first

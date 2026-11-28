@@ -505,38 +505,31 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Lowers the collectives of the module, and then the reductions without native
-    /// support (see <see cref="LowerReduceSite"/>). Lowering a reduction splits its
-    /// block, so every pass over the module lowers the first of them in every
-    /// block, and the next pass the reductions that its split moved to a new block,
-    /// until none is left.
+    /// support (see <see cref="LowerReduceSite"/>) in a single pass over the module:
+    /// a block with several reductions is split at every one of them, in order.
     /// </summary>
     protected override Module TransformInternal(Module module)
     {
         var current = base.TransformInternal(module);
-        for (int sites = CountReduceSites(current); sites > 0;)
-        {
-            current = Transformer.Create(
-                transformArgs => new LowerWarpReduceSites(transformArgs, this))
-                .Apply(Properties, TypeInformationManager, current);
+        if (!HasReduceSites(current))
+            return current;
 
-            // Every pass lowers at least one reduction and adds none
-            int remaining = CountReduceSites(current);
-            if (remaining >= sites)
-            {
-                throw new InvalidOperationException(
-                    "The lowering of warp reductions made no progress");
-            }
-            sites = remaining;
+        current = Transformer.Create(
+            transformArgs => new LowerWarpReduceSites(transformArgs, this))
+            .Apply(Properties, TypeInformationManager, current);
+        if (HasReduceSites(current))
+        {
+            throw new InvalidOperationException(
+                "The lowering of warp reductions left a reduction");
         }
         return current;
     }
 
     /// <summary>
-    /// Returns the number of reductions in the module that are lowered to shuffles.
+    /// Returns true if the module has a reduction that is lowered to shuffles.
     /// </summary>
-    private int CountReduceSites(Module module)
+    private bool HasReduceSites(Module module)
     {
-        int count = 0;
         foreach (var method in module.Methods)
         {
             foreach (var block in method.Blocks)
@@ -544,11 +537,11 @@ sealed class LowerWarpCollectives(
                 foreach (var value in block.Values)
                 {
                     if (IsReduceSite(value))
-                        ++count;
+                        return true;
                 }
             }
         }
-        return count;
+        return false;
     }
 
     /// <summary>
@@ -580,15 +573,16 @@ sealed class LowerWarpCollectives(
     {
         var location = site.Location;
         var oldBlock = site.BasicBlock;
-        var preHeader = transform.GetBasicBlockTransform(oldBlock);
         var fullWarp = CreateBlock(transform, location, "fullWarpReduce");
         var partialWarp = CreateBlock(transform, location, "partialWarpReduce");
         var reduced = CreateBlock(transform, location, "warpReduceDone");
         var exit = CreateBlock(transform, location, "warpReduceExit");
 
         // Move the values after the reduction to the exit block
-        preHeader.UpdateLastByTerminatingAfter(site);
-        transform.AppendTo(exit, toAppend: site.Next);
+        var preHeader = transform.BeginBlockSplit(
+            site,
+            exit,
+            [site.Variable]);
 
         int ws = _warpSize!.Value;
         var data = transform.Rewrite(site.Variable).AsNotNull();
@@ -1207,7 +1201,7 @@ sealed class LowerWarpCollectives(
 }
 
 /// <summary>
-/// Lowers the first reduction without native support of every block (see
+/// Lowers the reductions without native support of every block, in order (see
 /// <see cref="LowerWarpCollectives.LowerReduceSite"/>).
 /// </summary>
 /// <param name="args">The transformation args.</param>
@@ -1227,10 +1221,7 @@ sealed class LowerWarpReduceSites(
             foreach (var value in block.Values)
             {
                 if (lowering.IsReduceSite(value))
-                {
                     sites.Add((WarpReduce)value);
-                    break;
-                }
             }
         }
 

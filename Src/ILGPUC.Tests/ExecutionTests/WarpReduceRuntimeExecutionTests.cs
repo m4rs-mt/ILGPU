@@ -56,6 +56,20 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
             ["10", "-1", "-1", "-1"]);
     }
 
+    /// <summary>
+    /// Several reductions of 64-bit values in one block, which a target without
+    /// native support lowers to shuffles one after the other, each one reducing a
+    /// value that depends on the previous results.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpReduceChain_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpReduceChainRuntime.cs",
+            ["Kernels.WarpReduceChainKernel"],
+            ["10 10 10 10", "46 46 46 46", "224 224 224 224", "224"]);
+    }
+
     [SkippableFact]
     public async Task WarpInclusiveScanAdd_Runtime_ProducesCorrectOutput()
     {
