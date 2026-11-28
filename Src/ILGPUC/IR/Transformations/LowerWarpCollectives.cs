@@ -491,19 +491,14 @@ sealed class LowerWarpCollectives(
     /// steps ignore the values of lanes that do not run, so constants, whose
     /// shuffles are folded, are reduced over the running lanes as well.
     /// </remarks>
-    private static Value LowerReduceLoop(
+    private Value LowerReduceLoop(
         MethodTransform method,
         ref BasicBlockTransform transform,
         WarpReduce reduce)
     {
         var location = reduce.Location;
         var data = transform.Rewrite(reduce.Variable).AsNotNull();
-        var laneCount = transform.CreateWarpReduce(
-            location,
-            transform.CreatePrimitiveValue(location, 1),
-            BinaryArithmeticKind.Add,
-            ArithmeticFlags.None,
-            WarpReduceKind.AllReduce).AsNotNull();
+        var laneCount = CreateRunningLaneCount(transform, location);
         var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
 
         var value = CreateOffsetLoop(
@@ -512,35 +507,9 @@ sealed class LowerWarpCollectives(
             location,
             data,
             laneCount,
-            (loop, offset, current) =>
-            {
-                var shuffled = loop.CreateShuffle(
-                    location,
-                    current,
-                    offset,
-                    ShuffleKind.Down).AsNotNull();
-                var applied = InlineApply(loop, location, reduce, current, shuffled);
-                var source = loop.CreateArithmetic(
-                    location,
-                    laneIdx,
-                    offset,
-                    BinaryArithmeticKind.Add).AsNotNull();
-                var inRange = loop.CreateCompare(
-                    location,
-                    source,
-                    laneCount,
-                    CompareKind.LessThan).AsNotNull();
-                return loop.CreatePredicate(location, inRange, applied, current)
-                    .AsNotNull();
-            });
-
-        if (reduce.Kind != WarpReduceKind.AllReduce)
-            return value;
-        return transform.CreateBroadcast(
-            location,
-            value,
-            transform.CreatePrimitiveValue(location, 0),
-            BroadcastKind.WarpLevel).AsNotNull();
+            (loop, offset, current) => CreateRunningLaneReduceStep(
+                loop, location, reduce, current, offset, laneIdx, laneCount));
+        return CreateReduceResult(transform, location, reduce, value);
     }
 
     /// <summary>
@@ -993,25 +962,59 @@ sealed class LowerWarpCollectives(
         var value = data;
         for (int offset = warpSize / 2; offset >= 1; offset >>= 1)
         {
-            var offsetValue = transform.CreatePrimitiveValue(location, offset);
-            var shuffled = transform.CreateShuffle(
-                location, value, offsetValue, ShuffleKind.Down).AsNotNull();
-            var applied = InlineApply(transform, location, reduce, value, shuffled);
-            var source = transform.CreateArithmetic(
+            value = CreateRunningLaneReduceStep(
+                transform,
                 location,
+                reduce,
+                value,
+                transform.CreatePrimitiveValue(location, offset),
                 laneIdx,
-                offsetValue,
-                BinaryArithmeticKind.Add).AsNotNull();
-            var inRange = transform.CreateCompare(
-                location,
-                source,
-                laneCount,
-                CompareKind.LessThan).AsNotNull();
-            value = transform.CreatePredicate(location, inRange, applied, value)
-                .AsNotNull();
+                laneCount);
         }
+        return CreateReduceResult(transform, location, reduce, value);
+    }
 
-        // Lane 0 holds the reduction of the warp
+    /// <summary>
+    /// Creates a step of the reduction of the running lanes, whose offset is the
+    /// given value: every lane whose lane at the offset below it runs combines its
+    /// value with that of the lane, and the other lanes keep their value.
+    /// </summary>
+    private static Value CreateRunningLaneReduceStep(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value value,
+        Value offset,
+        Value laneIdx,
+        Value laneCount)
+    {
+        var shuffled = transform.CreateShuffle(
+            location, value, offset, ShuffleKind.Down).AsNotNull();
+        var applied = InlineApply(transform, location, reduce, value, shuffled);
+        var source = transform.CreateArithmetic(
+            location,
+            laneIdx,
+            offset,
+            BinaryArithmeticKind.Add).AsNotNull();
+        var inRange = transform.CreateCompare(
+            location,
+            source,
+            laneCount,
+            CompareKind.LessThan).AsNotNull();
+        return transform.CreatePredicate(location, inRange, applied, value)
+            .AsNotNull();
+    }
+
+    /// <summary>
+    /// Returns the result of a reduction whose lane 0 holds the reduction of the
+    /// warp: lane 0 for a reduce, and every lane for an all-reduce.
+    /// </summary>
+    private static Value CreateReduceResult(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value value)
+    {
         if (reduce.Kind != WarpReduceKind.AllReduce)
             return value;
         return transform.CreateBroadcast(

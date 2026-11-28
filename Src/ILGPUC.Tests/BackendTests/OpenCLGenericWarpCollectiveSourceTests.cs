@@ -171,19 +171,38 @@ public sealed class OpenCLGenericWarpCollectiveSourceTests
         var source = Generate(kernelName, "source").SourceCode;
         Assert.DoesNotMatch(@"sub_group_(reduce|scan_\w+)_(mul|and|or|xor)\(", source);
 
-        // One shuffle per lowered warp collective, by a variable offset
+        // One loop with one shuffle by a variable offset per lowered warp
+        // collective, and a lane count per lowered reduction (the kernels of groups
+        // also lower the collectives that combine the warps of a group, so they
+        // have at least one)
         bool reduces = kernelName.Contains("Reduce", StringComparison.Ordinal);
-        Assert.True(
-            Count(source, @"sub_group_shuffle_(down|up)\([^;]*, [a-z_]+\w*\)") >= 1,
-            $"no shuffle by a variable offset in\n{source}");
+        bool group = kernelName.StartsWith("Group", StringComparison.Ordinal);
+        bool sequence = kernelName == nameof(NonNativeKernels.WarpReducesInSequence);
+        int collectives = sequence ? 3 : 1;
+        int shuffles = Count(
+            source,
+            @"sub_group_shuffle_(down|up)\([^;]*, [a-z_]+\w*\)");
+        int loops = Count(source, @"\} while \(");
+        int laneCounts = Count(source, @"sub_group_reduce_add\(1\)");
         Assert.DoesNotMatch(@"sub_group_shuffle_xor\(", source);
-        if (reduces)
+        if (group)
         {
-            Assert.True(
-                Count(source, @"sub_group_reduce_add\(1\)") >= 1,
-                $"no lane count in\n{source}");
+            Assert.True(shuffles >= 1, $"no shuffle by a variable offset in\n{source}");
+            Assert.True(loops >= 1, $"no loop in\n{source}");
+            Assert.True(!reduces || laneCounts >= 1, $"no lane count in\n{source}");
+            return;
         }
-        Assert.Matches(@"\b(for|while|do)\b|goto ", source);
+
+        Assert.True(
+            shuffles == collectives,
+            $"{shuffles} shuffles by a variable offset, not {collectives}, in\n{source}");
+        Assert.True(
+            loops == collectives,
+            $"{loops} loops, not {collectives}, in\n{source}");
+        int reductions = sequence ? 2 : reduces ? 1 : 0;
+        Assert.True(
+            laneCounts == reductions,
+            $"{laneCounts} lane counts, not {reductions}, in\n{source}");
     }
 
     /// <summary>
