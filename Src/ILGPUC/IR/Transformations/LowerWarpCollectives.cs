@@ -457,26 +457,11 @@ sealed class LowerWarpCollectives(
     }
 
     /// <summary>
-    /// Lowers a <see cref="WarpReduce"/> to an unrolled shuffle sequence.
-    /// Skips lowering when the backend supports native emission for the
-    /// recognized intrinsic operation.
+    /// Maps a <see cref="WarpReduce"/>: a sum of values that are 0 or 1 becomes the
+    /// population count of a ballot, a reduction that the backend supports natively
+    /// stays as it is, and every other reduction is lowered after the values of the
+    /// module are mapped, by <see cref="LowerReduceSite"/>.
     /// </summary>
-    /// <remarks>
-    /// A warp can run fewer lanes than the warp size, such as the last warp of a
-    /// group or of an implicitly grouped launch, whose threads beyond the extent
-    /// return, and a shuffle from a lane that does not run is undefined. The
-    /// lowered sequences assume that the running lanes are a prefix of the warp
-    /// (lanes 0 to n - 1), as they are in these cases; warps whose running lanes
-    /// are not a prefix, such as those of divergent collectives, are not supported.
-    /// In the step with offset k (the warp size / 2, ..., 2, 1), every lane i whose
-    /// lane i + k runs combines its value with the value of that lane, so lane 0
-    /// receives the reduction of the running lanes, and an all-reduce broadcasts it
-    /// to every lane. As the steps combine only running lanes, the result of a
-    /// value that the shuffles fold (a constant or a kernel parameter) is the
-    /// reduction over the running lanes as well. A full warp, whose lanes all
-    /// run, takes a branch to the shuffles of every lane instead (see
-    /// <see cref="LowerReduceSite"/>).
-    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? LowerReduce(BasicBlockTransform transform, WarpReduce reduce)
     {
@@ -509,15 +494,10 @@ sealed class LowerWarpCollectives(
             return reduce;
         }
 
-        if (!_warpSize.HasValue)
-        {
-            // No warp size known — can't lower. Keep the node as-is for
-            // the backend emitter to handle (or fail at emit time).
-            return reduce;
-        }
-
-        // Lowered after the values of the module are mapped, as the lowering
-        // splits the block of the reduction (see LowerReduceSite)
+        // Kept as it is: a target without a known warp size is left to the backend
+        // emitter, and the lowering of every other reduction splits the block of
+        // the reduction, which happens after the values of the module are mapped
+        // (see LowerReduceSite)
         return reduce;
     }
 
@@ -683,8 +663,23 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Creates the reduction of the running lanes of a warp, which are a prefix of
-    /// the warp of the given number of lanes (see <see cref="LowerReduce"/>).
+    /// the warp of the given number of lanes (see <see cref="LowerReduceSite"/>).
     /// </summary>
+    /// <remarks>
+    /// A warp can run fewer lanes than the warp size, such as the last warp of a
+    /// group or of an implicitly grouped launch, whose threads beyond the extent
+    /// return, and a shuffle from a lane that does not run is undefined. The
+    /// sequence assumes that the running lanes are a prefix of the warp (lanes 0 to
+    /// n - 1), as they are in these cases; warps whose running lanes are not a
+    /// prefix, such as those of divergent collectives, are not supported. In the
+    /// step with offset k (the warp size / 2, ..., 2, 1), every lane i whose lane
+    /// i + k runs combines its value with the value of that lane, so lane 0
+    /// receives the reduction of the running lanes, and an all-reduce broadcasts it
+    /// to every lane. As the steps combine only running lanes, the result of a
+    /// value that the shuffles fold (a constant or a kernel parameter) is the
+    /// reduction over the running lanes as well. A full warp, whose lanes all run,
+    /// takes a branch to the shuffles of every lane instead.
+    /// </remarks>
     private static Value CreateRunningLaneReduce(
         BasicBlockTransform transform,
         Location location,

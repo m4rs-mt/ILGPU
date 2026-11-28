@@ -510,15 +510,15 @@ static class Program
         Report("all reduce add int64", Check(
             stream, warpSize, launches, NextLong, AllReduceAddInt64,
             lanes =>
-                AllReduce(lanes, (a, b) => a + b), fullWarpsOnly: true));
+                AllReduce(lanes, (a, b) => a + b)));
         Report("all reduce min int64", Check(
             stream, warpSize, launches, NextLong, AllReduceMinInt64,
             lanes =>
-                AllReduce(lanes, Math.Min), fullWarpsOnly: true));
+                AllReduce(lanes, Math.Min)));
         Report("all reduce max int64", Check(
             stream, warpSize, launches, NextLong, AllReduceMaxInt64,
             lanes =>
-                AllReduce(lanes, Math.Max), fullWarpsOnly: true));
+                AllReduce(lanes, Math.Max)));
         Report("inclusive add int64", Check(
             stream, warpSize, launches, NextLong, InclusiveScanAddInt64,
             lanes =>
@@ -603,10 +603,7 @@ static class Program
     /// Runs a kernel in all launches and returns the number of values that differ
     /// from the expected values of the running lanes of their warp, whose warps
     /// start at every multiple of the warp size in every group (and only the first
-    /// lane of each warp if the result is valid in the first lane only). The
-    /// all-reductions of 64-bit integers run in groups of full warps only, on every
-    /// target: the shuffles of a warp that runs fewer lanes than the warp size read
-    /// lanes that do not run.
+    /// lane of each warp if the result is valid in the first lane only).
     /// </summary>
     static (int Wrong, string First) Check<T>(
         AcceleratorStream stream,
@@ -615,8 +612,7 @@ static class Program
         Func<int, T> generate,
         Func<AcceleratorStream, T[], KernelConfig, T[]> run,
         Func<T[], T[]> expected,
-        bool firstLaneOnly = false,
-        bool fullWarpsOnly = false)
+        bool firstLaneOnly = false)
         where T : unmanaged, IEquatable<T>
     {
         int wrong = 0;
@@ -624,8 +620,6 @@ static class Program
         var failing = new List<string>();
         foreach (var launch in launches)
         {
-            if (fullWarpsOnly && launch.GroupSize % warpSize != 0)
-                continue;
             int before = wrong;
             int count = GridSize * launch.GroupSize;
             var inputData = Enumerable.Range(0, count).Select(generate).ToArray();
