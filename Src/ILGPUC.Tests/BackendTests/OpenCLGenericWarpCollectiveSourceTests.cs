@@ -200,8 +200,12 @@ public sealed class OpenCLGenericWarpCollectiveSourceTests
         int steps)
     {
         var source = Generate(kernelName, target).SourceCode;
-        Assert.Equal(steps, Count(source, @"sub_group_shuffle_(down|up)\("));
-        Assert.DoesNotContain("sub_group_reduce_add(1)", source);
+        // A reduction has the shuffles of a full warp and of a partial warp
+        int shuffles = kernelName.Contains("Reduce", StringComparison.Ordinal)
+            ? 2 * steps
+            : steps;
+        Assert.Equal(shuffles, Count(source, @"sub_group_shuffle_(down|up)\("));
+        Assert.DoesNotMatch(@"\b(for|while|do)\b|goto ", source);
     }
 
     /// <summary>
