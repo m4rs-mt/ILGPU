@@ -98,6 +98,24 @@ public sealed class WarpCollectiveLoopIRTests
 
         public static long WarpExclusiveScanMulLong(long value) =>
             Warp.ExclusiveScan(value, 1L, MulLong);
+
+        // Identities that are not the neutral element of the operation, which
+        // the scan applies once to the result of every lane
+
+        public static int WarpExclusiveScanMulIdentity(int value) =>
+            Warp.ExclusiveScan(value, 3, Mul);
+
+        public static long WarpExclusiveScanMulLongIdentity(long value) =>
+            Warp.ExclusiveScan(value, 7L, MulLong);
+
+        public static int WarpExclusiveScanAndIdentity(int value) =>
+            Warp.ExclusiveScan(value, 0x0F0F0F0F, And);
+
+        public static int WarpExclusiveScanOrIdentity(int value) =>
+            Warp.ExclusiveScan(value, 0x100, Or);
+
+        public static long WarpExclusiveScanXorLongIdentity(long value) =>
+            Warp.ExclusiveScan(value, 5L, XorLong);
     }
 
     /// <summary>
@@ -180,12 +198,25 @@ public sealed class WarpCollectiveLoopIRTests
         }
         else
         {
-            long prefix = kernelName.Contains("And", StringComparison.Ordinal)
-                ? -1
-                : 1;
+            // The identity is applied once to the scan from the neutral element
+            long neutral = kernelName.Contains("Mul", StringComparison.Ordinal)
+                ? 1
+                : kernelName.Contains("And", StringComparison.Ordinal) ? -1 : 0;
+            long? identity = kernelName switch
+            {
+                _ when !kernelName.EndsWith("Identity", StringComparison.Ordinal) =>
+                    null,
+                _ when kernelName.Contains("MulLong", StringComparison.Ordinal) => 7L,
+                _ when kernelName.Contains("Mul", StringComparison.Ordinal) => 3L,
+                _ when kernelName.Contains("And", StringComparison.Ordinal) =>
+                    0x0F0F0F0FL,
+                _ when kernelName.Contains("Xor", StringComparison.Ordinal) => 5L,
+                _ => 0x100L,
+            };
+            long prefix = neutral;
             for (int i = 0; i < n; ++i)
             {
-                result[i] = prefix;
+                result[i] = identity is long value ? op(value, prefix) : prefix;
                 prefix = op(prefix, inputs[i]);
             }
         }

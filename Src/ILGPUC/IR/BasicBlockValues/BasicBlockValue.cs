@@ -148,8 +148,15 @@ abstract class BasicBlockValue(
     public sealed override ValueClass ValueClass => ValueClass.BasicBlock;
 
     /// <inheritdoc/>
-    public sealed override bool ComputeUses(GlobalValueSet visited) =>
-        base.ComputeUses(visited);
+    public sealed override bool ComputeUses(GlobalValueSet visited)
+    {
+        // Every value of a block uses the previous value of its monad chain, so
+        // computing the uses recurses once per value of a block: a block of
+        // thousands of values, such as a long sequence of warp collectives, is
+        // reported at its location instead of overflowing the stack
+        StackGuard.EnsureSufficientStack(this, Scope);
+        return base.ComputeUses(visited);
+    }
 
     /// <summary>
     /// Rewrites the current node.

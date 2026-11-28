@@ -73,6 +73,36 @@ public sealed class ExpressionNestingTests
             data[index] = Steps2048(Steps512(data[index]));
         }
 
+        private static int Product(int x, int y) => x * y;
+
+        private static int Collective(int x) =>
+            Warp.AllReduce(x, Product); // Collective
+
+        private static int Collectives2(int x) => Collective(Collective(x));
+        private static int Collectives4(int x) => Collectives2(Collectives2(x));
+        private static int Collectives8(int x) => Collectives4(Collectives4(x));
+        private static int Collectives16(int x) => Collectives8(Collectives8(x));
+        private static int Collectives32(int x) => Collectives16(Collectives16(x));
+        private static int Collectives64(int x) => Collectives32(Collectives32(x));
+        private static int Collectives128(int x) => Collectives64(Collectives64(x));
+        private static int Collectives256(int x) => Collectives128(Collectives128(x));
+        private static int Collectives512(int x) => Collectives256(Collectives256(x));
+
+        /// <summary>
+        /// A sequence of 512 warp collectives, which the values of a block chain
+        /// one after the other instead of nesting them as operands of a single
+        /// expression.
+        /// </summary>
+        public static void CollectiveChainKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            // The condition of the branch ends the block with the last collective,
+            // so the uses of the chain are computed from its end
+            if (Collectives512(data[index]) > 0)
+                data[index] = 1;
+        }
+
         /// <summary>
         /// A chain of 3,072 operations.
         /// </summary>
@@ -144,6 +174,12 @@ public sealed class ExpressionNestingTests
     private const int LargeStackSize = 256 << 20;
 
     /// <summary>
+    /// The stack size of the thread compiling the long block, the smallest that
+    /// .NET provides, which keeps the sequence of collectives short.
+    /// </summary>
+    private const int SmallStackSize = 256 << 10;
+
+    /// <summary>
     /// The location of the launch site errors without a source location are
     /// reported at.
     /// </summary>
@@ -162,7 +198,8 @@ public sealed class ExpressionNestingTests
     /// </summary>
     private static Exception? CompileOnSmallStack(
         string kernelName,
-        BackendType backendType = BackendType.CPU)
+        BackendType backendType = BackendType.CPU,
+        int stackSize = StackSize)
     {
         Exception? error = null;
         var thread = new Thread(
@@ -178,7 +215,7 @@ public sealed class ExpressionNestingTests
                     error = exception;
                 }
             },
-            StackSize);
+            stackSize);
         thread.Start();
         thread.Join();
         return error;
@@ -390,6 +427,31 @@ public sealed class ExpressionNestingTests
         var exception = Assert.IsType<KernelCompilationException>(
             WalkOnSmallStack(Walk));
         Assert.Equal("ILGPU1200", exception.Id);
+    }
+
+    /// <summary>
+    /// The values of a block use their predecessor, so a long sequence of
+    /// operations that cannot be reordered, such as warp collectives, recurses as
+    /// deeply as a nested expression.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.OpenCL)]
+    public void LongBlock_ReportsLocatedNestingError(BackendType backendType)
+    {
+        var exception = Assert.IsType<KernelCompilationException>(
+            CompileOnSmallStack(
+                nameof(Kernels.CollectiveChainKernel),
+                backendType,
+                SmallStackSize));
+
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains("is nested too deeply", exception.Message);
+        var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
+        Assert.Equal(
+            nameof(ExpressionNestingTests) + ".cs",
+            Path.GetFileName(location.FileName));
+        Assert.Equal(GetMarkedLine("Collective"), location.StartLine);
     }
 
     [Fact]
