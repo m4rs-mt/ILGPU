@@ -12,6 +12,8 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
+using ILGPUC.Backends.OpenCL;
+using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Reflection;
@@ -22,8 +24,11 @@ namespace ILGPUC.Tests.BackendTests;
 /// <summary>
 /// Checks that Metal and OpenCL scan warps exclusively with their native functions
 /// only if the identity of the scan is the value that the native function gives the
-/// first lane, and with shuffles otherwise, so that the first lane receives the
-/// identity.
+/// first lane, or if the identity is not the neutral element of the operation and
+/// the native scan of the neutral element can be combined with it, and with
+/// shuffles otherwise, so that the first lane receives the identity. A scan applies
+/// an identity that is not the neutral element exactly once, to the result of every
+/// lane.
 /// </summary>
 public sealed class WarpExclusiveScanIdentitySourceTests
 {
@@ -114,12 +119,36 @@ public sealed class WarpExclusiveScanIdentitySourceTests
         public static void AddRuntimeIdentityInt(
             Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Warp.ExclusiveScan(data[index], data[0], (a, b) => a + b);
+
+        public static void AddHalfFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], 0.5f, (a, b) => a + b);
+
+        public static void XorNinetyInt(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], 90, (a, b) => a ^ b);
+
+        public static void MaxThreeHalfFloat(
+            Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], 3.5f, XMath.Max);
+
+        public static void MinFiveShort(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data) =>
+            data[index] = Warp.ExclusiveScan(data[index], (short)5, XMath.Min);
     }
 
     private const string MetalExclusive = "simd_prefix_exclusive_";
     private const string MetalShuffleUp = "simd_shuffle_up(";
     private const string OpenCLExclusive = "sub_group_scan_exclusive_";
     private const string OpenCLShuffleUp = "shuffle_up(";
+
+    // The first lane of a shuffle scan, and the combination with the identity
+    private const string AddFive = @"\? 0 : \w+\) \+ 5;";
+    private const string XorNinety = @"\? 0 : \w+\) \^ 90;";
+    private const string NeutralZero = @"== 0 \? 0 : \w+;";
+    private const string CudaMax =
+        @"fmaxf\(\(int\)\(threadIdx\.x & \(warpSize - 1\)\) == 0 \? -INFINITY : " +
+        @"\w+, 3\.5f\)";
 
     /// <summary>
     /// Metal keeps the native exclusive scan for 0 in an integer addition, -0.0 in
@@ -145,20 +174,49 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     }
 
     /// <summary>
-    /// Metal scans with shuffles for any other identity, including +0.0 in a float
-    /// addition (the native scan gives the first lane -0.0) and an identity that is
-    /// not a constant.
+    /// Metal scans with shuffles for +0.0 in a float addition, which is neutral,
+    /// but the native scan gives the first lane -0.0.
     /// </summary>
     [Theory]
-    [InlineData(nameof(IdentityKernels.AddFiveInt))]
     [InlineData(nameof(IdentityKernels.AddPositiveZeroFloat))]
-    [InlineData(nameof(IdentityKernels.MulFiveInt))]
-    [InlineData(nameof(IdentityKernels.AddRuntimeIdentityInt))]
     public void Metal_OtherIdentity_ScansWithShuffles(string kernel)
     {
         var source = GenerateSource(BackendType.Metal, kernel);
         Assert.DoesNotContain(MetalExclusive, source);
         Assert.Contains(MetalShuffleUp, source);
+    }
+
+    /// <summary>
+    /// Metal combines an identity that is not the neutral element, also one that
+    /// is not a constant, with the result of the native scan of the neutral
+    /// element, which gives the first lane the identity.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(IdentityKernels.AddFiveInt),
+        "simd_prefix_exclusive_sum(",
+        @"= \w+ \+ 5;")]
+    [InlineData(
+        nameof(IdentityKernels.MulFiveInt),
+        "simd_prefix_exclusive_product(",
+        @"= \w+ \* 5;")]
+    [InlineData(
+        nameof(IdentityKernels.AddHalfFloat),
+        "simd_prefix_exclusive_sum(",
+        @"= \w+ \+ 0\.5f;")]
+    [InlineData(
+        nameof(IdentityKernels.AddRuntimeIdentityInt),
+        "simd_prefix_exclusive_sum(",
+        @"= \w+ \+ \w+;")]
+    public void Metal_NonNeutralIdentity_AppliesIdentityToNativeScan(
+        string kernel,
+        string call,
+        string apply)
+    {
+        var source = GenerateSource(BackendType.Metal, kernel);
+        Assert.Contains(call, source);
+        Assert.Matches(apply, source);
+        Assert.DoesNotContain(MetalShuffleUp, source);
     }
 
     /// <summary>
@@ -191,24 +249,117 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     }
 
     /// <summary>
-    /// OpenCL scans with shuffles for any other identity, including -0.0 in a
-    /// float addition, 0 in a signed maximum, the identities of 16-bit minimums
-    /// and maximums (the native functions take 32-bit operands) and every float
-    /// minimum or maximum, whose native first-lane value is unverified.
+    /// OpenCL scans with shuffles for -0.0 in a float addition, which is neutral,
+    /// but the native scan gives the first lane +0.0, and for every float minimum
+    /// or maximum, whose native first-lane value is unverified.
     /// </summary>
     [Theory]
-    [InlineData(nameof(IdentityKernels.AddFiveInt))]
     [InlineData(nameof(IdentityKernels.AddNegativeZeroFloat))]
-    [InlineData(nameof(IdentityKernels.MinFiveInt))]
-    [InlineData(nameof(IdentityKernels.MaxZeroInt))]
-    [InlineData(nameof(IdentityKernels.MaxMinValueShort))]
     [InlineData(nameof(IdentityKernels.MaxNegativeInfinityFloat))]
-    [InlineData(nameof(IdentityKernels.AddRuntimeIdentityInt))]
+    [InlineData(nameof(IdentityKernels.MaxThreeHalfFloat))]
     public void OpenCL_OtherIdentity_ScansWithShuffles(string kernel)
     {
         var source = GenerateSource(BackendType.OpenCL, kernel);
         Assert.DoesNotContain(OpenCLExclusive, source);
         Assert.Contains(OpenCLShuffleUp, source);
+    }
+
+    /// <summary>
+    /// OpenCL combines an identity that is not the neutral element, also one that
+    /// is not a constant, with the result of the native scan of the neutral
+    /// element, which gives the first lane the identity. Small integers are
+    /// scanned as 32-bit integers.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(IdentityKernels.AddFiveInt),
+        "sub_group_scan_exclusive_add(",
+        @"= \w+ \+ 5;")]
+    [InlineData(
+        nameof(IdentityKernels.AddHalfFloat),
+        "sub_group_scan_exclusive_add(",
+        @"= \w+ \+ 0\.5f;")]
+    [InlineData(
+        nameof(IdentityKernels.MinFiveInt),
+        "sub_group_scan_exclusive_min(",
+        @"min\(\w+, 5\)")]
+    [InlineData(
+        nameof(IdentityKernels.MinFiveShort),
+        "sub_group_scan_exclusive_min(",
+        @"min\(\w+, 5\)")]
+    [InlineData(
+        nameof(IdentityKernels.MaxZeroInt),
+        "sub_group_scan_exclusive_max(",
+        @"max\(\w+, 0\)")]
+    [InlineData(
+        nameof(IdentityKernels.MaxMinValueShort),
+        "sub_group_scan_exclusive_max(",
+        @"max\(\w+, -32768\)")]
+    [InlineData(
+        nameof(IdentityKernels.AddRuntimeIdentityInt),
+        "sub_group_scan_exclusive_add(",
+        @"= \w+ \+ \w+;")]
+    public void OpenCL_NonNeutralIdentity_AppliesIdentityToNativeScan(
+        string kernel,
+        string call,
+        string apply)
+    {
+        var source = GenerateSource(BackendType.OpenCL, kernel);
+        Assert.Contains(call, source);
+        Assert.Matches(apply, source);
+        Assert.DoesNotContain(OpenCLShuffleUp, source);
+    }
+
+    /// <summary>
+    /// The generic OpenCL target, whose sub-group size is unknown, so that it
+    /// cannot scan with shuffles, combines an identity that is not the neutral
+    /// element with the native scan, too, instead of dropping it.
+    /// </summary>
+    [Fact]
+    public void OpenCLGenericTarget_NonNeutralIdentity_AppliesIdentityToNativeScan()
+    {
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var properties = new CompilationProperties();
+        var module = helper.CompileToModule(
+            GetKernel(nameof(IdentityKernels.AddFiveInt)),
+            properties,
+            BackendType.OpenCL);
+        module = properties.OptimizationLevel.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            module);
+        var source = new OpenCLBackend(2, 0).GenerateCode(
+            properties,
+            helper.TypeManager,
+            module).SourceCode;
+
+        Assert.Contains("sub_group_scan_exclusive_add(", source);
+        Assert.Matches(@"= \w+ \+ 5;", source);
+    }
+
+    /// <summary>
+    /// The shuffle scans of every backend give the first lane the neutral element
+    /// instead of an identity that is not the neutral element, and combine the
+    /// identity with the result of every lane. A neutral identity is selected for
+    /// the first lane, without another operation.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddFiveInt), AddFive)]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.MaxThreeHalfFloat), CudaMax)]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddZeroInt), NeutralZero)]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddFiveInt), AddFive)]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddZeroInt), NeutralZero)]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.XorNinetyInt), XorNinety)]
+    public void Shuffles_NonNeutralIdentity_AppliesIdentityOnce(
+        BackendType backend,
+        string kernel,
+        string apply)
+    {
+        var source = GenerateSource(backend, kernel);
+        Assert.Matches(apply, source);
     }
 
     /// <summary>
@@ -237,6 +388,16 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MinFiveInt))]
     [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxMinValueShort))]
     [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxNegativeInfinityFloat))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddHalfFloat))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddRuntimeIdentityInt))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.MaxThreeHalfFloat))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxZeroInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddRuntimeIdentityInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxThreeHalfFloat))]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.XorNinetyInt))]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.XorNinetyInt))]
     public async System.Threading.Tasks.Task Forms_CompileNatively(
         BackendType backend,
         string kernel)

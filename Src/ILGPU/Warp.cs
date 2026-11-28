@@ -399,7 +399,10 @@ public static partial class Warp
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this lane.</param>
     /// <param name="identity">
-    /// The identity element for the operation (e.g. 0 for addition).
+    /// The initial value of the scan, which the scan applies exactly once, usually
+    /// the neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
+    /// value of the type for a minimum or a maximum.
     /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
@@ -408,6 +411,15 @@ public static partial class Warp
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The scanned value for this lane.</returns>
+    /// <remarks>
+    /// The first lane of the warp receives the identity, and lane <c>i</c> &gt; 0
+    /// receives <c>identity op value[0] op ... op value[i - 1]</c>, where
+    /// <c>value[j]</c> is the value of lane <c>j</c>: the identity is applied
+    /// exactly once, also if it is not the neutral element of the operation, as
+    /// the initial value of a CUB warp scan or of <c>std::exclusive_scan</c>.
+    /// With the neutral element, a lane receives the combination of the values
+    /// alone. Floats may be combined in any order.
+    /// </remarks>
     [WarpIntrinsic]
     public static T ExclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>

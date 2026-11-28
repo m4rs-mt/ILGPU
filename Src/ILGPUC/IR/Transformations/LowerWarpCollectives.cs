@@ -128,9 +128,13 @@ sealed class LowerWarpCollectives(
     /// given warp scan. The native exclusive scans of Metal and OpenCL give the
     /// first lane a fixed value instead of the identity of the scan, so an
     /// exclusive scan is native there only if its identity is that value (see
-    /// <see cref="IsNativeExclusiveIdentity(WarpScan)"/>).
+    /// <see cref="IsNativeExclusiveIdentity(WarpScan, Value?)"/>).
     /// </summary>
-    private bool SupportsNativeWarpScan(WarpScan scan)
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="identity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool SupportsNativeWarpScan(WarpScan scan, Value? identity = null)
     {
         var op = scan.IntrinsicOp!.Value;
         var type = scan.BasicValueType;
@@ -140,12 +144,12 @@ sealed class LowerWarpCollectives(
             // (32-bit and smaller types only)
             AcceleratorType.Metal => !Is64Bit(type) && op is
                 BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul &&
-                IsNativeExclusiveIdentity(scan),
+                IsNativeExclusiveIdentity(scan, identity),
             // OpenCL: sub_group_scan_{inclusive,exclusive}_add etc.
             AcceleratorType.OpenCL => op is
                 BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
                 BinaryArithmeticKind.Max &&
-                IsNativeExclusiveIdentity(scan),
+                IsNativeExclusiveIdentity(scan, identity),
             // CPU uses a direct masked-scan helper, which starts exclusive
             // scans at their identity.
             AcceleratorType.CPU => true,
@@ -171,11 +175,15 @@ sealed class LowerWarpCollectives(
     /// native scan gives the first lane (presumably infinity or minus
     /// infinity) has not been verified on hardware yet.
     /// </summary>
-    private bool IsNativeExclusiveIdentity(WarpScan scan)
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool IsNativeExclusiveIdentity(WarpScan scan, Value? scanIdentity = null)
     {
         if (scan.Kind == WarpScanKind.Inclusive)
             return true;
-        if (scan.Identity is not PrimitiveValue identity)
+        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity)
             return false;
         bool metal = specification.AcceleratorType == AcceleratorType.Metal;
         bool unsigned = scan.IsUnsigned;
@@ -210,9 +218,11 @@ sealed class LowerWarpCollectives(
     /// neutral element of its operation, which the native exclusive scans of
     /// the device library and of the ballot give the first lane.
     /// </summary>
-    private static bool HasNeutralIdentity(WarpScan scan)
+    private static bool HasNeutralIdentity(
+        WarpScan scan,
+        Value? scanIdentity = null)
     {
-        if (scan.Identity is not PrimitiveValue identity)
+        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity)
             return false;
         bool unsigned = scan.IsUnsigned;
         return (scan.IntrinsicOp!.Value, identity.BasicValueType) switch
@@ -236,6 +246,104 @@ sealed class LowerWarpCollectives(
             (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
                 identity.Int64Value == (unsigned ? 0 : long.MinValue),
             _ => false
+        };
+    }
+
+    /// <summary>
+    /// Returns the neutral element of the operation of the given scan, which an
+    /// exclusive scan with another identity starts from before it applies its
+    /// identity once (see <see cref="LowerScan"/>), or null if the operation has
+    /// none for the type. A float addition starts from -0.0, which is neutral
+    /// for every value, except on OpenCL, whose native scans start from +0.0.
+    /// </summary>
+    private PrimitiveValueBox? GetNeutralElement(WarpScan scan)
+    {
+        var type = scan.BasicValueType;
+        var op = scan.IntrinsicOp!.Value;
+        if (type is BasicValueType.Float16 or BasicValueType.Float32 or
+            BasicValueType.Float64)
+        {
+            double? neutral = op switch
+            {
+                BinaryArithmeticKind.Add =>
+                    specification.AcceleratorType == AcceleratorType.OpenCL
+                        ? 0.0
+                        : -0.0,
+                BinaryArithmeticKind.Mul => 1.0,
+                BinaryArithmeticKind.Min => double.PositiveInfinity,
+                BinaryArithmeticKind.Max => double.NegativeInfinity,
+                _ => null,
+            };
+            return neutral is not double value
+                ? null
+                : new PrimitiveValueBox(type, type switch
+                {
+                    BasicValueType.Float16 =>
+                        BitConverter.HalfToUInt16Bits((Half)value),
+                    BasicValueType.Float32 =>
+                        BitConverter.SingleToInt32Bits((float)value),
+                    _ => BitConverter.DoubleToInt64Bits(value),
+                });
+        }
+
+        int bits = GetIntBits(type);
+        if (bits == 0 || bits == 1 && op is
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul)
+        {
+            return null;
+        }
+        // Raw values are sign-extended to long, and a bool is unsigned
+        bool unsigned = scan.IsUnsigned;
+        long largest = bits == 1 ? 1 : long.MaxValue >> (64 - bits);
+        long? raw = op switch
+        {
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor => 0,
+            BinaryArithmeticKind.Mul => 1,
+            BinaryArithmeticKind.And => bits == 1 ? 1 : -1,
+            BinaryArithmeticKind.Min => unsigned && bits > 1 ? -1 : largest,
+            BinaryArithmeticKind.Max => unsigned || bits == 1 ? 0 : ~largest,
+            _ => null,
+        };
+        return raw is long rawValue ? new PrimitiveValueBox(type, rawValue) : null;
+    }
+
+    /// <summary>
+    /// Returns the number of bits of the given integer type, or 0 for any
+    /// other type.
+    /// </summary>
+    private static int GetIntBits(BasicValueType type) =>
+        type switch
+        {
+            BasicValueType.Int1 => 1,
+            BasicValueType.Int8 => 8,
+            BasicValueType.Int16 => 16,
+            BasicValueType.Int32 => 32,
+            BasicValueType.Int64 => 64,
+            _ => 0,
+        };
+
+    /// <summary>
+    /// Returns true if the identity of the given scan is a constant and the
+    /// neutral element of its operation (either zero for a float addition), so
+    /// that the scan does not have to apply it to the values of the lanes.
+    /// </summary>
+    private bool HasNeutralScanIdentity(WarpScan scan)
+    {
+        if (scan.Identity is not PrimitiveValue identity ||
+            GetNeutralElement(scan) is not PrimitiveValueBox neutral)
+        {
+            return false;
+        }
+        int shift = 64 - GetIntBits(neutral.BasicValueType);
+        return neutral.BasicValueType switch
+        {
+            // Compares -0.0 and +0.0 as equal
+            BasicValueType.Float16 => identity.Float16Value == neutral.Float16Value,
+            BasicValueType.Float32 => identity.Float32Value == neutral.Float32Value,
+            BasicValueType.Float64 => identity.Float64Value == neutral.Float64Value,
+            BasicValueType.Int1 => identity.Int1Value == neutral.Int1Value,
+            _ => identity.RawValue << shift == neutral.RawValue << shift,
         };
     }
 
@@ -447,7 +555,12 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Lowers a <see cref="WarpScan"/> to an unrolled shuffle sequence.
-    /// Skips lowering when the backend supports native emission.
+    /// Skips lowering when the backend supports native emission. An exclusive
+    /// scan whose identity is not the neutral element of its operation scans
+    /// from the neutral element, natively if the backend can, and combines its
+    /// identity with the result of every lane: the first lane receives the
+    /// identity and lane i the identity combined with the values of lanes 0 to
+    /// i - 1.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? LowerScan(BasicBlockTransform transform, WarpScan scan)
@@ -481,10 +594,25 @@ sealed class LowerWarpCollectives(
         if (SupportsNativeWarpScan(scan))
             return scan;
 
+        // A non-neutral identity is applied once, to the native scan of the
+        // neutral element if the backend has one
+        var location = scan.Location;
+        var identity = CreateFirstLaneIdentity(transform, scan, out var scanIdentity);
+        if (scanIdentity is not null && SupportsNativeWarpScan(scan, identity))
+        {
+            var nativeScan = transform.CreateWarpScan(
+                location,
+                transform.Rewrite(scan.Variable).AsNotNull(),
+                scan.IntrinsicOp!.Value,
+                scan.IntrinsicFlags,
+                WarpScanKind.Exclusive,
+                identity).AsNotNull();
+            return ApplyScanIdentity(transform, scan, scanIdentity, nativeScan);
+        }
+
         if (!_warpSize.HasValue)
             return scan;
 
-        var location = scan.Location;
         var data = transform.Rewrite(scan.Variable)!;
         int ws = _warpSize.Value;
 
@@ -498,20 +626,63 @@ sealed class LowerWarpCollectives(
         var shifted = transform.CreateShuffle(
             location, inclusive, one, ShuffleKind.Up)!;
 
-        if (scan.Identity is not null)
+        if (identity is not null)
         {
-            var identity = transform.Rewrite(scan.Identity).AsNotNull();
             // Lane 0 receives identity, all others receive shifted value.
             var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
             var zero = transform.CreatePrimitiveValue(location, 0);
             var isFirstLane = transform.CreateCompare(
                 location, laneIdx, zero, CompareKind.Equal);
-            return transform.CreatePredicate(
-                location, isFirstLane, identity, shifted);
+            shifted = transform.CreatePredicate(
+                location, isFirstLane, identity, shifted).AsNotNull();
         }
 
-        return shifted;
+        return scanIdentity is null
+            ? shifted
+            : ApplyScanIdentity(transform, scan, scanIdentity, shifted);
     }
+
+    /// <summary>
+    /// Returns the value that the first lane of the scan of the lanes receives:
+    /// the identity of the scan, or the neutral element of its operation for an
+    /// exclusive scan whose identity is not the neutral element. Such a scan
+    /// applies its identity once, to the result of every lane (see
+    /// <see cref="ApplyScanIdentity"/>), as CUB and std::exclusive_scan do.
+    /// </summary>
+    /// <param name="transform">The current transform.</param>
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to apply to the result, or null if there is none.
+    /// </param>
+    private Value? CreateFirstLaneIdentity(
+        BasicBlockTransform transform,
+        WarpScan scan,
+        out Value? scanIdentity)
+    {
+        scanIdentity = null;
+        if (scan.Identity is null)
+            return null;
+        var identity = transform.Rewrite(scan.Identity).AsNotNull();
+        if (scan.Kind != WarpScanKind.Exclusive ||
+            HasNeutralScanIdentity(scan) ||
+            GetNeutralElement(scan) is not PrimitiveValueBox neutral)
+        {
+            return identity;
+        }
+        scanIdentity = identity;
+        return transform.CreatePrimitiveValue(scan.Location, neutral);
+    }
+
+    /// <summary>
+    /// Returns the identity of the given exclusive scan combined with the result
+    /// of its scan from the neutral element, which applies the identity once.
+    /// </summary>
+    private static Value ApplyScanIdentity(
+        BasicBlockTransform transform,
+        WarpScan scan,
+        Value scanIdentity,
+        Value result) =>
+        InlineApply(transform, scan.Location, scan, scanIdentity, result);
 
     /// <summary>
     /// Lowers an inclusive scan using the Hillis-Steele algorithm with ShuffleUp.

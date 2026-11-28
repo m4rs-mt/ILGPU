@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -91,6 +92,35 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.AddHalfFromPositiveZeroKernel",
             ],
             ["5", "5 0 0 0", "+0", "-0", "+0"]);
+    }
+
+    /// <summary>
+    /// An exclusive scan applies its identity exactly once, also if it is not the
+    /// neutral element of the operation: lane 0 of a warp receives the identity,
+    /// and every other lane the identity combined with the values of the lanes
+    /// before it, in full warps and in a short last warp of a group.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpExclusiveScanApplyOnce_Runtime_AppliesTheIdentityOnce()
+    {
+        int[] sizes = [5, 8, 32, 33, 45, 64, 70];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpExclusiveScanApplyOnceRuntime.cs",
+            [
+                "Kernels.AddFiveKernel",
+                "Kernels.AddZeroKernel",
+                "Kernels.MaxZeroKernel",
+                "Kernels.XorNinetyKernel",
+                "Kernels.MulTwoKernel",
+                "Kernels.AndMinusTwoKernel",
+                "Kernels.LongAddFiveKernel",
+                "Kernels.AddRuntimeIdentityKernel",
+                "Kernels.FloatAddHalfKernel",
+                "Kernels.FloatMaxKernel",
+            ],
+            sizes.Select(size =>
+                $"group {size}: five 0 zero 0 max 0 xor 0 mul 0 and 0 long 0 " +
+                "runtime 0 float 0 float max 0").ToArray());
     }
 
     /// <summary>
