@@ -359,16 +359,6 @@ static class Program
                 int groupSize = groupSizes[s];
                 var expected = Expect(groupSize, warpSize);
 
-                // The group collectives read the per-warp totals from slots
-                // indexed by lane, which a last warp with fewer lanes than the
-                // group has warps, such as 33 threads in warps of 32 lanes, does
-                // not cover: only the warp collectives of such groups are checked,
-                // until the group collectives read the totals of such a last warp
-                // correctly (a separate fix)
-                int lastLanes = groupSize % warpSize;
-                int warps = (groupSize + warpSize - 1) / warpSize;
-                if (k < 8 && lastLanes > 0 && lastLanes < warps)
-                    continue;
                 for (int i = 0; i < GridSize * groupSize; i++)
                 {
                     // A group reduction is only valid in the first thread of a

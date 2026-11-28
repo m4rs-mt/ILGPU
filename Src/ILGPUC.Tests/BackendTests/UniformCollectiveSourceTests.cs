@@ -136,6 +136,6 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
             output.WriteLine(line.TrimEnd());
         }
         Assert.Contains(markers, body.Contains);
-        Assert.DoesNotMatch(@" = 32(L|\.0f)?;", body);
+        Assert.DoesNotMatch(@"\) = 32(L|\.0f)?;", body);
     }
 }
