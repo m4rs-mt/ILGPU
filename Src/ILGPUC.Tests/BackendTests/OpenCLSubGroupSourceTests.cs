@@ -647,10 +647,10 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// The generic target emits every shuffle as the Khronos function of its kind,
     /// with the value and the lane, mask or delta, for every value type: the Khronos
     /// extensions have int, long, half, float and double overloads, and values of
-    /// smaller integer types are widened to int before they are shuffled. The lane
-    /// of a generic shuffle is the lane of the work-item itself if it is not below
-    /// the maximum sub-group size. The Intel target keeps the Intel shuffles, whose
-    /// relative forms take the value twice.
+    /// smaller integer types are widened to int before they are shuffled, unsigned
+    /// ones with zeros. The lane of a generic shuffle is the lane of the work-item
+    /// itself if it is not below the maximum sub-group size. The Intel target keeps
+    /// the Intel shuffles, whose relative forms take the value twice.
     /// </summary>
     [Theory]
     [MemberData(nameof(ShuffleKernelNames))]
@@ -676,9 +676,9 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
                 StringComparison.Ordinal);
         }
         Assert.Matches(
-            @"\bsub_group_shuffle\((\(int\))?[^(),]+, " +
+            @"\bsub_group_shuffle\((\(int\)(\(u(short|char)\))?)?[^(),]+, " +
                 @"\(uint\)(\w+) < " +
-                @"\(uint\)\(int\)get_max_sub_group_size\(\) \? \2 : " +
+                @"\(uint\)\(int\)get_max_sub_group_size\(\) \? \4 : " +
                 @"\(int\)get_sub_group_local_id\(\)\)",
             generic);
         foreach (var suffix in new[] { "_xor", "_up", "_down" })
