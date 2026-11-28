@@ -148,6 +148,29 @@ public sealed class WarpReduceFullWarpSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Metal counts the running lanes of a lowered reduction with the population
+    /// count of a ballot instead of a sum.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(FullWarpKernels.WarpAllReduceAddLong))]
+    [InlineData(nameof(FullWarpKernels.WarpReduceAddLong))]
+    public void Metal_CountsRunningLanesWithBallot(string kernel)
+    {
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(GetKernel(kernel), BackendType.Metal))
+            .SourceCode;
+        foreach (var line in source.Split('\n').Where(line =>
+            line.Contains("simd_ballot(") || line.Contains("simd_sum(")))
+        {
+            output.WriteLine(line.TrimEnd());
+        }
+
+        Assert.Equal(1, Count(source, "simd_ballot("));
+        Assert.Equal(0, Count(source, "simd_sum("));
+    }
+
+    /// <summary>
     /// The native compiler of the target accepts the source with both paths.
     /// </summary>
     [SkippableTheory]

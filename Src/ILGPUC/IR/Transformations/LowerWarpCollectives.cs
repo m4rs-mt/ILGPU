@@ -427,16 +427,20 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Creates the number of lanes of the current warp that run, which every lane of
-    /// the warp receives: a native warp sum of 1 on Metal (<c>simd_sum</c>) and
-    /// OpenCL (<c>sub_group_reduce_add</c>), and the population count of a ballot
-    /// (a warp-level <see cref="PredicateBarrier"/>) on the other targets.
+    /// the warp receives: a native warp sum of 1 on OpenCL
+    /// (<c>sub_group_reduce_add</c>), and the population count of a ballot (a
+    /// warp-level <see cref="PredicateBarrier"/>) on the other targets.
     /// </summary>
+    /// <remarks>
+    /// Every lowered reduction counts the lanes, so the count is on the path of
+    /// every reduction of a full warp: on Metal, the ballot (<c>simd_ballot</c>)
+    /// costs less than a sum (<c>simd_sum</c>).
+    /// </remarks>
     private Value CreateRunningLaneCount(
         BasicBlockTransform transform,
         Location location)
     {
-        if (specification.AcceleratorType is
-            AcceleratorType.Metal or AcceleratorType.OpenCL)
+        if (specification.AcceleratorType == AcceleratorType.OpenCL)
         {
             return transform.CreateWarpReduce(
                 location,
