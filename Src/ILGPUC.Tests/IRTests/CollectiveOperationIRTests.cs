@@ -121,6 +121,87 @@ static class CollectiveOperationKernels
         ArrayView1D<ushort, Stride1D.Dense> d) =>
         d[i] = Group.InclusiveScan(d[i], ushort.MaxValue, (x, y) => Math.Min(x, y));
 
+    public static void ByteMulKernel(Index1D i, ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)(x * y));
+
+    public static void SByteAddKernel(
+        Index1D i,
+        ArrayView1D<sbyte, Stride1D.Dense> d) =>
+        d[i] = Warp.AllReduce(d[i], (x, y) => (sbyte)(x + y));
+
+    public static void ShortAddKernel(
+        Index1D i,
+        ArrayView1D<short, Stride1D.Dense> d) =>
+        d[i] = Group.Reduce(d[i], (short)0, (x, y) => (short)(y + x));
+
+    public static void UShortAndKernel(
+        Index1D i,
+        ArrayView1D<ushort, Stride1D.Dense> d) =>
+        d[i] = Group.ExclusiveScan(d[i], ushort.MaxValue, (x, y) => (ushort)(x & y));
+
+    public static void ByteOrKernel(Index1D i, ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.InclusiveScan(d[i], (x, y) => (byte)(x | y));
+
+    public static void ShortXorKernel(
+        Index1D i,
+        ArrayView1D<short, Stride1D.Dense> d) =>
+        d[i] = Group.AllReduce(d[i], (short)0, (x, y) => (short)(x ^ y));
+
+    public static void ByteLongMulKernel(
+        Index1D i,
+        ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)((long)x * y));
+
+    public static void ByteDoubledKernel(
+        Index1D i,
+        ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)(x + x)); // ByteDoubledKernel
+
+    public static void ShortAddOneKernel(
+        Index1D i,
+        ArrayView1D<short, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (short)(x + y + 1)); // ShortAddOneKernel
+
+    /// <summary>
+    /// The low bits of a sum do not depend on the extension of its operands.
+    /// </summary>
+    public static void ByteSignedAddKernel(
+        Index1D i,
+        ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)(x + (sbyte)y));
+
+    public static void ShortByteAddKernel(
+        Index1D i,
+        ArrayView1D<short, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)(x + y));
+
+    public static void IntShortAddKernel(
+        Index1D i,
+        ArrayView1D<int, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (short)(x + y)); // IntShortAddKernel
+
+    public static void ByteFloatMulKernel(
+        Index1D i,
+        ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (byte)((float)x * y));
+
+    public static void ByteSubKernel(Index1D i, ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Group.Reduce(d[i], (byte)0, (x, y) => (byte)(x - y)); // ByteSubKernel
+
+    public static void ShortMaxKernel(
+        Index1D i,
+        ArrayView1D<short, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => (short)Math.Max((int)x, y));
+
+    /// <summary>
+    /// The frontend compiles a checked conversion as a conversion, as it compiles
+    /// <c>checked(a + b)</c> as a sum, so the lambda wraps around as the sum does.
+    /// </summary>
+    public static void ByteCheckedAddKernel(
+        Index1D i,
+        ArrayView1D<byte, Stride1D.Dense> d) =>
+        d[i] = Warp.Reduce(d[i], (x, y) => checked((byte)(x + y)));
+
     public static void UnsignedMaxMethodGroupKernel(
         Index1D i,
         ArrayView1D<uint, Stride1D.Dense> d) =>
@@ -225,10 +306,11 @@ static class CollectiveOperationKernels
 
 /// <summary>
 /// Verifies that a collective takes over the operation of its lambda only if the
-/// lambda computes exactly that operation of its two operands, and that any other
-/// lambda, and any value a collective cannot exchange, is rejected at compile time
-/// with ILGPU1200 at the location of the collective instead of being reduced with
-/// the wrong operation.
+/// lambda computes exactly that operation of its two operands, also narrowed back to
+/// the type of operands below 32 bits as in <c>(a, b) => (byte)(a * b)</c>, and that
+/// any other lambda, and any value a collective cannot exchange, is rejected at
+/// compile time with ILGPU1200 at the location of the collective instead of being
+/// reduced with the wrong operation.
 /// </summary>
 public sealed class CollectiveOperationIRTests
 {
@@ -288,7 +370,8 @@ public sealed class CollectiveOperationIRTests
     /// <summary>
     /// A recognized operation keeps the unsigned flag of an unsigned minimum or
     /// maximum, the only operations that depend on the signedness of their
-    /// operands, and no flags otherwise.
+    /// operands, and no flags otherwise. An operation of values below 32 bits
+    /// that the lambda narrows back to their type is recognized as well.
     /// </summary>
     [Theory]
     [InlineData(nameof(CollectiveOperationKernels.AddKernel), "Add", false)]
@@ -301,6 +384,15 @@ public sealed class CollectiveOperationIRTests
     [InlineData(nameof(CollectiveOperationKernels.UnsignedMinKernel), "Min", true)]
     [InlineData(nameof(CollectiveOperationKernels.UnsignedLongMaxKernel), "Max", true)]
     [InlineData(nameof(CollectiveOperationKernels.UnsignedShortMinKernel), "Min", true)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteMulKernel), "Mul", false)]
+    [InlineData(nameof(CollectiveOperationKernels.SByteAddKernel), "Add", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ShortAddKernel), "Add", false)]
+    [InlineData(nameof(CollectiveOperationKernels.UShortAndKernel), "And", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteOrKernel), "Or", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ShortXorKernel), "Xor", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteLongMulKernel), "Mul", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteSignedAddKernel), "Add", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteCheckedAddKernel), "Add", false)]
     public void Operation_IsRecognized(string kernelName, string kind, bool isUnsigned)
     {
         Assert.Equal(
@@ -318,6 +410,13 @@ public sealed class CollectiveOperationIRTests
     [InlineData(nameof(CollectiveOperationKernels.DoubledKernel))]
     [InlineData(nameof(CollectiveOperationKernels.CapturedAddKernel))]
     [InlineData(nameof(CollectiveOperationKernels.StoringAddKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ByteDoubledKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ShortAddOneKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ShortByteAddKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.IntShortAddKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ByteFloatMulKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ByteSubKernel))]
+    [InlineData(nameof(CollectiveOperationKernels.ShortMaxKernel))]
     public void OtherOperation_IsNotRecognized(string kernelName) =>
         Assert.Null(Recognize(kernelName));
 
@@ -410,6 +509,22 @@ public sealed class CollectiveOperationIRTests
         nameof(CollectiveOperationKernels.StructureKernel),
         BackendType.Cuda,
         "Warp.AllReduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ByteDoubledKernel),
+        BackendType.Metal,
+        "Warp.Reduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ShortAddOneKernel),
+        BackendType.CPU,
+        "Warp.Reduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.IntShortAddKernel),
+        BackendType.Cuda,
+        "Warp.Reduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ByteSubKernel),
+        BackendType.OpenCL,
+        "Group.Reduce")]
     public void OtherOperation_IsRejected(
         string kernelName,
         BackendType backend,
@@ -617,6 +732,11 @@ public sealed class CollectiveOperationIRTests
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedLongMaxKernel),
         BackendType.OpenCL)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteMulKernel), BackendType.CPU)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteMulKernel), BackendType.Metal)]
+    [InlineData(nameof(CollectiveOperationKernels.SByteAddKernel), BackendType.Cuda)]
+    [InlineData(nameof(CollectiveOperationKernels.ShortAddKernel), BackendType.ROCm)]
+    [InlineData(nameof(CollectiveOperationKernels.UShortAndKernel), BackendType.OpenCL)]
     public void Operation_IsCompiled(string kernelName, BackendType backend)
     {
         using var helper = new CompilationHelper(backend);

@@ -154,6 +154,42 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Group and warp collectives over byte, sbyte, short and ushort values with
+    /// +, *, &amp;, | and ^ written as the lambdas of C# narrow them, such as
+    /// <c>(a, b) => (byte)(a * b)</c>, which wrap around in the type of the
+    /// values, in groups of several warps.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallIntCastCollectives_Runtime_ProducesCorrectOutput()
+    {
+        string[] names =
+        [
+            "group reduce add",
+            "group all reduce mul",
+            "group inclusive scan xor",
+            "group exclusive scan and",
+            "warp reduce or",
+            "warp all reduce add",
+            "warp inclusive scan mul",
+            "warp exclusive scan add",
+        ];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/SmallIntCastCollectivesRuntime.cs",
+            [
+                "Kernels.ByteCollectivesKernel",
+                "Kernels.SByteCollectivesKernel",
+                "Kernels.ShortCollectivesKernel",
+                "Kernels.UShortCollectivesKernel",
+            ],
+            [
+                .. names.Select(name => $"byte {name} mismatches 0"),
+                .. names.Select(name => $"sbyte {name} mismatches 0"),
+                .. names.Select(name => $"short {name} mismatches 0"),
+                .. names.Select(name => $"ushort {name} mismatches 0"),
+            ]);
+    }
+
+    /// <summary>
     /// Group reductions and scans, each alone in a loop over changing values, in
     /// groups of as many warps as the device allows, each reusing the shared
     /// memory of its call site in the next iteration.
