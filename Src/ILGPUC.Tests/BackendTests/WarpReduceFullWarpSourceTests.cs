@@ -58,6 +58,10 @@ public sealed class WarpReduceFullWarpSourceTests(ITestOutputHelper output)
         public static void GroupAllReduceMulLong(
             Index1D index, ArrayView1D<long, Stride1D.Dense> data) =>
             data[index] = Group.AllReduce(data[index], 1L, (a, b) => a * b);
+
+        public static void WarpBarrierPopCountShort(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data) =>
+            data[index] = (short)Warp.BarrierPopCount(data[index] < 100);
     }
 
     /// <summary>
@@ -168,6 +172,25 @@ public sealed class WarpReduceFullWarpSourceTests(ITestOutputHelper output)
 
         Assert.Equal(1, Count(source, "simd_ballot("));
         Assert.Equal(0, Count(source, "simd_sum("));
+    }
+
+    /// <summary>
+    /// Metal sums the lanes of a warp predicate barrier of another predicate than
+    /// a constant true: the Metal compiler gets a ballot of a compare of a signed
+    /// 16-bit value with a constant wrong.
+    /// </summary>
+    [Fact]
+    public void Metal_SumsPopCountOfPredicate()
+    {
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(
+                GetKernel(nameof(FullWarpKernels.WarpBarrierPopCountShort)),
+                BackendType.Metal))
+            .SourceCode;
+
+        Assert.Equal(1, Count(source, "(int)simd_sum(("));
+        Assert.Equal(0, Count(source, "simd_ballot("));
     }
 
     /// <summary>

@@ -448,10 +448,14 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
             return base.EmitPredicateBarrier(predicate, kind, predicateKind);
         var vote = predicateKind switch
         {
-            // The population count of a ballot, which is cheaper than a sum
-            PredicateBarrierPredicateKind.PopCount =>
-                "(int)popcount((ulong)(simd_vote::vote_t)" +
-                $"simd_ballot({predicate}))",
+            // The running lanes (a constant true, as the lowered reductions count
+            // them) are the population count of a ballot, which is cheaper than a
+            // sum. Every other predicate is summed: the Metal compiler gets
+            // SIMD-group votes of signed 8- and 16-bit compares with constants
+            // wrong, but not sums of them
+            PredicateBarrierPredicateKind.PopCount => predicate == "true"
+                ? "(int)popcount((ulong)(simd_vote::vote_t)simd_ballot(true))"
+                : $"(int)simd_sum(({predicate}) ? 1u : 0u)",
             // A prefix sum, not the lanes of a simd_ballot below this lane: the
             // Metal compiler gets SIMD-group votes of signed 8- and 16-bit
             // compares with constants wrong, but not sums of them
