@@ -67,7 +67,7 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
         await VerifyProgramOutputAsync(
             "TestPrograms/WarpReduceRuntime/WarpReduceChainRuntime.cs",
             ["Kernels.WarpReduceChainKernel"],
-            ["10 10 10 10", "46 46 46 46", "224 224 224 224", "224"]);
+            ["10 10 10 10", "46 46 46 46", "224 224 224 224", "224", "full warp True"]);
     }
 
     [SkippableFact]

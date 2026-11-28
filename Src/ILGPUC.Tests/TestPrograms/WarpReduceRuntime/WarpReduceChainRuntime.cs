@@ -14,7 +14,9 @@
 // that is computed from the previous results and a runtime buffer. 4 threads,
 // input = [1, 2, 3, 4]: the sums are 10, then 4 * 10 + 6 = 46, then
 // 4 * (46 + 10) = 224, and the reduction into lane 0 of a quarter of that is 224.
-// Expected output: 10 10 10 10, 46 46 46 46, 224 224 224 224 and 224
+// Expected output: 10 10 10 10, 46 46 46 46, 224 224 224 224 and 224, and then a
+// launch of a full warp, which prints "full warp True" if every result matches the
+// sums of its threads
 
 using System;
 using ILGPU;
@@ -43,6 +45,30 @@ static class Kernels
 
 static class Program
 {
+    static long[][] Run(AcceleratorStream stream, int threads)
+    {
+        long[] inputData = new long[threads];
+        for (int i = 0; i < threads; i++)
+            inputData[i] = i + 1;
+        using var input = stream.Allocate1D(inputData);
+        using var first = stream.Allocate1D<long>(threads);
+        using var second = stream.Allocate1D<long>(threads);
+        using var third = stream.Allocate1D<long>(threads);
+        using var fourth = stream.Allocate1D<long>(threads);
+        stream.Launch(
+            (Index1D)threads,
+            index => Kernels.WarpReduceChainKernel(
+                index, input.View, first.View, second.View, third.View, fourth.View));
+        stream.Synchronize();
+        return
+        [
+            first.GetAsArray1D(),
+            second.GetAsArray1D(),
+            third.GetAsArray1D(),
+            fourth.GetAsArray1D()
+        ];
+    }
+
     static void Main()
     {
         using var context = Context.Create(b => b.Default());
@@ -50,21 +76,26 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        long[] inputData = [1, 2, 3, 4];
-        using var input = stream.Allocate1D(inputData);
-        using var first = stream.Allocate1D<long>(4);
-        using var second = stream.Allocate1D<long>(4);
-        using var third = stream.Allocate1D<long>(4);
-        using var fourth = stream.Allocate1D<long>(4);
-        stream.Launch(
-            (Index1D)4,
-            index => Kernels.WarpReduceChainKernel(
-                index, input.View, first.View, second.View, third.View, fourth.View));
-        stream.Synchronize();
+        // A partial warp
+        var partial = Run(stream, 4);
+        Console.WriteLine(string.Join(" ", partial[0]));
+        Console.WriteLine(string.Join(" ", partial[1]));
+        Console.WriteLine(string.Join(" ", partial[2]));
+        Console.WriteLine(partial[3][0]);
 
-        Console.WriteLine(string.Join(" ", first.GetAsArray1D()));
-        Console.WriteLine(string.Join(" ", second.GetAsArray1D()));
-        Console.WriteLine(string.Join(" ", third.GetAsArray1D()));
-        Console.WriteLine(fourth.GetAsArray1D()[0]);
+        // A full warp: the sums of n threads with the inputs 1 to n
+        long n = accelerator.WarpSize;
+        long a = n * (n + 1) / 2;
+        long b = n * a + n * (n - 1) / 2;
+        long c = n * (b + a);
+        long d = n * (c / 4);
+        var full = Run(stream, accelerator.WarpSize);
+        bool correct = true;
+        for (int i = 0; i < n; i++)
+        {
+            correct &= full[0][i] == a && full[1][i] == b && full[2][i] == c &&
+                full[3][i] == (i == 0 ? d : -1);
+        }
+        Console.WriteLine($"full warp {correct}");
     }
 }
