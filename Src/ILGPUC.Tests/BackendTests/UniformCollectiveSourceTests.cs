@@ -17,17 +17,22 @@ using ILGPUC.Backends.Cuda;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System;
-using System.Linq;
+using System.Numerics;
 using System.Reflection;
+using Regex = System.Text.RegularExpressions.Regex;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks that warp and group reductions of a constant are computed by the
-/// target over the lanes that run, instead of being folded to the result of a
-/// full warp, which is wrong in a warp with fewer active lanes.
+/// Checks that warp and group reductions of a constant, which the target does not
+/// compute natively, are lowered to a shuffle sequence that combines only the lanes
+/// that run, instead of being folded to the result of a full warp, which is wrong in
+/// a warp with fewer active lanes. The reductions that a target computes natively
+/// (such as the sums of OpenCL and the 32-bit sums of CUDA sm_80 and ROCm) are not
+/// lowered, so no row of them is listed here: their source is the same with and
+/// without the lowering.
 /// </summary>
 public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
 {
@@ -62,61 +67,74 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The targets, by name, and the markers of a warp operation in their source
-    /// (or of a work-group function, which OpenCL may use for a group reduction).
+    /// Creates the backend of the target, by name.
     /// </summary>
-    private static (Backend Backend, string[] Markers) GetTarget(string target) =>
+    private static Backend CreateTarget(string target) =>
         target switch
         {
-            "Cuda sm_75" => (
+            "Cuda sm_75" =>
                 new CudaBackend(CudaArchitecture.SM_75, CudaInstructionSet.ISA_75),
-                ["__shfl_", "__reduce_", "__ballot_sync("]),
-            "Cuda sm_80" => (
+            "Cuda sm_80" =>
                 new CudaBackend(CudaArchitecture.SM_80, CudaInstructionSet.ISA_80),
-                ["__shfl_", "__reduce_", "__ballot_sync("]),
-            "ROCm" => (
-                CompilationHelper.CreateBackend(BackendType.ROCm),
-                ["__shfl", "__ockl_wf", "__ballot("]),
-            "OpenCL" => (
-                CompilationHelper.CreateBackend(BackendType.OpenCL),
-                ["sub_group_", "work_group_"]),
+            "ROCm" => CompilationHelper.CreateBackend(BackendType.ROCm),
+            "OpenCL" => CompilationHelper.CreateBackend(BackendType.OpenCL),
             _ => throw new ArgumentOutOfRangeException(nameof(target)),
         };
 
-    public static TheoryData<string, string> Cases
+    /// <summary>
+    /// The rows that the targets lower to shuffles, with the number of lowered
+    /// warp reductions of the kernel: a warp reduction is one, and a group
+    /// reduction is two, as it reduces the warps, then the results of the warps.
+    /// </summary>
+    public static TheoryData<string, string, int> Cases
     {
         get
         {
-            var data = new TheoryData<string, string>();
-            string[] targets = ["Cuda sm_75", "Cuda sm_80", "ROCm", "OpenCL"];
-            string[] kernels =
-            [
+            var data = new TheoryData<string, string, int>();
+            foreach (var kernel in new[]
+            {
                 nameof(UniformKernels.WarpAllReduceAddInt),
                 nameof(UniformKernels.WarpReduceAddLong),
                 nameof(UniformKernels.WarpAllReduceMulInt),
                 nameof(UniformKernels.WarpAllReduceAddFloat),
                 nameof(UniformKernels.GroupAllReduceAddInt),
                 nameof(UniformKernels.GroupAllReduceAddLong),
-            ];
-            foreach (var target in targets)
+            })
             {
-                foreach (var kernel in kernels)
-                    data.Add(target, kernel);
+                data.Add("Cuda sm_75", kernel, kernel.StartsWith("Group") ? 2 : 1);
             }
+
+            // sm_80 reduces 32-bit integer sums natively
+            data.Add("Cuda sm_80", nameof(UniformKernels.WarpReduceAddLong), 1);
+            data.Add("Cuda sm_80", nameof(UniformKernels.WarpAllReduceMulInt), 1);
+            data.Add("Cuda sm_80", nameof(UniformKernels.WarpAllReduceAddFloat), 1);
+            data.Add("Cuda sm_80", nameof(UniformKernels.GroupAllReduceAddLong), 2);
+
+            // ROCm reduces integer sums natively
+            data.Add("ROCm", nameof(UniformKernels.WarpAllReduceMulInt), 1);
+            data.Add("ROCm", nameof(UniformKernels.WarpAllReduceAddFloat), 1);
+
+            // OpenCL reduces sums natively
+            data.Add("OpenCL", nameof(UniformKernels.WarpAllReduceMulInt), 1);
             return data;
         }
     }
 
     /// <summary>
-    /// The source of a reduction of a constant contains a warp operation, and
-    /// neither the result nor the slot of a warp is the sum of a full warp of
-    /// 32 lanes, which all targets here have.
+    /// The lowered reduction of a constant combines in every step of the warp size
+    /// / 2, ..., 2, 1 only the lanes that run, so the source has one guard per step
+    /// and reduction, and neither the result nor a value is the constant that a full
+    /// warp of the target would give.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
-    public void UniformReduction_IsNotFoldedToFullWarp(string target, string kernel)
+    public void UniformReduction_IsNotFoldedToFullWarp(
+        string target,
+        string kernel,
+        int reductions)
     {
-        var (backend, markers) = GetTarget(target);
+        var backend = CreateTarget(target);
+        var warpSize = backend.CurrentWarpSize!.Value;
         var method = typeof(UniformKernels).GetMethod(
             kernel,
             BindingFlags.Public | BindingFlags.Static)!;
@@ -127,15 +145,16 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
             .Apply(properties, helper.TypeManager, module);
         var source = backend.GenerateCode(properties, helper.TypeManager, optimized)
             .SourceCode;
-
         var body = source[source.IndexOf(kernel, StringComparison.Ordinal)..];
-        foreach (var line in body.Split('\n').Where(line =>
-            line.Contains(" = ") &&
-            (line.Contains("data") || markers.Any(line.Contains))))
-        {
-            output.WriteLine(line.TrimEnd());
-        }
-        Assert.Contains(markers, body.Contains);
-        Assert.DoesNotMatch(@"\) = 32(L|\.0f)?;", body);
+        output.WriteLine(body);
+
+        // One guard per step: "lane + offset < running lanes ? combined : value"
+        int steps = BitOperations.Log2((uint)warpSize);
+        var guards = Regex.Matches(body, @"tmp_\d+ \+ (?:tmp_\d+|\d+) < tmp_\d+ \?");
+        Assert.Equal(steps * reductions, guards.Count);
+
+        // Neither a fold of the sum to the warp size nor a folded result is stored
+        Assert.DoesNotMatch($@"\) = {warpSize}(L|\.0f|f)?;", body);
+        Assert.DoesNotMatch(@"\*\(\w+ \+ param_0_index\) = -?[\d.]+(L|f)?;", body);
     }
 }
