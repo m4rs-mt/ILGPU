@@ -123,8 +123,9 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
     /// <summary>
     /// The lowered reduction of a constant combines in every step of the warp size
     /// / 2, ..., 2, 1 only the lanes that run, so the source has one guard per step
-    /// and reduction, and neither the result nor a value is the constant that a full
-    /// warp of the target would give.
+    /// and reduction, and neither the result nor a value is stored as the constant
+    /// that a full warp of the target would give. (The branch that a full warp
+    /// takes may fold the sum to that constant in a temporary.)
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
@@ -153,7 +154,7 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
         var guards = Regex.Matches(body, @"tmp_\d+ \+ (?:tmp_\d+|\d+) < tmp_\d+ \?");
         Assert.Equal(steps * reductions, guards.Count);
 
-        // Neither a fold of the sum to the warp size nor a folded result is stored
+        // Neither the sum of a full warp nor a folded result is stored
         Assert.DoesNotMatch($@"\) = {warpSize}(L|\.0f|f)?;", body);
         Assert.DoesNotMatch(@"\*\(\w+ \+ param_0_index\) = -?[\d.]+(L|f)?;", body);
     }
