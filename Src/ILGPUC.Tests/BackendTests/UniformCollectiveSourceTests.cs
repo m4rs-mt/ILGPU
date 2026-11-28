@@ -62,7 +62,8 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The targets, by name, and the markers of a warp operation in their source.
+    /// The targets, by name, and the markers of a warp operation in their source
+    /// (or of a work-group function, which OpenCL may use for a group reduction).
     /// </summary>
     private static (Backend Backend, string[] Markers) GetTarget(string target) =>
         target switch
@@ -78,7 +79,7 @@ public sealed class UniformCollectiveSourceTests(ITestOutputHelper output)
                 ["__shfl", "__ockl_wf", "__ballot("]),
             "OpenCL" => (
                 CompilationHelper.CreateBackend(BackendType.OpenCL),
-                ["sub_group_"]),
+                ["sub_group_", "work_group_"]),
             _ => throw new ArgumentOutOfRangeException(nameof(target)),
         };
 
