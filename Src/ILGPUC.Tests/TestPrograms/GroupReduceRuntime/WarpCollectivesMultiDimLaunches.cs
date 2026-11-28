@@ -12,13 +12,15 @@
 // disable: max_line_length
 // Test program: WarpCollectivesMultiDimLaunches
 // Implicitly grouped 2D and 3D launches whose extents are not multiples of the warp
-// size. Every thread reports the 32-bit and the 64-bit warp all-reduce and inclusive
-// scan of the same values (the 64-bit forms are lowered on some backends): the count
-// of the running lanes, the sum of their linear indices and the rank of the lane.
+// size. Every thread reports the 32-bit and the 64-bit warp all-reduce, reduce,
+// inclusive scan and exclusive scan of the same values (the 64-bit forms are lowered
+// on some backends): the count of the running lanes, the sum of their linear indices,
+// the rank of the lane and the sum of the linear indices of the lanes below it.
 // The kernels also report the grid index, the warp index and the lane index of
 // every thread, so the host groups the threads into the warps the accelerator has
-// formed and checks both results of every thread against the count of the lanes of
-// its warp, the sum of their linear indices and the rank of the lane in its warp.
+// formed, checks that the lanes of every warp are exactly the lanes 0 to n - 1 of at
+// most a warp, that no thread is reported twice or not at all, and checks both
+// results of every thread against the values of its warp.
 
 using System;
 using System.Collections.Generic;
@@ -27,43 +29,39 @@ using ILGPU.Runtime;
 
 static class Kernels
 {
-    public const int Count = 9;
+    // The number of values that a thread writes: the pairs of the 32-bit and the
+    // 64-bit results, then the grid index, the warp index and the lane index
+    public const int Count = 13;
 
     public static void Lanes2DKernel(
         Index2D index,
         ArrayView1D<long, Stride1D.Dense> output,
-        int width)
-    {
-        int linear = index.X + index.Y * width;
-        int offset = linear * Kernels.Count;
-        output[offset] = Warp.AllReduce(1, (x, y) => x + y);
-        output[offset + 1] = Warp.AllReduce(1L, (x, y) => x + y);
-        output[offset + 2] = Warp.AllReduce(linear, (x, y) => x + y);
-        output[offset + 3] = Warp.AllReduce((long)linear, (x, y) => x + y);
-        output[offset + 4] = Warp.InclusiveScan(1, (x, y) => x + y);
-        output[offset + 5] = Warp.InclusiveScan(1L, (x, y) => x + y);
-        output[offset + 6] = Grid.Index;
-        output[offset + 7] = Warp.Index;
-        output[offset + 8] = Warp.LaneIndex;
-    }
+        int width) =>
+        WriteLanes(output, index.X + index.Y * width);
 
     public static void Lanes3DKernel(
         Index3D index,
         ArrayView1D<long, Stride1D.Dense> output,
         int width,
-        int height)
+        int height) =>
+        WriteLanes(output, index.X + index.Y * width + index.Z * width * height);
+
+    private static void WriteLanes(ArrayView1D<long, Stride1D.Dense> output, int linear)
     {
-        int linear = index.X + index.Y * width + index.Z * width * height;
-        int offset = linear * Kernels.Count;
+        int offset = linear * Count;
         output[offset] = Warp.AllReduce(1, (x, y) => x + y);
         output[offset + 1] = Warp.AllReduce(1L, (x, y) => x + y);
         output[offset + 2] = Warp.AllReduce(linear, (x, y) => x + y);
         output[offset + 3] = Warp.AllReduce((long)linear, (x, y) => x + y);
         output[offset + 4] = Warp.InclusiveScan(1, (x, y) => x + y);
         output[offset + 5] = Warp.InclusiveScan(1L, (x, y) => x + y);
-        output[offset + 6] = Grid.Index;
-        output[offset + 7] = Warp.Index;
-        output[offset + 8] = Warp.LaneIndex;
+        output[offset + 6] = Warp.Reduce(linear, (x, y) => x + y);
+        output[offset + 7] = Warp.Reduce((long)linear, (x, y) => x + y);
+        output[offset + 8] = Warp.ExclusiveScan(linear, 0, (x, y) => x + y);
+        output[offset + 9] = Warp.ExclusiveScan((long)linear, 0L, (x, y) => x + y);
+        output[offset + 10] = Grid.Index;
+        output[offset + 11] = Warp.Index;
+        output[offset + 12] = Warp.LaneIndex;
     }
 }
 
@@ -71,40 +69,46 @@ static class Program
 {
     /// <summary>
     /// Checks the 32-bit and 64-bit results of every thread against the values of
-    /// its warp: the number of its lanes, the sum of their linear indices and the
-    /// rank of the lane. <paramref name="width"/> is the number of threads of a row
-    /// of the launch, which separates the warps of different rows if two warps of
-    /// different rows report the same grid, warp and lane indices.
+    /// its warp: the number of its lanes, the sum of their linear indices, the
+    /// rank of the lane and the sum of the lanes below it, and that the warps,
+    /// which the reported grid and warp indices form, consist of the lanes 0 to
+    /// n - 1 with n at most the warp size, each lane reported by one thread.
     /// </summary>
     static int Check(
         long[] values,
         int threads,
-        int width,
         int warpSize,
         ref int partial,
         ref string first,
         string shape)
     {
-        var positions = new HashSet<(long, long, long)>();
-        for (int t = 0; t < threads; t++)
+        int mismatches = 0;
+        string firstMismatch = first;
+        void Report(string message)
         {
-            int o = t * Kernels.Count;
-            positions.Add((values[o + 6], values[o + 7], values[o + 8]));
+            if (mismatches == 0 && firstMismatch.Length == 0)
+                firstMismatch = $" ({shape} {message})";
+            mismatches++;
         }
-        bool rows = positions.Count < threads;
 
-        var warps = new Dictionary<(long, long, long), SortedDictionary<long, int>>();
+        var warps = new Dictionary<(long, long), SortedDictionary<long, int>>();
         for (int t = 0; t < threads; t++)
         {
             int o = t * Kernels.Count;
-            var key = (rows ? t / width : 0, values[o + 6], values[o + 7]);
+            if (values[o + 10] < 0)
+            {
+                Report($"thread {t} reported nothing");
+                continue;
+            }
+            var key = (values[o + 10], values[o + 11]);
             if (!warps.TryGetValue(key, out var lanes))
                 warps.Add(key, lanes = new SortedDictionary<long, int>());
-            lanes[values[o + 8]] = t;
+            long lane = values[o + 12];
+            if (!lanes.TryAdd(lane, t))
+                Report($"thread {t} reports lane {lane} of warp {key} again");
         }
 
-        int mismatches = 0;
-        foreach (var lanes in warps.Values)
+        foreach (var (key, lanes) in warps)
         {
             long count = lanes.Count;
             long sum = 0;
@@ -112,24 +116,47 @@ static class Program
                 sum += t;
             if (count < warpSize)
                 partial++;
+            if (count > warpSize)
+                Report($"warp {key} has {count} lanes");
+            long nextLane = 0;
+            bool contiguous = true;
+            foreach (long lane in lanes.Keys)
+                contiguous &= lane == nextLane++;
+            if (!contiguous)
+                Report($"the lanes of warp {key} are not 0 to {count - 1}");
 
             long rank = 0;
+            long below = 0;
             foreach (int t in lanes.Values)
             {
                 rank++;
                 int o = t * Kernels.Count;
-                long[] expected = [count, count, sum, sum, rank, rank];
-                for (int k = 0; k < 6; k++)
+                long[] expected = [count, count, sum, sum, rank, rank, sum, sum, below, below];
+                for (int k = 0; k < 10; k++)
                 {
-                    if (values[o + k] != expected[k] && mismatches++ == 0 && first.Length == 0)
+                    // A reduction is only valid in the first lane of a warp
+                    if (k is 6 or 7 && rank != 1)
+                        continue;
+                    if (values[o + k] != expected[k])
                     {
-                        first = $" ({shape} thread {t} value {k / 2} {(k % 2 == 0 ? "32-bit" : "64-bit")}: " +
-                            $"expected {expected[k]}, got {values[o + k]})";
+                        Report($"thread {t} value {k / 2} {(k % 2 == 0 ? "32-bit" : "64-bit")}: " +
+                            $"expected {expected[k]}, got {values[o + k]}");
                     }
                 }
+                below += t;
             }
         }
+
+        first = firstMismatch;
         return mismatches;
+    }
+
+    // A buffer in which every value is -1, so that a thread that does not run is found
+    static MemoryBuffer1D<long, Stride1D.Dense> Allocate(AcceleratorStream stream, int threads)
+    {
+        var values = new long[threads * Kernels.Count];
+        Array.Fill(values, -1L);
+        return stream.Allocate1D(values);
     }
 
     static void Main()
@@ -150,10 +177,10 @@ static class Program
         {
             int width = s[0];
             int threads = s[0] * s[1];
-            using var output = stream.Allocate1D<long>(threads * Kernels.Count);
+            using var output = Allocate(stream, threads);
             stream.Launch(new Index2D(s[0], s[1]), index => Kernels.Lanes2DKernel(index, output.View, width));
             stream.Synchronize();
-            mismatches += Check(output.GetAsArray1D(), threads, width, warpSize, ref partial, ref first, $"{s[0]}x{s[1]}");
+            mismatches += Check(output.GetAsArray1D(), threads, warpSize, ref partial, ref first, $"{s[0]}x{s[1]}");
         }
         Console.WriteLine($"2D mismatches {mismatches}{first}");
         Console.WriteLine($"2D partial warps {partial > 0}");
@@ -170,10 +197,10 @@ static class Program
             int width = s[0];
             int height = s[1];
             int threads = s[0] * s[1] * s[2];
-            using var output = stream.Allocate1D<long>(threads * Kernels.Count);
+            using var output = Allocate(stream, threads);
             stream.Launch(new Index3D(s[0], s[1], s[2]), index => Kernels.Lanes3DKernel(index, output.View, width, height));
             stream.Synchronize();
-            mismatches += Check(output.GetAsArray1D(), threads, width, warpSize, ref partial, ref first, $"{s[0]}x{s[1]}x{s[2]}");
+            mismatches += Check(output.GetAsArray1D(), threads, warpSize, ref partial, ref first, $"{s[0]}x{s[1]}x{s[2]}");
         }
         Console.WriteLine($"3D mismatches {mismatches}{first}");
         Console.WriteLine($"3D partial warps {partial > 0}");
