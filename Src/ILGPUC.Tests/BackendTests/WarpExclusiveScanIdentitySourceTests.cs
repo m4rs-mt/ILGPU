@@ -147,11 +147,11 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     private const string XorNinety = @"\? 0 : \w+\) \^ 90;";
     private const string NeutralZero = @"== 0 \? 0 : \w+;";
     private const string RocmMax =
-        @"= \(int\)\(__lane_id\(\) % warpSize\) == 0 \? -INFINITY : \w+;" +
-        @"[^;]*fmaxf\((\w+), 3\.5f\)";
+        @"(\w+) = \(int\)\(__lane_id\(\) % warpSize\) == 0 \? -INFINITY : \w+;" +
+        @"[^;]*fmaxf\(\1, 3\.5f\)";
     private const string CudaMax =
-        @"= \(int\)\(threadIdx\.x & \(warpSize - 1\)\) == 0 \? -INFINITY : " +
-        @"\w+;[^;]*fmaxf\((\w+), 3\.5f\)";
+        @"(\w+) = \(int\)\(threadIdx\.x & \(warpSize - 1\)\) == 0 \? " +
+        @"-INFINITY : \w+;[^;]*fmaxf\(\1, 3\.5f\)";
 
     /// <summary>
     /// Metal keeps the native exclusive scan for 0 in an integer addition, -0.0 in

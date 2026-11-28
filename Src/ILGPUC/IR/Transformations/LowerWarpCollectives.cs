@@ -159,7 +159,7 @@ sealed class LowerWarpCollectives(
                 GroupCollectiveFeatures.WaveReduceDpp) =>
                 SupportsWaveOperation(op, type) &&
                 (scan.Kind == WarpScanKind.Inclusive ||
-                    HasNeutralIdentity(scan, identity)),
+                    HasNeutralScanIdentity(scan, identity)),
             _ => false
         };
     }
@@ -167,14 +167,16 @@ sealed class LowerWarpCollectives(
     /// <summary>
     /// Returns true if the given scan is inclusive, or exclusive with the
     /// constant identity that the native exclusive scan of Metal or OpenCL
-    /// gives the first lane: 0 for an integer addition, 1 for a
+    /// gives the first lane, which is the neutral element of the operation (see
+    /// <see cref="GetNeutralElement"/>): 0 for an integer addition, 1 for a
     /// multiplication, the largest value of the type for an integer minimum
     /// and the smallest value for an integer maximum. A float addition gives
     /// the first lane -0.0 on Metal (measured on Apple silicon) and +0.0 on
-    /// OpenCL (the value that the OpenCL work-group scans assume). Exclusive
-    /// minimums and maximums of floats are never native: the value that the
-    /// native scan gives the first lane (presumably infinity or minus
-    /// infinity) has not been verified on hardware yet.
+    /// OpenCL (the value that the OpenCL specification gives the work-group
+    /// scans, which has not been verified on an OpenCL device, as none was
+    /// available). Exclusive minimums and maximums of floats are never native:
+    /// the value that the native scan gives the first lane (presumably
+    /// infinity or minus infinity) has been verified on no device either.
     /// </summary>
     /// <param name="scan">The warp scan.</param>
     /// <param name="scanIdentity">
@@ -184,70 +186,27 @@ sealed class LowerWarpCollectives(
     {
         if (scan.Kind == WarpScanKind.Inclusive)
             return true;
-        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity)
-            return false;
-        bool metal = specification.AcceleratorType == AcceleratorType.Metal;
-        bool unsigned = scan.IsUnsigned;
-        return (scan.IntrinsicOp!.Value, scan.BasicValueType) switch
+        bool native = (scan.IntrinsicOp!.Value, scan.BasicValueType) switch
         {
             (BinaryArithmeticKind.Add, BasicValueType.Int8 or
                 BasicValueType.Int16 or BasicValueType.Int32 or
-                BasicValueType.Int64) => identity.IsZero,
-            (BinaryArithmeticKind.Add, BasicValueType.Float16 or
-                BasicValueType.Float32 or BasicValueType.Float64) =>
-                identity.IsZero && identity.IsNegativeZero == metal,
+                BasicValueType.Int64 or BasicValueType.Float16 or
+                BasicValueType.Float32 or BasicValueType.Float64) => true,
             (BinaryArithmeticKind.Mul, BasicValueType.Int8 or
-                BasicValueType.Int16 or BasicValueType.Int32) =>
-                identity.HasIntValue(1),
-            (BinaryArithmeticKind.Mul, BasicValueType.Float16 or
-                BasicValueType.Float32) =>
-                identity.HasFloatValue(1.0f, 1.0),
-            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? -1 : int.MaxValue),
-            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? -1 : long.MaxValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? 0 : int.MinValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? 0 : long.MinValue),
+                BasicValueType.Int16 or BasicValueType.Int32 or
+                BasicValueType.Float16 or BasicValueType.Float32) => true,
+            (BinaryArithmeticKind.Min or BinaryArithmeticKind.Max,
+                BasicValueType.Int32 or BasicValueType.Int64) => true,
             _ => false
         };
-    }
-
-    /// <summary>
-    /// Returns true if the identity of the given exclusive scan is the constant
-    /// neutral element of its operation, which the native exclusive scans of
-    /// the device library and of the ballot give the first lane.
-    /// </summary>
-    private static bool HasNeutralIdentity(
-        WarpScan scan,
-        Value? scanIdentity = null)
-    {
-        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity)
+        if (!native || !HasNeutralScanIdentity(scan, scanIdentity))
             return false;
-        bool unsigned = scan.IsUnsigned;
-        return (scan.IntrinsicOp!.Value, identity.BasicValueType) switch
-        {
-            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
-                BinaryArithmeticKind.Xor, BasicValueType.Int32) =>
-                identity.Int32Value == 0,
-            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
-                BinaryArithmeticKind.Xor, BasicValueType.Int64) =>
-                identity.Int64Value == 0,
-            (BinaryArithmeticKind.And, BasicValueType.Int32) =>
-                identity.Int32Value == -1,
-            (BinaryArithmeticKind.And, BasicValueType.Int64) =>
-                identity.Int64Value == -1,
-            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? -1 : int.MaxValue),
-            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? -1 : long.MaxValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? 0 : int.MinValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? 0 : long.MinValue),
-            _ => false
-        };
+        // The first lane of a float addition is -0.0 on Metal and +0.0 on OpenCL
+        return scan.BasicValueType is not (BasicValueType.Float16 or
+                BasicValueType.Float32 or BasicValueType.Float64) ||
+            scan.IntrinsicOp!.Value != BinaryArithmeticKind.Add ||
+            ((PrimitiveValue)(scanIdentity ?? scan.Identity!)).IsNegativeZero ==
+                (specification.AcceleratorType == AcceleratorType.Metal);
     }
 
     /// <summary>
@@ -329,9 +288,13 @@ sealed class LowerWarpCollectives(
     /// neutral element of its operation (either zero for a float addition), so
     /// that the scan does not have to apply it to the values of the lanes.
     /// </summary>
-    private bool HasNeutralScanIdentity(WarpScan scan)
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool HasNeutralScanIdentity(WarpScan scan, Value? scanIdentity = null)
     {
-        if (scan.Identity is not PrimitiveValue identity ||
+        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity ||
             GetNeutralElement(scan) is not PrimitiveValueBox neutral)
         {
             return false;
@@ -572,7 +535,8 @@ sealed class LowerWarpCollectives(
         // A prefix sum of values that are 0 or 1 counts the lanes of a ballot
         // below the current lane (0 in the first lane, so the identity of an
         // exclusive scan must be 0), plus the own value of an inclusive scan
-        if ((scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)) &&
+        if ((scan.Kind == WarpScanKind.Inclusive ||
+            HasNeutralScanIdentity(scan)) &&
             TryGetBallotCondition(
                 transform,
                 scan.IntrinsicOp!.Value,
