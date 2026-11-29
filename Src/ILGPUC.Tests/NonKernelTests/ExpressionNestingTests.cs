@@ -173,6 +173,13 @@ public sealed class ExpressionNestingTests
     private const int WalkStackSize = 1 << 18;
 
     /// <summary>
+    /// The stack left to the compilation of the long block, which is far less than
+    /// the chain of collectives needs, even in the optimized build, whatever the real
+    /// size of the stack of the compiling thread is.
+    /// </summary>
+    private const int LongBlockStackBudget = 64 << 10;
+
+    /// <summary>
     /// The stack size of the thread preparing the deep chain for the walks.
     /// </summary>
     private const int LargeStackSize = 256 << 20;
@@ -192,12 +199,15 @@ public sealed class ExpressionNestingTests
 
     /// <summary>
     /// Compiles the given kernel for the given backend on a thread with a stack of
-    /// <see cref="StackSize"/> bytes and returns the error it fails with.
+    /// <see cref="StackSize"/> bytes and returns the error it fails with. With a stack
+    /// budget, the compilation runs with only that many bytes of the stack left, see
+    /// <see cref="RunWithStackBudget(int, Action)"/>.
     /// </summary>
     private static Exception? CompileOnSmallStack(
         string kernelName,
         BackendType backendType = BackendType.CPU,
-        int stackSize = StackSize)
+        int stackSize = StackSize,
+        int stackBudget = 0)
     {
         Exception? error = null;
         var thread = new Thread(
@@ -205,8 +215,18 @@ public sealed class ExpressionNestingTests
             {
                 try
                 {
-                    using var helper = new CompilationHelper(backendType);
-                    helper.GenerateBackendCode(GetKernel(kernelName), backendType);
+                    void Compile()
+                    {
+                        using var helper = new CompilationHelper(backendType);
+                        helper.GenerateBackendCode(
+                            GetKernel(kernelName),
+                            backendType);
+                    }
+
+                    if (stackBudget > 0)
+                        RunWithStackBudget(stackBudget, Compile);
+                    else
+                        Compile();
                 }
                 catch (Exception exception)
                 {
@@ -217,6 +237,53 @@ public sealed class ExpressionNestingTests
         thread.Start();
         thread.Join();
         return error;
+    }
+
+    /// <summary>
+    /// The bytes of stack each frame of <see cref="CountFrames"/> and
+    /// <see cref="Burn(int, Action)"/> takes at least.
+    /// </summary>
+    private const int BurnFrameSize = 4096;
+
+    /// <summary>
+    /// Runs the given action on the current thread with only about the given number
+    /// of bytes left until <c>TryEnsureSufficientExecutionStack</c> fails, whatever
+    /// the real size of the stack is. The C library recycles the stacks of exited
+    /// threads, and may hand a thread a recycled stack of up to four times the
+    /// requested size, so the size passed to the constructor of a thread is only a
+    /// lower bound of its stack.
+    /// </summary>
+    private static void RunWithStackBudget(int budget, Action action) =>
+        Burn(Math.Max(CountFrames() - budget / BurnFrameSize, 0), action);
+
+    /// <summary>
+    /// Counts the frames of <see cref="BurnFrameSize"/> bytes the stack of the current
+    /// thread holds until <c>TryEnsureSufficientExecutionStack</c> fails. The frames
+    /// read their stack, so that the JIT cannot remove it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int CountFrames()
+    {
+        Span<byte> frame = stackalloc byte[BurnFrameSize];
+        frame[0] = 1;
+        return RuntimeHelpers.TryEnsureSufficientExecutionStack()
+            ? 1 + CountFrames() + frame[0] - 1
+            : 0;
+    }
+
+    /// <summary>
+    /// Runs the given action below the given number of frames of
+    /// <see cref="BurnFrameSize"/> bytes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Burn(int frames, Action action)
+    {
+        Span<byte> frame = stackalloc byte[BurnFrameSize];
+        frame[0] = 1;
+        if (frames > 0)
+            Burn(frames - 1 + frame[0] - 1, action);
+        else
+            action();
     }
 
     /// <summary>
@@ -441,7 +508,8 @@ public sealed class ExpressionNestingTests
             CompileOnSmallStack(
                 nameof(Kernels.CollectiveChainKernel),
                 backendType,
-                WalkStackSize));
+                WalkStackSize,
+                LongBlockStackBudget));
 
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Contains("a block in method", exception.Message);

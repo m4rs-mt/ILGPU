@@ -352,7 +352,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id
     needs: build-samples
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The tests take close to 30 minutes on a slow runner.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
