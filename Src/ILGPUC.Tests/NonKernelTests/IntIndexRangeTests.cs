@@ -11,7 +11,13 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPU.Runtime.CPU;
+using ILGPUC.Backends;
+using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.Tests.Framework;
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -21,7 +27,9 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// and strides that do not fit into a 32-bit integer throw an
 /// <see cref="OverflowException"/> instead of failing a trace assertion, which
 /// terminates the process with the default trace listeners and wraps silently
-/// without them. Values at the limits of the 32-bit range are accepted.
+/// without them. Values at the limits of the 32-bit range are accepted. Kernels keep
+/// the debug assertions of the checks instead (see
+/// <see cref="Kernels_KeepDebugAssertions"/>).
 /// </summary>
 public sealed class IntIndexRangeTests
 {
@@ -35,6 +43,12 @@ public sealed class IntIndexRangeTests
     /// A view without a buffer: the checked properties only read its length.
     /// </summary>
     private static ArrayView<int> View(long length) => new(null!, 0, length);
+
+    /// <summary>
+    /// A dense 1D view without a buffer, which the conversions only check.
+    /// </summary>
+    private static ArrayView1D<int, Stride1D.Dense> View1D(long length) =>
+        new(View(length), length, default);
 
     public static TheoryData<string, long, Func<object>> OutOfRange => new()
     {
@@ -105,7 +119,73 @@ public sealed class IntIndexRangeTests
             TwoPow31,
             () => Stride2D.General.FromExtent(new LongIndex2D(1, TwoPow31))
         },
+        {
+            "As2DDenseXView",
+            TwoPow31,
+            () => View1D(1).As2DDenseXView(new LongIndex2D(TwoPow31, 0))
+        },
+        {
+            "As2DDenseYView",
+            TwoPow31,
+            () => View1D(1).As2DDenseYView(new LongIndex2D(0, TwoPow31))
+        },
+        {
+            "As3DDenseXYView",
+            TwoPow32,
+            () => View1D(1).As3DDenseXYView(new LongIndex3D(65536, 65536, 0))
+        },
+        {
+            "As3DDenseZYView",
+            TwoPow32,
+            () => View1D(1).As3DDenseZYView(new LongIndex3D(0, 65536, 65536))
+        },
+        {
+            "GetRawData offset",
+            TwoPow31,
+            () => View(1).GetRawData(null!, TwoPow31, 4)
+        },
+        {
+            "GetRawData extent",
+            TwoPow32,
+            () => View(1).GetRawData(null!, 0, TwoPow32)
+        },
+        {
+            "Allocate3DDenseXY",
+            TwoPow31,
+            () => Allocate(stream => stream.Allocate3DDenseXY<int>(
+                new LongIndex3D(TwoPow31, 0, 1)))
+        },
+        {
+            "Allocate3DDenseZY",
+            TwoPow31,
+            () => Allocate(stream => stream.Allocate3DDenseZY<int>(
+                new LongIndex3D(1, 0, TwoPow31)))
+        },
+        {
+            "Allocate3DPitchedXY",
+            TwoPow31,
+            () => Allocate(stream => stream.Allocate3DPitchedXY<int>(
+                new LongIndex3D(TwoPow31, 0, 1), 4))
+        },
+        {
+            "Allocate3DPitchedZY",
+            TwoPow31,
+            () => Allocate(stream => stream.Allocate3DPitchedZY<int>(
+                new LongIndex3D(1, 0, TwoPow31), 4))
+        },
     };
+
+    /// <summary>
+    /// Runs the given allocation on the default stream of a CPU accelerator. The
+    /// range checks of the allocations run before any memory is allocated.
+    /// </summary>
+    private static object Allocate(Func<AcceleratorStream, object> allocate)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        return allocate(accelerator.DefaultStream);
+    }
 
     /// <summary>
     /// Calls one of the range checks and returns the value.
@@ -174,4 +254,62 @@ public sealed class IntIndexRangeTests
         Assert.Equal(expected, check());
         Assert.NotEmpty(name);
     }
+
+    #region Kernels
+
+    // Defined here (not in Kernels/) to avoid auto-discovery by KernelRegistry.
+
+    /// <summary>
+    /// Uses the 32-bit index range checks of the index sizes and conversions.
+    /// </summary>
+    internal static void IndexRangeKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        Index2D extent2D,
+        LongIndex2D longIndex2D)
+    {
+        data[index] = extent2D.Size + longIndex2D.ToIntIndex().X;
+    }
+
+    /// <summary>
+    /// The kernel compiler remaps the range checks to their kernel implementations,
+    /// which keep the debug assertions of the library: the code of the host
+    /// methods, which throw, is never compiled, so that no helper fails to compile
+    /// and the checks remain in the module as library assertions.
+    /// </summary>
+    [Fact]
+    public void Kernels_KeepDebugAssertions()
+    {
+        var kernel = typeof(IntIndexRangeTests).GetMethod(
+            nameof(IndexRangeKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+
+        var module = helper.CompileToModule(
+            kernel,
+            props: null,
+            backendType: null,
+            frontendCache: null,
+            out var failedMethods);
+
+        Assert.Empty(failedMethods);
+        var assertions = new List<DebugAssertOperation>();
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var entry in block)
+                {
+                    if (entry.Value is DebugAssertOperation assertion)
+                        assertions.Add(assertion);
+                }
+            }
+        }
+
+        // Index2D.Size and LongIndex2D.ToIntIndex check at least one range each
+        Assert.True(assertions.Count >= 2, $"{assertions.Count} assertions");
+        Assert.All(assertions, assertion => Assert.True(assertion.IsLibraryCheck));
+    }
+
+    #endregion
 }
