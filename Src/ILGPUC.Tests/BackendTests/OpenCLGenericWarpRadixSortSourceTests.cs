@@ -112,9 +112,10 @@ public sealed class OpenCLGenericWarpRadixSortSourceTests
 
     /// <summary>
     /// The generic target sorts in loops: per sort, it counts the running lanes
-    /// with a native reduction, per bit the keys with the bit 0 with a native scan
-    /// and a native reduction, and moves every value with shuffles from a variable
-    /// lane.
+    /// with a native reduction, per bit the keys with the bit 0 below every lane
+    /// and in the warp with the sub-group counts of the ballot ranks, and moves
+    /// every value with shuffles from a variable lane. The macro definitions of
+    /// the counts name each count twice and hold one more native reduction.
     /// </summary>
     [Theory]
     [MemberData(nameof(Kernels))]
@@ -124,8 +125,12 @@ public sealed class OpenCLGenericWarpRadixSortSourceTests
         int sorts = kernelName.Contains("Sequence", System.StringComparison.Ordinal)
             ? 2
             : 1;
-        Assert.Equal(sorts, Count(source, @"sub_group_scan_inclusive_add\("));
-        Assert.Equal(2 * sorts, Count(source, @"sub_group_reduce_add\("));
+        Assert.Equal(0, Count(source, @"sub_group_scan_inclusive_add\("));
+        Assert.Equal(sorts + 1, Count(source, @"sub_group_reduce_add\("));
+        Assert.Equal(sorts + 2, Count(source, @"ILGPU_SUB_GROUP_POPCOUNT\("));
+        Assert.Equal(
+            sorts + 2,
+            Count(source, @"ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT\("));
         Assert.True(
             Count(source, @"sub_group_shuffle\([^;]*, [a-z_]+\w*\)") >= 2 * sorts,
             $"no shuffle from a variable lane in\n{source}");
@@ -133,21 +138,28 @@ public sealed class OpenCLGenericWarpRadixSortSourceTests
     }
 
     /// <summary>
-    /// The targets with a known sub-group size keep the unrolled shuffles: one
-    /// shuffle of the target lane and one of the value per lane and bit.
+    /// The targets with a known sub-group size sort without loops by 2-bit
+    /// digits: they rank three values of every digit with the sub-group counts of
+    /// the ballot ranks and move the values through local memory instead of
+    /// shuffles.
     /// </summary>
     [Theory]
-    [InlineData("intel", 16)]
-    [InlineData("amd", 64)]
-    public void KnownSubGroupSize_KeepsUnrolledShuffles(string target, int lanes)
+    [InlineData("intel")]
+    [InlineData("amd")]
+    public void KnownSubGroupSize_RanksDigitsWithBallotsThroughLocalMemory(
+        string target)
     {
         var source = Generate(
             nameof(RadixSortKernels.WarpRadixSortAscendingInt32),
             target).SourceCode;
         Assert.DoesNotContain("sub_group_scan_inclusive_add(", source);
-        Assert.True(
-            Count(source, @"sub_group_shuffle\(") >= 2 * lanes * 32,
-            $"fewer unrolled shuffles than expected in\n{source}");
+        Assert.Equal(0, Count(source, @"sub_group_shuffle\("));
+        Assert.Equal(3 * 32 / 2 + 1, Count(source, @"ILGPU_SUB_GROUP_POPCOUNT\("));
+        Assert.Equal(
+            3 * 32 / 2 + 1,
+            Count(source, @"ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT\("));
+        Assert.Matches(@"\blocal int global_\w+\[", source);
+        Assert.DoesNotMatch(@"\b(for|while|do)\b|goto ", source);
     }
 
     /// <summary>
