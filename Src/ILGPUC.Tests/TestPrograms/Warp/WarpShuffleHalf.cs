@@ -15,9 +15,9 @@
 // Warp.Shuffle, Warp.ShuffleXor, Warp.ShuffleDown, Warp.ShuffleUp and
 // Warp.Broadcast of System.Half values loaded from memory, among them signed
 // zeros, infinities, a NaN with a payload, a subnormal and the largest value.
-// The results are compared bit for bit with the values of the source lanes;
-// ShuffleDown and ShuffleUp are only checked where the source lane is in the
-// warp.
+// The results are compared bit for bit with the values of the source lanes; a
+// lane of ShuffleDown or ShuffleUp whose source lane is outside the warp keeps its
+// own value.
 // Expected output:
 //   shuffle mismatches 0
 //   shuffle xor mismatches 0
@@ -86,15 +86,13 @@ static class Program
             [
                 warpStart + (lane + 1) % warpSize,
                 i ^ 1,
-                lane + 1 < warpSize ? i + 1 : -1,
-                lane > 0 ? i - 1 : -1,
+                lane + 1 < warpSize ? i + 1 : i,
+                lane > 0 ? i - 1 : i,
                 warpStart,
             ];
             for (int kind = 0; kind < names.Length; ++kind)
             {
                 int source = sources[kind];
-                if (source < 0)
-                    continue;
                 if (Bits(results[i * 5 + kind]) != Bits(values[source]))
                     ++mismatches[kind];
             }

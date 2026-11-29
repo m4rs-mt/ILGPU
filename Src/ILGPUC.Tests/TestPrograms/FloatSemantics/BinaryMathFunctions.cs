@@ -14,7 +14,8 @@
 // Test program: BinaryMathFunctions
 // MathF.Atan2 and MathF.Log with a base on values that differ per lane, and
 // XMath.Atan2 and XMath.Log with a base on uniform kernel arguments, match
-// .NET within a few units in the last place. Atan2 covers all four quadrants,
+// .NET within a relative tolerance of 1e-5 (plus 1e-6 absolute for results of at
+// least 1e-6 in magnitude). Atan2 covers all four quadrants,
 // both axes, signed zeros, infinities and NaNs; Log covers bases below and
 // above one, inputs below one, exact powers and zero, negative, infinite and
 // NaN inputs. Bases of 0, 1 and infinity, for which .NET returns NaN, and
@@ -153,10 +154,17 @@ static class Program
                 for (int i = 0; i < a.Length; ++i)
                 {
                     // The first launch checks the per-lane results, and every
-                    // launch checks the uniform result of each lane
+                    // launch checks the uniform result of lane 0 against .NET
+                    // and that every other lane has the same uniform result
                     if (launch == 0)
                         Check(name, a[i], b[i], isAtan2, results[i * 4 + (isAtan2 ? 0 : 1)]);
-                    Check(name, uniformA, uniformB, isAtan2, results[i * 4 + (isAtan2 ? 2 : 3)]);
+                    int uniform = isAtan2 ? 2 : 3;
+                    if (i == 0 ||
+                        BitConverter.SingleToInt32Bits(results[i * 4 + uniform]) !=
+                        BitConverter.SingleToInt32Bits(results[uniform]))
+                    {
+                        Check(name, uniformA, uniformB, isAtan2, results[i * 4 + uniform]);
+                    }
                 }
             }
             Console.WriteLine($"{name}: mismatches {Mismatches}");
