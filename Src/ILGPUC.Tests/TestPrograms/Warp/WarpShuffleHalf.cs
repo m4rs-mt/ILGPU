@@ -16,7 +16,8 @@
 // Warp.Broadcast of System.Half values loaded from memory, among them signed
 // zeros, infinities, a NaN with a payload, a subnormal and the largest value.
 // Special values also sit on the first lane of every warp (indices 0, 32, 64 and
-// 96), because Warp.Broadcast reads lane 0 of the warp on 32 and 64 wide devices.
+// 96), because Warp.Broadcast reads lane 0 of the warp on 32 and 64 wide devices,
+// in two orders, so that every special value is broadcast on both widths.
 // The results are compared bit for bit with the values of the source lanes; a
 // lane of ShuffleDown or ShuffleUp whose source lane is outside the warp keeps its
 // own value.
@@ -54,27 +55,14 @@ static class Program
 {
     static ushort Bits(Half value) => BitConverter.HalfToUInt16Bits(value);
 
-    static void Main()
+    const int N = 128;
+
+    static void Check(
+        AcceleratorStream stream,
+        Half[] values,
+        string[] names,
+        int[] mismatches)
     {
-        using var context = Context.Create(b => b.Default());
-        using var accelerator = context.GetPreferredDevice(preferCPU: true)
-            .CreateAccelerator(context);
-        var stream = accelerator.DefaultStream;
-
-        const int N = 128;
-        var values = new Half[N];
-        for (int i = 0; i < N; ++i)
-            values[i] = (Half)(i * 0.5f - 7.25f);
-        ushort[] special = [0x0000, 0x8000, 0x7C00, 0xFC00, 0x7E01, 0x0001, 0x7BFF];
-        for (int i = 0; i < special.Length; ++i)
-            values[i * 9 + 3] = BitConverter.UInt16BitsToHalf(special[i]);
-        // Warp.Broadcast reads lane 0 of each warp: make those lanes special as well.
-        // 0 and 64 are lane 0 for 32 and 64 wide warps, 32 and 96 for 32 wide warps.
-        values[0] = BitConverter.UInt16BitsToHalf(0x7E01);
-        values[32] = BitConverter.UInt16BitsToHalf(0x0001);
-        values[64] = BitConverter.UInt16BitsToHalf(0x8000);
-        values[96] = BitConverter.UInt16BitsToHalf(0xFC00);
-
         using var input = stream.Allocate1D(values);
         using var output = stream.Allocate1D<Half>(N * 5);
         using var warpSizeBuffer = stream.Allocate1D<int>(1);
@@ -84,8 +72,6 @@ static class Program
 
         var results = output.GetAsArray1D();
         int warpSize = warpSizeBuffer.GetAsArray1D()[0];
-        string[] names = ["shuffle", "shuffle xor", "shuffle down", "shuffle up", "broadcast"];
-        var mismatches = new int[names.Length];
         for (int i = 0; i < N; ++i)
         {
             int lane = i % warpSize;
@@ -100,10 +86,42 @@ static class Program
             ];
             for (int kind = 0; kind < names.Length; ++kind)
             {
-                int source = sources[kind];
-                if (Bits(results[i * 5 + kind]) != Bits(values[source]))
+                if (Bits(results[i * 5 + kind]) != Bits(values[sources[kind]]))
                     ++mismatches[kind];
             }
+        }
+    }
+
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        var values = new Half[N];
+        for (int i = 0; i < N; ++i)
+            values[i] = (Half)(i * 0.5f - 7.25f);
+        ushort[] special = [0x0000, 0x8000, 0x7C00, 0xFC00, 0x7E01, 0x0001, 0x7BFF];
+        for (int i = 0; i < special.Length; ++i)
+            values[i * 9 + 3] = BitConverter.UInt16BitsToHalf(special[i]);
+        // Warp.Broadcast reads lane 0 of each warp: make those lanes special as
+        // well. 0 and 64 are lane 0 for 32 and 64 wide warps, 32 and 96 for 32 wide
+        // warps only, so the program runs twice, with the four special values on
+        // these lanes in two orders, and every special value is broadcast on both
+        // widths
+        ushort[][] firstLanes =
+        [
+            [0x7E01, 0x0001, 0x8000, 0xFC00],
+            [0x0001, 0x8000, 0xFC00, 0x7E01],
+        ];
+        string[] names = ["shuffle", "shuffle xor", "shuffle down", "shuffle up", "broadcast"];
+        var mismatches = new int[names.Length];
+        foreach (var bits in firstLanes)
+        {
+            for (int i = 0; i < bits.Length; ++i)
+                values[i * 32] = BitConverter.UInt16BitsToHalf(bits[i]);
+            Check(stream, values, names, mismatches);
         }
         for (int kind = 0; kind < names.Length; ++kind)
             Console.WriteLine($"{names[kind]} mismatches {mismatches[kind]}");
