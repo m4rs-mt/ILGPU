@@ -385,4 +385,8 @@
     <value>{0} of {1} kernels are not loaded on {2}: {3}</value>
     <comment/>
   </data>
+  <data name="IntIndexOutOfRange" xml:space="preserve">
+    <value>The value {0} is out of the range of a 32-bit index ({1} to {2})</value>
+    <comment/>
+  </data>
 </root>

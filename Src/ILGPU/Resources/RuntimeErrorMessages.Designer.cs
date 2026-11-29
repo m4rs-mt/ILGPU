@@ -133,6 +133,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The value {0} is out of the range of a 32-bit index ({1} to {2}).
+        /// </summary>
+        internal static string IntIndexOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("IntIndexOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Cannot allocate {0} elements of {1} bytes on &apos;{2}&apos;: the buffer exceeds the maximum buffer size of {3} bytes.
         /// </summary>
         internal static string InvalidBufferSize

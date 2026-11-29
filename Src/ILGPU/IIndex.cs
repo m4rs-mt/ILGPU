@@ -9,10 +9,12 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Util;
 using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace ILGPU;
@@ -83,21 +85,75 @@ public static class IndexTypeExtensions
     /// Asserts that the given long range can be accessed using a 32-bit integer.
     /// </summary>
     /// <param name="index">The long value range.</param>
+    /// <exception cref="OverflowException">
+    /// Thrown on the host if the value does not fit into a 32-bit integer. Inside
+    /// kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AssertIntIndex(long index) =>
-        Trace.Assert(
-            Bitwise.And(index >= int.MinValue, index <= int.MaxValue),
-            "32-bit index expected");
+    public static void AssertIntIndex(long index)
+    {
+        if (index < int.MinValue || index > int.MaxValue)
+            throw IntIndexOutOfRange(index);
+    }
 
     /// <summary>
     /// Asserts that the given long range can be expressed by using a 32-bit integer.
     /// </summary>
     /// <param name="range">The long value range.</param>
+    /// <exception cref="OverflowException">
+    /// Thrown on the host if the value does not fit into a 32-bit integer. Inside
+    /// kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AssertIntIndexRange(long range) =>
-        Trace.Assert(
-            Bitwise.And(range >= int.MinValue, range <= int.MaxValue),
-            "32-bit index out of range");
+    public static void AssertIntIndexRange(long range)
+    {
+        if (range < int.MinValue || range > int.MaxValue)
+            throw IntIndexOutOfRange(range);
+    }
+
+    /// <summary>
+    /// Creates the exception for a value that does not fit into a 32-bit integer.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The exception to throw.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static OverflowException IntIndexOutOfRange(long value) =>
+        new(string.Format(
+            CultureInfo.CurrentCulture,
+            RuntimeErrorMessages.IntIndexOutOfRange,
+            value,
+            int.MinValue,
+            int.MaxValue));
+
+    /// <summary>
+    /// The kernel implementations of <see cref="AssertIntIndex(long)"/> and
+    /// <see cref="AssertIntIndexRange(long)"/>. The kernel compiler remaps the host
+    /// methods to these methods, as kernels report invalid values via debug
+    /// assertions.
+    /// </summary>
+    internal static class KernelImplementations
+    {
+        /// <summary>
+        /// Asserts that the given long range can be accessed using a 32-bit integer.
+        /// </summary>
+        /// <param name="index">The long value range.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void AssertIntIndex(long index) =>
+            Trace.Assert(
+                Bitwise.And(index >= int.MinValue, index <= int.MaxValue),
+                "32-bit index expected");
+
+        /// <summary>
+        /// Asserts that the given long range can be expressed by using a 32-bit
+        /// integer.
+        /// </summary>
+        /// <param name="range">The long value range.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void AssertIntIndexRange(long range) =>
+            Trace.Assert(
+                Bitwise.And(range >= int.MinValue, range <= int.MaxValue),
+                "32-bit index out of range");
+    }
 
     /// <summary>
     /// Returns a 32-bit integer size of the given index.
