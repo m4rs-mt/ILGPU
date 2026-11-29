@@ -14,9 +14,11 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPUC.Backends;
 using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 
@@ -306,8 +308,14 @@ public sealed class IntIndexRangeTests
             }
         }
 
-        // Index2D.Size and LongIndex2D.ToIntIndex check at least one range each
-        Assert.True(assertions.Count >= 2, $"{assertions.Count} assertions");
+        // Index2D.Size and LongIndex2D.ToIntIndex check the 32-bit range with the
+        // messages of the kernel implementations of the range checks, which the
+        // bounds check of the view access does not use (the module keeps one of the
+        // equal checks)
+        int rangeChecks = assertions.Count(assertion =>
+            assertion.Message is StringValue message &&
+            message.String.StartsWith("32-bit index", StringComparison.Ordinal));
+        Assert.True(rangeChecks >= 1, "no 32-bit range check in the module");
         Assert.All(assertions, assertion => Assert.True(assertion.IsLibraryCheck));
     }
 
