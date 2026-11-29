@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
@@ -30,12 +31,12 @@ namespace ILGPUC.Tests.IRTests;
 /// <summary>
 /// Tests that <see cref="LowerWarpCollectives"/> lowers warp reductions and scans
 /// without a native function, such as products and bitwise operations on OpenCL,
-/// for a warp size unknown at compile time, as on the generic OpenCL target, and
-/// that the lowered loops compute the right results for every sub-group size. No
-/// local device has OpenCL sub-groups, so the tests run the lowered IR of every
-/// lane of a warp on a small simulator of a lockstep warp, which returns a poison
-/// value for a shuffle from a lane that does not run and fails on branches that
-/// split the warp.
+/// and warp radix sorts for a warp size unknown at compile time, as on the generic
+/// OpenCL target, and that the lowered loops compute the right results for every
+/// sub-group size. No local device has OpenCL sub-groups, so the tests run the
+/// lowered IR of every lane of a warp on a small simulator of a lockstep warp,
+/// which returns a wrong but plausible value for a shuffle from a lane that does
+/// not run and fails on branches that split the warp.
 /// </summary>
 public sealed class WarpCollectiveLoopIRTests
 {
@@ -116,6 +117,29 @@ public sealed class WarpCollectiveLoopIRTests
 
         public static long WarpExclusiveScanXorLongIdentity(long value) =>
             Warp.ExclusiveScan(value, 5L, XorLong);
+    }
+
+    /// <summary>
+    /// Radix sorts compiled directly via <see cref="CompilationHelper"/>, outside
+    /// the <c>ILGPUC.Tests.Kernels</c> namespace like <see cref="LoopKernels"/>.
+    /// </summary>
+    private static class RadixSortKernels
+    {
+        public static int WarpRadixSortAscendingInt32(int value) =>
+            Warp.RadixSort<int, AscendingInt32>(value);
+
+        public static int WarpRadixSortDescendingInt32(int value) =>
+            Warp.RadixSort<int, DescendingInt32>(value);
+
+        public static uint WarpRadixSortAscendingUInt32(uint value) =>
+            Warp.RadixSort<uint, AscendingUInt32>(value);
+
+        public static long WarpRadixSortAscendingInt64(long value) =>
+            Warp.RadixSort<long, AscendingInt64>(value);
+
+        public static int WarpRadixSortsInSequence(int value) =>
+            Warp.RadixSort<int, DescendingInt32>(
+                Warp.RadixSort<int, AscendingInt32>(value) ^ 0x55);
     }
 
     /// <summary>
@@ -223,6 +247,25 @@ public sealed class WarpCollectiveLoopIRTests
         return result;
     }
 
+    public static TheoryData<string> RadixSorts()
+    {
+        var data = new TheoryData<string>();
+        foreach (var method in typeof(RadixSortKernels)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static))
+        {
+            data.Add(method.Name);
+        }
+        return data;
+    }
+
+    private static MethodInfo GetKernel(string kernelName) =>
+        (typeof(LoopKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static) ??
+        typeof(RadixSortKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static))!;
+
     /// <summary>
     /// Lowers the warp collectives of the given method for the generic OpenCL
     /// target, whose warp size is unknown at compile time.
@@ -230,9 +273,7 @@ public sealed class WarpCollectiveLoopIRTests
     private static Method Lower(string kernelName)
     {
         using var helper = new CompilationHelper();
-        var kernel = typeof(LoopKernels).GetMethod(
-            kernelName,
-            BindingFlags.Public | BindingFlags.Static)!;
+        var kernel = GetKernel(kernelName);
         var properties = new CompilationProperties();
         var specification = new ArchitectureSpecification(
             new CLAcceleratorCapabilities(),
@@ -315,14 +356,139 @@ public sealed class WarpCollectiveLoopIRTests
     }
 
     /// <summary>
+    /// Returns the inputs of the radix sort lanes: different bits in every lane,
+    /// negative and positive values, and equal keys in some lanes, as the high
+    /// bits of a lane repeat every fifth lane.
+    /// </summary>
+    private static long GetRadixSortInput(int lane, Type type)
+    {
+        ulong bits = (ulong)(lane % 5 + 1) * 0x9E3779B97F4A7C15UL ^
+            (ulong)(lane * 3 % 7);
+        // The IR keeps 32-bit values sign-extended, also unsigned ones
+        return type == typeof(long) ? (long)bits : (int)bits;
+    }
+
+    /// <summary>
+    /// Returns the value of the given type of a value of the simulator.
+    /// </summary>
+    private static object ToArgument(long value, Type type) =>
+        type == typeof(uint) ? (uint)value : Convert.ChangeType(value, type);
+
+    /// <summary>
+    /// Returns the sorted values of the running lanes: a stable sort by the bits
+    /// that the radix sort operation extracts, from the lowest bit to the highest.
+    /// </summary>
+    private static long[] SortExpected(
+        long[] inputs,
+        Type operation,
+        Type type)
+    {
+        var extract = operation.GetMethod("ExtractRadixBits")!;
+        int numBits = (int)operation.GetProperty("NumBits")!.GetValue(null)!;
+        UInt128 GetKey(long value)
+        {
+            UInt128 key = 0;
+            for (int bit = 0; bit < numBits; ++bit)
+            {
+                int extracted = (int)extract.Invoke(
+                    null,
+                    [ToArgument(value, type), bit, 1])!;
+                key |= (UInt128)(uint)extracted << bit;
+            }
+            return key;
+        }
+        return [.. inputs.OrderBy(GetKey)];
+    }
+
+    /// <summary>
+    /// A warp radix sort on a warp size unknown at compile time sorts the values of
+    /// the running lanes of every sub-group size, also of a short last sub-group
+    /// whose warp dimension is larger than its number of lanes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RadixSorts))]
+    public void WarpRadixSort_UnknownWarpSize_SortsTheValuesOfEverySubGroupSize(
+        string kernelName)
+    {
+        var method = Lower(kernelName);
+        var kernel = GetKernel(kernelName);
+        var type = kernel.ReturnType;
+        foreach (var (lanes, dimension) in SubGroups)
+        {
+            var inputs = Enumerable.Range(0, lanes)
+                .Select(lane => GetRadixSortInput(lane, type))
+                .ToArray();
+            long[] expected = kernelName switch
+            {
+                nameof(RadixSortKernels.WarpRadixSortsInSequence) => SortExpected(
+                    [.. SortExpected(inputs, typeof(AscendingInt32), type)
+                        .Select(value => (long)((int)value ^ 0x55))],
+                    typeof(DescendingInt32),
+                    type),
+                _ => SortExpected(inputs, GetOperation(kernelName), type),
+            };
+            var actual = new WarpSimulator(method, lanes, dimension).Run(inputs);
+            Assert.True(
+                expected.SequenceEqual(actual),
+                $"{lanes} lanes, warp dimension {dimension}: sorted " +
+                $"[{string.Join(", ", actual)}], expected " +
+                $"[{string.Join(", ", expected)}]");
+        }
+    }
+
+    /// <summary>
+    /// Returns the radix sort operation of the given kernel.
+    /// </summary>
+    private static Type GetOperation(string kernelName) =>
+        kernelName switch
+        {
+            nameof(RadixSortKernels.WarpRadixSortAscendingInt32) =>
+                typeof(AscendingInt32),
+            nameof(RadixSortKernels.WarpRadixSortDescendingInt32) =>
+                typeof(DescendingInt32),
+            nameof(RadixSortKernels.WarpRadixSortAscendingUInt32) =>
+                typeof(AscendingUInt32),
+            _ => typeof(AscendingInt64),
+        };
+
+    /// <summary>
+    /// A warp radix sort on a warp size unknown at compile time is lowered to a
+    /// loop over its bits around a loop over the lanes, with native sums only.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RadixSorts))]
+    public void WarpRadixSort_UnknownWarpSize_IsLoweredToLoops(string kernelName)
+    {
+        var method = Lower(kernelName);
+        int selfLoops = 0;
+        bool hasScan = false;
+        foreach (var block in method.Blocks)
+        {
+            foreach (var value in block.Values)
+            {
+                Assert.False(value is WarpRadixSort, $"{value} is left");
+                Assert.False(
+                    value is WarpReduce { IntrinsicOp: not BinaryArithmeticKind.Add } ||
+                    value is WarpScan { IntrinsicOp: not BinaryArithmeticKind.Add },
+                    $"{value} is not native");
+                hasScan |= value is WarpScan;
+            }
+            foreach (var successor in block.Successors)
+                selfLoops += successor == block ? 1 : 0;
+        }
+        Assert.True(hasScan, "no native scan");
+        Assert.True(selfLoops >= 1, "no loop over the lanes");
+    }
+
+    /// <summary>
     /// Runs a method in every lane of a warp in lockstep.
     /// </summary>
     private sealed class WarpSimulator(Method method, int lanes, int dimension)
     {
         /// <summary>
-        /// The value of a shuffle from a lane that does not run.
+        /// The index of every shuffle, in the order of their first run.
         /// </summary>
-        private const long Poison = 0x5EEDBAD;
+        private readonly Dictionary<Shuffle, int> _shuffles = [];
 
         /// <summary>
         /// The largest number of blocks that the warp runs.
@@ -408,12 +574,42 @@ public sealed class WarpCollectiveLoopIRTests
                     break;
                 case WarpReduce reduce:
                 {
-                    // The number of running lanes is the only native reduction
+                    // The number of running lanes and the counts of a radix sort
+                    // are the only native reductions
                     Assert.Equal(BinaryArithmeticKind.Add, reduce.IntrinsicOp);
                     long total = Enumerable.Range(0, lanes)
                         .Sum(lane => Evaluate(reduce.Variable, lane));
                     for (int lane = 0; lane < lanes; ++lane)
                         _results[lane][reduce] = total;
+                    break;
+                }
+                case WarpScan scan:
+                {
+                    // The counts of a radix sort are the only native scans
+                    Assert.Equal(BinaryArithmeticKind.Add, scan.IntrinsicOp);
+                    Assert.Equal(WarpScanKind.Inclusive, scan.Kind);
+                    long prefix = 0;
+                    for (int lane = 0; lane < lanes; ++lane)
+                        _results[lane][scan] = prefix += Evaluate(scan.Variable, lane);
+                    break;
+                }
+                case MethodCall call:
+                {
+                    // The key extraction of a radix sort, run as its .NET method
+                    var target = Assert.IsAssignableFrom<MethodInfo>(call.Target.Source);
+                    var parameters = target.GetParameters();
+                    for (int lane = 0; lane < lanes; ++lane)
+                    {
+                        var arguments = new object[call.Arguments.Length];
+                        for (int i = 0; i < arguments.Length; ++i)
+                        {
+                            arguments[i] = ToArgument(
+                                Evaluate(call.Arguments[i], lane),
+                                parameters[i].ParameterType);
+                        }
+                        _results[lane][call] = Convert.ToInt64(
+                            target.Invoke(null, arguments));
+                    }
                     break;
                 }
                 case Shuffle shuffle:
@@ -433,7 +629,7 @@ public sealed class WarpCollectiveLoopIRTests
                         };
                         _results[lane][shuffle] = source >= 0 && source < lanes
                             ? data[source]
-                            : Poison;
+                            : data[GetPoisonLane(shuffle, source)];
                     }
                     break;
                 }
@@ -451,6 +647,19 @@ public sealed class WarpCollectiveLoopIRTests
                     throw new NotSupportedException(
                         $"cannot simulate {value.GetType().Name} {value}");
             }
+        }
+
+        /// <summary>
+        /// Returns the lane whose value a shuffle from the given lane that does not
+        /// run returns: a running lane, which differs between the shuffles of the
+        /// same source lane, so that values shuffled together, such as the value of
+        /// a lane and its index, do not fit together.
+        /// </summary>
+        private int GetPoisonLane(Shuffle shuffle, long source)
+        {
+            if (!_shuffles.TryGetValue(shuffle, out int index))
+                _shuffles[shuffle] = index = _shuffles.Count;
+            return (int)(((source + index) % lanes + lanes) % lanes);
         }
 
         private long Evaluate(Value value, int lane)
