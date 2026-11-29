@@ -14,8 +14,8 @@
 // Test program: KernelChecks - pins that the argument checks of views and random
 // number generators (ArgumentChecks), which throw on the host, compile in kernels
 // (remapped to debug assertions) and pass for valid arguments: the 32-bit and 64-bit
-// element indexers of 2D and 3D views, their sub views, the alignment of a view and
-// the constructors and period shifts of all XorShift generators.
+// element indexers of 2D and 3D views, their sub views and the constructors and
+// period shifts of all XorShift generators.
 //
 // Views: a view of 8 elements holding 0..7, viewed as 2x4 (linear = y * 2 + x) and
 // as 2x2x2 (linear = z * 4 + y * 2 + x).
