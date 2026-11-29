@@ -198,10 +198,6 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task SmallIntCastCollectives_WidenedResult_ExtendsWithItsType()
     {
-        Skip.If(
-            true,
-            "Collectives do not narrow byte and ushort results back as unsigned " +
-            "values yet");
         await VerifyProgramOutputAsync(
             "TestPrograms/GroupReduceRuntime/SmallIntCastCollectivesWiden.cs",
             ["Kernels.SmallIntCastWidenKernel"],
