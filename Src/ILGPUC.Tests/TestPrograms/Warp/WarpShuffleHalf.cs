@@ -15,6 +15,8 @@
 // Warp.Shuffle, Warp.ShuffleXor, Warp.ShuffleDown, Warp.ShuffleUp and
 // Warp.Broadcast of System.Half values loaded from memory, among them signed
 // zeros, infinities, a NaN with a payload, a subnormal and the largest value.
+// Special values also sit on the first lane of every warp (indices 0, 32, 64 and
+// 96), because Warp.Broadcast reads lane 0 of the warp on 32 and 64 wide devices.
 // The results are compared bit for bit with the values of the source lanes; a
 // lane of ShuffleDown or ShuffleUp whose source lane is outside the warp keeps its
 // own value.
@@ -66,6 +68,12 @@ static class Program
         ushort[] special = [0x0000, 0x8000, 0x7C00, 0xFC00, 0x7E01, 0x0001, 0x7BFF];
         for (int i = 0; i < special.Length; ++i)
             values[i * 9 + 3] = BitConverter.UInt16BitsToHalf(special[i]);
+        // Warp.Broadcast reads lane 0 of each warp: make those lanes special as well.
+        // 0 and 64 are lane 0 for 32 and 64 wide warps, 32 and 96 for 32 wide warps.
+        values[0] = BitConverter.UInt16BitsToHalf(0x7E01);
+        values[32] = BitConverter.UInt16BitsToHalf(0x0001);
+        values[64] = BitConverter.UInt16BitsToHalf(0x8000);
+        values[96] = BitConverter.UInt16BitsToHalf(0xFC00);
 
         using var input = stream.Allocate1D(values);
         using var output = stream.Allocate1D<Half>(N * 5);
