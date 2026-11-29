@@ -12,6 +12,7 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using System.Collections.Generic;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -25,6 +26,22 @@ public sealed class ArrayViewAlignToTests
 {
     private static long OffsetInBytes<T>(ArrayView<T> view) where T : unmanaged =>
         ((IContiguousArrayView)view).IndexInBytes;
+
+    /// <summary>
+    /// A 32-byte element, which is larger than the 16-byte alignment of CPU buffers.
+    /// </summary>
+    private struct Element32
+    {
+        public double A, B, C, D;
+    }
+
+    /// <summary>
+    /// A 64-byte element.
+    /// </summary>
+    private struct Element64
+    {
+        public Element32 Low, High;
+    }
 
     /// <summary>
     /// The prefix starts at the start of the view and the main view at the first
@@ -142,5 +159,82 @@ public sealed class ArrayViewAlignToTests
         }
         for (int i = 0; i < 2; ++i)
             Assert.Equal(0x1000_0000_0000L + i, longs.View[i]);
+    }
+
+    /// <summary>
+    /// A temporary allocation of an element type that is larger than the alignment of
+    /// the address of the pool buffer starts at a multiple of its element size in the
+    /// buffer, behind the allocation in front of it.
+    /// </summary>
+    [Fact]
+    public void AllocationManager_Element32_DoesNotOverlapPreviousAllocation() =>
+        VerifyAllocationAfterLong<Element32>(new() { A = 1, B = 2, C = 3, D = 4 });
+
+    /// <inheritdoc cref="AllocationManager_Element32_DoesNotOverlapPreviousAllocation"/>
+    [Fact]
+    public void AllocationManager_Element64_DoesNotOverlapPreviousAllocation() =>
+        VerifyAllocationAfterLong<Element64>(new()
+        {
+            Low = new() { A = 1, B = 2, C = 3, D = 4 },
+            High = new() { A = 5, B = 6, C = 7, D = 8 },
+        });
+
+    /// <summary>
+    /// Allocates a long and then one element of type <typeparamref name="T"/> from a
+    /// pool buffer whose address is not a multiple of the size of
+    /// <typeparamref name="T"/>, and verifies that the two allocations are disjoint
+    /// and keep the values stored through them.
+    /// </summary>
+    private static void VerifyAllocationAfterLong<T>(T value) where T : unmanaged
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        int elementSize = Interop.SizeOf<T>();
+
+        // CPU buffers are aligned to 16 bytes, so pools are created until one does
+        // not start at a multiple of the element size
+        var managers = new List<AllocationManager>();
+        try
+        {
+            AllocationManager? manager = null;
+            for (int i = 0; i < 256 && manager is null; ++i)
+            {
+                var builder = accelerator.DefaultStream.CreateAllocationBuilder();
+                builder.AddBuffer<long>(1);
+                builder.AddBuffer<T>(1);
+                var candidate = builder.ToManager();
+                managers.Add(candidate);
+
+                using var probe = candidate.Allocate<byte>(1)!.Value;
+                long address = ((IArrayView)probe.View).Buffer.NativePtr.ToInt64();
+                if (address % elementSize != 0)
+                    manager = candidate;
+            }
+            Assert.True(
+                manager is not null,
+                $"No pool buffer starts at an address that is not a multiple of " +
+                    $"{elementSize}");
+
+            using var longs = manager!.Allocate<long>(1)!.Value;
+            using var elements = manager.Allocate<T>(1)!.Value;
+
+            Assert.Equal(0, OffsetInBytes(longs.View));
+            Assert.True(
+                OffsetInBytes(elements.View) >= sizeof(long),
+                $"The {elementSize}-byte allocation at byte " +
+                    $"{OffsetInBytes(elements.View)} overlaps the long at byte 0");
+            Assert.Equal(0, OffsetInBytes(elements.View) % elementSize);
+
+            longs.View[0] = 0x1234_5678_9ABC_DEF0L;
+            elements.View[0] = value;
+            Assert.Equal(0x1234_5678_9ABC_DEF0L, longs.View[0]);
+            Assert.Equal(value, elements.View[0]);
+        }
+        finally
+        {
+            foreach (var manager in managers)
+                manager.Dispose();
+        }
     }
 }
