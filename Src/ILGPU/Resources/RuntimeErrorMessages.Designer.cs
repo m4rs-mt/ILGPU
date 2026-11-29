@@ -67,6 +67,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The value must not be negative.
+        /// </summary>
+        internal static string ArgumentNegative
+        {
+            get
+            {
+                return ResourceManager.GetString("ArgumentNegative", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Cannot enable peer access to an accelerator of a different kind.
         /// </summary>
         internal static string CannotEnablePeerAccessToOtherAccelerator
@@ -650,6 +661,39 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The stride must not be less than the stride of the Y dimension.
+        /// </summary>
+        internal static string StrideBelowYStride
+        {
+            get
+            {
+                return ResourceManager.GetString("StrideBelowYStride", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The stride must be at least 1.
+        /// </summary>
+        internal static string StrideOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("StrideOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The sub view is out of the range of the view.
+        /// </summary>
+        internal static string SubViewOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("SubViewOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Unknown parent accelerator.
         /// </summary>
         internal static string UnknownParentAccelerator
@@ -657,6 +701,17 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("UnknownParentAccelerator", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The extent needs more elements than the view has.
+        /// </summary>
+        internal static string ViewExtentOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("ViewExtentOutOfRange", resourceCulture);
             }
         }
 

@@ -294,6 +294,11 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// <param name="index">The starting offset.</param>
     /// <param name="extent">The extent of the new sub view.</param>
     /// <returns>The raw sub view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the sub view is out of the range of this view
+    /// (parameter <c>index</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly <#= typeName #><T, TStride> SubView(
         <#= index #> index,
@@ -302,7 +307,7 @@ public readonly partial struct <#= typeName #><T, TStride> :
 <#      for (int i = 0; i < dim.Dimension; ++i) { #>
 <#          var iName = IndexDimensions[i].PropertyName; #>
 <#          var thisExtent = $"({baseType})Extent.{iName}"; #>
-        Trace.Assert(
+        ArgumentChecks.SubViewInRange(
             Bitwise.And(
                 index.<#= iName #> >= 0,
                 Bitwise.Or(

@@ -1805,6 +1805,11 @@ partial struct ArrayView1D<T, TStride>
     /// <param name="extent">The target extent to use.</param>
     /// <param name="stride">The target stride to use.</param>
     /// <returns>The converted 2D view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="extent"/> needs more elements than
+    /// this view has.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView2D<T, TOtherStride> As2DView<TOtherStride>(
         LongIndex2D extent,
@@ -1812,7 +1817,7 @@ partial struct ArrayView1D<T, TStride>
         where TOtherStride : struct, IStride2D
     {
         long size = stride.ComputeBufferLength(extent);
-        Trace.Assert(size <= Length, "Extent out of range");
+        ArgumentChecks.ExtentInRange(size <= Length, "Extent out of range");
         var baseView = BaseView.SubView(0, size);
         return new ArrayView2D<T, TOtherStride>(
             baseView,
@@ -1899,6 +1904,11 @@ partial struct ArrayView1D<T, TStride>
     /// <param name="extent">The target extent to use.</param>
     /// <param name="stride">The target stride to use.</param>
     /// <returns>The converted 3D view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="extent"/> needs more elements than
+    /// this view has.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView3D<T, TOtherStride> As3DView<TOtherStride>(
         LongIndex3D extent,
@@ -1906,7 +1916,7 @@ partial struct ArrayView1D<T, TStride>
         where TOtherStride : struct, IStride3D
     {
         long size = stride.ComputeBufferLength(extent);
-        Trace.Assert(size <= Length, "Extent out of range");
+        ArgumentChecks.ExtentInRange(size <= Length, "Extent out of range");
         var baseView = BaseView.SubView(0, size);
         return new ArrayView3D<T, TOtherStride>(
             baseView,

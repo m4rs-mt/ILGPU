@@ -196,12 +196,27 @@ public readonly struct ArrayView<T> :
     /// <param name="source">The source.</param>
     /// <param name="index">The base index.</param>
     /// <param name="length">The extent (number of elements).</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown if <paramref name="index"/> or <paramref name="length"/> is negative.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
     public ArrayView(MemoryBuffer source, long index, long length)
     {
-        Trace.Assert(index >= 0L, "Index out of range");
-        Trace.Assert(length >= 0L, "Length out of range");
+        if (index < 0L)
+        {
+            throw ArgumentChecks.OutOfRange(
+                nameof(index),
+                index,
+                RuntimeErrorMessages.ArgumentNegative);
+        }
+        if (length < 0L)
+        {
+            throw ArgumentChecks.OutOfRange(
+                nameof(length),
+                length,
+                RuntimeErrorMessages.ArgumentNegative);
+        }
 
         Buffer = source;
         Index = index;
@@ -498,12 +513,20 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The starting offset.</param>
     /// <returns>The new sub view.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of range. Inside
+    /// kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView<T> SubView(long index)
     {
-        Trace.Assert(
-            index >= 0 && index < Length || index == 0 && Length < 1,
-            "Offset out of bounds");
+        if (!(index >= 0 && index < Length || index == 0 && Length < 1))
+        {
+            throw ArgumentChecks.OutOfRange(
+                nameof(index),
+                index,
+                RuntimeErrorMessages.SubViewOutOfRange);
+        }
         return SubView(index, Length - index);
     }
 
@@ -513,6 +536,11 @@ public readonly struct ArrayView<T> :
     /// <param name="index">The starting offset.</param>
     /// <param name="subViewLength">The extent of the new sub view.</param>
     /// <returns>The new sub view.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> or
+    /// <paramref name="subViewLength"/> is out of range. Inside kernels, the check
+    /// is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ViewIntrinsic]
     public ArrayView<T> SubView(int index, int subViewLength) =>
@@ -524,14 +552,29 @@ public readonly struct ArrayView<T> :
     /// <param name="index">The starting offset.</param>
     /// <param name="subViewLength">The extent of the new sub view.</param>
     /// <returns>The new sub view.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> or
+    /// <paramref name="subViewLength"/> is out of range. Inside kernels, the check
+    /// is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ViewIntrinsic]
     public ArrayView<T> SubView(long index, long subViewLength)
     {
-        Trace.Assert(
-            index >= 0 && index < Length || index == 0 && Length < 1,
-            "Index out of bounds");
-        Trace.Assert(index + subViewLength <= Length, "Sub view out of range");
+        if (!(index >= 0 && index < Length || index == 0 && Length < 1))
+        {
+            throw ArgumentChecks.OutOfRange(
+                nameof(index),
+                index,
+                RuntimeErrorMessages.SubViewOutOfRange);
+        }
+        if (index + subViewLength > Length)
+        {
+            throw ArgumentChecks.OutOfRange(
+                nameof(subViewLength),
+                subViewLength,
+                RuntimeErrorMessages.SubViewOutOfRange);
+        }
         index += Index;
         return new ArrayView<T>(Buffer, index, subViewLength);
     }
