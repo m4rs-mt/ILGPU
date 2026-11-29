@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Intrinsics>
-    <!-- The host methods throw an ArgumentOutOfRangeException; kernels keep debug
-         assertions -->
+    <!-- The host methods throw an ArgumentOutOfRangeException or an
+         IndexOutOfRangeException; kernels keep debug assertions -->
     <Type Name="ArgumentChecks">
         <Remapping>
             <Remap Name="SubViewInRange" Target="Trace.Assert">
@@ -32,6 +32,30 @@
                 <Specialization TargetType="System.Boolean,System.String" />
             </Remap>
             <Remap Name="DenseStrideCompatible" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="XIndexInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="YIndexInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="ZIndexInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="VectorElementIndexInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="AlignmentInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="StateNotZero" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="StatesNotZero" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="ShiftInRange" Target="Trace.Assert">
                 <Specialization TargetType="System.Boolean,System.String" />
             </Remap>
         </Remapping>

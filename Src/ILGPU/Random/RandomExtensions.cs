@@ -73,7 +73,9 @@ public static partial class RandomExtensions
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ShiftState(uint state, int laneShift)
     {
-        Trace.Assert(laneShift >= 0 & laneShift < 128, "Invalid shift amount");
+        ArgumentChecks.ShiftInRange(
+            laneShift >= 0 & laneShift < 128,
+            "Invalid shift amount");
 
         uint shiftVal = (uint)laneShift;
         return (state + (shiftVal << 7) + (shiftVal >> 3)) | shiftVal;
@@ -85,7 +87,9 @@ public static partial class RandomExtensions
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ulong ShiftState(ulong state, int laneShift)
     {
-        Trace.Assert(laneShift >= 0 & laneShift < 128, "Invalid shift amount");
+        ArgumentChecks.ShiftInRange(
+            laneShift >= 0 & laneShift < 128,
+            "Invalid shift amount");
 
         ulong shiftVal = (ulong)laneShift;
         return (state + (shiftVal << 7) + (shiftVal >> 3)) | shiftVal;

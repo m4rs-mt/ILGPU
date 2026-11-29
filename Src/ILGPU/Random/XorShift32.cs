@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static ILGPU.Random.RandomExtensions;
 
@@ -43,9 +42,13 @@ public struct XorShift32 : IEquatable<XorShift32>, IRandomProvider<XorShift32>
     /// Constructs a new rng instance.
     /// </summary>
     /// <param name="state">The initial state value.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="state"/> is zero.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public XorShift32(uint state)
     {
-        Trace.Assert(state != 0, "State must not be zero");
+        ArgumentChecks.StateNotZero(state != 0, "State must not be zero");
         State = state;
     }
 

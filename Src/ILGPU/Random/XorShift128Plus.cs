@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static ILGPU.Random.RandomExtensions;
 
@@ -49,9 +48,16 @@ public struct XorShift128Plus :
     /// </summary>
     /// <param name="state0">The initial state value 0.</param>
     /// <param name="state1">The initial state value 1.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if both state values are zero (parameter
+    /// <c>state0</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public XorShift128Plus(ulong state0, ulong state1)
     {
-        Trace.Assert(state0 != 0 || state1 != 0, "State must not be zero");
+        ArgumentChecks.StatesNotZero(
+            state0 != 0 || state1 != 0,
+            "State must not be zero");
         State0 = state0;
         State1 = state1;
     }

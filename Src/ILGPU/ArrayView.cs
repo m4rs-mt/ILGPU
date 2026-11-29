@@ -351,6 +351,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[Index1D index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -363,6 +366,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[LongIndex1D index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -375,6 +381,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[int index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -387,13 +396,17 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[long index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [ViewIntrinsic]
         get
         {
-            Trace.Assert(index >= 0 && index < Length, "Index out of range");
+            if ((ulong)index >= (ulong)Length)
+                throw ArgumentChecks.IndexOutOfRange(index, Length);
             EnsureCPUBuffer();
             ref var ptr = ref LoadEffectiveAddress(index);
             return ref Unsafe.As<byte, T>(ref ptr);
