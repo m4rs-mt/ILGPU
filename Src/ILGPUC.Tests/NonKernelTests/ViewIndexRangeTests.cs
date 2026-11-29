@@ -27,12 +27,16 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// <see cref="IndexOutOfRangeException"/> (as the indexers of arrays and spans do),
 /// an invalid argument throws an <see cref="ArgumentOutOfRangeException"/> that names
 /// it, instead of failing a trace assertion, which terminates the process with the
-/// default trace listeners. Indices and arguments at the limits are accepted.
+/// default trace listeners. Indices and arguments at the limits are accepted. The
+/// expected messages are formatted with the current culture like the checks
+/// (<c>ArgumentChecks.IndexOutOfRange</c>), so the tests do not depend on the culture
+/// of the machine. The zero length dimension rule of the multidimensional indexers
+/// only serves sub views: indexing an empty view is rejected.
 /// </summary>
 public sealed class ViewIndexRangeTests : IDisposable
 {
     private const string Index =
-        "The index {0} is out of the range of the view of length 4";
+        "The index {0} is out of the range of the view of length {1}";
     private const string Dimension = "The {0} index is out of the range of the view";
     private const string Element =
         "The element index is out of the range of the vector";
@@ -87,6 +91,15 @@ public sealed class ViewIndexRangeTests : IDisposable
     /// </summary>
     private static ArrayView<int> Empty => new(null!, 0, 0);
 
+    private static ArrayView1D<int, Stride1D.Dense> Empty1D =>
+        new(Empty, new LongIndex1D(0), default);
+
+    private static ArrayView2D<int, Stride2D.DenseX> Empty2D =>
+        new(Empty, new LongIndex2D(0, 0), new Stride2D.DenseX(1));
+
+    private static ArrayView3D<int, Stride3D.DenseXY> Empty3D =>
+        new(Empty, new LongIndex3D(0, 0, 0), new Stride3D.DenseXY(1, 1));
+
     [Theory]
     [InlineData(-1L)]
     [InlineData(4L)]
@@ -96,9 +109,7 @@ public sealed class ViewIndexRangeTests : IDisposable
     {
         var view = View;
         var exception = Assert.Throws<IndexOutOfRangeException>(() => view[index]);
-        Assert.Equal(
-            $"The index {index} is out of the range of the view of length 4",
-            exception.Message);
+        Assert.Equal(I(index), exception.Message);
     }
 
     public static TheoryData<string, string, Func<ViewIndexRangeTests, int>>
@@ -139,13 +150,54 @@ public sealed class ViewIndexRangeTests : IDisposable
         },
         { "SingleVectorView[Index1D]", Element, t => t.Vector[new Index1D(2)] },
         { "SingleVectorView[Index1D] < 0", Element, t => t.Vector[new Index1D(-1)] },
+        { "empty ArrayView[long]", I(0, 0), _ => Empty[0L] },
+        { "empty ArrayView1D[Index1D]", I(0, 0), _ => Empty1D[new Index1D(0)] },
+        {
+            "empty ArrayView1D[LongIndex1D]",
+            I(0, 0),
+            _ => Empty1D[new LongIndex1D(0)]
+        },
+        { "empty ArrayView2D[Index2D]", I(0, 0), _ => Empty2D[new Index2D(0, 0)] },
+        {
+            "empty ArrayView2D[LongIndex2D]",
+            I(0, 0),
+            _ => Empty2D[new LongIndex2D(0, 0)]
+        },
+        { "empty ArrayView2D[long, long]", I(0, 0), _ => Empty2D[0L, 0L] },
+        {
+            "empty ArrayView2D[LongIndex2D] X",
+            D("X"),
+            _ => Empty2D[new LongIndex2D(1, 0)]
+        },
+        {
+            "empty ArrayView2D[Index2D] Y",
+            D("Y"),
+            _ => Empty2D[new Index2D(0, -1)]
+        },
+        {
+            "empty ArrayView3D[Index3D]",
+            I(0, 0),
+            _ => Empty3D[new Index3D(0, 0, 0)]
+        },
+        {
+            "empty ArrayView3D[LongIndex3D]",
+            I(0, 0),
+            _ => Empty3D[new LongIndex3D(0, 0, 0)]
+        },
+        { "empty ArrayView3D[long, long, long]", I(0, 0), _ => Empty3D[0L, 0L, 0L] },
+        {
+            "empty ArrayView3D[LongIndex3D] Z",
+            D("Z"),
+            _ => Empty3D[new LongIndex3D(0, 0, 1)]
+        },
     };
 
-    private static string I(long index) =>
-        string.Format(CultureInfo.InvariantCulture, Index, index);
+    // The checks format their messages with the current culture
+    private static string I(long index, long length = 4) =>
+        string.Format(CultureInfo.CurrentCulture, Index, index, length);
 
     private static string D(string dimension) =>
-        string.Format(CultureInfo.InvariantCulture, Dimension, dimension);
+        string.Format(CultureInfo.CurrentCulture, Dimension, dimension);
 
     [Theory]
     [MemberData(nameof(OutOfRange))]
