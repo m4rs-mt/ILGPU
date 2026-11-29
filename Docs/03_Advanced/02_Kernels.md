@@ -42,6 +42,8 @@ When kernels are compiled with assertions enabled (the `--debug` or `--assertion
 reports each kernel whose code contains assertions with warning `ILGPU1221`, once per kernel and at one of its
 assertions; the index checks of ILGPU's own views are not reported.
 Check the results of a kernel on the host instead.
+The checks that an index size, a view length or a stride fits into 32 bits (`AssertIntIndex` and
+`AssertIntIndexRange`) throw an `OverflowException` when they run on the host; in kernels they are such assertions.
 
 Arrays created in kernels, such as `new int[4]`, can be `null` (e.g. `c ? new int[4] : null` or `a ?? b`) and can be
 tested for `null` like in .NET.
