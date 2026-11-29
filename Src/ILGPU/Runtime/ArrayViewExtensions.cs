@@ -2032,10 +2032,17 @@ partial struct ArrayView2D<T, TStride>
     /// Converts this array view into a dense version with leading dimension X.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly ArrayView2D<T, Stride2D.DenseX> AsDenseX()
     {
-        Trace.Assert(Stride.XStride == 1, "Incompatible dense stride");
+        ArgumentChecks.DenseStrideCompatible(
+            Stride.XStride == 1,
+            "Incompatible dense stride");
         return new ArrayView2D<T, Stride2D.DenseX>(
             BaseView,
             Extent,
@@ -2046,10 +2053,17 @@ partial struct ArrayView2D<T, TStride>
     /// Converts this array view into a dense version with leading dimension Y.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly ArrayView2D<T, Stride2D.DenseY> AsDenseY()
     {
-        Trace.Assert(Stride.YStride == 1, "Incompatible dense stride");
+        ArgumentChecks.DenseStrideCompatible(
+            Stride.YStride == 1,
+            "Incompatible dense stride");
         return new ArrayView2D<T, Stride2D.DenseY>(
             BaseView,
             Extent,
@@ -2118,10 +2132,17 @@ partial struct ArrayView3D<T, TStride>
     /// Converts this array view into a dense version with leading dimensions XY.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly ArrayView3D<T, Stride3D.DenseXY> AsDenseXY()
     {
-        Trace.Assert(Stride.XStride == 1, "Incompatible dense stride");
+        ArgumentChecks.DenseStrideCompatible(
+            Stride.XStride == 1,
+            "Incompatible dense stride");
         return new ArrayView3D<T, Stride3D.DenseXY>(
             BaseView,
             Extent,
@@ -2132,10 +2153,17 @@ partial struct ArrayView3D<T, TStride>
     /// Converts this array view into a dense version with leading dimensions ZY.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly ArrayView3D<T, Stride3D.DenseZY> AsDenseZY()
     {
-        Trace.Assert(Stride.ZStride == 1, "Incompatible dense stride");
+        ArgumentChecks.DenseStrideCompatible(
+            Stride.ZStride == 1,
+            "Incompatible dense stride");
         return new ArrayView3D<T, Stride3D.DenseZY>(
             BaseView,
             Extent,

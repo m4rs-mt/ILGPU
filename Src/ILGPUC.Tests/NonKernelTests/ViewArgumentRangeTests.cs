@@ -18,15 +18,17 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Pins the host behavior of the argument checks of views and strides: view
-/// constructors, sub views, 2D and 3D view conversions and stride constructors throw
-/// an <see cref="ArgumentOutOfRangeException"/> that names the argument, instead of
-/// failing a trace assertion, which terminates the process with the default trace
-/// listeners. Arguments at the limits are accepted.
+/// constructors, sub views, dense, 2D and 3D view conversions and stride constructors
+/// throw an <see cref="ArgumentOutOfRangeException"/> that names the argument,
+/// instead of failing a trace assertion, which terminates the process with the
+/// default trace listeners. Arguments at the limits are accepted.
 /// </summary>
 public sealed class ViewArgumentRangeTests
 {
     private const string Negative = "The value must not be negative";
     private const string SubView = "The sub view is out of the range of the view";
+    private const string Dense =
+        "The stride of the view is not compatible with a dense view";
     private const string Extent = "The extent needs more elements than the view has";
     private const string Stride = "The stride must be at least 1";
     private const string BelowY =
@@ -42,6 +44,20 @@ public sealed class ViewArgumentRangeTests
 
     private static ArrayView2D<int, Stride2D.DenseX> View2D(long x, long y) =>
         new(View(x * y), new LongIndex2D(x, y), new Stride2D.DenseX((int)x));
+
+    private static ArrayView1D<int, Stride1D.General> General1D(
+        long length,
+        int stride) =>
+        new(View(length), new LongIndex1D(length), new Stride1D.General(stride));
+
+    private static ArrayView2D<int, Stride2D.General> General2D(int x, int y) =>
+        new(View(16), new LongIndex2D(2, 2), new Stride2D.General(new Index2D(x, y)));
+
+    private static ArrayView3D<int, Stride3D.General> General3D(int x, int y, int z) =>
+        new(
+            View(64),
+            new LongIndex3D(2, 2, 2),
+            new Stride3D.General(new Index3D(x, y, z)));
 
     private static ArrayView3D<int, Stride3D.DenseXY> View3D(long x, long y, long z) =>
         new(
@@ -76,6 +92,34 @@ public sealed class ViewArgumentRangeTests
             () => View(4).SubView(1, 4)
         },
         {
+            "SubView(long, long) length overflow",
+            "subViewLength",
+            SubView,
+            () => View(4).SubView(1L, long.MaxValue)
+        },
+        {
+            "SubView(long, long) negative length",
+            "subViewLength",
+            SubView,
+            () => View(4).SubView(1L, -1L)
+        },
+        {
+            "SubView(int, int) negative length",
+            "subViewLength",
+            SubView,
+            () => View(4).SubView(1, -1)
+        },
+        {
+            "ArrayView1D.AsDense",
+            "stride",
+            Dense,
+            () => General1D(4, 2).AsDense()
+        },
+        { "AsDenseX", "stride", Dense, () => General2D(2, 4).AsDenseX() },
+        { "AsDenseY", "stride", Dense, () => General2D(4, 2).AsDenseY() },
+        { "AsDenseXY", "stride", Dense, () => General3D(2, 1, 4).AsDenseXY() },
+        { "AsDenseZY", "stride", Dense, () => General3D(4, 1, 2).AsDenseZY() },
+        {
             "ArrayView1D.SubView(Index1D)",
             "extent",
             SubView,
@@ -86,6 +130,38 @@ public sealed class ViewArgumentRangeTests
             "index",
             SubView,
             () => View1D(4).SubView(new LongIndex1D(-1), new LongIndex1D(1))
+        },
+        {
+            "ArrayView1D.SubView(Index1D) extent overflow",
+            "extent",
+            SubView,
+            () => View1D(4).SubView(new Index1D(1), new Index1D(int.MaxValue))
+        },
+        {
+            "ArrayView1D.SubView(LongIndex1D) extent overflow",
+            "extent",
+            SubView,
+            () => View1D(4).SubView(new LongIndex1D(1), new LongIndex1D(long.MaxValue))
+        },
+        {
+            "ArrayView1D.SubView(LongIndex1D) negative extent",
+            "extent",
+            SubView,
+            () => View1D(4).SubView(new LongIndex1D(1), new LongIndex1D(-1))
+        },
+        {
+            "ArrayView2D.SubView(LongIndex2D) extent overflow",
+            "extent",
+            SubView,
+            () => View2D(2, 2).SubView(
+                new LongIndex2D(0, 1),
+                new LongIndex2D(1, long.MaxValue))
+        },
+        {
+            "ArrayView2D.SubView(Index2D) negative extent",
+            "extent",
+            SubView,
+            () => View2D(2, 2).SubView(new Index2D(0, 0), new Index2D(1, -1))
         },
         {
             "ArrayView2D.SubView(Index2D)",
@@ -202,6 +278,11 @@ public sealed class ViewArgumentRangeTests
         { "SubView(long) empty", 0, () => View(0).SubView(0L).Length },
         { "SubView(long, long) all", 4, () => View(4).SubView(0L, 4L).Length },
         { "SubView(long, long) empty", 0, () => View(0).SubView(0L, 0L).Length },
+        {
+            "SubView(long, long) overflowing length at the end",
+            1,
+            () => View(long.MaxValue).SubView(long.MaxValue - 1L, 1L).Length
+        },
         { "SubView(int, int) tail", 1, () => View(4).SubView(3, 1).Length },
         {
             "ArrayView1D.SubView",
@@ -239,6 +320,11 @@ public sealed class ViewArgumentRangeTests
                 new LongIndex3D(2, 2, 2),
                 new Stride3D.DenseXY(2, 4)).Extent.Size
         },
+        { "ArrayView1D.AsDense", 4, () => General1D(4, 1).AsDense().Length },
+        { "AsDenseX", 4, () => General2D(1, 2).AsDenseX().Extent.Size },
+        { "AsDenseY", 4, () => General2D(2, 1).AsDenseY().Extent.Size },
+        { "AsDenseXY", 8, () => General3D(1, 2, 4).AsDenseXY().Extent.Size },
+        { "AsDenseZY", 8, () => General3D(4, 2, 1).AsDenseZY().Extent.Size },
         { "Stride2D.DenseX", 1, () => new Stride2D.DenseX(1).YStride },
         { "Stride2D.DenseY", 1, () => new Stride2D.DenseY(1).XStride },
         { "Stride3D.DenseXY", 1, () => new Stride3D.DenseXY(1, 1).ZStride },

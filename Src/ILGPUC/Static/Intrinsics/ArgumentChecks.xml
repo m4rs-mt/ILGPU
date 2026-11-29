@@ -31,6 +31,9 @@
             <Remap Name="StrideNotNegative" Target="Trace.Assert">
                 <Specialization TargetType="System.Boolean,System.String" />
             </Remap>
+            <Remap Name="DenseStrideCompatible" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
         </Remapping>
     </Type>
 </Intrinsics>

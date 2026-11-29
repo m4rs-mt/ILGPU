@@ -188,4 +188,19 @@ internal static class ArgumentChecks
         if (!condition)
             throw OutOfRange("stride", RuntimeErrorMessages.ArgumentNegative);
     }
+
+    /// <summary>
+    /// Checks that the stride of a view is compatible with a dense stride.
+    /// </summary>
+    /// <param name="condition">True, if the stride is compatible.</param>
+    /// <param name="message">The message of the assertion in kernels.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown if <paramref name="condition"/> is false (parameter <c>stride</c>).
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void DenseStrideCompatible(bool condition, string message)
+    {
+        if (!condition)
+            throw OutOfRange("stride", RuntimeErrorMessages.IncompatibleDenseStride);
+    }
 }

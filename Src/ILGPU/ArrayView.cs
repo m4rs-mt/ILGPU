@@ -514,8 +514,9 @@ public readonly struct ArrayView<T> :
     /// <param name="index">The starting offset.</param>
     /// <returns>The new sub view.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown on the host if <paramref name="index"/> is out of range. Inside
-    /// kernels, the check is a debug assertion instead.
+    /// Thrown if <paramref name="index"/> is out of range. Kernels compiled for
+    /// accelerators do not check the range, since the compiler lowers this method
+    /// to an intrinsic; the CPU accelerator calls this method and throws as well.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView<T> SubView(long index)
@@ -537,9 +538,10 @@ public readonly struct ArrayView<T> :
     /// <param name="subViewLength">The extent of the new sub view.</param>
     /// <returns>The new sub view.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown on the host if <paramref name="index"/> or
-    /// <paramref name="subViewLength"/> is out of range. Inside kernels, the check
-    /// is a debug assertion instead.
+    /// Thrown if <paramref name="index"/> or <paramref name="subViewLength"/> is
+    /// out of range. Kernels compiled for accelerators do not check the range, since
+    /// the compiler lowers this method to an intrinsic; the CPU accelerator calls
+    /// this method and throws as well.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ViewIntrinsic]
@@ -553,9 +555,10 @@ public readonly struct ArrayView<T> :
     /// <param name="subViewLength">The extent of the new sub view.</param>
     /// <returns>The new sub view.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown on the host if <paramref name="index"/> or
-    /// <paramref name="subViewLength"/> is out of range. Inside kernels, the check
-    /// is a debug assertion instead.
+    /// Thrown if <paramref name="index"/> or <paramref name="subViewLength"/> is
+    /// out of range. Kernels compiled for accelerators do not check the range, since
+    /// the compiler lowers this method to an intrinsic; the CPU accelerator calls
+    /// this method and throws as well.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ViewIntrinsic]
@@ -568,7 +571,9 @@ public readonly struct ArrayView<T> :
                 index,
                 RuntimeErrorMessages.SubViewOutOfRange);
         }
-        if (index + subViewLength > Length)
+        // Compare against the remaining length to avoid overflowing index + length;
+        // index <= Length holds at this point.
+        if (subViewLength < 0 || subViewLength > Length - index)
         {
             throw ArgumentChecks.OutOfRange(
                 nameof(subViewLength),

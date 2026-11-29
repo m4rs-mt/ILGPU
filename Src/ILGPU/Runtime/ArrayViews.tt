@@ -314,9 +314,11 @@ public readonly partial struct <#= typeName #><T, TStride> :
                 index.<#= iName #> <= <#= thisExtent #>),
             "Index <#= iName #> out of bounds");
         ArgumentChecks.SubViewExtentInRange(
-            Bitwise.Or(
-                index.<#= iName #> + extent.<#= iName #> <= <#= thisExtent #>,
-                Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0)),
+            Bitwise.And(
+                extent.<#= iName #> >= 0,
+                Bitwise.Or(
+                    extent.<#= iName #> <= <#= thisExtent #> - index.<#= iName #>,
+                    Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0))),
             "Extent <#= iName #> out of bounds");
 <#      } #>
         <#= baseType #> offset = ComputeLinearIndex(index);
@@ -340,10 +342,15 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// Converts this array view into a dense version.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly <#= typeName #><T, <#= strideName #>.Dense> AsDense()
     {
-        Trace.Assert(
+        ArgumentChecks.DenseStrideCompatible(
             Stride.StrideExtent == <#= intIndexType #>.One,
             "Incompatible dense stride");
         return new <#= typeName #><T, <#= strideName #>.Dense>(

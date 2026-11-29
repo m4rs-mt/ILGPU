@@ -409,4 +409,8 @@
     <value>The extent needs more elements than the view has</value>
     <comment/>
   </data>
+  <data name="IncompatibleDenseStride" xml:space="preserve">
+    <value>The stride of the view is not compatible with a dense view</value>
+    <comment/>
+  </data>
 </root>

@@ -144,6 +144,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The stride of the view is not compatible with a dense view.
+        /// </summary>
+        internal static string IncompatibleDenseStride
+        {
+            get
+            {
+                return ResourceManager.GetString("IncompatibleDenseStride", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The value {0} is out of the range of a 32-bit index ({1} to {2}).
         /// </summary>
         internal static string IntIndexOutOfRange
