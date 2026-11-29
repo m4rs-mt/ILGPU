@@ -156,12 +156,14 @@ public class AllocationManager : AcceleratorObject
             // address instead does not work if the buffer is aligned to less than
             // the element size, and the native pointer of some buffers (such as
             // OpenCL buffers) is not an address at all. The entry has room for one
-            // more element, which covers the skipped bytes.
+            // more element, which covers the skipped bytes: the view is sliced to
+            // the requested length so that it never exposes this extra element.
             var entry = new BufferEntry(matchedEntry.Offset, totalSize);
             long viewOffset = Interop.Align(entry.Offset, elementSize);
             var view = _buffer
                 .AsArrayView<byte>(viewOffset, entry.EndOffset - viewOffset)
-                .Cast<T>();
+                .Cast<T>()
+                .SubView(0L, length);
             return new(this, view, entry);
         }
     }

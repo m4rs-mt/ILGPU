@@ -162,6 +162,34 @@ public sealed class ArrayViewAlignToTests
     }
 
     /// <summary>
+    /// A temporary allocation exposes exactly the requested number of elements,
+    /// whether or not skipping bytes up to a multiple of the element size was
+    /// necessary.
+    /// </summary>
+    [Fact]
+    public void AllocationManager_Allocations_HaveRequestedLength()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        var builder = accelerator.DefaultStream.CreateAllocationBuilder();
+        builder.AddBuffer<byte>(3);
+        builder.AddBuffer<long>(2);
+        builder.AddBuffer<int>(5);
+        using var manager = builder.ToManager();
+
+        // The first allocation starts at offset 0 and needs no padding, the later
+        // ones start behind it
+        using var ints = manager.Allocate<int>(5)!.Value;
+        using var bytes = manager.Allocate<byte>(3)!.Value;
+        using var longs = manager.Allocate<long>(2)!.Value;
+
+        Assert.Equal(5, ints.View.Length);
+        Assert.Equal(3, bytes.View.Length);
+        Assert.Equal(2, longs.View.Length);
+    }
+
+    /// <summary>
     /// A temporary allocation of an element type that is larger than the alignment of
     /// the address of the pool buffer starts at a multiple of its element size in the
     /// buffer, behind the allocation in front of it. The tests are skipped if none of

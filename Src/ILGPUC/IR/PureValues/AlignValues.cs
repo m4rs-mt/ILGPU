@@ -41,39 +41,23 @@ abstract class BaseAlignOperationValue(
 }
 
 /// <summary>
-/// Aligns a pointer or a view to a specified alignment in bytes.
+/// Aligns a pointer to a specified alignment in bytes. Views are never aligned by
+/// this value: the builder expands <c>AlignTo</c> on a view into address
+/// computations and sub views (see <c>CreateAlignTo</c>).
 /// </summary>
 sealed partial class AlignTo : BaseAlignOperationValue
 {
     /// <summary>
-    /// Determines the type of a new align operation.
-    /// </summary>
-    private static TypeValue GetType(in PureValueInitializer initializer, Value view)
-    {
-        var type = view.Type;
-        if (view.Type is ViewType)
-        {
-            // The return type will be a structure type on an unaligned prefix part
-            // and an aligned main view part
-            var builder = initializer.ModuleBuilder.CreateStructureType(2);
-            builder.Add(view.Type);
-            builder.Add(view.Type);
-            type = builder.Seal();
-        }
-        return type;
-    }
-
-    /// <summary>
-    /// Constructs an aligned pointer/view.
+    /// Constructs an aligned pointer.
     /// </summary>
     /// <param name="initializer">The value initializer.</param>
-    /// <param name="source">The underlying view.</param>
+    /// <param name="source">The underlying pointer.</param>
     /// <param name="alignmentInBytes">The alignment in bytes.</param>
     public AlignTo(
         in PureValueInitializer initializer,
         Value source,
         Value alignmentInBytes)
-        : base(initializer, GetType(initializer, source))
+        : base(initializer, source.Type)
     {
         Seal(source, alignmentInBytes);
     }
@@ -86,8 +70,7 @@ sealed partial class AlignTo : BaseAlignOperationValue
             rewriter.Rewrite(AlignmentInBytes));
 
     /// <inheritdoc cref="Value.ToPrefixString"/>
-    protected override string ToPrefixString() =>
-        IsViewOperation ? "alignViewTo" : "alignPtrTo";
+    protected override string ToPrefixString() => "alignPtrTo";
 }
 
 /// <summary>
