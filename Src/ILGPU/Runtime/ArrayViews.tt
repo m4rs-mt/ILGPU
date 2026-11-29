@@ -296,7 +296,8 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// <returns>The raw sub view.</returns>
     /// <exception cref="System.ArgumentOutOfRangeException">
     /// Thrown on the host if the sub view is out of the range of this view
-    /// (parameter <c>index</c>).
+    /// (parameter <c>index</c> if the offset is negative or behind the view, and
+    /// parameter <c>extent</c> if the extent does not fit behind the offset).
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -310,10 +311,13 @@ public readonly partial struct <#= typeName #><T, TStride> :
         ArgumentChecks.SubViewInRange(
             Bitwise.And(
                 index.<#= iName #> >= 0,
-                Bitwise.Or(
-                    index.<#= iName #> + extent.<#= iName #> <= <#= thisExtent #>,
-                    Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0))),
-            "Index/Extent <#= iName #> out of bounds");
+                index.<#= iName #> <= <#= thisExtent #>),
+            "Index <#= iName #> out of bounds");
+        ArgumentChecks.SubViewExtentInRange(
+            Bitwise.Or(
+                index.<#= iName #> + extent.<#= iName #> <= <#= thisExtent #>,
+                Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0)),
+            "Extent <#= iName #> out of bounds");
 <#      } #>
         <#= baseType #> offset = ComputeLinearIndex(index);
         <#= baseType #> length = Stride.ComputeBufferLength(extent);

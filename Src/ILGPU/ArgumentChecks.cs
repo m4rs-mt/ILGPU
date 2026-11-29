@@ -55,9 +55,9 @@ internal static class ArgumentChecks
         new(paramName, actualValue, message);
 
     /// <summary>
-    /// Checks the index and extent of a sub view of a multidimensional view.
+    /// Checks the index of a sub view of a multidimensional view.
     /// </summary>
-    /// <param name="condition">True, if the sub view is in range.</param>
+    /// <param name="condition">True, if the index is in range.</param>
     /// <param name="message">The message of the assertion in kernels.</param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// Thrown if <paramref name="condition"/> is false (parameter <c>index</c>).
@@ -67,6 +67,21 @@ internal static class ArgumentChecks
     {
         if (!condition)
             throw OutOfRange("index", RuntimeErrorMessages.SubViewOutOfRange);
+    }
+
+    /// <summary>
+    /// Checks the extent of a sub view of a multidimensional view.
+    /// </summary>
+    /// <param name="condition">True, if the extent is in range.</param>
+    /// <param name="message">The message of the assertion in kernels.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown if <paramref name="condition"/> is false (parameter <c>extent</c>).
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SubViewExtentInRange(bool condition, string message)
+    {
+        if (!condition)
+            throw OutOfRange("extent", RuntimeErrorMessages.SubViewOutOfRange);
     }
 
     /// <summary>

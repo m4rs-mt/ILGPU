@@ -77,7 +77,7 @@ public sealed class ViewArgumentRangeTests
         },
         {
             "ArrayView1D.SubView(Index1D)",
-            "index",
+            "extent",
             SubView,
             () => View1D(4).SubView(new Index1D(1), new Index1D(4))
         },
@@ -89,7 +89,7 @@ public sealed class ViewArgumentRangeTests
         },
         {
             "ArrayView2D.SubView(Index2D)",
-            "index",
+            "extent",
             SubView,
             () => View2D(2, 2).SubView(new Index2D(0, 1), new Index2D(1, 2))
         },
@@ -101,7 +101,7 @@ public sealed class ViewArgumentRangeTests
         },
         {
             "ArrayView3D.SubView(Index3D)",
-            "index",
+            "extent",
             SubView,
             () => View3D(1, 2, 2).SubView(new Index3D(0, 0, 1), new Index3D(1, 1, 2))
         },
