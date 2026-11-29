@@ -11,6 +11,7 @@
 
 using ILGPU.Resources;
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -63,6 +64,10 @@ internal static class ArgumentChecks
     /// <param name="length">The length of the view.</param>
     /// <returns>The exception to throw.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [SuppressMessage(
+        "Usage",
+        "CA2201:Do not raise reserved exception types",
+        Justification = "Host indexers throw the exception that arrays throw")]
     internal static IndexOutOfRangeException IndexOutOfRange(long index, long length) =>
         new(string.Format(
             CultureInfo.CurrentCulture,
@@ -77,6 +82,10 @@ internal static class ArgumentChecks
     /// <param name="dimension">The name of the dimension.</param>
     /// <returns>The exception to throw.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [SuppressMessage(
+        "Usage",
+        "CA2201:Do not raise reserved exception types",
+        Justification = "Host indexers throw the exception that arrays throw")]
     private static IndexOutOfRangeException IndexOutOfRange(string dimension) =>
         new(string.Format(
             CultureInfo.CurrentCulture,
@@ -298,6 +307,10 @@ internal static class ArgumentChecks
     /// </summary>
     /// <returns>The exception to throw.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [SuppressMessage(
+        "Usage",
+        "CA2201:Do not raise reserved exception types",
+        Justification = "Host indexers throw the exception that arrays throw")]
     private static IndexOutOfRangeException VectorElementIndexOutOfRange() =>
         new(RuntimeErrorMessages.VectorElementIndexOutOfRange);
 

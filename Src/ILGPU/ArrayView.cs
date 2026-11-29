@@ -14,6 +14,7 @@ using ILGPU.Resources;
 using ILGPU.Runtime;
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace ILGPU;
@@ -403,6 +404,10 @@ public readonly struct ArrayView<T> :
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [ViewIntrinsic]
+        [SuppressMessage(
+            "Design",
+            "CA1065:Do not raise exceptions in unexpected locations",
+            Justification = "Host indexers throw the exception that arrays throw")]
         get
         {
             if ((ulong)index >= (ulong)Length)
