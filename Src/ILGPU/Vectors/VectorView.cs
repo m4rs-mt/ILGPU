@@ -97,8 +97,8 @@ public readonly struct SingleVectorView<T>
     /// </summary>
     /// <param name="elementIndex">The element index.</param>
     /// <exception cref="System.IndexOutOfRangeException">
-    /// Thrown on the host if <paramref name="elementIndex"/> is not less than
-    /// <see cref="Dimension"/>.
+    /// Thrown on the host if <paramref name="elementIndex"/> is negative or not less
+    /// than <see cref="Dimension"/>.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
     public ref T this[Index1D elementIndex]
@@ -107,7 +107,7 @@ public readonly struct SingleVectorView<T>
         get
         {
             ArgumentChecks.VectorElementIndexInRange(
-                elementIndex < Dimension,
+                (uint)elementIndex.X < (uint)Dimension.X,
                 "Element index out of range");
             return ref dataView[elementIndex * NumVectors + VectorIndex];
         }

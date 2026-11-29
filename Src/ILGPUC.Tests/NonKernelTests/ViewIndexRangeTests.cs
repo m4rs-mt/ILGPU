@@ -138,6 +138,7 @@ public sealed class ViewIndexRangeTests : IDisposable
             t => (int)t.View2D.ComputeLinearIndex(new LongIndex2D(0, 2))
         },
         { "SingleVectorView[Index1D]", Element, t => t.Vector[new Index1D(2)] },
+        { "SingleVectorView[Index1D] < 0", Element, t => t.Vector[new Index1D(-1)] },
     };
 
     private static string I(long index) =>
