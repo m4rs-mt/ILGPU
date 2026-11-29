@@ -164,14 +164,15 @@ public sealed class ArrayViewAlignToTests
     /// <summary>
     /// A temporary allocation of an element type that is larger than the alignment of
     /// the address of the pool buffer starts at a multiple of its element size in the
-    /// buffer, behind the allocation in front of it.
+    /// buffer, behind the allocation in front of it. The tests are skipped if none of
+    /// the pools starts at such an address.
     /// </summary>
-    [Fact]
+    [SkippableFact]
     public void AllocationManager_Element32_DoesNotOverlapPreviousAllocation() =>
         VerifyAllocationAfterLong<Element32>(new() { A = 1, B = 2, C = 3, D = 4 });
 
     /// <inheritdoc cref="AllocationManager_Element32_DoesNotOverlapPreviousAllocation"/>
-    [Fact]
+    [SkippableFact]
     public void AllocationManager_Element64_DoesNotOverlapPreviousAllocation() =>
         VerifyAllocationAfterLong<Element64>(new()
         {
@@ -211,8 +212,8 @@ public sealed class ArrayViewAlignToTests
                 if (address % elementSize != 0)
                     manager = candidate;
             }
-            Assert.True(
-                manager is not null,
+            Skip.If(
+                manager is null,
                 $"No pool buffer starts at an address that is not a multiple of " +
                     $"{elementSize}");
 

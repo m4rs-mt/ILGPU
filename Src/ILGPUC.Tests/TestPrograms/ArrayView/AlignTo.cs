@@ -26,6 +26,9 @@
 //   1 7 6 8        shorts [3, 11) to 8
 //   0 3 -1 12      12-byte structs [1, 4) to 16 (4 bytes are less than one element)
 //   1 3 8 16       longs [1, 5) to 16 (AlignTo16)
+// SharedAlignToKernel: the bytes [3, 19) of a shared view of 64 bytes (8 longs, so its
+// start is 8-byte aligned) split at 8 bytes. Expected output: the same four values
+//   5 11 3 8       bytes [3, 19) to 8
 // PerLaneAlignToKernel: thread t splits the bytes [33t, 33t + 24) of a second buffer,
 // whose start differs per thread, at 8 bytes and writes the same markers. Expected
 // output: the prefix lengths, the main lengths, the offsets of the prefix markers and
@@ -108,6 +111,32 @@ static class Kernels
         output[15] = main.Length;
     }
 
+    public static void SharedAlignToKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> lengths)
+    {
+        if (index.X != 0)
+            return;
+
+        var longs = Group.GetSharedMemory<long>(BlockSize / 8);
+        for (int i = 0; i < longs.IntLength; ++i)
+            longs[i] = 0;
+        var bytes = longs.Cast<byte>();
+        var output = lengths.AsContiguous();
+        Split(bytes.SubView(3, 16), 8, (byte)0x50, (byte)0x4d, output, Cases);
+
+        // The offsets of the markers in the shared view
+        output[Cases * 2 + 2] = -1;
+        output[Cases * 2 + 3] = -1;
+        for (int i = 0; i < BlockSize; ++i)
+        {
+            if (bytes[i] == 0x50)
+                output[Cases * 2 + 2] = i;
+            if (bytes[i] == 0x4d)
+                output[Cases * 2 + 3] = i;
+        }
+    }
+
     public const int Lanes = 8;
     public const int LaneStride = 33;
 
@@ -141,7 +170,7 @@ static class Program
         var stream = accelerator.DefaultStream;
 
         using var bytes = stream.Allocate1D<byte>(Kernels.Cases * Kernels.BlockSize);
-        using var lengths = stream.Allocate1D<long>(Kernels.Cases * 2);
+        using var lengths = stream.Allocate1D<long>(Kernels.Cases * 2 + 4);
         bytes.View.MemSetToZero(stream);
         lengths.View.MemSetToZero(stream);
         stream.Launch(
@@ -158,6 +187,15 @@ static class Program
                 $"{Find(data, i * Kernels.BlockSize, Kernels.BlockSize, 0x50)} " +
                 $"{Find(data, i * Kernels.BlockSize, Kernels.BlockSize, 0x4d)}");
         }
+
+        stream.Launch(
+            (Index1D)1,
+            index => Kernels.SharedAlignToKernel(index, lengths.View));
+        stream.Synchronize();
+        values = lengths.GetAsArray1D();
+        Console.WriteLine(
+            $"{values[Kernels.Cases * 2]} {values[Kernels.Cases * 2 + 1]} " +
+            $"{values[Kernels.Cases * 2 + 2]} {values[Kernels.Cases * 2 + 3]}");
 
         using var laneBytes = stream.Allocate1D<byte>(
             Kernels.Lanes * Kernels.LaneStride);
