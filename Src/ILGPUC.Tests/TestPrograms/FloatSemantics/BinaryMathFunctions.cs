@@ -60,7 +60,15 @@ static class Program
         if (float.IsInfinity(expected) || expected == 0f)
             return BitConverter.SingleToInt32Bits(expected) ==
                 BitConverter.SingleToInt32Bits(actual);
-        return MathF.Abs(expected - actual) <= 1e-5f * MathF.Abs(expected) + 1e-6f;
+
+        // A tiny result must keep its sign and match without an absolute term,
+        // which would accept zero or a wrong sign (Atan2(5, 1e20) is 5e-20)
+        float tolerance = 1e-5f * MathF.Abs(expected);
+        if (MathF.Abs(expected) >= 1e-6f)
+            tolerance += 1e-6f;
+        else if (MathF.Sign(expected) != MathF.Sign(actual))
+            return false;
+        return MathF.Abs(expected - actual) <= tolerance;
     }
 
     static int Mismatches;
