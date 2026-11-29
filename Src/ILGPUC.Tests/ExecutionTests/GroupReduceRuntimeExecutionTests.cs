@@ -190,6 +190,32 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Warp and group collectives over byte and ushort values whose lambdas narrow
+    /// their operation, such as <c>(a, b) => (byte)(a | b)</c>, with results that
+    /// are widened to long: they extend with zeros, as the values of their type do,
+    /// while sbyte and short results extend with their sign.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallIntCastCollectives_WidenedResult_ExtendsWithItsType()
+    {
+        Skip.If(
+            true,
+            "Collectives do not narrow byte and ushort results back as unsigned " +
+            "values yet");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/SmallIntCastCollectivesWiden.cs",
+            ["Kernels.SmallIntCastWidenKernel"],
+            [
+                "byte warp all reduce or mismatches 0",
+                "byte group all reduce or mismatches 0",
+                "ushort warp all reduce or mismatches 0",
+                "byte warp inclusive scan or mismatches 0",
+                "sbyte warp all reduce or mismatches 0",
+                "short group all reduce or mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// Group reductions and scans, each alone in a loop over changing values, in
     /// groups of as many warps as the device allows, each reusing the shared
     /// memory of its call site in the next iteration.

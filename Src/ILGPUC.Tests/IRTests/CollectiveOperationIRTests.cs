@@ -371,7 +371,9 @@ public sealed class CollectiveOperationIRTests
     /// A recognized operation keeps the unsigned flag of an unsigned minimum or
     /// maximum, the only operations that depend on the signedness of their
     /// operands, and no flags otherwise. An operation of values below 32 bits
-    /// that the lambda narrows back to their type is recognized as well.
+    /// that the lambda narrows back to their type is recognized as well, with the
+    /// unsigned flag if it narrows to byte or ushort values, whose result the
+    /// lowering narrows back as unsigned.
     /// </summary>
     [Theory]
     [InlineData(nameof(CollectiveOperationKernels.AddKernel), "Add", false)]
@@ -384,15 +386,15 @@ public sealed class CollectiveOperationIRTests
     [InlineData(nameof(CollectiveOperationKernels.UnsignedMinKernel), "Min", true)]
     [InlineData(nameof(CollectiveOperationKernels.UnsignedLongMaxKernel), "Max", true)]
     [InlineData(nameof(CollectiveOperationKernels.UnsignedShortMinKernel), "Min", true)]
-    [InlineData(nameof(CollectiveOperationKernels.ByteMulKernel), "Mul", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteMulKernel), "Mul", true)]
     [InlineData(nameof(CollectiveOperationKernels.SByteAddKernel), "Add", false)]
     [InlineData(nameof(CollectiveOperationKernels.ShortAddKernel), "Add", false)]
-    [InlineData(nameof(CollectiveOperationKernels.UShortAndKernel), "And", false)]
-    [InlineData(nameof(CollectiveOperationKernels.ByteOrKernel), "Or", false)]
+    [InlineData(nameof(CollectiveOperationKernels.UShortAndKernel), "And", true)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteOrKernel), "Or", true)]
     [InlineData(nameof(CollectiveOperationKernels.ShortXorKernel), "Xor", false)]
-    [InlineData(nameof(CollectiveOperationKernels.ByteLongMulKernel), "Mul", false)]
-    [InlineData(nameof(CollectiveOperationKernels.ByteSignedAddKernel), "Add", false)]
-    [InlineData(nameof(CollectiveOperationKernels.ByteCheckedAddKernel), "Add", false)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteLongMulKernel), "Mul", true)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteSignedAddKernel), "Add", true)]
+    [InlineData(nameof(CollectiveOperationKernels.ByteCheckedAddKernel), "Add", true)]
     public void Operation_IsRecognized(string kernelName, string kind, bool isUnsigned)
     {
         Assert.Equal(

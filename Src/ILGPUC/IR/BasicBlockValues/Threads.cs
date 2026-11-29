@@ -325,13 +325,14 @@ sealed partial class WarpReduce : ThreadValue
     /// <summary>
     /// The flags of the recognized intrinsic operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation of byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </summary>
     public ArithmeticFlags IntrinsicFlags { get; }
 
     /// <summary>
     /// Returns true if the intrinsic operation compares its operands as unsigned
-    /// integers.
+    /// integers or works on byte or ushort values, whose result extends with zeros.
     /// </summary>
     public bool IsUnsigned =>
         (IntrinsicFlags & ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned;
@@ -436,13 +437,14 @@ sealed partial class WarpScan : ThreadValue
     /// <summary>
     /// The flags of the recognized intrinsic operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation of byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </summary>
     public ArithmeticFlags IntrinsicFlags { get; }
 
     /// <summary>
     /// Returns true if the intrinsic operation compares its operands as unsigned
-    /// integers.
+    /// integers or works on byte or ushort values, whose result extends with zeros.
     /// </summary>
     public bool IsUnsigned =>
         (IntrinsicFlags & ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned;
@@ -554,13 +556,14 @@ sealed partial class GroupReduce : ThreadValue
     /// <summary>
     /// The flags of the recognized intrinsic operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation of byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </summary>
     public ArithmeticFlags IntrinsicFlags { get; }
 
     /// <summary>
     /// Returns true if the intrinsic operation compares its operands as unsigned
-    /// integers.
+    /// integers or works on byte or ushort values, whose result extends with zeros.
     /// </summary>
     public bool IsUnsigned =>
         (IntrinsicFlags & ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned;
@@ -666,13 +669,14 @@ sealed partial class GroupScan : ThreadValue
     /// <summary>
     /// The flags of the recognized intrinsic operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation of byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </summary>
     public ArithmeticFlags IntrinsicFlags { get; }
 
     /// <summary>
     /// Returns true if the intrinsic operation compares its operands as unsigned
-    /// integers.
+    /// integers or works on byte or ushort values, whose result extends with zeros.
     /// </summary>
     public bool IsUnsigned =>
         (IntrinsicFlags & ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned;

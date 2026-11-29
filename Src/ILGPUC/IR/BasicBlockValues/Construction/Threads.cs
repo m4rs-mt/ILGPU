@@ -179,7 +179,8 @@ partial class BasicBlockBuilder
     /// <param name="flags">
     /// The flags of the recognized operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation that narrows to byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </param>
     /// <returns>The recognized kind, or null if unrecognized.</returns>
     internal static BinaryArithmeticKind? TryRecognizeOperation(
@@ -197,7 +198,15 @@ partial class BasicBlockBuilder
             return null;
         if (TryRecognizeMethodBody(method) is not BinaryArithmeticValue arith)
             return null;
-        flags = GetCollectiveFlags(arith.Kind, arith.Flags);
+        // An operation that narrows to byte or ushort values, as conv.u1 and
+        // conv.u2 do, works on unsigned values: their collective narrows its
+        // 32-bit result back as unsigned, so that uses extend it with zeros
+        flags = method.ExitBlock?.TerminationValue is ConvertValue
+        {
+            IsResultUnsigned: true,
+        }
+            ? ArithmeticFlags.Unsigned
+            : GetCollectiveFlags(arith.Kind, arith.Flags, arith.BasicValueType);
         return arith.Kind;
     }
 
@@ -223,16 +232,20 @@ partial class BasicBlockBuilder
     /// <summary>
     /// Returns the flags that a collective keeps for its operation: the unsigned
     /// flag of a minimum or maximum, the only operations of a collective whose
-    /// result depends on the signedness of their operands, and no flags for any
-    /// other operation.
+    /// result depends on the signedness of their operands, the unsigned flag of
+    /// any operation of byte or ushort values, which the lowering computes in 32
+    /// bits and narrows back with this signedness, and no flags otherwise.
     /// </summary>
     /// <param name="kind">The operation of the collective.</param>
     /// <param name="flags">The flags of the operation.</param>
+    /// <param name="type">The type of the values of the collective.</param>
     /// <returns>The flags of the collective.</returns>
     internal static ArithmeticFlags GetCollectiveFlags(
         BinaryArithmeticKind kind,
-        ArithmeticFlags flags) =>
+        ArithmeticFlags flags,
+        BasicValueType type) =>
         kind is BinaryArithmeticKind.Min or BinaryArithmeticKind.Max
+            || type is BasicValueType.Int8 or BasicValueType.Int16
             ? flags & ArithmeticFlags.Unsigned
             : ArithmeticFlags.None;
 
@@ -357,7 +370,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind));
     }
 
@@ -432,7 +445,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }
@@ -501,8 +514,8 @@ partial class BasicBlockBuilder
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
-                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
-                    == ArithmeticFlags.Unsigned))
+                (GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType) &
+                    ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned))
         {
             return data;
         }
@@ -511,7 +524,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }
@@ -576,8 +589,8 @@ partial class BasicBlockBuilder
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
-                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
-                    == ArithmeticFlags.Unsigned))
+                (GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType) &
+                    ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned))
         {
             return data;
         }
@@ -586,7 +599,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }
