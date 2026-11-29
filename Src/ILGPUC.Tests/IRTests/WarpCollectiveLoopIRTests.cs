@@ -120,6 +120,29 @@ public sealed class WarpCollectiveLoopIRTests
     }
 
     /// <summary>
+    /// A radix sort operation without bits to sort, which keeps the order of the
+    /// lanes.
+    /// </summary>
+    private readonly struct ZeroBitsInt32 : IRadixSortOperation<int>
+    {
+        public static int NumBits => 0;
+
+        public static int DefaultValue => 0;
+
+        public static int ExtractRadixBits(int value, int shift, int bitMask) =>
+            (value >> shift) & bitMask;
+    }
+
+    /// <summary>
+    /// A radix sort without bits to sort, compiled like <see cref="LoopKernels"/>.
+    /// </summary>
+    private static class ZeroBitsKernels
+    {
+        public static int WarpRadixSortZeroBitsInt32(int value) =>
+            Warp.RadixSort<int, ZeroBitsInt32>(value);
+    }
+
+    /// <summary>
     /// Radix sorts compiled directly via <see cref="CompilationHelper"/>, outside
     /// the <c>ILGPUC.Tests.Kernels</c> namespace like <see cref="LoopKernels"/>.
     /// </summary>
@@ -263,6 +286,9 @@ public sealed class WarpCollectiveLoopIRTests
             kernelName,
             BindingFlags.Public | BindingFlags.Static) ??
         typeof(RadixSortKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static) ??
+        typeof(ZeroBitsKernels).GetMethod(
             kernelName,
             BindingFlags.Public | BindingFlags.Static))!;
 
@@ -433,6 +459,30 @@ public sealed class WarpCollectiveLoopIRTests
                 $"{lanes} lanes, warp dimension {dimension}: sorted " +
                 $"[{string.Join(", ", actual)}], expected " +
                 $"[{string.Join(", ", expected)}]");
+        }
+    }
+
+    /// <summary>
+    /// A warp radix sort of a key without bits on a warp size unknown at compile
+    /// time returns the values of the lanes as they are, instead of sorting them by
+    /// the bit 0.
+    /// </summary>
+    [Fact]
+    public void WarpRadixSort_UnknownWarpSize_ZeroBitsKeepsTheLanes()
+    {
+        const string kernelName = nameof(ZeroBitsKernels.WarpRadixSortZeroBitsInt32);
+        var method = Lower(kernelName);
+        foreach (var (lanes, dimension) in SubGroups)
+        {
+            var inputs = Enumerable.Range(0, lanes)
+                .Select(lane => (long)(lane * 7 % 5))
+                .ToArray();
+            var actual = new WarpSimulator(method, lanes, dimension).Run(inputs);
+            Assert.True(
+                inputs.SequenceEqual(actual),
+                $"{lanes} lanes, warp dimension {dimension}: sorted " +
+                $"[{string.Join(", ", actual)}], expected " +
+                $"[{string.Join(", ", inputs)}]");
         }
     }
 

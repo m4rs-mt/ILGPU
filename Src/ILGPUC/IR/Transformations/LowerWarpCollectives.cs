@@ -430,7 +430,8 @@ sealed class LowerWarpCollectives(
     /// <summary>
     /// Returns true if the given value is a reduction or scan without a native
     /// function, or a radix sort, which is lowered to a loop as the warp size is
-    /// unknown at compile time. The loops count with native sums (see
+    /// unknown at compile time. The loops count with sub-group counts, a ballot or
+    /// a sum depending on the target (see
     /// <see cref="LowerReduceLoop"/> and <see cref="LowerRadixSortLoop"/>).
     /// </summary>
     internal bool IsLoopSite(Value value) =>
@@ -647,19 +648,23 @@ sealed class LowerWarpCollectives(
     /// Every step sorts the values stably by one bit: a value with the bit 0
     /// moves to the lane given by the number of such values in lower lanes, a
     /// value with the bit 1 behind all values with the bit 0, at the number of
-    /// values with the bit 1 in lower lanes. These numbers are a native inclusive
-    /// scan and a native reduction of the running lanes, and so is the number of
-    /// running lanes, which may be less than the warp dimension, such as in the
-    /// last warp of an implicitly grouped launch, whose threads beyond its extent
-    /// return.
+    /// values with the bit 1 in lower lanes. These numbers are sub-group counts (a
+    /// ballot or a sum, depending on the target) of the running lanes, and so is
+    /// the number of running lanes, which may be less than the warp dimension, such
+    /// as in the last warp of an implicitly grouped launch, whose threads beyond
+    /// its extent return.
     /// </remarks>
-    private static BasicBlockValue LowerRadixSortLoop(
+    private static Value LowerRadixSortLoop(
         MethodTransform method,
         ref BasicBlockTransform transform,
         WarpRadixSort sort)
     {
         var location = sort.Location;
         var data = transform.Rewrite(sort.Variable).AsNotNull();
+
+        // A key without bits keeps the order of the lanes
+        if (sort.NumBits <= 0)
+            return data;
         var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
         var extract = transform.Rewrite(sort.ExtractRadixBitsMethod)
             .AsNotNullCast<Method>();
