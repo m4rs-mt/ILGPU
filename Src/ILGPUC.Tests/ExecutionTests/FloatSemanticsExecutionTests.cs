@@ -932,4 +932,23 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
             ["Kernels.FloatNativeIntKernel"],
             ["1 1", "-1 1", "100 100", "65535 65535"]);
     }
+
+    /// <summary>
+    /// MathF.Atan2 and MathF.Log with a base on per-lane values, and XMath.Atan2
+    /// and XMath.Log with a base on uniform arguments, match .NET in all four
+    /// quadrants, on the axes, on signed zeros and on special inputs.
+    /// </summary>
+    [SkippableFact]
+    public async Task BinaryMathFunctions_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/BinaryMathFunctions.cs",
+            ["Kernels.BinaryMathFunctionsKernel"],
+            [
+                "atan2: mismatches 0",
+                "atan2 special values: mismatches 0",
+                "log: mismatches 0",
+                "log special values: mismatches 0",
+            ]);
+    }
 }
