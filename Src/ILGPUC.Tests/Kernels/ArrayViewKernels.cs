@@ -128,4 +128,20 @@ static class ArrayViewKernels
         else
             result[index] = 7;
     }
+
+    /// <summary>
+    /// Splits a view of ints at its first element whose address is aligned to 16
+    /// bytes, stores the lengths of both parts and stores through the main part.
+    /// </summary>
+    public static void AlignToKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<long, Stride1D.Dense> result)
+    {
+        var (prefix, main) = data.BaseView.SubView(1, 8).AlignTo(16);
+        result[index * 2] = prefix.Length;
+        result[index * 2 + 1] = main.Length;
+        if (index == 0 && main.Length > 0)
+            main[0] = 1;
+    }
 }

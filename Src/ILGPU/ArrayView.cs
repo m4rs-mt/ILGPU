@@ -471,8 +471,8 @@ public readonly struct ArrayView<T> :
     {
         long elementsToSkip = ComputeNumUnalignedElementsToSkip(alignmentInBytes);
         return (
-            new ArrayView<T>(Buffer, 0, elementsToSkip),
-            new ArrayView<T>(Buffer, elementsToSkip, Length - elementsToSkip));
+            new ArrayView<T>(Buffer, Index, elementsToSkip),
+            new ArrayView<T>(Buffer, Index + elementsToSkip, Length - elementsToSkip));
     }
 
     /// <summary>

@@ -236,4 +236,25 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             ["10 30 8", "20 40 8", "10 40 8", "20 30 8"],
             new CompilationProperties { OptimizationLevel = level });
     }
+
+    /// <summary>
+    /// AlignTo splits a view into the elements before the first element at an
+    /// aligned address and the remaining elements, for views of bytes, ints, shorts,
+    /// longs and 12-byte structures, and for views that differ per thread.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task AlignTo_ProducesCorrectOutput(OptimizationLevel opt)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AlignTo.cs",
+            ["Kernels.AlignToKernel", "Kernels.PerLaneAlignToKernel"],
+            [
+                "1 15 3 4", "11 21 5 16", "0 8 -1 8", "2 0 1 -1",
+                "3 3 4 16", "1 7 6 8", "0 3 -1 12", "1 3 8 16",
+                "0 7 6 5 4 3 2 1", "24 17 18 19 20 21 22 23",
+                "-1 0 0 0 0 0 0 0", "0 7 6 5 4 3 2 1",
+            ],
+            new CompilationProperties(OptimizationLevel: opt));
+    }
 }

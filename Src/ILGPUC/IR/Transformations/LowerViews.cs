@@ -33,7 +33,6 @@ sealed class LowerViews(TransformationArgs args) : LowerTypes<ViewType>(args)
         MapPureValue<AddressSpaceCast>(Lower);
         MapPureValue<ViewCast>(Lower);
         MapPureValue<LoadElementAddress>(Lower);
-        MapPureValue<AlignTo>(Lower);
         MapPureValue<AsAligned>(Lower);
     }
 
@@ -219,81 +218,6 @@ sealed class LowerViews(TransformationArgs args) : LowerTypes<ViewType>(args)
             pointer,
             transform.Rewrite(value.Offset));
         return newLea;
-    }
-
-    /// <summary>
-    /// Lowers an align-view-to operation.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static Value? Lower(PureValueTransform transform, AlignTo value)
-    {
-        // Only lower view align operations
-        if (!value.IsViewOperation)
-            return value;
-
-        var location = value.Location;
-
-        // Extract basic view information from the converted structure
-        var source = transform.Rewrite(value.Source);
-        var pointer = transform.CreateGetField(location, source, new FieldSpan(0));
-        var length = transform.CreateGetField(location, source, new FieldSpan(1));
-
-        // Build the final result structure instance
-        var resultBuilder = transform.CreateDynamicStructure(location);
-
-        // Convert the current input pointer to a 64-bit integer value
-        var pointerAsInt = transform.CreatePointerAsIntCast(
-            location,
-            pointer,
-            BasicValueType.Int64);
-
-        // Compute the aligned pointer and convert it to an integer value
-        var aligned = transform.CreateAlignTo(
-            location,
-            pointer,
-            value.AlignmentInBytes);
-        var alignedAsInt = transform.CreatePointerAsIntCast(
-            location,
-            aligned,
-            BasicValueType.Int64);
-
-        // Compute the number of elements to skip:
-        // Min((aligned - ptr) / SizeOf(ElementType), length)
-        var viewType = value.GetTypeAs<AddressSpaceType>();
-        var elementsToSkip = transform.CreateArithmetic(
-            location,
-            transform.CreateArithmetic(
-                location,
-                transform.CreateArithmetic(
-                    location,
-                    alignedAsInt,
-                    pointerAsInt,
-                    BinaryArithmeticKind.Sub),
-                transform.CreateSizeOf(location, viewType.ElementType),
-                BinaryArithmeticKind.Div),
-            length,
-            BinaryArithmeticKind.Min);
-
-        // Create the prefix view that starts at the original pointer offset and
-        // includes elementsToSkip many elements.
-        {
-            resultBuilder.Add(pointer);
-            resultBuilder.Add(elementsToSkip);
-        }
-
-        // Create the main view that starts at the aligned pointer offset and has a
-        // length of remainingLength
-        {
-            resultBuilder.Add(aligned);
-            var remainingLength = transform.CreateArithmetic(
-                location,
-                length,
-                elementsToSkip,
-                BinaryArithmeticKind.Sub);
-            resultBuilder.Add(remainingLength);
-        }
-
-        return resultBuilder.Seal();
     }
 
     /// <summary>
