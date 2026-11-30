@@ -669,19 +669,21 @@ partial class AcceleratorStream
     /// <param name="gridSize">The number of groups of the launch.</param>
     /// <returns>The number of groups as an <see cref="int"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// The number of groups exceeds <see cref="int.MaxValue"/>.
+    /// The number of groups is negative or exceeds <see cref="int.MaxValue"/>.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel, MustNotBeCalledByClient]
     public static int GetLaunchGridSize(long gridSize) =>
-        gridSize <= int.MaxValue
+        gridSize is >= 0 and <= int.MaxValue
         ? (int)gridSize
         : throw new ArgumentOutOfRangeException(
             nameof(gridSize),
             gridSize,
             string.Format(
                 CultureInfo.CurrentCulture,
-                RuntimeErrorMessages.InvalidKernelLaunchGridDimension,
+                gridSize < 0
+                    ? RuntimeErrorMessages.InvalidKernelLaunchNegativeGridDimension
+                    : RuntimeErrorMessages.InvalidKernelLaunchGridDimension,
                 gridSize,
                 int.MaxValue));
 

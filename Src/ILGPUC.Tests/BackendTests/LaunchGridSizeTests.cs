@@ -284,6 +284,33 @@ public sealed class LaunchGridSizeTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A negative number of groups is rejected by the helper of the launchers, which
+    /// would otherwise reach the drivers as a huge unsigned dimension.
+    /// </summary>
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(int.MinValue)]
+    [InlineData(long.MinValue)]
+    public void GetLaunchGridSize_NegativeGridSize_Throws(long gridSize)
+    {
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => AcceleratorStream.GetLaunchGridSize(gridSize));
+        Assert.Equal("gridSize", exception.ParamName);
+        Assert.Equal(gridSize, exception.ActualValue);
+        Assert.Contains("negative", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Zero and the largest number of groups are returned as they are.
+    /// </summary>
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    [InlineData(int.MaxValue)]
+    public void GetLaunchGridSize_ValidGridSize_ReturnsIt(long gridSize) =>
+        Assert.Equal((int)gridSize, AcceleratorStream.GetLaunchGridSize(gridSize));
+
+    /// <summary>
     /// Asserts that the launch throws an <see cref="ArgumentOutOfRangeException"/>
     /// for the given number of groups.
     /// </summary>
