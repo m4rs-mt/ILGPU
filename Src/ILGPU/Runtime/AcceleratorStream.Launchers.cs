@@ -663,6 +663,29 @@ partial class AcceleratorStream
     }
 
     /// <summary>
+    /// Returns the number of groups of a launch as the <see cref="int"/> grid
+    /// dimension that the CUDA, ROCm and OpenCL launchers pass to the driver.
+    /// </summary>
+    /// <param name="gridSize">The number of groups of the launch.</param>
+    /// <returns>The number of groups as an <see cref="int"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The number of groups exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public static int GetLaunchGridSize(long gridSize) =>
+        gridSize <= int.MaxValue
+        ? (int)gridSize
+        : throw new ArgumentOutOfRangeException(
+            nameof(gridSize),
+            gridSize,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelLaunchGridDimension,
+                gridSize,
+                int.MaxValue));
+
+    /// <summary>
     /// Prepares a kernel launch at runtime.
     /// </summary>
     /// <param name="kernel">The kernel to launch.</param>

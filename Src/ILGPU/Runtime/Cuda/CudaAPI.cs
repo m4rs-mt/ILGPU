@@ -730,6 +730,9 @@ unsafe partial class CudaAPI
     /// <param name="args">The arguments.</param>
     /// <param name="kernelArgs">The kernel arguments.</param>
     /// <returns>The error status.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The grid size of the configuration exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CudaError LaunchKernelWithStreamBinding(
         CudaStream stream,
@@ -738,12 +741,12 @@ unsafe partial class CudaAPI
         IntPtr args,
         IntPtr kernelArgs)
     {
-        Debug.Assert(config.GridSize < int.MaxValue, "Grid size out of range");
+        int gridSize = AcceleratorStream.GetLaunchGridSize(config.GridSize);
         var binding = stream.BindScoped();
 
         var result = LaunchKernel(
             kernel.FunctionPtr,
-            (int)config.GridSize,
+            gridSize,
             config.GroupSize,
             config.SharedMemoryBytes,
             stream.StreamPtr,
@@ -763,6 +766,9 @@ unsafe partial class CudaAPI
     /// <param name="args">The argument structure.</param>
     /// <param name="argsSizeInBytes">The argument size in bytes.</param>
     /// <returns>The error status.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The grid size of the configuration exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CudaError LaunchKernelWithStruct<T>(
         CudaStream stream,
