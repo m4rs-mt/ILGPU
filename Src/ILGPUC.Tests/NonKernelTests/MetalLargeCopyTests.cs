@@ -37,10 +37,11 @@ public sealed unsafe class MetalLargeCopyTests
     private const int TailLength = 4096;
 
     /// <summary>
-    /// Creates the accelerator and skips the test if the device cannot hold the
-    /// given number of buffers of <see cref="Length"/> bytes at once (the working set
-    /// is shared with the host on unified memory devices) or if it has no buffers of
-    /// 4 GiB at all.
+    /// Creates the accelerator and skips the test if the total memory of the device
+    /// is less than the given number of buffers of <see cref="Length"/> bytes (the
+    /// working set is shared with the host on unified memory devices) or if it has no
+    /// buffers of 4 GiB at all. The memory that is free at the time is not known, so
+    /// the tests skip too if an allocation fails (see <see cref="AllocateOrSkip"/>).
     /// </summary>
     private static Accelerator CreateAccelerator(Context context, int numBuffers)
     {
@@ -53,19 +54,57 @@ public sealed unsafe class MetalLargeCopyTests
         if (accelerator.Device.MemorySize < numBuffers * Length)
         {
             accelerator.Dispose();
-            Skip.If(true, "The Metal device has no memory for the buffers yet");
+            Skip.If(
+                true,
+                "The total memory of the Metal device is too small for the buffers yet");
         }
         return accelerator;
     }
 
     /// <summary>
-    /// Skips the test if the host memory cannot hold a block of
+    /// Skips the test if the total memory of the host cannot hold a block of
     /// <see cref="Length"/> bytes next to the Metal buffer.
     /// </summary>
     private static void SkipIfHostMemoryIsTooSmall() =>
         Skip.If(
             GC.GetGCMemoryInfo().TotalAvailableMemoryBytes < 2 * Length,
-            "The host has no memory for the copy block yet");
+            "The total memory of the host is too small for the copy block yet");
+
+    /// <summary>
+    /// Allocates a buffer of <see cref="Length"/> bytes, or skips the test if the
+    /// device fails to allocate it, such as if too little memory is free.
+    /// </summary>
+    private static MemoryBuffer1D<byte, Stride1D.Dense> AllocateOrSkip(
+        AcceleratorStream stream)
+    {
+        try
+        {
+            return stream.Allocate1D<byte>(Length);
+        }
+        catch (Exception exception) when
+            (exception is OutOfMemoryException or MetalException)
+        {
+            Skip.If(true, "The Metal device cannot allocate the buffer yet");
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Allocates a block of host memory of <see cref="Length"/> bytes, or skips the
+    /// test if the allocation fails.
+    /// </summary>
+    private static byte* AllocateHostOrSkip()
+    {
+        try
+        {
+            return (byte*)NativeMemory.Alloc((nuint)Length);
+        }
+        catch (OutOfMemoryException)
+        {
+            Skip.If(true, "The host cannot allocate the copy block yet");
+            throw;
+        }
+    }
 
     private static void SkipIfUnavailable() =>
         Skip.IfNot(
@@ -100,7 +139,7 @@ public sealed unsafe class MetalLargeCopyTests
         using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
-        using var buffer = stream.Allocate1D<byte>(Length);
+        using var buffer = AllocateOrSkip(stream);
         ArrayView<byte> view = buffer.View;
         Fill(view, stream, 0);
         view.MemSet(stream, 0x5A);
@@ -120,7 +159,7 @@ public sealed unsafe class MetalLargeCopyTests
         using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
-        using var buffer = stream.Allocate1D<byte>(Length);
+        using var buffer = AllocateOrSkip(stream);
         ArrayView<byte> view = buffer.View;
         var head = view.SubView(0, TailLength);
         var data = new byte[TailLength];
@@ -142,8 +181,8 @@ public sealed unsafe class MetalLargeCopyTests
         using var accelerator = CreateAccelerator(context, 2);
         var stream = accelerator.DefaultStream;
 
-        using var source = stream.Allocate1D<byte>(Length);
-        using var target = stream.Allocate1D<byte>(Length);
+        using var source = AllocateOrSkip(stream);
+        using var target = AllocateOrSkip(stream);
         ArrayView<byte> sourceView = source.View;
         ArrayView<byte> targetView = target.View;
         Fill(sourceView, stream, 0xC3);
@@ -162,9 +201,9 @@ public sealed unsafe class MetalLargeCopyTests
         using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
-        using var buffer = stream.Allocate1D<byte>(Length);
+        using var buffer = AllocateOrSkip(stream);
         ArrayView<byte> view = buffer.View;
-        byte* host = (byte*)NativeMemory.Alloc((nuint)Length);
+        byte* host = AllocateHostOrSkip();
         try
         {
             var hostTail = new Span<byte>(host + Length - TailLength, TailLength);
