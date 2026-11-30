@@ -612,6 +612,9 @@ public readonly struct ArrayView<T> :
     public readonly ArrayView<TOther> Cast<TOther>()
         where TOther : unmanaged
     {
+        Trace.Assert(
+            Index * ElementSize % ArrayView<TOther>.ElementSize == 0,
+            RuntimeErrorMessages.NotSupportedUnalignedViewCast);
         var castContext = StrideExtensions.CreateCastContext(
             ElementSize,
             ArrayView<TOther>.ElementSize);

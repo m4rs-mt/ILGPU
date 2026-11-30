@@ -945,5 +945,16 @@ namespace ILGPU.Resources
                 return ResourceManager.GetString("KernelsNotLoaded", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Cannot cast a view whose start in bytes is not a multiple of the size of the target element type.
+        /// </summary>
+        internal static string NotSupportedUnalignedViewCast
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedUnalignedViewCast", resourceCulture);
+            }
+        }
     }
 }

@@ -37,9 +37,18 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
     /// <typeparam name="T">The element type to allocate.</typeparam>
     /// <param name="length">The number of elements to allocate.</param>
     /// <returns>The allocated array view.</returns>
+    /// <remarks>
+    /// A zero-length allocation returns an empty view and does not change
+    /// <see cref="Allocated"/>, even if all bytes of <see cref="DataView"/> have been
+    /// allocated.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView<T> Allocate<T>(long length) where T : unmanaged
     {
+        // A zero-length allocation occupies no bytes
+        if (length == 0)
+            return ArrayView<T>.Empty;
+
         // Align the next free byte to the element size, which yields the offset of
         // the new view
         var sizeOfAllocateT = Interop.SizeOf<T>();

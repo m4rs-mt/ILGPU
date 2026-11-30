@@ -258,6 +258,19 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Zero-length allocations of a StackedAllocationHelper return empty views and
+    /// leave the allocated bytes unchanged, also after the region has been filled.
+    /// </summary>
+    [SkippableFact]
+    public async Task StackedAllocationZeroLength_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationZeroLength.cs",
+            ["Kernels.StackedAllocationZeroLengthKernel"],
+            ["0 1 1 0 8 8 0 | 1 2", "0 1 1 0 8 8 0 | 2 3"]);
+    }
+
+    /// <summary>
     /// AlignTo splits a view into the elements before the first element at an
     /// aligned address and the remaining elements, for views of bytes, ints, shorts,
     /// longs and 12-byte structures, for a view of shared memory, and for views that

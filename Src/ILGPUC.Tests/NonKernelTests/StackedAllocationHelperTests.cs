@@ -12,6 +12,8 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPUC.Tests.Framework;
+using System;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -114,5 +116,59 @@ public sealed class StackedAllocationHelperTests
         Assert.Equal(0, OffsetInBytes(bytes));
         Assert.Equal(8, OffsetInBytes(longs));
         Assert.Equal(2, longs.Length);
+    }
+
+    /// <summary>
+    /// A view that starts at a byte offset that is not a multiple of the element
+    /// size trips the cast assertion, instead of silently returning a view that
+    /// starts before the region handed to the helper.
+    /// </summary>
+    [Fact]
+    public void Allocate_UnalignedViewStart_Asserts()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        var helper = new StackedAllocationHelper(buffer.View.SubView(3, 32));
+        using var recorder = AssertionRecorder.Start();
+        try
+        {
+            helper.Allocate<int>(2);
+        }
+        catch (Exception)
+        {
+            // The test host turns a failed assertion into an exception
+        }
+
+        Assert.Equal(
+            "Cannot cast a view whose start in bytes is not a multiple of the size " +
+                "of the target element type",
+            Assert.Single(recorder.Failures));
+    }
+
+    /// <summary>
+    /// A zero-length allocation returns an empty view and leaves the number of
+    /// allocated bytes unchanged, also when the view is full.
+    /// </summary>
+    [Fact]
+    public void Allocate_ZeroLengthReturnsEmptyView()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        var helper = new StackedAllocationHelper(buffer.View.SubView(0, 8));
+        helper.Allocate<byte>(1);
+        var middle = helper.Allocate<long>(0);
+        Assert.Equal(0, middle.Length);
+        Assert.Equal(1, helper.Allocated);
+
+        helper.Allocate<byte>(7);
+        var end = helper.Allocate<int>(0);
+        Assert.Equal(0, end.Length);
+        Assert.Equal(8, helper.Allocated);
     }
 }
