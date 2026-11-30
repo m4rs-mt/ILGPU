@@ -324,4 +324,92 @@ public sealed class StackedAllocationHelperTests
         Assert.Equal(0, end.Length);
         Assert.Equal(8, helper.Allocated);
     }
+
+    /// <summary>
+    /// An allocation that does not fit behind the padding to its aligned start
+    /// returns an empty view, does not assert and leaves the number of allocated
+    /// bytes unchanged. A later allocation that fits is placed behind the previous
+    /// one, and nothing is written outside the view.
+    /// </summary>
+    [Fact]
+    public void Allocate_PaddedAllocationDoesNotFit_ReturnsEmptyView()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        using var buffer = stream.Allocate1D<byte>(64);
+        buffer.View.MemSetToZero(stream);
+        stream.Synchronize();
+
+        // The long would start at byte 8 and end at byte 16, behind the view's end 13
+        using var recorder = AssertionRecorder.Start();
+        var helper = new StackedAllocationHelper(buffer.View.SubView(1, 12));
+        var bytes = helper.Allocate<byte>(1);
+        var longs = helper.Allocate<long>(1);
+        Assert.Equal(0, longs.Length);
+        Assert.Equal(1, helper.Allocated);
+        var shorts = helper.Allocate<short>(1);
+        for (int i = 0; i < longs.Length; ++i)
+            longs[i] = -1L;
+        bytes[0] = 0x11;
+        shorts[0] = 0x2222;
+
+        Assert.Empty(recorder.Failures);
+        Assert.Equal(2, OffsetInBytes(shorts));
+        Assert.Equal(1, shorts.Length);
+        Assert.Equal(3, helper.Allocated);
+        var data = buffer.GetAsArray1D();
+        for (int i = 0; i < data.Length; ++i)
+            Assert.Equal(i switch { 1 => 0x11, 2 or 3 => 0x22, _ => 0 }, data[i]);
+    }
+
+    /// <summary>
+    /// An allocation that is larger than the remaining bytes returns an empty view,
+    /// and every later allocation is checked the same way.
+    /// </summary>
+    [Fact]
+    public void Allocate_AllocationLargerThanView_ReturnsEmptyView()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        using var recorder = AssertionRecorder.Start();
+        var helper = new StackedAllocationHelper(buffer.View.SubView(0, 8));
+        var tooLarge = helper.Allocate<int>(3);
+        var ints = helper.Allocate<int>(1);
+        var longs = helper.Allocate<long>(1);
+        var last = helper.Allocate<int>(1);
+        var full = helper.Allocate<byte>(1);
+
+        Assert.Empty(recorder.Failures);
+        Assert.Equal(
+            [0L, 1L, 0L, 1L, 0L],
+            [tooLarge.Length, ints.Length, longs.Length, last.Length, full.Length]);
+        Assert.Equal(4, OffsetInBytes(last));
+        Assert.Equal(8, helper.Allocated);
+    }
+
+    /// <summary>
+    /// A 12-byte structure behind byte 3 starts at byte 12, so it needs 21 bytes of
+    /// the view: a view of 20 bytes returns an empty view.
+    /// </summary>
+    [Fact]
+    public void Allocate_PaddedStructDoesNotFit_ReturnsEmptyView()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        using var recorder = AssertionRecorder.Start();
+        var helper = new StackedAllocationHelper(buffer.View.SubView(3, 20));
+        var vectors = helper.Allocate<Vector3>(1);
+
+        Assert.Empty(recorder.Failures);
+        Assert.Equal(0, vectors.Length);
+        Assert.Equal(0, helper.Allocated);
+    }
 }

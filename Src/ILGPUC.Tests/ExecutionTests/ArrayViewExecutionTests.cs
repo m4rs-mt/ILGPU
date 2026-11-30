@@ -320,4 +320,36 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             ],
             new CompilationProperties(OptimizationLevel: opt));
     }
+
+    /// <summary>
+    /// A StackedAllocationHelper returns an empty view for an allocation that does
+    /// not fit into its region behind the padding to its aligned address, and keeps
+    /// the allocated bytes unchanged, so that nothing is written past the region.
+    /// Allocations that fit are placed as before.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public Task StackedAllocationOverflow_ReturnsEmptyViews(OptimizationLevel opt) =>
+        VerifyStackedAllocationOverflowAsync(
+            new CompilationProperties(OptimizationLevel: opt));
+
+    /// <summary>
+    /// The same in Release mode, which drops the assertions of kernels.
+    /// </summary>
+    [SkippableFact]
+    public Task StackedAllocationOverflow_Release_ReturnsEmptyViews() =>
+        VerifyStackedAllocationOverflowAsync(
+            new CompilationProperties().WithMode(CompilationMode.Release));
+
+    private Task VerifyStackedAllocationOverflowAsync(CompilationProperties props) =>
+        VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationOverflow.cs",
+            ["Kernels.StackedAllocationOverflowKernel"],
+            [
+                "3 1 0 1 | a0 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "3 1 0 1 | a1 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "11 1 1 0 | a2 00 00 09 0a 0b 0c 0d 0e 0f 10 00 | 0",
+                "11 1 1 1 | a3 09 0a 0b 0c 0d 0e 0f 10 11 12 00 | 0",
+            ],
+            props);
 }

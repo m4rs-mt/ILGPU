@@ -9,7 +9,6 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace ILGPU.Runtime;
@@ -52,8 +51,17 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
     /// <see cref="DataView"/> needs up to <c>sizeof(T) - 1</c> bytes per allocation
     /// in addition to the size of the views. Inside kernels, an element size that is
     /// not a power of two needs up to <c>sizeof(T) + a - 2</c> bytes, where
-    /// <c>a</c> is the largest power of two that divides it. An allocation that does
-    /// not fit fails an assertion, which kernels check in debug builds only.
+    /// <c>a</c> is the largest power of two that divides it. As the padding depends
+    /// on the address of <see cref="DataView"/>, a layout that fits one view can be
+    /// too large for another view of the same length.
+    /// </para>
+    /// <para>
+    /// If the padded allocation does not fit into the remaining bytes of
+    /// <see cref="DataView"/>, this method returns an empty view and does not change
+    /// <see cref="Allocated"/>, both on the host and inside kernels. Later
+    /// allocations are checked the same way, so no returned view extends past the end
+    /// of <see cref="DataView"/>. Check the length of the returned view if the
+    /// layout might not fit.
     /// </para>
     /// <para>
     /// A zero-length allocation returns an empty view and does not change
@@ -72,9 +80,10 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
         var sizeOfAllocateT = Interop.SizeOf<T>();
         long newOffset = AlignOffset(DataView, Allocated, sizeOfAllocateT);
 
-        // Compute the sub view length
+        // Return an empty view if the allocation does not fit behind its padding
         long subLength = length * sizeOfAllocateT;
-        Trace.Assert(newOffset + subLength <= DataView.Length);
+        if (subLength > DataView.Length - newOffset)
+            return ArrayView<T>.Empty;
 
         // Determine view and update internal allocation information
         var tempView = DataView.SubView(newOffset, subLength);
@@ -131,7 +140,8 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
             long newOffset = alignment == elementSize
                 ? offset
                 : Interop.Align(offset, elementSize);
-            Trace.Assert(newOffset <= dataView.Length);
+            if (newOffset >= dataView.Length)
+                return newOffset;
 
             // Skip the bytes up to the next aligned address, since the start of the
             // view does not need to be aligned
