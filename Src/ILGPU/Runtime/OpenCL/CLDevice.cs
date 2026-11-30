@@ -287,9 +287,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             CLDeviceInfoType.CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS), 3);
 
         // Resolve max threads per group
-        MaxNumThreadsPerGroup = CurrentAPI.GetDeviceInfo<IntPtr>(
+        MaxNumThreadsPerGroup = ClampToInt(CurrentAPI.GetDeviceInfo<IntPtr>(
             DeviceId,
-            CLDeviceInfoType.CL_DEVICE_MAX_WORK_GROUP_SIZE).ToInt32();
+            CLDeviceInfoType.CL_DEVICE_MAX_WORK_GROUP_SIZE));
 
         // Max work item thread dimensions to ensure max work group size is properly
         // managed. This avoids some issues on Intel GPUs which report inconsistent
@@ -319,13 +319,19 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     /// <returns>The maximum number of work-items in X, Y and Z.</returns>
     internal static Index3D GetMaxWorkItemSizes(IntPtr[] workItemSizes)
     {
-        static int Clamp(IntPtr size) =>
-            (int)Math.Clamp(size.ToInt64(), 1L, int.MaxValue);
         return new Index3D(
-            Clamp(workItemSizes[0]),
-            Clamp(workItemSizes[1]),
-            Clamp(workItemSizes[2]));
+            ClampToInt(workItemSizes[0]),
+            ClampToInt(workItemSizes[1]),
+            ClampToInt(workItemSizes[2]));
     }
+
+    /// <summary>
+    /// Clamps the given size to the range 1 to <see cref="int.MaxValue"/>.
+    /// </summary>
+    /// <param name="size">The size to clamp.</param>
+    /// <returns>The clamped size.</returns>
+    private static int ClampToInt(IntPtr size) =>
+        (int)Math.Clamp(size.ToInt64(), 1L, int.MaxValue);
 
     /// <summary>
     /// Init vendor-specific features.

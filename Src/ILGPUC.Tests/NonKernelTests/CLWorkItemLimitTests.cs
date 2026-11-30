@@ -62,7 +62,7 @@ public sealed class CLWorkItemLimitTests
     [SkippableFact]
     public void WorkItemLimits_AreClampedToInt()
     {
-        Skip.IfNot(IntPtr.Size == 8, "Sizes beyond int need a 64-bit process.");
+        Skip.IfNot(IntPtr.Size == 8, "Sizes beyond int need a 64-bit process yet");
         Assert.Equal(
             new Index3D(int.MaxValue, int.MaxValue, 1),
             GetMaxWorkItemSizes(1L << 40, long.MaxValue, 0));
@@ -77,7 +77,7 @@ public sealed class CLWorkItemLimitTests
     {
         Skip.IfNot(
             Availability.IsRuntimeAvailable(BackendType.OpenCL),
-            "No OpenCL device available.");
+            "No OpenCL device is available yet");
 
         using var context = Context.Create(builder => builder.OpenCL());
         foreach (var device in CLDevice.GetDevices(_ => true))
