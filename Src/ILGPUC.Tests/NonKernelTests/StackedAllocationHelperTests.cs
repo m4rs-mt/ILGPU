@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Numerics;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -119,12 +120,102 @@ public sealed class StackedAllocationHelperTests
     }
 
     /// <summary>
-    /// A view that starts at a byte offset that is not a multiple of the element
-    /// size trips the cast assertion, instead of silently returning a view that
-    /// starts before the region handed to the helper.
+    /// A view that starts at an odd address places each allocation at the next
+    /// address that is aligned to the size of its element type, instead of at the
+    /// next offset relative to the start of the view.
     /// </summary>
     [Fact]
-    public void Allocate_UnalignedViewStart_Asserts()
+    public void Allocate_UnalignedViewStart_AlignsAddresses()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        var helper = new StackedAllocationHelper(buffer.View.SubView(3, 32));
+        var bytes = helper.Allocate<byte>(1);
+        var ints = helper.Allocate<int>(2);
+        var longs = helper.Allocate<long>(1);
+        var shorts = helper.Allocate<short>(1);
+
+        Assert.Equal(
+            [3L, 4L, 16L, 24L],
+            [
+                OffsetInBytes(bytes),
+                OffsetInBytes(ints),
+                OffsetInBytes(longs),
+                OffsetInBytes(shorts),
+            ]);
+        Assert.Equal(
+            [1L, 2L, 1L, 1L],
+            [bytes.Length, ints.Length, longs.Length, shorts.Length]);
+        Assert.Equal(23, helper.Allocated);
+    }
+
+    /// <summary>
+    /// For every start of the view, the allocations are aligned to the size of their
+    /// element types, lie in the view, do not overlap and keep the values stored
+    /// through them.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void Allocate_AnyViewStart_AlignsAddresses(int start)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        using var buffer = stream.Allocate1D<byte>(64);
+        buffer.View.MemSetToZero(stream);
+        stream.Synchronize();
+
+        var helper = new StackedAllocationHelper(buffer.View.SubView(start, 40));
+        var bytes = helper.Allocate<byte>(1);
+        var shorts = helper.Allocate<short>(1);
+        var ints = helper.Allocate<int>(1);
+        var longs = helper.Allocate<long>(2);
+        bytes[0] = 0x11;
+        shorts[0] = 0x2222;
+        ints[0] = 0x33333333;
+        longs[0] = 0x4444444444444444L;
+        longs[1] = 0x5555555555555555L;
+
+        (long Start, long Size, int Alignment)[] views =
+        [
+            (OffsetInBytes(bytes), 1, 1),
+            (OffsetInBytes(shorts), 2, 2),
+            (OffsetInBytes(ints), 4, 4),
+            (OffsetInBytes(longs), 16, 8),
+        ];
+        for (int i = 0; i < views.Length; ++i)
+        {
+            Assert.Equal(0, views[i].Start % views[i].Alignment);
+            Assert.InRange(views[i].Start, start, start + 40 - views[i].Size);
+            if (i > 0)
+                Assert.True(views[i - 1].Start + views[i - 1].Size <= views[i].Start);
+        }
+        Assert.Equal(views[^1].Start + 16 - start, helper.Allocated);
+
+        Assert.Equal(0x11, bytes[0]);
+        Assert.Equal(0x2222, shorts[0]);
+        Assert.Equal(0x33333333, ints[0]);
+        Assert.Equal(0x4444444444444444L, longs[0]);
+        Assert.Equal(0x5555555555555555L, longs[1]);
+    }
+
+    /// <summary>
+    /// A host view of a 12-byte structure can only start at a multiple of 12 bytes.
+    /// An allocation whose address is aligned to 4 bytes, the alignment of the
+    /// structure, but not to its size still trips the cast assertion on the host.
+    /// </summary>
+    [Fact]
+    public void Allocate_UnalignedStructStart_Asserts()
     {
         using var context = Context.Create(builder => builder.CPU());
         using var accelerator = context.GetPreferredDevice(preferCPU: true)
@@ -135,7 +226,7 @@ public sealed class StackedAllocationHelperTests
         using var recorder = AssertionRecorder.Start();
         try
         {
-            helper.Allocate<int>(2);
+            helper.Allocate<Vector3>(1);
         }
         catch (Exception)
         {

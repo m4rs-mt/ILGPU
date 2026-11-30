@@ -38,9 +38,11 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
     /// <param name="length">The number of elements to allocate.</param>
     /// <returns>The allocated array view.</returns>
     /// <remarks>
-    /// A zero-length allocation returns an empty view and does not change
-    /// <see cref="Allocated"/>, even if all bytes of <see cref="DataView"/> have been
-    /// allocated.
+    /// Each view starts at an address that is aligned to the largest power of two
+    /// that divides the size of <typeparamref name="T"/>, even if
+    /// <see cref="DataView"/> itself starts at an unaligned address. A zero-length
+    /// allocation returns an empty view and does not change <see cref="Allocated"/>,
+    /// even if all bytes of <see cref="DataView"/> have been allocated.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView<T> Allocate<T>(long length) where T : unmanaged
@@ -49,13 +51,23 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
         if (length == 0)
             return ArrayView<T>.Empty;
 
-        // Align the next free byte to the element size, which yields the offset of
-        // the new view
+        // Element sizes that are not a power of two are aligned to the element size
+        // relative to the start of the view first, as their address alignment is
+        // only the largest power of two dividing the size
         var sizeOfAllocateT = Interop.SizeOf<T>();
-        long newOffset = Interop.Align(Allocated, sizeOfAllocateT);
+        int alignment = sizeOfAllocateT & -sizeOfAllocateT;
+        long newOffset = alignment == sizeOfAllocateT
+            ? Allocated
+            : Interop.Align(Allocated, sizeOfAllocateT);
 
         // Compute the sub view length
         long subLength = length * sizeOfAllocateT;
+        Trace.Assert(newOffset + subLength <= DataView.Length);
+
+        // Skip the bytes up to the next aligned address, since the start of the
+        // view does not need to be aligned
+        var (padding, _) = DataView.SubView(newOffset).AlignTo(alignment);
+        newOffset += padding.Length;
         Trace.Assert(newOffset + subLength <= DataView.Length);
 
         // Determine view and update internal allocation information

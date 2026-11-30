@@ -295,4 +295,29 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             ],
             new CompilationProperties(OptimizationLevel: opt));
     }
+
+    /// <summary>
+    /// A StackedAllocationHelper over a region that starts at an odd address places
+    /// each allocation at the next address that is aligned to its element size.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task StackedAllocationUnaligned_ProducesCorrectOutput(
+        OptimizationLevel opt)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationUnaligned.cs",
+            ["Kernels.StackedAllocationUnalignedKernel"],
+            [
+                "25 1 2 1 1 | a0 00 00 01 02 03 04 05 06 07 08 00 00 00 00 09 0a 0b " +
+                    "0c 0d 0e 0f 10 11 12 00 | 0",
+                "23 1 2 1 1 | a1 01 02 03 04 05 06 07 08 00 00 00 00 09 0a 0b 0c 0d " +
+                    "0e 0f 10 11 12 00 00 00 | 0",
+                "21 1 2 1 1 | a2 00 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f " +
+                    "10 11 12 00 00 00 00 00 | 0",
+                "19 1 2 1 1 | a3 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 " +
+                    "12 00 00 00 00 00 00 00 | 0",
+            ],
+            new CompilationProperties(OptimizationLevel: opt));
+    }
 }
