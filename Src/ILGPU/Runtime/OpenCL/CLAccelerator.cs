@@ -312,6 +312,11 @@ public sealed class CLAccelerator : Accelerator
     public int ClockRate => Device.ClockRate;
 
     /// <summary>
+    /// Returns the maximum number of work-items per work-group in X, Y and Z.
+    /// </summary>
+    public Index3D MaxWorkItemSizes => Device.MaxWorkItemSizes;
+
+    /// <summary>
     /// Returns the supported OpenCL C version.
     /// </summary>
     public CLCVersion CVersion => Device.CVersion;

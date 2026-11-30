@@ -299,12 +299,32 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             DeviceId,
             CLDeviceInfoType.CL_DEVICE_MAX_WORK_ITEM_SIZES,
             workItemSizes);
+        MaxWorkItemSizes = GetMaxWorkItemSizes(workItemSizes);
         MaxNumThreadsPerGroup = Math.Min(
             MaxNumThreadsPerGroup,
-            workItemSizes[0].ToInt32());
+            MaxWorkItemSizes.X);
 
         // Result max number of threads per multiprocessor
         MaxNumThreadsPerMultiprocessor = MaxNumThreadsPerGroup;
+    }
+
+    /// <summary>
+    /// Returns the maximum number of work-items per work-group in X, Y and Z from
+    /// the values of <c>CL_DEVICE_MAX_WORK_ITEM_SIZES</c>, clamped to the range of
+    /// an <see cref="int"/>.
+    /// </summary>
+    /// <param name="workItemSizes">
+    /// The maximum number of work-items per dimension, at least three entries.
+    /// </param>
+    /// <returns>The maximum number of work-items in X, Y and Z.</returns>
+    internal static Index3D GetMaxWorkItemSizes(IntPtr[] workItemSizes)
+    {
+        static int Clamp(IntPtr size) =>
+            (int)Math.Clamp(size.ToInt64(), 1L, int.MaxValue);
+        return new Index3D(
+            Clamp(workItemSizes[0]),
+            Clamp(workItemSizes[1]),
+            Clamp(workItemSizes[2]));
     }
 
     /// <summary>
@@ -624,6 +644,13 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     public int ClockRate { get; private set; }
 
     /// <summary>
+    /// Returns the maximum number of work-items per work-group in X, Y and Z
+    /// (<c>CL_DEVICE_MAX_WORK_ITEM_SIZES</c>). A work-group must fit into each of
+    /// them and into <see cref="Device.MaxNumThreadsPerGroup"/>.
+    /// </summary>
+    public Index3D MaxWorkItemSizes { get; private set; }
+
+    /// <summary>
     /// Returns the supported OpenCL C version.
     /// </summary>
     public CLCVersion CVersion { get; private set; }
@@ -819,6 +846,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         writer.Write("  Clock rate:                              ");
         writer.Write(ClockRate);
         writer.WriteLine(" MHz");
+
+        writer.Write("  Max work-items per dimension:            ");
+        writer.WriteLine(MaxWorkItemSizes.ToString());
     }
 
     /// <inheritdoc/>
