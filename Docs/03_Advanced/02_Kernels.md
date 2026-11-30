@@ -493,10 +493,32 @@ Implicitly grouped kernels allow very convenient high-level kernel programming.
 They can be launched with automatically configured group sizes (that are determined by ILGPU) or manually defined group
 sizes.
 
-Such kernels **must not use shared memory, group or warp functionality** since there is no guaranteed group size or
-thread participation inside a warp/group.
+Such kernels can use shared memory, group barriers and group and warp functions, such as `Group.Barrier()`,
+`Group.AllReduce` or `Warp.Shuffle`.
+The launch splits the extent into groups of the group size:
+- 1D launches run in groups of consecutive indices.
+  On Cuda, ROCm and OpenCL, an extent of at most `MaxNumThreadsPerGroup` threads of the accelerator runs as a single
+  group of exactly the extent.
+- The groups of 2D and 3D launches can span several rows (and slices) of the extent; with a group size of 256, for
+  instance, a 10 x 7 extent runs as a single group of 10 x 7 threads on Cuda.
+  On the GPU accelerators, `Group.Index`, `Group.Dimension`, `Grid.Index` and `Grid.Dimension` then refer to the X
+  dimension, like `threadIdx.x`, `blockDim.x`, `blockIdx.x` and `gridDim.x` in Cuda, so several threads of a group can
+  have the same `Group.Index`.
+  Use the index parameter to identify a thread.
+- On the CPU accelerator, a group consists of as many threads as the SIMD width of the CPU backend (8 by default,
+  `--simd-width`).
+
+If the extent is no multiple of the group size, the last group is smaller.
+`Group.Dimension` is the group size of the launch in every group, also in that last group, where fewer than
+`Group.Dimension` threads run: a kernel must not expect a thread for every `Group.Index` below `Group.Dimension`,
+for instance when it reads the shared memory element of another thread.
+On Cuda, ROCm, Metal and the CPU, barriers and group and warp functions combine the threads of the group that are part
+of the extent; reading the value of a lane past the extent, for instance with `Warp.Shuffle`, returns an undefined
+value.
+Metal and the CPU run only the threads of the extent.
+Cuda and ROCm launch the last group with the full group size, and its threads past the extent return at the start of
+the kernel, before its first barrier; the barriers of that group then wait for the remaining threads only.
 The details of the kernel invocation are hidden from the programmer and managed by ILGPU.
-There is no way to access or manipulate the low-level peculiarities from the user's point of view.
 Use explicitly grouped kernels for full control over GPU-kernel dispatching.
 
 On OpenCL, an implicitly grouped launch whose number of threads (`X * Y * Z` for 2D and 3D extents, which run as a 1D
