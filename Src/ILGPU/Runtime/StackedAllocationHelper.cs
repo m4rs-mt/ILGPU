@@ -81,9 +81,10 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
         long newOffset = AlignOffset(DataView, Allocated, sizeOfAllocateT);
 
         // Return an empty view if the allocation does not fit behind its padding
-        long subLength = length * sizeOfAllocateT;
-        if (subLength > DataView.Length - newOffset)
+        // (the comparison does not multiply, as a huge length could overflow)
+        if (length < 0 || length > (DataView.Length - newOffset) / sizeOfAllocateT)
             return ArrayView<T>.Empty;
+        long subLength = length * sizeOfAllocateT;
 
         // Determine view and update internal allocation information
         var tempView = DataView.SubView(newOffset, subLength);

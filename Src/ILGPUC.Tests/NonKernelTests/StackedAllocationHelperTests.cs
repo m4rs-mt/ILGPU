@@ -99,6 +99,30 @@ public sealed class StackedAllocationHelperTests
     }
 
     /// <summary>
+    /// A negative length and a length whose size in bytes overflows return an empty
+    /// view and leave the allocated bytes unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    [InlineData(0x4000_0000_0000_0001L)]
+    [InlineData(long.MaxValue)]
+    public void Allocate_NegativeOrOverflowingLength_ReturnsEmptyView(long length)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+
+        var helper = new StackedAllocationHelper(buffer.View);
+        helper.Allocate<byte>(3);
+        var view = helper.Allocate<int>(length);
+
+        Assert.Equal(0, view.Length);
+        Assert.Equal(3, helper.Allocated);
+    }
+
+    /// <summary>
     /// Allocations that fill the view exactly are accepted.
     /// </summary>
     [Fact]

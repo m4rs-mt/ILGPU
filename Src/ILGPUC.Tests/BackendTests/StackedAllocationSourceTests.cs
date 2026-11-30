@@ -43,7 +43,8 @@ public sealed class StackedAllocationSourceTests
     /// <summary>
     /// The length of the allocated view depends on whether the 8 bytes of the long
     /// fit behind the padding to its aligned address: the kernel compares the bytes
-    /// that remain behind the padding with 8.
+    /// that remain behind the padding with 8, by dividing them by 8 instead of
+    /// multiplying the length by 8, which could overflow.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal)]
@@ -60,6 +61,6 @@ public sealed class StackedAllocationSourceTests
             backend,
             new CompilationProperties().WithMode(CompilationMode.Release)).SourceCode;
 
-        Assert.Matches(@"\w+ - \w+ >= 8L \?", source);
+        Assert.Matches(@"\([\w.]+ - \w+\) / 8L >= 1L \?", source);
     }
 }

@@ -346,10 +346,10 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             "TestPrograms/ArrayView/StackedAllocationOverflow.cs",
             ["Kernels.StackedAllocationOverflowKernel"],
             [
-                "3 1 0 1 | a0 11 12 00 00 00 00 00 00 00 00 00 | 0",
-                "3 1 0 1 | a1 11 12 00 00 00 00 00 00 00 00 00 | 0",
-                "11 1 1 0 | a2 00 00 09 0a 0b 0c 0d 0e 0f 10 00 | 0",
-                "11 1 1 1 | a3 09 0a 0b 0c 0d 0e 0f 10 11 12 00 | 0",
+                "3 1 0 1 0 0 | a0 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "3 1 0 1 0 0 | a1 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "11 1 1 0 0 0 | a2 00 00 09 0a 0b 0c 0d 0e 0f 10 00 | 0",
+                "11 1 1 1 0 0 | a3 09 0a 0b 0c 0d 0e 0f 10 11 12 00 | 0",
             ],
             props);
 }
