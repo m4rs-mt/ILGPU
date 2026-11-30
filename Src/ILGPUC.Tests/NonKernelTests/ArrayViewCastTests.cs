@@ -108,6 +108,31 @@ public sealed class ArrayViewCastTests
     }
 
     /// <summary>
+    /// A cast of an empty view asserts nothing, whatever its start.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 4)]
+    [InlineData(5, 8)]
+    public void Cast_EmptyUnalignedView_AssertsNothing(int start, int targetSize)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = context.GetPreferredDevice(preferCPU: true)
+            .CreateAccelerator(context);
+        using var buffer = accelerator.DefaultStream.Allocate1D<byte>(64);
+        var view = buffer.View.AsContiguous().SubView(start, 0);
+
+        long length = -1;
+        var failures = RecordAssertions(() => length = targetSize switch
+        {
+            8 => view.Cast<long>().Length,
+            _ => view.Cast<int>().Length,
+        });
+
+        Assert.Empty(failures);
+        Assert.Equal(0, length);
+    }
+
+    /// <summary>
     /// A cast of an int view whose start is not a multiple of the size of long trips
     /// the assertion as well.
     /// </summary>

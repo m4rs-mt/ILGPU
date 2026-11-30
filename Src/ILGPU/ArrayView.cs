@@ -607,13 +607,19 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <typeparam name="TOther">The target type.</typeparam>
     /// <returns>The casted array view.</returns>
+    /// <remarks>
+    /// The start of a view that is not empty must be a multiple of the size of
+    /// <typeparamref name="TOther"/> in bytes. The host asserts this; kernels do not
+    /// check it.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ViewIntrinsic]
     public readonly ArrayView<TOther> Cast<TOther>()
         where TOther : unmanaged
     {
+        // An empty view holds no bytes, so its start does not have to be aligned
         Trace.Assert(
-            Index * ElementSize % ArrayView<TOther>.ElementSize == 0,
+            Length == 0 || Index * ElementSize % ArrayView<TOther>.ElementSize == 0,
             RuntimeErrorMessages.NotSupportedUnalignedViewCast);
         var castContext = StrideExtensions.CreateCastContext(
             ElementSize,
