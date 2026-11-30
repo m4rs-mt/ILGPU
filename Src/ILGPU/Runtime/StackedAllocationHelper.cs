@@ -40,18 +40,18 @@ public record struct StackedAllocationHelper(ArrayView<byte> DataView)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ArrayView<T> Allocate<T>(long length) where T : unmanaged
     {
-        // Ensure correct alignment
+        // Align the next free byte to the element size, which yields the offset of
+        // the new view
         var sizeOfAllocateT = Interop.SizeOf<T>();
-        var alignedBoundary = Interop.Align(Allocated, sizeOfAllocateT);
+        long newOffset = Interop.Align(Allocated, sizeOfAllocateT);
 
-        // Compute global offset and sub view length
-        long newOffset = Allocated + alignedBoundary;
+        // Compute the sub view length
         long subLength = length * sizeOfAllocateT;
         Trace.Assert(newOffset + subLength <= DataView.Length);
 
         // Determine view and update internal allocation information
         var tempView = DataView.SubView(newOffset, subLength);
-        Allocated += newOffset + subLength;
+        Allocated = newOffset + subLength;
         return tempView.Cast<T>();
     }
 

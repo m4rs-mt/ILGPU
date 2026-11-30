@@ -238,6 +238,26 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// A StackedAllocationHelper places each allocation at the next offset after the
+    /// previous one that is aligned to the element size, so that values written
+    /// through the views land in disjoint parts of the region and nothing is written
+    /// past the allocated bytes.
+    /// </summary>
+    [SkippableFact]
+    public async Task StackedAllocation_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocation.cs",
+            ["Kernels.StackedAllocationKernel"],
+            [
+                "28 2 1 3 1 | 10 20 4294967326 40 41 42 50 | 0",
+                "28 2 1 3 1 | 11 21 4294967327 41 42 43 51 | 0",
+                "28 2 1 3 1 | 12 22 4294967328 42 43 44 52 | 0",
+                "28 2 1 3 1 | 13 23 4294967329 43 44 45 53 | 0",
+            ]);
+    }
+
+    /// <summary>
     /// AlignTo splits a view into the elements before the first element at an
     /// aligned address and the remaining elements, for views of bytes, ints, shorts,
     /// longs and 12-byte structures, for a view of shared memory, and for views that
