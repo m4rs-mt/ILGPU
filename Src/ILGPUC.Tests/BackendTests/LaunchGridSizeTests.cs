@@ -231,8 +231,8 @@ public sealed class LaunchGridSizeTests(ITestOutputHelper output)
     /// <summary>
     /// Generates the launcher of the given kernel and compiles its launch
     /// dimension block into a host method. The launcher reads the maximum group
-    /// size from the accelerator of its stream; without an accelerator it uses
-    /// the group size of the configuration.
+    /// size from the loaded kernel; without a maximum it uses the group size of
+    /// the configuration.
     /// </summary>
     private LaunchDimensions CreateDimensions(
         BackendType backend,
@@ -260,6 +260,8 @@ public sealed class LaunchGridSizeTests(ITestOutputHelper output)
             "        long userExtent)\n" +
             "    {\n" +
             "        var stream = new { Accelerator = (Accelerator?)null };\n" +
+            "        var typedKernel = new { MaxNumThreadsPerGroup = (int?)null };\n" +
+            "        var clKernel = typedKernel;\n" +
             block + "\n" +
             "        return (_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ,\n" +
             "            _ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ);\n" +
