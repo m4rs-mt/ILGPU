@@ -15,6 +15,7 @@ using ILGPU.Runtime.CPU;
 using ILGPUC.Tests.Framework;
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -210,12 +211,12 @@ public sealed class StackedAllocationHelperTests
     }
 
     /// <summary>
-    /// A host view of a 12-byte structure can only start at a multiple of 12 bytes.
-    /// An allocation whose address is aligned to 4 bytes, the alignment of the
-    /// structure, but not to its size still trips the cast assertion on the host.
+    /// A host view of a 12-byte structure can only start at a multiple of 12 bytes in
+    /// its buffer, so the allocation starts at the next such offset, and nothing
+    /// asserts.
     /// </summary>
     [Fact]
-    public void Allocate_UnalignedStructStart_Asserts()
+    public void Allocate_UnalignedStructStart_StartsAtMultipleOfSize()
     {
         using var context = Context.Create(builder => builder.CPU());
         using var accelerator = context.GetPreferredDevice(preferCPU: true)
@@ -224,19 +225,80 @@ public sealed class StackedAllocationHelperTests
 
         var helper = new StackedAllocationHelper(buffer.View.SubView(3, 32));
         using var recorder = AssertionRecorder.Start();
+        var vectors = helper.Allocate<Vector3>(1);
+        vectors[0] = new Vector3(1, 2, 3);
+
+        Assert.Empty(recorder.Failures);
+        Assert.Equal(12, OffsetInBytes(vectors));
+        Assert.Equal(1, vectors.Length);
+        Assert.Equal(21, helper.Allocated);
+        Assert.Equal(new Vector3(1, 2, 3), vectors[0]);
+    }
+
+    /// <summary>
+    /// A 32-byte element, which is larger than the 16-byte alignment of CPU buffers.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Size = 32)]
+    private struct Element32 { }
+
+    /// <summary>
+    /// A 64-byte element.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Size = 64)]
+    private struct Element64 { }
+
+    /// <summary>
+    /// Allocations of 16-, 32- and 64-byte elements start at multiples of their size
+    /// in the buffer, also if the buffer starts at an address that is not a multiple
+    /// of their size, and nothing asserts.
+    /// </summary>
+    [Fact]
+    public void Allocate_Element16_StartsAtMultipleOfSizeInBuffer() =>
+        VerifyLargeElements<Vector4>();
+
+    /// <inheritdoc cref="Allocate_Element16_StartsAtMultipleOfSizeInBuffer"/>
+    [Fact]
+    public void Allocate_Element32_StartsAtMultipleOfSizeInBuffer() =>
+        VerifyLargeElements<Element32>();
+
+    /// <inheritdoc cref="Allocate_Element16_StartsAtMultipleOfSizeInBuffer"/>
+    [Fact]
+    public void Allocate_Element64_StartsAtMultipleOfSizeInBuffer() =>
+        VerifyLargeElements<Element64>();
+
+    /// <summary>
+    /// Allocates one element of type <typeparamref name="T"/> at the start of a buffer
+    /// whose address is 16 bytes past a multiple of 64 (so not a multiple of 32 or
+    /// 64), and one behind a byte allocation in a view that starts at byte 1.
+    /// </summary>
+    private static void VerifyLargeElements<T>() where T : unmanaged
+    {
+        int size = Interop.SizeOf<T>();
+        var memory = Marshal.AllocHGlobal(1024);
         try
         {
-            helper.Allocate<Vector3>(1);
-        }
-        catch (Exception)
-        {
-            // The test host turns a failed assertion into an exception
-        }
+            // Wrap 512 bytes that start 16 bytes past a multiple of 64
+            long address = ((memory.ToInt64() + 63) & ~63L) + 16;
+            using var buffer = CPUMemoryBuffer.Create(new IntPtr(address), 512, 1);
+            var view = new ArrayView<byte>(buffer, 0, 512);
 
-        Assert.Equal(
-            "Cannot cast a view whose start in bytes is not a multiple of the size " +
-                "of the target element type",
-            Assert.Single(recorder.Failures));
+            using var recorder = AssertionRecorder.Start();
+            var first = new StackedAllocationHelper(view).Allocate<T>(1);
+            var helper = new StackedAllocationHelper(view.SubView(1, 4 * size));
+            var bytes = helper.Allocate<byte>(1);
+            var second = helper.Allocate<T>(1);
+
+            Assert.Empty(recorder.Failures);
+            Assert.Equal(0, OffsetInBytes(first));
+            Assert.Equal(1, OffsetInBytes(bytes));
+            Assert.Equal(size, OffsetInBytes(second));
+            Assert.Equal(1, second.Length);
+            Assert.Equal(2 * size - 1, helper.Allocated);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(memory);
+        }
     }
 
     /// <summary>
