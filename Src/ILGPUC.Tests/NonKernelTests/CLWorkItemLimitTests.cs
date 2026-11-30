@@ -62,7 +62,9 @@ public sealed class CLWorkItemLimitTests
     [SkippableFact]
     public void WorkItemLimits_AreClampedToInt()
     {
-        Skip.IfNot(IntPtr.Size == 8, "Sizes beyond int need a 64-bit process yet");
+        Skip.IfNot(
+            IntPtr.Size == 8,
+            "The clamping of sizes beyond int is not tested in 32-bit processes yet");
         Assert.Equal(
             new Index3D(int.MaxValue, int.MaxValue, 1),
             GetMaxWorkItemSizes(1L << 40, long.MaxValue, 0));
