@@ -71,6 +71,28 @@ public sealed class CLWorkItemLimitTests
     }
 
     /// <summary>
+    /// The clamp that the device uses for <c>CL_DEVICE_MAX_WORK_GROUP_SIZE</c> and
+    /// for every work-item size (the helper is private) keeps values in the range 1
+    /// to <see cref="int.MaxValue"/>.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(1L << 40, int.MaxValue)]
+    [InlineData(long.MaxValue, int.MaxValue)]
+    [InlineData(0L, 1)]
+    [InlineData(-5L, 1)]
+    [InlineData(1024L, 1024)]
+    public void MaxWorkGroupSize_IsClampedToInt(long size, int expected)
+    {
+        Skip.IfNot(
+            IntPtr.Size == 8,
+            "The clamping of sizes beyond int is not tested in 32-bit processes yet");
+        var method = typeof(CLDevice).GetMethod(
+            "ClampToInt",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(expected, (int)method.Invoke(null, [new IntPtr(size)])!);
+    }
+
+    /// <summary>
     /// Every OpenCL device and accelerator reports limits that its largest
     /// work-group fits into in X.
     /// </summary>
