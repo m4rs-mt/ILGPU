@@ -9,8 +9,8 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Runtime.CPU;
 using System;
-using System.Runtime.CompilerServices;
 
 namespace ILGPU.Runtime.Metal;
 
@@ -88,7 +88,7 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
     }
 
     /// <inheritdoc/>
-    protected internal override unsafe void MemSet(
+    protected internal override void MemSet(
         AcceleratorStream stream,
         byte value,
         in ArrayView<byte> targetView)
@@ -99,15 +99,16 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
         // Synchronize to ensure no in-flight GPU work on this buffer.
         stream.Synchronize();
 
-        var ptr = targetView.LoadEffectiveAddressAsPtr();
-        Unsafe.InitBlock(
-            ref Unsafe.AsRef<byte>(ptr.ToPointer()),
+        // The CPU helper sets views of 4 GiB or more in chunks
+        CPUMemoryBuffer.CPUMemSet(
+            targetView.LoadEffectiveAddressAsPtr(),
             value,
-            (uint)targetView.Length);
+            0L,
+            targetView.Length);
     }
 
     /// <inheritdoc/>
-    protected internal override unsafe void CopyTo(
+    protected internal override void CopyTo(
         AcceleratorStream stream,
         in ArrayView<byte> sourceView,
         in ArrayView<byte> targetView)
@@ -118,16 +119,16 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
         // Synchronize to ensure GPU is done with the source buffer.
         stream.Synchronize();
 
-        var src = sourceView.LoadEffectiveAddressAsPtr();
-        var dst = targetView.LoadEffectiveAddressAsPtr();
-        Unsafe.CopyBlock(
-            ref Unsafe.AsRef<byte>(dst.ToPointer()),
-            ref Unsafe.AsRef<byte>(src.ToPointer()),
-            (uint)sourceView.Length);
+        // Copy with a 64-bit length: views of 4 GiB or more are not truncated
+        CPUMemoryBuffer.CPUCopyToCPU(
+            ref sourceView.LoadEffectiveAddress(),
+            ref targetView.LoadEffectiveAddress(),
+            sourceView.Length,
+            targetView.Length);
     }
 
     /// <inheritdoc/>
-    protected internal override unsafe void CopyFrom(
+    protected internal override void CopyFrom(
         AcceleratorStream stream,
         in ArrayView<byte> sourceView,
         in ArrayView<byte> targetView)
@@ -138,12 +139,12 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
         // Synchronize to ensure GPU is done with the target buffer.
         stream.Synchronize();
 
-        var src = sourceView.LoadEffectiveAddressAsPtr();
-        var dst = targetView.LoadEffectiveAddressAsPtr();
-        Unsafe.CopyBlock(
-            ref Unsafe.AsRef<byte>(dst.ToPointer()),
-            ref Unsafe.AsRef<byte>(src.ToPointer()),
-            (uint)sourceView.Length);
+        // Copy with a 64-bit length: views of 4 GiB or more are not truncated
+        CPUMemoryBuffer.CPUCopyToCPU(
+            ref sourceView.LoadEffectiveAddress(),
+            ref targetView.LoadEffectiveAddress(),
+            sourceView.Length,
+            targetView.Length);
     }
 
     /// <inheritdoc/>
