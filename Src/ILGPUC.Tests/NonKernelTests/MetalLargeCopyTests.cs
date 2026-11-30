@@ -42,7 +42,7 @@ public sealed unsafe class MetalLargeCopyTests
         if (accelerator.MaxBufferSize < Length)
         {
             accelerator.Dispose();
-            Skip.If(true, "The Metal device has no buffers of 4 GiB yet.");
+            Skip.If(true, "The Metal device has no buffers of 4 GiB yet");
         }
         return accelerator;
     }
@@ -50,7 +50,7 @@ public sealed unsafe class MetalLargeCopyTests
     private static void SkipIfUnavailable() =>
         Skip.IfNot(
             Availability.IsRuntimeAvailable(BackendType.Metal),
-            "No Metal device available.");
+            "No Metal device is available yet");
 
     private static ArrayView<byte> Tail(ArrayView<byte> view) =>
         view.SubView(Length - TailLength, TailLength);
