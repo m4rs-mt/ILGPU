@@ -88,6 +88,32 @@ public sealed unsafe class MetalLargeCopyTests
         AssertTail(view, stream, 0x5A);
     }
 
+    /// <summary>
+    /// A memset of a sub view that starts one page into the buffer covers the sub
+    /// view up to its end, and leaves the first page of the buffer alone.
+    /// </summary>
+    [SkippableFact]
+    public void Metal_MemSetOfSubView_CoversMoreThan4GiB()
+    {
+        SkipIfUnavailable();
+        using var context = Context.Create(builder => builder.Metal());
+        using var accelerator = CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var buffer = stream.Allocate1D<byte>(Length);
+        ArrayView<byte> view = buffer.View;
+        var head = view.SubView(0, TailLength);
+        var data = new byte[TailLength];
+        data.AsSpan().Fill(0x11);
+        head.CopyFromCPU(stream, ref data[0], TailLength);
+        Fill(view, stream, 0);
+        view.SubView(TailLength, Length - TailLength).MemSet(stream, 0x5A);
+        stream.Synchronize();
+        AssertTail(view, stream, 0x5A);
+        head.CopyToCPU(stream, ref data[0], TailLength);
+        Assert.Equal(TailLength, data.AsSpan().Count((byte)0x11));
+    }
+
     [SkippableFact]
     public void Metal_CopyToMetal_CoversMoreThan4GiB()
     {
