@@ -36,7 +36,13 @@ public sealed unsafe class MetalLargeCopyTests
     /// </summary>
     private const int TailLength = 4096;
 
-    private static Accelerator CreateAccelerator(Context context)
+    /// <summary>
+    /// Creates the accelerator and skips the test if the device cannot hold the
+    /// given number of buffers of <see cref="Length"/> bytes at once (the working set
+    /// is shared with the host on unified memory devices) or if it has no buffers of
+    /// 4 GiB at all.
+    /// </summary>
+    private static Accelerator CreateAccelerator(Context context, int numBuffers)
     {
         var accelerator = context.GetMetalDevice(0).CreateAccelerator(context);
         if (accelerator.MaxBufferSize < Length)
@@ -44,8 +50,22 @@ public sealed unsafe class MetalLargeCopyTests
             accelerator.Dispose();
             Skip.If(true, "The Metal device has no buffers of 4 GiB yet");
         }
+        if (accelerator.Device.MemorySize < numBuffers * Length)
+        {
+            accelerator.Dispose();
+            Skip.If(true, "The Metal device has no memory for the buffers yet");
+        }
         return accelerator;
     }
+
+    /// <summary>
+    /// Skips the test if the host memory cannot hold a block of
+    /// <see cref="Length"/> bytes next to the Metal buffer.
+    /// </summary>
+    private static void SkipIfHostMemoryIsTooSmall() =>
+        Skip.If(
+            GC.GetGCMemoryInfo().TotalAvailableMemoryBytes < 2 * Length,
+            "The host has no memory for the copy block yet");
 
     private static void SkipIfUnavailable() =>
         Skip.IfNot(
@@ -77,7 +97,7 @@ public sealed unsafe class MetalLargeCopyTests
     {
         SkipIfUnavailable();
         using var context = Context.Create(builder => builder.Metal());
-        using var accelerator = CreateAccelerator(context);
+        using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
         using var buffer = stream.Allocate1D<byte>(Length);
@@ -97,7 +117,7 @@ public sealed unsafe class MetalLargeCopyTests
     {
         SkipIfUnavailable();
         using var context = Context.Create(builder => builder.Metal());
-        using var accelerator = CreateAccelerator(context);
+        using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
         using var buffer = stream.Allocate1D<byte>(Length);
@@ -119,7 +139,7 @@ public sealed unsafe class MetalLargeCopyTests
     {
         SkipIfUnavailable();
         using var context = Context.Create(builder => builder.Metal());
-        using var accelerator = CreateAccelerator(context);
+        using var accelerator = CreateAccelerator(context, 2);
         var stream = accelerator.DefaultStream;
 
         using var source = stream.Allocate1D<byte>(Length);
@@ -137,8 +157,9 @@ public sealed unsafe class MetalLargeCopyTests
     public void Metal_CopyToAndFromCPU_CoverMoreThan4GiB()
     {
         SkipIfUnavailable();
+        SkipIfHostMemoryIsTooSmall();
         using var context = Context.Create(builder => builder.Metal());
-        using var accelerator = CreateAccelerator(context);
+        using var accelerator = CreateAccelerator(context, 1);
         var stream = accelerator.DefaultStream;
 
         using var buffer = stream.Allocate1D<byte>(Length);
