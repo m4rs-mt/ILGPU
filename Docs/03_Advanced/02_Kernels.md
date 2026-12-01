@@ -499,12 +499,18 @@ The launch splits the extent into groups of the group size:
 - 1D launches run in groups of consecutive indices.
   On Cuda, ROCm and OpenCL, an extent of at most `MaxNumThreadsPerGroup` threads of the accelerator runs as a single
   group of exactly the extent.
-- The groups of 2D and 3D launches can span several rows (and slices) of the extent; with a group size of 256, for
-  instance, a 10 x 7 extent runs as a single group of 10 x 7 threads on Cuda.
-  On the GPU accelerators, `Group.Index`, `Group.Dimension`, `Grid.Index` and `Grid.Dimension` then refer to the X
-  dimension, like `threadIdx.x`, `blockDim.x`, `blockIdx.x` and `gridDim.x` in Cuda, so several threads of a group can
-  have the same `Group.Index`.
-  Use the index parameter to identify a thread.
+- The groups of 2D and 3D launches consist of consecutive elements in row-major order (X fastest): the launch runs as a
+  1D launch of `X * Y * Z` threads, and `Group.Index`, `Group.Dimension`, `Grid.Index`, `Grid.Dimension` and the warp
+  and lane indices have the same values as in that 1D launch.
+  A group of a 10 x 7 extent with a group size of 256 is the single group of all 70 elements, and a group can span
+  several rows (and slices).
+  Group and warp functions combine these linear groups and warps.
+  Use the index parameter to identify a thread; ILGPU rebuilds its 2D or 3D coordinates from the linear thread.
+  Launches with an explicit `KernelConfig` are not affected: they run the grid and groups that the configuration
+  defines.
+  Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds throw an
+  `ArgumentOutOfRangeException`: more than `int.MaxValue` groups on Cuda and OpenCL (the group size times
+  `int.MaxValue` threads), and more than `uint.MaxValue` threads on ROCm (rounded down to whole groups) and Metal.
 - On the CPU accelerator, a group consists of as many threads as the SIMD width of the CPU backend (8 by default,
   `--simd-width`).
 
