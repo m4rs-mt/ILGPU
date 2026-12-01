@@ -518,7 +518,7 @@ If the extent is no multiple of the group size, the last group is smaller.
 `Group.Dimension` is the group size of the launch in every group, also in that last group, where fewer than
 `Group.Dimension` threads run: a kernel must not expect a thread for every `Group.Index` below `Group.Dimension`,
 for instance when it reads the shared memory element of another thread.
-The one exception are launches that fit in a single group on CUDA, ROCm and OpenCL, where `Group.Dimension` is the
+The one exception are launches that fit in a single group on Cuda, ROCm and OpenCL, where `Group.Dimension` is the
 number of threads of the launch (see below).
 On Cuda, ROCm, Metal and the CPU, barriers and group and warp functions combine the threads of the group that are part
 of the extent; reading the value of a lane past the extent, for instance with `Warp.Shuffle`, returns an undefined
@@ -538,11 +538,9 @@ Other OpenCL devices, such as the OpenCL 1.2 implementation of macOS, launch who
 the extent return right away, so group barriers and group functions in the last work-group are undefined behavior by
 the OpenCL specification on them.
 
-An implicitly grouped launch whose threads fit in one group (at most the maximum group size of the kernel, `Kernel.MaxNumThreadsPerGroup`, which is at most that of
-the accelerator) runs as a single group of exactly that many threads on CUDA, ROCm and OpenCL, so `Group.Dimension` is
-the number of threads there. Metal and the CPU launch groups of the automatically determined group size, with a partial last
-group, and `Group.Dimension` is that group size for such launches as well. Larger launches have the automatically determined group
-size on every backend.
+Metal launches groups of the automatically determined group size, with a partial last group, and `Group.Dimension` is
+that group size also for a launch whose threads fit in one group. Larger launches have the automatically determined
+group size on every backend.
 
 ```c#
 class ...
