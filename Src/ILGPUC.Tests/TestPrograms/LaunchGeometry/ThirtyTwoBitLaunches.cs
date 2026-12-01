@@ -96,7 +96,7 @@ static class Program
         catch (ArgumentOutOfRangeException e)
         {
             Console.WriteLine(
-                $"grouped rejected {e.Message.Contains("'GroupedGridKernel'")}");
+                $"grouped rejected {e.Message.Contains("'Kernels.GroupedGridKernel'")}");
         }
     }
 }
