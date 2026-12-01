@@ -34,7 +34,8 @@ namespace ILGPUC.IR.Transformations.KernelTransform;
 /// (represented by <see cref="GroupIndexValue"/> / <see cref="GridIndexValue"/> in the
 /// IR), those identifiers are undeclared inside the helper's scope and cause a Metal
 /// compile error. This pass threads the required thread-index values through helper
-/// call chains as explicit <c>Int32</c> parameters.
+/// call chains as explicit <c>Int32</c> (group) and <c>Int64</c> (grid)
+/// parameters.
 /// </remarks>
 sealed class MetalKernelLowering(TransformationArgs args) :
     Transformation<MetalKernelLowering.Analysis>(args)
@@ -201,18 +202,20 @@ sealed class MetalKernelLowering(TransformationArgs args) :
                 intermediate.GroupDim is null &&
                 intermediate.GridDim is null);
 
+            // Grid values are long, group values int
             var intType = transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32);
+            var longType = transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int64);
             intermediate.Group = intermediate.NeedsGroup
                 ? transform.CreateParameter(intType, "groupIdx")
                 : null;
             intermediate.Grid = intermediate.NeedsGrid
-                ? transform.CreateParameter(intType, "gridIdx")
+                ? transform.CreateParameter(longType, "gridIdx")
                 : null;
             intermediate.GroupDim = intermediate.NeedsGroupDim
                 ? transform.CreateParameter(intType, "groupDim")
                 : null;
             intermediate.GridDim = intermediate.NeedsGridDim
-                ? transform.CreateParameter(intType, "gridDim")
+                ? transform.CreateParameter(longType, "gridDim")
                 : null;
         }
 

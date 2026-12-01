@@ -136,21 +136,20 @@ sealed class CPULauncherEmitter : LauncherEmitter
                 "    throw new System.InvalidOperationException(" +
                 "$\"Invalid group dimensions {groupSize} " +
                 "(exceeds maximum {maxGroupSize})\");");
-            ctx.WriteLine($"{gridDimension} = (int)gridSize;");
+            ctx.WriteLine($"{gridDimension} = gridSize;");
             ctx.WriteLine($"{groupDimension} = groupSize;");
             ctx.WriteLine("for (long _group = 0; _group < gridSize; ++_group)");
             ctx.OpenScope();
             ctx.WriteLine("int baseIndex = (int)(_group * groupSize);");
             ctx.WriteLine("int activeLanes = groupSize;");
-            ctx.WriteLine($"{gridIndex} = (int)_group;");
+            ctx.WriteLine($"{gridIndex} = _group;");
         }
         else
         {
             // The lane indices of the vectorized kernel are 32-bit
             ctx.WriteLine("stream.VerifyLaunchExtent(userExtent, int.MaxValue);");
             ctx.WriteLine(
-                $"{gridDimension} = " +
-                "(int)((userExtent + simdWidth - 1) / simdWidth);");
+                $"{gridDimension} = (userExtent + simdWidth - 1) / simdWidth;");
             ctx.WriteLine($"{groupDimension} = simdWidth;");
             ctx.WriteLine($"{groupOffset} = 0;");
             ctx.WriteLine("for (long _i = 0; _i < userExtent; _i += simdWidth)");
@@ -158,7 +157,7 @@ sealed class CPULauncherEmitter : LauncherEmitter
             ctx.WriteLine("int baseIndex = (int)_i;");
             ctx.WriteLine(
                 "int activeLanes = (int)Math.Min(simdWidth, userExtent - _i);");
-            ctx.WriteLine($"{gridIndex} = (int)(_i / simdWidth);");
+            ctx.WriteLine($"{gridIndex} = _i / simdWidth;");
         }
 
         // Clear pooled buffers, re-init lane indices, and set active mask
