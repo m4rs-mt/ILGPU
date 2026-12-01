@@ -16,6 +16,12 @@ namespace ILGPUC.Backends.Metal;
 /// </summary>
 sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
 {
+    /// <inheritdoc/>
+    public override bool PassesLaunchExtents => true;
+
+    /// <inheritdoc/>
+    public override bool GuardsUnchunkedLaunches => false;
+
     public override string[] RequiredUsings => ["using ILGPU.Runtime.Metal;"];
 
     protected override void EmitPreamble(LauncherEmissionContext ctx)
@@ -120,45 +126,82 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             "MetalAPI.SetThreadgroupMemoryLength(encoder, " +
             $"(ulong)launchConfig.SharedMemoryBytes, {nextArgIndex});");
         ctx.CloseScope();
-        ctx.WriteLine("");
 
-        // Implicitly grouped 2D/3D launches run as a 1D grid over all threads
-        // of the extent; the kernel turns its linear position back into the
-        // index with the extent it receives as hidden trailing arguments.
+        // Hidden launch arguments, packed into one buffer: the extents of
+        // implicitly grouped launches, which 2D and 3D launches run as a 1D
+        // grid over all their threads and whose kernel turns its linear
+        // position back into the index with the extents and their division
+        // magics, and the offsets and grid dimension of chunked launches.
         // Buffer indices and threadgroup memory indices are separate.
-        var extents = UsesLinearGrid(ctx) ? GetLaunchExtentExpressions(ctx) : [];
-        for (int i = 0; i < extents.Length; ++i)
+        var hidden = GetHiddenArgumentExpressions(ctx);
+        if (hidden.Length > 0)
+            ctx.WriteLine($"long* _ilgpuc_launch = stackalloc long[{hidden.Length}];");
+        // Group.Dimension reads the dispatched group size on Metal, which is the
+        // automatic group size also for launches that fit in one group
+        BeginLaunches(ctx, "metalKernel", singleBlockWhenFits: false);
+        for (int i = 0; i < hidden.Length; ++i)
+            ctx.WriteLine($"_ilgpuc_launch[{i}] = {hidden[i]};");
+        if (hidden.Length > 0)
         {
             ctx.WriteLine(
-                $"MetalAPI.SetBytes(encoder, {extents[i]}, sizeof(long), " +
-                $"{nextArgIndex + i});");
+                $"MetalAPI.SetBytes(encoder, _ilgpuc_launch, " +
+                $"{hidden.Length * sizeof(long)}, {nextArgIndex});");
         }
-        if (extents.Length > 0)
-            ctx.WriteLine("");
 
-        // Use DispatchThreads to dispatch exactly the user's extent,
-        // avoiding extra threads that would cause incorrect results
-        // (e.g., atomics adding too many times). Grouped launches dispatch
-        // all groups of the launch configuration, whose group size
-        // PrepareKernelLaunch resolves when the accelerator chooses it.
-        ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
-        ctx.IncrementIndent();
-        if (ctx.Launch.IsGrouped)
+        if (ctx.Launch.IsChunked && !ctx.Launch.IsGrouped)
         {
+            // Exactly the threads of the chunk in groups of the same size in all
+            // chunks, which are multiples of that size, so that the group
+            // dimension, the grid index and the group offset do not change at
+            // the end of a chunk and the last group is a partial group, as in
+            // launches that are not chunked. Whole groups would run threads
+            // beyond the extent, which leave at the guard of the kernel before
+            // its group functions and make the kernel see a larger last group.
+            // The grid is one-dimensional: the Y and Z extents are 1.
+            EmitLaunchDimensions(ctx, "metalKernel");
             ctx.WriteLine(
-                "new Index3D(" +
-                "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));");
+                "MetalAPI.DispatchThreads(encoder, " +
+                "new Index3D((int)_ilgpuc_count, _ilgpuc_gY, _ilgpuc_gZ), " +
+                "new Index3D(_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));");
+        }
+        else if (ctx.Launch.IsChunked)
+        {
+            // Whole groups of the same size in all chunks, so that the group
+            // dimension and the grid index do not change at the end of a
+            // chunk; all threads are real threads of the groups of the launch
+            EmitLaunchDimensions(ctx, "metalKernel");
+            ctx.WriteLine(
+                "MetalAPI.DispatchThreadgroups(encoder, " +
+                "new Index3D(_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ), " +
+                "new Index3D(_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));");
         }
         else
         {
-            ctx.WriteLine(
-                extents.Length > 0
-                    ? "_ilgpuc_extent, launchConfig.GroupSize);"
-                    : "new Index3D((int)userExtent, 1, 1), " +
-                        "new Index3D(launchConfig.GroupSize, 1, 1));");
+            // Use DispatchThreads to dispatch exactly the user's extent,
+            // avoiding extra threads that would cause incorrect results
+            // (e.g., atomics adding too many times). Grouped launches dispatch
+            // all groups of the launch configuration, whose group size
+            // PrepareKernelLaunch resolves when the accelerator chooses it.
+            ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
+            ctx.IncrementIndent();
+            if (ctx.Launch.IsGrouped)
+            {
+                ctx.WriteLine(
+                    "new Index3D(" +
+                    "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
+                    "new Index3D(launchConfig.GroupSize, 1, 1));");
+            }
+            else
+            {
+                ctx.WriteLine(
+                    UsesLinearGrid(ctx)
+                        ? "_ilgpuc_extent, launchConfig.GroupSize);"
+                        : "new Index3D((int)userExtent, 1, 1), " +
+                            "new Index3D(launchConfig.GroupSize, 1, 1));");
+            }
+            ctx.DecrementIndent();
         }
-        ctx.DecrementIndent();
+        EndLaunches(ctx);
         ctx.CloseScope();
         ctx.WriteLine("catch");
         ctx.OpenScope();

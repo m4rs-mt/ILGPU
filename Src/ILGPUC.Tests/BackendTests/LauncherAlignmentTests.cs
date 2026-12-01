@@ -208,11 +208,10 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// Implicitly grouped launches compute the index inside the kernel and pass the
     /// launch extents and the division magics of 2D and 3D launches as hidden
-    /// trailing parameters on the backends whose launch rounds the thread count up
-    /// to whole groups. Metal dispatches the exact thread count and only passes the
-    /// extents of 2D and 3D launches, which run as a 1D grid. 1D launches run in
+    /// trailing parameters, which Metal packs into one buffer. 1D launches run in
     /// chunks and pass the offsets of each chunk and the grid dimension after the
-    /// extents; 2D and 3D launches run once.
+    /// extents; 2D and 3D launches run once as a 1D grid over all their threads,
+    /// which Metal dispatches exactly.
     /// </summary>
     [Theory]
     [MemberData(nameof(ImplicitKernels))]
@@ -231,7 +230,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         AssertHiddenParameters(
             backend, signature, dimensions, linear: chunked, chunked: chunked);
         Assert.Equal(
-            chunked && backend != BackendType.Metal,
+            dimensions == 1,
             wrapper.Contains(ChunkLoop, StringComparison.Ordinal));
     }
 
@@ -255,9 +254,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         AssertGroupedUserParameters(backend, signature, viewIndex: 0);
         AssertHiddenParameters(
             backend, signature, dimensions: 0, linear: false, chunked: true);
-        Assert.Equal(
-            backend != BackendType.Metal,
-            wrapper.Contains(ChunkLoop, StringComparison.Ordinal));
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -280,9 +277,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         AssertGroupedUserParameters(backend, signature, viewIndex: 1);
         AssertHiddenParameters(
             backend, signature, dimensions: 0, linear: false, chunked: true);
-        Assert.Equal(
-            backend != BackendType.Metal,
-            wrapper.Contains(ChunkLoop, StringComparison.Ordinal));
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -445,7 +440,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
                     .Where(p => p.Contains("[[buffer(", StringComparison.Ordinal))],
                 wrapper,
                 @"MetalAPI\.Set(?:Bytes|Buffer)\(encoder,\s*" +
-                @"(?<expr>[^;]*?),\s*(?<size>sizeof\([^)]*\)|_mtlOff_\d+),\s*" +
+                @"(?<expr>[^;]*?),\s*(?<size>sizeof\([^)]*\)|_mtlOff_\d+|\d+),\s*" +
                 @"(?<slot>\d+)\);",
                 AssertMetalArgument),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
@@ -633,6 +628,13 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         }
 
         Assert.True(type.StartsWith("constant", StringComparison.Ordinal), context);
+        if (expression == LanguageConfiguration.PackedLaunchParameterName)
+        {
+            // The hidden launch values, packed into one buffer of longs
+            Assert.Equal(expression, name);
+            Assert.Matches(@"^\d+$", size);
+            return;
+        }
         Assert.True(type.EndsWith('&'), context);
         var sizeType = size["sizeof(".Length..^1];
         if (sizeType.StartsWith("Struct_", StringComparison.Ordinal))
@@ -721,8 +723,8 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// The hidden parameters trail the user parameters: one launch extent per
     /// dimension of implicitly grouped launches followed by the division magics of
     /// 2D and 3D launches, the thread offset of linear launches, then the group
-    /// offset and the grid dimension of chunked launches. Metal dispatches the
-    /// exact threads and only takes the extents and magics of 2D and 3D launches.
+    /// offset and the grid dimension of chunked launches. Metal packs them into
+    /// one buffer.
     /// </summary>
     private static void AssertHiddenParameters(
         BackendType backend,
@@ -744,12 +746,8 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             expected.Add(EntryPointLaunch.GroupOffsetParameterName);
             expected.Add(EntryPointLaunch.GridDimensionParameterName);
         }
-        if (backend == BackendType.Metal)
-        {
-            expected = dimensions >= 2
-                ? [.. expected.Take(numExtents)]
-                : [];
-        }
+        if (backend == BackendType.Metal && expected.Count > 0)
+            expected = [LanguageConfiguration.PackedLaunchParameterName];
         var hidden = signature
             .Select(ExtractParamName)
             .Where(name => name.StartsWith("_ilgpuc_", StringComparison.Ordinal))

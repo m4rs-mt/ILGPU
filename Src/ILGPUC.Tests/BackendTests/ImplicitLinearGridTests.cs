@@ -216,12 +216,14 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 Enumerable.Range(0, dimensions - 1).Select(i =>
                     $@"AcceleratorStream\.GetLaunchDivisorMagic\({extents[i]}\)")))
             {
+                // Packed into the one buffer of the hidden launch values
                 var value = extent.StartsWith('_') ? $@"\(long\){extent}" : extent;
-                Assert.Matches(
-                    $@"MetalAPI\.SetBytes\(encoder, {value}, " +
-                    @"sizeof\(long\), \d+\);",
-                    wrapper);
+                Assert.Matches($@"_ilgpuc_launch\[\d+\] = {value};", wrapper);
             }
+            Assert.Matches(
+                $@"MetalAPI\.SetBytes\(encoder, _ilgpuc_launch, " +
+                $@"{(2 * dimensions - 1) * sizeof(long)}, \d+\);",
+                wrapper);
             return;
         }
 
@@ -380,12 +382,23 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         Assert.DoesNotContain("GetLaunchThreadCount", wrapper, StringComparison.Ordinal);
         if (backend == BackendType.Metal)
         {
-            Assert.DoesNotContain("_ilgpuc_extent", source, StringComparison.Ordinal);
+            // Exactly the threads of each chunk in groups of the automatic size,
+            // with a partial last group, and the guard against the extent
             Assert.Contains(
-                "new Index3D((int)userExtent, 1, 1), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));",
+                "if ((uint)param_0_index >= _ilgpuc_extent0) return;",
+                source,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "MetalAPI.DispatchThreads(encoder, " +
+                "new Index3D((int)_ilgpuc_count, _ilgpuc_gY, _ilgpuc_gZ), " +
+                "new Index3D(_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));",
                 wrapper,
                 StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "DispatchThreadgroups",
+                wrapper,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("_ilgpuc_maxBlock", wrapper, StringComparison.Ordinal);
             return;
         }
         // The int index of the thread is compared as unsigned (see
@@ -551,7 +564,7 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 "Field0 = _ilgpuc_groupOffset + (long)get_group_id(0);",
                 "Field1 = (int)get_local_id(0);"),
             _ => (
-                "Field0 = (long)threadgroup_position_in_grid.x;",
+                "Field0 = _ilgpuc_groupOffset + (long)threadgroup_position_in_grid.x;",
                 "Field1 = (int)thread_position_in_threadgroup.x;"),
         };
         Assert.Contains(gridIndex, source, StringComparison.Ordinal);
@@ -574,8 +587,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
 
     /// <summary>
     /// Asserts the launch shape of explicitly grouped launches: the configured grid
-    /// and group sizes on X, in chunks of whole groups on the backends other than
-    /// Metal, no thread count of the extent and no index rebuild.
+    /// and group sizes on X, in chunks of whole groups, no thread count of the
+    /// extent and no index rebuild.
     /// </summary>
     private static void AssertGroupedLaunch(
         BackendType backend,
@@ -587,38 +600,36 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         Assert.DoesNotContain("GetLaunchThreadCount", wrapper, StringComparison.Ordinal);
         if (backend == BackendType.Metal)
         {
-            // All groups of the resolved launch configuration
+            // All groups of the resolved launch configuration, in chunks
             Assert.Contains(
-                "new Index3D(" +
-                "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
-                "new Index3D(launchConfig.GroupSize, 1, 1));",
+                "MetalAPI.DispatchThreadgroups(encoder, " +
+                "new Index3D(_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ), " +
+                "new Index3D(_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));",
                 wrapper,
                 StringComparison.Ordinal);
         }
-        else
-        {
-            // Chunks of whole groups of the configured group size
-            Assert.Contains(
-                "int _ilgpuc_blockSize = _ilgpuc_groupSize;",
-                wrapper,
-                StringComparison.Ordinal);
-            Assert.Contains(
-                "long _ilgpuc_total = launchConfig.GridSize;",
-                wrapper,
-                StringComparison.Ordinal);
-            Assert.Contains(
-                "_ilgpuc_bX = _ilgpuc_blockSize;",
-                wrapper,
-                StringComparison.Ordinal);
-            Assert.Contains(
-                "_ilgpuc_gX = (int)_ilgpuc_count;",
-                wrapper,
-                StringComparison.Ordinal);
-            Assert.Contains(
-                "_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;",
-                wrapper,
-                StringComparison.Ordinal);
-        }
+
+        // Chunks of whole groups of the configured group size on every backend
+        Assert.Contains(
+            "int _ilgpuc_blockSize = _ilgpuc_groupSize;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "long _ilgpuc_total = launchConfig.GridSize;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "_ilgpuc_bX = _ilgpuc_blockSize;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "_ilgpuc_gX = (int)_ilgpuc_count;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;",
+            wrapper,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

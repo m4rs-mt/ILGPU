@@ -91,8 +91,8 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Metal dispatches all threads of the resolved grid and group sizes, so that
-    /// every group of a grouped launch is complete.
+    /// Metal dispatches all groups of the resolved grid and group sizes, in chunks
+    /// of whole groups, so that every group of a grouped launch is complete.
     /// </summary>
     [Fact]
     public void MetalGroupedLaunch_DispatchesWholeGroups()
@@ -101,11 +101,18 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
             BackendType.Metal,
             nameof(GroupedKernels.NoIndexKernel),
             hasKernelIndex: false);
-        Assert.Contains(
-            "new Index3D((int)(launchConfig.GridSize * launchConfig.GroupSize), " +
-            "1, 1), new Index3D(launchConfig.GroupSize, 1, 1));",
-            wrapper,
-            StringComparison.Ordinal);
+        foreach (var line in new[]
+        {
+            "int _ilgpuc_blockSize = _ilgpuc_groupSize;",
+            "long _ilgpuc_total = launchConfig.GridSize;",
+            "_ilgpuc_gX = (int)_ilgpuc_count;",
+            "MetalAPI.DispatchThreadgroups(encoder, " +
+                "new Index3D(_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ), " +
+                "new Index3D(_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));",
+        })
+        {
+            Assert.Contains(line, wrapper, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

@@ -113,6 +113,19 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
     public bool IsChunked => IsLinear || IsGrouped;
 
     /// <summary>
+    /// Returns true if the kernel receives the hidden launch extents: chunked
+    /// launches, 2D and 3D launches, whose kernel rebuilds the index from the
+    /// linear one with the extents and their division magics, and the other
+    /// implicitly grouped launches if <paramref name="guardsUnchunked"/> is set.
+    /// </summary>
+    /// <param name="guardsUnchunked">
+    /// True if implicitly grouped launches that are not chunked also receive
+    /// their extents, as their launch rounds the threads up to whole groups.
+    /// </param>
+    public bool PassesExtents(bool guardsUnchunked) =>
+        IsImplicit && (IsChunked || guardsUnchunked || IndexDimensions > 1);
+
+    /// <summary>
     /// The name of the hidden kernel parameter that carries the index of the
     /// first thread of a launch chunk of a linear launch (see
     /// <see cref="IsLinear"/>).
@@ -144,7 +157,7 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
     /// </param>
     public IEnumerable<string> GetHiddenParameterNames(bool guardsUnchunked)
     {
-        bool passesExtents = IsImplicit && (IsChunked || guardsUnchunked);
+        bool passesExtents = PassesExtents(guardsUnchunked);
         for (int i = 0; passesExtents && i < NumLaunchArguments; ++i)
             yield return GetExtentParameterName(i);
         if (IsLinear)

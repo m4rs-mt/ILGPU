@@ -283,27 +283,33 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Metal dispatches exactly the requested number of threads, so 1D
-    /// launches need no extent. Implicitly grouped 2D and 3D launches
-    /// dispatch a 1D grid over all threads of the extent, and the kernel turns
-    /// its linear position back into the index with the extent.
+    /// Chunked launches dispatch whole groups, whose extra threads the guard
+    /// against the extents skips.
     /// </remarks>
-    public override int GetNumLaunchExtents(EntryPointLaunch launch) =>
-        launch.IsImplicit && launch.IndexDimensions >= 2
-            ? launch.NumLaunchArguments
-            : 0;
-
-    /// <inheritdoc/>
-    public override string EmitLaunchExtentParam(string paramName, int bufferIndex) =>
-        $"constant long& {paramName} [[buffer({bufferIndex})]]";
+    public override string? LaunchExtentTypeName => "long";
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Metal dispatches exactly the requested number of threads
-    /// (<c>dispatchThreads</c> with non-uniform threadgroups), so the global
-    /// position comes from <c>thread_position_in_grid</c>. Deriving it from
-    /// the threadgroup position and <c>threads_per_threadgroup</c> is wrong
-    /// for the last, smaller threadgroup.
+    /// Implicitly grouped 2D and 3D launches dispatch exactly their threads as
+    /// a 1D grid, and the kernel turns its linear position back into the index
+    /// with the extents it receives.
+    /// </remarks>
+    public override bool GuardsUnchunkedLaunches => false;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Metal allows only 31 buffers per kernel.
+    /// </remarks>
+    public override string? FormatPackedLaunchParameter(int bufferIndex) =>
+        $"constant long* {PackedLaunchParameterName} [[buffer({bufferIndex})]]";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Unchunked launches dispatch exactly the requested number of
+    /// threads (<c>dispatchThreads</c> with non-uniform threadgroups), so the
+    /// global position comes from <c>thread_position_in_grid</c>. Deriving it
+    /// from the threadgroup position and <c>threads_per_threadgroup</c> is
+    /// wrong for the last, smaller threadgroup.
     /// </remarks>
     public override string? EmitIndexComputation(
         string typeName,
@@ -320,10 +326,19 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             var lines = new StringBuilder();
             lines.AppendLine($"  {typeName} {paramName};");
             lines.AppendLine(
-                $"  {paramName}.Field0 = (long)threadgroup_position_in_grid.x;");
+                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                "(long)threadgroup_position_in_grid.x;");
             lines.AppendLine(
                 $"  {paramName}.Field1 = (int)thread_position_in_threadgroup.x;");
             return lines.ToString().TrimEnd();
+        }
+
+        // 1D indices: the linear grid position, widened before the offset of
+        // the launch chunk is added
+        if (launch.IsLinear)
+        {
+            return EmitLinearIndexComputation(
+                typeName, paramName, indexType, "(long)thread_position_in_grid.x");
         }
 
         // Struct index types (Index2D/Index3D): the dispatch is a 1D grid of
@@ -339,9 +354,7 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
                 guarded: false,
                 wide: false);
         }
-
-        // 1D: the linear grid position
-        return $"  {typeName} {paramName} = ({typeName})thread_position_in_grid.x;";
+        return null;
     }
 
     public override bool OffsetsLocalArrays => true;

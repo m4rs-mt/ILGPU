@@ -599,6 +599,21 @@ abstract class LanguageConfiguration
     public virtual bool GuardsUnchunkedLaunches => true;
 
     /// <summary>
+    /// The name of the kernel parameter that packs the hidden launch
+    /// parameters (see <see cref="FormatPackedLaunchParameter"/>).
+    /// </summary>
+    public const string PackedLaunchParameterName = "_ilgpuc_launch";
+
+    /// <summary>
+    /// Returns the declaration of the one kernel parameter that packs the
+    /// hidden launch parameters into an array of longs, in the order of
+    /// <see cref="EntryPointLaunch.GetHiddenParameterNames"/>, or
+    /// <see langword="null"/> if each is a kernel parameter of its own.
+    /// </summary>
+    /// <param name="bufferIndex">The buffer index of the parameter.</param>
+    public virtual string? FormatPackedLaunchParameter(int bufferIndex) => null;
+
+    /// <summary>
     /// Returns true if struct literals should use C-style compound literal syntax:
     /// <c>(TypeName){ val0, val1, val2 }</c> instead of C# object initializer
     /// syntax: <c>new TypeName { Field0 = val0, ... }</c>.

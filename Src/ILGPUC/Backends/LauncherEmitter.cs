@@ -457,7 +457,7 @@ abstract class LauncherEmitter
     protected string[] GetHiddenArgumentExpressions(LauncherEmissionContext ctx)
     {
         var expressions = new List<string>();
-        if (ctx.Launch.IsChunked || GuardsUnchunkedLaunches)
+        if (ctx.Launch.PassesExtents(GuardsUnchunkedLaunches))
             expressions.AddRange(GetLaunchExtentExpressions(ctx));
         if (ctx.Launch.IsLinear)
             expressions.Add("_ilgpuc_base");
@@ -484,7 +484,16 @@ abstract class LauncherEmitter
     /// </summary>
     /// <param name="ctx">The emission context.</param>
     /// <param name="kernel">The variable of the loaded kernel.</param>
-    protected static void BeginLaunches(LauncherEmissionContext ctx, string kernel)
+    /// <param name="singleBlockWhenFits">
+    /// True to launch an implicitly grouped launch that fits in one group as a
+    /// single group of exactly its threads. Backends whose kernels read the
+    /// launched group size as <c>Group.Dimension</c> (Metal) pass false and always
+    /// use the automatic group size.
+    /// </param>
+    protected static void BeginLaunches(
+        LauncherEmissionContext ctx,
+        string kernel,
+        bool singleBlockWhenFits = true)
     {
         ctx.WriteLine(
             "int _ilgpuc_groupSize = launchConfig.GroupSize > 0 " +
@@ -507,13 +516,20 @@ abstract class LauncherEmitter
             ctx.WriteLine(
                 "long _ilgpuc_total = userExtent > 0 ? userExtent " +
                 ": (long)launchConfig.GridSize * _ilgpuc_groupSize;");
-            // A single group of exactly the threads when they fit
-            ctx.WriteLine(
-                $"int _ilgpuc_maxBlock = {kernel}.MaxNumThreadsPerGroup ?? " +
-                "_ilgpuc_groupSize;");
-            ctx.WriteLine(
-                "int _ilgpuc_blockSize = _ilgpuc_total <= _ilgpuc_maxBlock " +
-                "? (int)System.Math.Max(_ilgpuc_total, 1L) : _ilgpuc_groupSize;");
+            if (singleBlockWhenFits)
+            {
+                // A single group of exactly the threads when they fit
+                ctx.WriteLine(
+                    $"int _ilgpuc_maxBlock = {kernel}.MaxNumThreadsPerGroup ?? " +
+                    "_ilgpuc_groupSize;");
+                ctx.WriteLine(
+                    "int _ilgpuc_blockSize = _ilgpuc_total <= _ilgpuc_maxBlock " +
+                    "? (int)System.Math.Max(_ilgpuc_total, 1L) : _ilgpuc_groupSize;");
+            }
+            else
+            {
+                ctx.WriteLine("int _ilgpuc_blockSize = _ilgpuc_groupSize;");
+            }
             ctx.WriteLine("if (_ilgpuc_blockSize > _ilgpuc_maxThreads)");
             ctx.WriteLine("    _ilgpuc_blockSize = (int)_ilgpuc_maxThreads;");
             ctx.WriteLine(

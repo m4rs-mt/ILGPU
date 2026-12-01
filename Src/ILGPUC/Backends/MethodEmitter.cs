@@ -146,12 +146,17 @@ sealed partial class MethodEmitter(
 
         // Append the hidden launch parameters: the extents of implicitly
         // grouped launches and the offsets and grid dimension of chunked
-        // launches (see LanguageConfiguration.LaunchExtentTypeName)
-        foreach (var hiddenName in GetHiddenParameterNames(method))
+        // launches (see LanguageConfiguration.LaunchExtentTypeName), or the
+        // one parameter that packs them
+        var hiddenNames = GetHiddenParameterNames(method).ToArray();
+        var packed = hiddenNames.Length > 0
+            ? context.LanguageConfig.FormatPackedLaunchParameter(bufferIndex)
+            : null;
+        foreach (var hiddenName in packed is null ? hiddenNames : [packed])
         {
             if (!first) context.Write(", ");
             first = false;
-            context.Write(context.LanguageConfig.EmitLaunchExtentParam(
+            context.Write(packed ?? context.LanguageConfig.EmitLaunchExtentParam(
                 hiddenName,
                 bufferIndex++));
         }
@@ -298,6 +303,20 @@ sealed partial class MethodEmitter(
                     context.GetValueName(param));
                 if (prologue is not null)
                     context.WriteLine(prologue);
+            }
+
+            // Unpack the hidden launch parameters
+            var hiddenNames = GetHiddenParameterNames(method).ToArray();
+            if (hiddenNames.Length > 0
+                && context.LanguageConfig.FormatPackedLaunchParameter(0) is not null)
+            {
+                for (int i = 0; i < hiddenNames.Length; ++i)
+                {
+                    context.WriteLine(
+                        $"  {context.LanguageConfig.LaunchExtentTypeName} " +
+                        $"{hiddenNames[i]} = " +
+                        $"{LanguageConfiguration.PackedLaunchParameterName}[{i}];");
+                }
             }
         }
 
