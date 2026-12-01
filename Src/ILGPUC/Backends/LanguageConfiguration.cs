@@ -555,28 +555,45 @@ abstract class LanguageConfiguration
     /// <summary>
     /// Returns the index computation of a linear launch (see
     /// <see cref="EntryPointLaunch.IsLinear"/>): the offset of the launch
-    /// chunk plus the local linear thread id. Long 2D and 3D indices are
-    /// rebuilt from this linear index with the hidden launch extents (see
-    /// <see cref="EmitLinearIndexRebuild"/>), in the row-major order of
-    /// <c>Stride2D/3D.ReconstructFromElementIndex</c>: the threads beyond the
-    /// extent return first, and launches of 2^32 threads or more divide in
-    /// 64 bits.
+    /// chunk, if chunked, plus the local linear thread id. Long 2D and 3D
+    /// indices are rebuilt from this linear index with the hidden launch
+    /// extents (see <see cref="EmitLinearIndexRebuild"/>), in the row-major
+    /// order of <c>Stride2D/3D.ReconstructFromElementIndex</c>: the threads
+    /// beyond the extent return first, and chunked launches of 2^32 threads or
+    /// more divide in 64 bits.
     /// </summary>
+    /// <param name="launch">How the entry point is launched.</param>
     /// <param name="typeName">The target-language type name for the index.</param>
     /// <param name="paramName">The generated parameter name.</param>
     /// <param name="indexType">The IR type of the index parameter.</param>
     /// <param name="localLinearId">
     /// The 64-bit linear id of the thread within the launch chunk.
     /// </param>
+    /// <param name="nativeLinearId">
+    /// The linear id built-in of the thread that 1D launches which are not
+    /// chunked convert to their index, or <paramref name="localLinearId"/>.
+    /// </param>
     protected string EmitLinearIndexComputation(
+        EntryPointLaunch launch,
         string typeName,
         string paramName,
         TypeValue indexType,
-        string localLinearId)
+        string localLinearId,
+        string? nativeLinearId = null)
     {
-        var linear = $"{EntryPointLaunch.OffsetParameterName} + {localLinearId}";
         if (indexType is not StructureType structType)
-            return $"  {typeName} {paramName} = ({typeName})({linear});";
+        {
+            return launch.IsChunked
+                ? $"  {typeName} {paramName} = ({typeName})(" +
+                    $"{EntryPointLaunch.OffsetParameterName} + {localLinearId});"
+                : nativeLinearId is not null
+                    ? $"  {typeName} {paramName} = ({typeName}){nativeLinearId};"
+                    : $"  {typeName} {paramName} = ({typeName})({localLinearId});";
+        }
+
+        var linear = launch.IsChunked
+            ? $"{EntryPointLaunch.OffsetParameterName} + {localLinearId}"
+            : localLinearId;
 
         var wideType = GetPrimitiveTypeName(ArithmeticBasicValueType.UInt64);
         return EmitLinearIndexRebuild(
@@ -585,8 +602,17 @@ abstract class LanguageConfiguration
             structType,
             $"({wideType})({linear})",
             guarded: true,
-            wide: true);
+            wide: launch.IsChunked);
     }
+
+    /// <summary>
+    /// Returns the prefix that offsets the group id of a <c>KernelIndex</c> by
+    /// the first group of the launch chunk, empty if the launch is not
+    /// chunked.
+    /// </summary>
+    /// <param name="launch">How the entry point is launched.</param>
+    protected static string GetGroupOffsetPrefix(EntryPointLaunch launch) =>
+        launch.IsChunked ? $"{EntryPointLaunch.GroupOffsetParameterName} + " : "";
 
     /// <summary>
     /// The target-language type of the hidden launch-extent parameters, or

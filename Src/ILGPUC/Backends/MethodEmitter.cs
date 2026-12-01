@@ -219,8 +219,8 @@ sealed partial class MethodEmitter(
         method == context.Module.EntryPoint
         && context.LanguageConfig.SkipsIndexParameter
         && context.LanguageConfig.GetNumLaunchExtents(context.Launch) > 0
-        && (context.Launch.IsChunked
-            || context.LanguageConfig.GuardsUnchunkedLaunches);
+        && context.Launch.PassesExtents(
+            context.LanguageConfig.GuardsUnchunkedLaunches);
 
     /// <summary>
     /// Returns the names of the hidden trailing parameters of the given

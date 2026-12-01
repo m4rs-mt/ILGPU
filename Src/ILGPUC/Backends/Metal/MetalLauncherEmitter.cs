@@ -38,6 +38,23 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             // is encoded.
             EmitImplicitThreadCount(ctx, "uint.MaxValue");
         }
+        if (ctx.Launch.Uses32BitIndices &&
+            (ctx.Launch.IsLinear || ctx.Launch.IsGrouped))
+        {
+            // Launches beyond the threads of one launch are rejected before the
+            // encoder exists: the exception of the check that BeginLaunches emits
+            // after it would leave the encoder without EndEncoding, which aborts
+            // the process
+            const string threadsOfConfig =
+                "(long)launchConfig.GridSize * " +
+                "(launchConfig.GroupSize > 0 ? launchConfig.GroupSize : 1)";
+            ctx.WriteLine(
+                "stream.VerifyThreadsPerLaunch(" +
+                (ctx.Launch.IsGrouped
+                    ? threadsOfConfig
+                    : $"userExtent > 0 ? userExtent : {threadsOfConfig}") +
+                $", {ctx.KernelNameLiteral});");
+        }
         // The command buffer, the encoder and the objects Metal creates while
         // encoding and committing are autoreleased: drain them at the end of the
         // launch instead of when the thread exits. The stream retains the
@@ -62,12 +79,12 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
     /// <summary>
     /// Returns true for implicitly grouped int 2D and 3D launches, which
     /// dispatch a single 1D grid over all threads of the extent. Long 2D and
-    /// 3D launches are chunked.
+    /// 3D launches are linear launches.
     /// </summary>
     private static bool UsesLinearGrid(LauncherEmissionContext ctx) =>
         ctx.Launch.IsImplicit
         && ctx.Launch.IndexDimensions >= 2
-        && !ctx.Launch.IsChunked;
+        && !ctx.Launch.IsLinear;
 
     protected override void EmitPrimitiveArg(
         LauncherEmissionContext ctx,
@@ -185,23 +202,20 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             // (e.g., atomics adding too many times). Grouped launches dispatch
             // all groups of the launch configuration, whose group size
             // PrepareKernelLaunch resolves when the accelerator chooses it.
+            var threads = ctx.Launch switch
+            {
+                { IsLinear: true } => "(int)_ilgpuc_count, 1, 1",
+                { IsGrouped: true } =>
+                    "(int)(_ilgpuc_count * _ilgpuc_blockSize), 1, 1",
+                _ => "(int)userExtent, 1, 1",
+            };
             ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
             ctx.IncrementIndent();
-            if (ctx.Launch.IsGrouped)
-            {
-                ctx.WriteLine(
-                    "new Index3D(" +
-                    "(int)(launchConfig.GridSize * launchConfig.GroupSize), 1, 1), " +
-                    "new Index3D(launchConfig.GroupSize, 1, 1));");
-            }
-            else
-            {
-                ctx.WriteLine(
-                    UsesLinearGrid(ctx)
-                        ? "_ilgpuc_extent, launchConfig.GroupSize);"
-                        : "new Index3D((int)userExtent, 1, 1), " +
-                            "new Index3D(launchConfig.GroupSize, 1, 1));");
-            }
+            ctx.WriteLine(
+                UsesLinearGrid(ctx)
+                    ? "_ilgpuc_extent, launchConfig.GroupSize);"
+                    : $"new Index3D({threads}), " +
+                        "new Index3D(launchConfig.GroupSize, 1, 1));");
             ctx.DecrementIndent();
         }
         EndLaunches(ctx);

@@ -789,6 +789,34 @@ partial class AcceleratorStream
     }
 
     /// <summary>
+    /// Verifies that a launch of a kernel compiled by ILGPUC with 32-bit launch
+    /// indices fits a single launch of at most <see cref="MaxThreadsPerLaunch"/>
+    /// threads.
+    /// </summary>
+    /// <param name="numThreads">The number of threads of the launch.</param>
+    /// <param name="kernelName">The name of the compiled kernel.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The launch has more threads than a single launch.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public void VerifyThreadsPerLaunch(long numThreads, string kernelName)
+    {
+        if (numThreads > MaxThreadsPerLaunch)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(numThreads),
+                numThreads,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.ThreadsPerLaunchExceeded,
+                    kernelName,
+                    numThreads,
+                    MaxThreadsPerLaunch));
+        }
+    }
+
+    /// <summary>
     /// Returns the runtime kernel of a kernel compiled by ILGPUC for the given
     /// accelerator type to launch it on this stream. The accelerator of this stream
     /// loads the kernel when it is launched first, unless it has tried to load it

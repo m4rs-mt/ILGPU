@@ -1582,6 +1582,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The hidden launch values of 64-bit launch indices take {0} of these {1}; compile the kernel with 32-bit launch indices (--launch-indices 32) to leave them out..
+        /// </summary>
+        internal static string KernelDiagnosticParameterLimitLaunchIndices {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterLimitLaunchIndices", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Kernel &apos;{0}&apos; has {1} bytes of kernel parameters, more than the {2} bytes that every {3} device supports; {4}.
         /// </summary>
         internal static string KernelDiagnosticParameterSize {

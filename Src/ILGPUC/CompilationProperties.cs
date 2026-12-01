@@ -315,6 +315,14 @@ public enum ArrayMode
 /// is the default setting (<c>--fallback-variants</c>); turning it off saves the
 /// code of the variants, and such devices do not load these kernels.
 /// </param>
+/// <param name="LaunchIndexBits">
+/// The width of launch indices: 64 (the default, <c>--launch-indices 64</c>)
+/// launches beyond the range of int by splitting launches into chunks that
+/// pass hidden offsets and the grid dimension to the kernel; 32 launches every
+/// kernel once without hidden launch values, as lean as possible, and the
+/// launchers reject launches beyond <c>AcceleratorStream.MaxThreadsPerLaunch</c>
+/// threads.
+/// </param>
 public sealed record class CompilationProperties(
     DebugSymbolsMode DebugSymbolsMode = DebugSymbolsMode.Default,
     bool EnableAssertions = true,
@@ -330,7 +338,8 @@ public sealed record class CompilationProperties(
     int ConstantEvaluationBudget = CompilationProperties.DefaultConstantEvaluationBudget,
     bool EnableMetalNullSafeLocals = true,
     bool EnableSingleWarpVariants = true,
-    bool EnableFallbackVariants = true)
+    bool EnableFallbackVariants = true,
+    int LaunchIndexBits = 64)
 {
     /// <summary>
     /// The default of <see cref="ConstantEvaluationBudget"/>.

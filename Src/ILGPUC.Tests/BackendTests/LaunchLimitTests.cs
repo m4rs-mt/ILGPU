@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.CommandLine;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -24,7 +25,8 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// The limits of kernel parameters, which count the hidden launch parameters
-/// (ILGPU1218, ILGPU1219).
+/// (ILGPU1218, ILGPU1219), and the 32-bit launch indices that leave the hidden
+/// launch values out (<c>--launch-indices 32</c>).
 /// </summary>
 public sealed class LaunchLimitTests
 {
@@ -84,6 +86,38 @@ public sealed class LaunchLimitTests
             int w) =>
             a[index] = b[index] + c[index] + d[index] + e[index] + f[index] +
                 g[index] + x + y + z + w;
+
+        // 30 buffers of an int 2D launch, whose extents and their division magic
+        // take the hidden launch buffer on Metal also with 32-bit launch indices
+        public static void Buffers2D30Kernel(
+            Index2D index,
+            ArrayView1D<int, Stride1D.Dense> a,
+            ArrayView1D<int, Stride1D.Dense> b,
+            ArrayView1D<int, Stride1D.Dense> c,
+            ArrayView1D<int, Stride1D.Dense> d,
+            ArrayView1D<int, Stride1D.Dense> e,
+            ArrayView1D<int, Stride1D.Dense> f,
+            ArrayView1D<int, Stride1D.Dense> g,
+            int x,
+            int y) =>
+            a[index.X] = b[index.Y] + c[index.X] + d[index.X] + e[index.X] +
+                f[index.X] + g[index.X] + x + y;
+
+        // 31 buffers of an int 2D launch
+        public static void Buffers2D31Kernel(
+            Index2D index,
+            ArrayView1D<int, Stride1D.Dense> a,
+            ArrayView1D<int, Stride1D.Dense> b,
+            ArrayView1D<int, Stride1D.Dense> c,
+            ArrayView1D<int, Stride1D.Dense> d,
+            ArrayView1D<int, Stride1D.Dense> e,
+            ArrayView1D<int, Stride1D.Dense> f,
+            ArrayView1D<int, Stride1D.Dense> g,
+            int x,
+            int y,
+            int z) =>
+            a[index.X] = b[index.Y] + c[index.X] + d[index.X] + e[index.X] +
+                f[index.X] + g[index.X] + x + y + z;
 
         // 512 bytes of parameters
         public static void Bytes512Kernel(
@@ -403,6 +437,46 @@ public sealed class LaunchLimitTests
     }
 #pragma warning restore CS0649
 
+    /// <summary>
+    /// The backends whose kernels compute the index from thread built-ins.
+    /// </summary>
+    public static TheoryData<BackendType> GpuBackends() =>
+        new(BackendType.Cuda, BackendType.ROCm, BackendType.OpenCL, BackendType.Metal);
+
+    #region Command Line
+
+    /// <summary>
+    /// 64-bit launch indices are the default of the compilation properties and
+    /// of the command line, which selects 32-bit launch indices with 32 and
+    /// rejects other widths.
+    /// </summary>
+    [Theory]
+    [InlineData(new string[0], 64)]
+    [InlineData(new[] { "--launch-indices", "64" }, 64)]
+    [InlineData(new[] { "--launch-indices", "32" }, 32)]
+    [InlineData(new[] { "--launch-indices=32" }, 32)]
+    public void CommandLine_SelectsLaunchIndices(string[] args, int expected)
+    {
+        Assert.Equal(64, new CompilationProperties().LaunchIndexBits);
+
+        var command = new Command("compile");
+        var options = new Program.CompilationPropertiesOptions(command);
+        var result = command.Parse(args);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(expected, options.GetProperties(result).LaunchIndexBits);
+    }
+
+    [Fact]
+    public void CommandLine_RejectsOtherLaunchIndices()
+    {
+        var command = new Command("compile");
+        _ = new Program.CompilationPropertiesOptions(command);
+        Assert.NotEmpty(command.Parse(["--launch-indices", "16"]).Errors);
+    }
+
+    #endregion
+
     #region Parameter Limits
 
     /// <summary>
@@ -414,13 +488,35 @@ public sealed class LaunchLimitTests
     {
         var source = Generate(nameof(LimitKernels.Buffers30Kernel), BackendType.Metal);
         Assert.Equal(31, Regex.Matches(source, @"\[\[buffer\(").Count);
+
+        source = Generate(nameof(LimitKernels.Buffers2D30Kernel), BackendType.Metal);
+        Assert.Equal(31, Regex.Matches(source, @"\[\[buffer\(").Count);
     }
 
     /// <summary>
-    /// The hidden launch buffer pushes a kernel with 31 buffers over the limit.
+    /// 32 buffers of a kernel whose hidden launch values 32-bit launch indices
+    /// keep are rejected, without suggesting 32-bit launch indices.
     /// </summary>
     [Fact]
-    public void Metal_HiddenLaunchBuffer_Reports1218()
+    public void Metal_32Buffers_Reports1218()
+    {
+        var exception = AssertLimitError(
+            nameof(LimitKernels.Buffers2D31Kernel),
+            BackendType.Metal);
+        Assert.Contains(
+            "Kernel 'LimitKernels.Buffers2D31Kernel' has 32 buffers of kernel " +
+            "parameters, more than the 31 that Metal supports.",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("--launch-indices", exception.Message);
+    }
+
+    /// <summary>
+    /// The hidden launch buffer pushes a kernel with 31 buffers over the limit:
+    /// the error suggests 32-bit launch indices, which compile it.
+    /// </summary>
+    [Fact]
+    public void Metal_HiddenLaunchBuffer_Reports1218_And32BitIndicesCompile()
     {
         var exception = AssertLimitError(
             nameof(LimitKernels.Buffers31Kernel),
@@ -429,19 +525,32 @@ public sealed class LaunchLimitTests
             "has 32 buffers of kernel parameters, more than the 31",
             exception.Message,
             StringComparison.Ordinal);
+        Assert.Contains(
+            "The hidden launch values of 64-bit launch indices take 1 of these " +
+            "buffers; compile the kernel with 32-bit launch indices " +
+            "(--launch-indices 32)",
+            exception.Message,
+            StringComparison.Ordinal);
+
+        var source = Generate(
+            nameof(LimitKernels.Buffers31Kernel),
+            BackendType.Metal,
+            new CompilationProperties(LaunchIndexBits: 32));
+        Assert.Equal(31, Regex.Matches(source, @"\[\[buffer\(").Count);
     }
 
     /// <summary>
-    /// 32 buffers of the kernel itself and the hidden launch buffer are
-    /// rejected.
+    /// 32 buffers of the kernel itself are rejected with 32-bit launch indices
+    /// as well, without suggesting them.
     /// </summary>
     [Fact]
-    public void Metal_32BuffersWithHiddenBuffer_Reports1218()
+    public void Metal_32BuffersWithHiddenBuffer_Reports1218WithoutSuggestion()
     {
         var exception = AssertLimitError(
             nameof(LimitKernels.Buffers32Kernel),
             BackendType.Metal);
         Assert.Contains("has 33 buffers", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("--launch-indices", exception.Message);
     }
 
     /// <summary>
@@ -566,6 +675,25 @@ public sealed class LaunchLimitTests
     }
 
     /// <summary>
+    /// The hidden launch values of 64-bit launch indices push a CUDA kernel beyond
+    /// 32,764 bytes: the error suggests 32-bit launch indices, which compile it.
+    /// </summary>
+    [Fact]
+    public void Cuda_HiddenLaunchValues_Reports1218_And32BitIndicesCompile()
+    {
+        var exception = AssertLimitError(
+            nameof(LimitKernels.BytesHintKernel),
+            BackendType.Cuda);
+        Assert.Contains("--launch-indices 32", exception.Message);
+
+        var result = GenerateResult(
+            nameof(LimitKernels.BytesHintKernel),
+            BackendType.Cuda,
+            new CompilationProperties(LaunchIndexBits: 32));
+        Assert.Equal("ILGPU1219", Assert.Single(result.Warnings!).Id);
+    }
+
+    /// <summary>
     /// ROCm kernels with more than 4 KB of parameters only warn with ILGPU1219,
     /// like OpenCL kernels, however many parameters they have.
     /// </summary>
@@ -601,6 +729,41 @@ public sealed class LaunchLimitTests
             "Kernel 'LimitKernels.Bytes4096Kernel' has 4[0-9]{3} bytes of kernel " +
             "parameters, more than the 1024 bytes that every OpenCL device supports",
             warning.Message);
+    }
+
+    #endregion
+
+    #region 32-Bit Launch Indices
+
+    /// <summary>
+    /// Kernels with 32-bit launch indices take no hidden offsets or grid
+    /// dimension, read the grid from the built-ins and run once: their launcher
+    /// has no chunk loop and verifies the size of the launch.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GpuBackends))]
+    public void ThirtyTwoBitIndices_HaveNoHiddenLaunchValues(BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            GetKernel(nameof(LimitKernels.Buffers30Kernel)),
+            backend,
+            EntryPointLaunch.Implicit(1),
+            new CompilationProperties(LaunchIndexBits: 32));
+
+        foreach (var name in new[]
+        {
+            EntryPointLaunch.OffsetParameterName,
+            EntryPointLaunch.GroupOffsetParameterName,
+            EntryPointLaunch.GridDimensionParameterName,
+            LanguageConfiguration.PackedLaunchParameterName,
+        })
+        {
+            Assert.DoesNotContain(name, compiled.SourceCode, StringComparison.Ordinal);
+            Assert.DoesNotContain(name, wrapper, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("_ilgpuc_base", wrapper, StringComparison.Ordinal);
+        Assert.Contains("VerifyThreadsPerLaunch(", wrapper, StringComparison.Ordinal);
     }
 
     #endregion

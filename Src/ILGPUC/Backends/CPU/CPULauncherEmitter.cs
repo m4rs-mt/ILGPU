@@ -46,6 +46,16 @@ sealed class CPULauncherEmitter : LauncherEmitter
         ctx.WriteLine("long gridSize = config.GridSize;");
         ctx.WriteLine("int groupSize = config.GroupSize;");
         ctx.WriteLine($"int simdWidth = {className}.SIMDWidth;");
+
+        // Kernels with 32-bit launch indices reject larger launches like
+        // those of the other backends
+        if (ctx.Launch.Uses32BitIndices)
+        {
+            ctx.WriteLine(
+                "stream.VerifyThreadsPerLaunch(" +
+                (ctx.Launch.IsGrouped ? "gridSize * groupSize" : "userExtent") +
+                $", {ctx.KernelNameLiteral});");
+        }
         ctx.WriteLine("");
 
         // Marshal parameters from user-facing types to IR types.

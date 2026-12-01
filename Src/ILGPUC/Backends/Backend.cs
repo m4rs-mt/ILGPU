@@ -701,7 +701,7 @@ abstract class Backend(
         if (LanguageConfiguration.ParameterLimit is not { } limit)
             return null;
 
-        int total = CountParameters(module, launch, limit, out _);
+        int total = CountParameters(module, launch, limit, out int hidden);
         if (total <= limit.PortableLimit)
             return null;
 
@@ -724,16 +724,30 @@ abstract class Backend(
                 entryPoint.Location);
         }
 
+        var message = string.Format(
+            CultureInfo.InvariantCulture,
+            ErrorMessages.KernelDiagnosticParameterLimit,
+            GetDisplayName(entryPoint),
+            total,
+            unit,
+            limit.HardLimit,
+            BackendType);
+
+        // Suggest 32-bit launch indices if the hidden launch values of 64-bit
+        // launch indices push the kernel over the limit
+        var narrowLaunch = launch with { Uses32BitIndices = true };
+        if (!launch.Uses32BitIndices &&
+            CountParameters(module, narrowLaunch, limit, out _) <= limit.HardLimit)
+        {
+            message += " " + string.Format(
+                CultureInfo.InvariantCulture,
+                ErrorMessages.KernelDiagnosticParameterLimitLaunchIndices,
+                hidden,
+                unit);
+        }
         throw new KernelCompilationException(
             KernelDiagnostic.ParameterLimitId,
-            string.Format(
-                CultureInfo.InvariantCulture,
-                ErrorMessages.KernelDiagnosticParameterLimit,
-                GetDisplayName(entryPoint),
-                total,
-                unit,
-                limit.HardLimit,
-                BackendType),
+            message,
             entryPoint.Location);
     }
 

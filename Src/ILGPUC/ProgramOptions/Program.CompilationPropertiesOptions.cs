@@ -113,6 +113,23 @@ sealed partial class Program
             DefaultValueFactory = static _ => true
         };
 
+        /// <summary>The width of launch indices.</summary>
+        readonly Option<int> _launchIndicesOption = CreateLaunchIndicesOption();
+
+        /// <summary>
+        /// Creates the option for the width of launch indices, 32 or 64.
+        /// </summary>
+        static Option<int> CreateLaunchIndicesOption()
+        {
+            var option = new Option<int>("--launch-indices")
+            {
+                Description = "Width of launch indices: 64 (the default) launches beyond the range of int in chunks, 32 launches once without hidden launch values and rejects larger launches",
+                DefaultValueFactory = static _ => 64
+            };
+            option.AcceptOnlyFromAmong("32", "64");
+            return option;
+        }
+
         /// <summary>Forces floating-point math to flush denormal values to zero.</summary>
         readonly Option<bool> _mathFlushToZeroOption = new("--ftz")
         {
@@ -191,6 +208,7 @@ sealed partial class Program
             command.Add(_metalNullSafeLocalsOption);
             command.Add(_singleWarpVariantsOption);
             command.Add(_fallbackVariantsOption);
+            command.Add(_launchIndicesOption);
 
             command.Add(_debugOption);
             command.Add(_releaseOption);
@@ -225,6 +243,7 @@ sealed partial class Program
                     result.GetValue(_singleWarpVariantsOption),
                 EnableFallbackVariants =
                     result.GetValue(_fallbackVariantsOption),
+                LaunchIndexBits = result.GetValue(_launchIndicesOption),
             };
 
             if (result.GetValue(_debugOption))

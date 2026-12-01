@@ -410,6 +410,38 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         Assert.Equal(parameterSize + 8 * hidden, declaredSize);
     }
 
+    /// <summary>
+    /// Launches with 32-bit launch indices pass no hidden values, so that the
+    /// structure of the launcher ends in the short last parameter of the kernel:
+    /// the declared <c>KernelArgsSize</c> is the end of that field, which is
+    /// smaller than the size of the structure that is rounded up to its alignment.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void KernelArgsSize_WithoutHiddenValues_ExcludesTheTrailingPadding(
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper();
+        var (_, wrapper) = helper.GenerateLauncher(
+            GetKernel(
+                typeof(ArgsSizeKernels),
+                nameof(ArgsSizeKernels.GroupedMixedKernel)),
+            backend,
+            EntryPointLaunch.Grouped(hasKernelIndex: false),
+            new CompilationProperties(LaunchIndexBits: 32));
+
+        Assert.DoesNotContain("public long _ilgpuc_", wrapper);
+        var match = Regex.Match(wrapper, @"KernelArgsSize = (\d+);");
+        Assert.True(match.Success, "KernelArgsSize not found in the launcher.");
+        int declaredSize = int.Parse(match.Groups[1].Value);
+
+        var (structureSize, structureEnd) = MeasureKernelArgs(wrapper);
+        Assert.Equal(structureEnd, declaredSize);
+        Assert.NotEqual(declaredSize, structureSize);
+        Assert.Equal((declaredSize + 7) & ~7, structureSize);
+    }
+
     private static int SizeOf(Type type) =>
         (int)typeof(Unsafe)
             .GetMethod(nameof(Unsafe.SizeOf))!
@@ -474,6 +506,60 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Launches with 32-bit launch indices pass no offsets or grid dimension and
+    /// run once: only implicitly grouped launches pass their extents, except for
+    /// the 1D launches of Metal, which dispatches their exact threads.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void ThirtyTwoBitLaunch_SignatureMatchesLauncher(BackendType backend)
+    {
+        var properties = new CompilationProperties(LaunchIndexBits: 32);
+        foreach (var (kernel, launch, dimensions) in new[]
+        {
+            (
+                GetKernel(
+                    typeof(KernelEntryPointKernels),
+                    nameof(KernelEntryPointKernels.Index1DKernel)),
+                EntryPointLaunch.Implicit(1),
+                backend == BackendType.Metal ? 0 : 1),
+            (
+                GetKernel(
+                    typeof(LongLaunchKernels),
+                    nameof(LongLaunchKernels.Long2DKernel)),
+                EntryPointLaunch.Implicit(2, isLong: true),
+                2),
+            (
+                GetKernel(
+                    typeof(GroupedLaunchKernels),
+                    nameof(GroupedLaunchKernels.GroupedStoreKernel)),
+                EntryPointLaunch.Grouped(hasKernelIndex: false),
+                0),
+            (
+                GetKernel(
+                    typeof(GroupedLaunchKernels),
+                    nameof(GroupedLaunchKernels.GroupedKernelIndexKernel)),
+                EntryPointLaunch.Grouped(hasKernelIndex: true),
+                0),
+        })
+        {
+            var (signature, wrapper) = GenerateAndAlign(
+                backend,
+                kernel,
+                launch,
+                properties);
+            AssertHiddenParameters(
+                backend,
+                signature,
+                dimensions,
+                linear: false,
+                chunked: false);
+            Assert.DoesNotContain(ChunkLoop, wrapper, StringComparison.Ordinal);
+            Assert.Contains("VerifyThreadsPerLaunch(", wrapper, StringComparison.Ordinal);
+        }
+    }
+
     #region Alignment
 
     /// <summary>
@@ -484,10 +570,15 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     private (List<string> Signature, string Wrapper) GenerateAndAlign(
         BackendType backend,
         MethodInfo kernel,
-        EntryPointLaunch launch)
+        EntryPointLaunch launch,
+        CompilationProperties? properties = null)
     {
         using var helper = new CompilationHelper();
-        var (compiled, wrapper) = helper.GenerateLauncher(kernel, backend, launch);
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            kernel,
+            backend,
+            launch,
+            properties);
         var source = compiled.SourceCode;
         var entryPoint = compiled.EntryPointName;
 

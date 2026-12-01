@@ -318,7 +318,7 @@ sealed class CLLanguageConfiguration(
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
             kernelIndex.AppendLine(
-                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                $"  {paramName}.Field0 = {GetGroupOffsetPrefix(launch)}" +
                 "(long)get_group_id(0);");
             kernelIndex.AppendLine($"  {paramName}.Field1 = (int)get_local_id(0);");
             return kernelIndex.ToString().TrimEnd();
@@ -329,7 +329,12 @@ sealed class CLLanguageConfiguration(
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
-                typeName, paramName, indexType, "(long)get_global_id(0)");
+                launch,
+                typeName,
+                paramName,
+                indexType,
+                "(long)get_global_id(0)",
+                "get_global_id(0)");
         }
 
         // Multi-dim index (Index2D / Index3D): the NDRange is 1D over all

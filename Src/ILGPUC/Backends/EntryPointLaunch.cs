@@ -33,10 +33,16 @@ namespace ILGPUC.Backends;
 /// True for implicitly grouped launches over <c>LongIndex1D</c>,
 /// <c>LongIndex2D</c> or <c>LongIndex3D</c> extents.
 /// </param>
+/// <param name="Uses32BitIndices">
+/// True if the kernel is compiled for 32-bit launch indices
+/// (<c>--launch-indices 32</c>): every launch runs once, without hidden
+/// launch values.
+/// </param>
 readonly record struct EntryPointLaunch(
     int IndexDimensions,
     bool IsGrouped,
-    bool IsLong = false)
+    bool IsLong = false,
+    bool Uses32BitIndices = false)
 {
     /// <summary>
     /// Returns an implicitly grouped launch with the given dimensions.
@@ -119,9 +125,10 @@ readonly record struct EntryPointLaunch(
     /// groups of the whole launch as <see cref="GridDimensionParameterName"/>,
     /// from which the kernel computes the 64-bit <c>Grid.Index</c> and
     /// <c>Grid.Dimension</c>. Linear launches also pass the index of their
-    /// first thread as <see cref="OffsetParameterName"/>.
+    /// first thread as <see cref="OffsetParameterName"/>. Launches with
+    /// 32-bit indices are never chunked.
     /// </summary>
-    public bool IsChunked => IsLinear || IsGrouped;
+    public bool IsChunked => !Uses32BitIndices && (IsLinear || IsGrouped);
 
     /// <summary>
     /// Returns true if the kernel receives the hidden launch extents: chunked
@@ -171,7 +178,7 @@ readonly record struct EntryPointLaunch(
         bool passesExtents = PassesExtents(guardsUnchunked);
         for (int i = 0; passesExtents && i < NumLaunchArguments; ++i)
             yield return GetExtentParameterName(i);
-        if (IsLinear)
+        if (IsChunked && IsLinear)
             yield return OffsetParameterName;
         if (IsChunked)
         {
@@ -187,11 +194,18 @@ readonly record struct EntryPointLaunch(
     /// </summary>
     /// <param name="module">The module whose entry point is launched.</param>
     /// <param name="launch">The launch described by the launch site, if any.</param>
-    public static EntryPointLaunch Resolve(Module module, EntryPointLaunch? launch)
-    {
-        if (launch is { } known)
-            return known;
+    public static EntryPointLaunch Resolve(Module module, EntryPointLaunch? launch) =>
+        (launch ?? Derive(module)) with
+        {
+            Uses32BitIndices = module.LaunchIndexBits == 32,
+        };
 
+    /// <summary>
+    /// Derives the launch from the entry point's first parameter.
+    /// </summary>
+    /// <param name="module">The module whose entry point is launched.</param>
+    private static EntryPointLaunch Derive(Module module)
+    {
         var entryPoint = module.EntryPoint;
         if (entryPoint is null || entryPoint.NumParameters < 1)
             return Implicit(1);

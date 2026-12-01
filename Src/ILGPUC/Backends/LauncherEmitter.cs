@@ -459,7 +459,7 @@ abstract class LauncherEmitter
         var expressions = new List<string>();
         if (ctx.Launch.PassesExtents(GuardsUnchunkedLaunches))
             expressions.AddRange(GetLaunchExtentExpressions(ctx));
-        if (ctx.Launch.IsLinear)
+        if (ctx.Launch.IsChunked && ctx.Launch.IsLinear)
             expressions.Add("_ilgpuc_base");
         if (ctx.Launch.IsChunked)
         {
@@ -480,7 +480,10 @@ abstract class LauncherEmitter
     /// threads (groups for grouped launches) of the current chunk,
     /// <c>_ilgpuc_base</c> its first thread (group), <c>_ilgpuc_groupOffset</c>
     /// its first group and <c>_ilgpuc_gridDim</c> the number of groups of the
-    /// whole launch. All other launches run once.
+    /// whole launch. All other launches run once: those of kernels with
+    /// 32-bit launch indices verify that they fit
+    /// <c>AcceleratorStream.MaxThreadsPerLaunch</c> threads and hold their
+    /// threads (groups) in <c>_ilgpuc_count</c>.
     /// </summary>
     /// <param name="ctx">The emission context.</param>
     /// <param name="kernel">The variable of the loaded kernel.</param>
@@ -498,7 +501,7 @@ abstract class LauncherEmitter
         ctx.WriteLine(
             "int _ilgpuc_groupSize = launchConfig.GroupSize > 0 " +
             "? launchConfig.GroupSize : 1;");
-        if (!ctx.Launch.IsChunked)
+        if (!ctx.Launch.IsLinear && !ctx.Launch.IsGrouped)
             return;
 
         ctx.WriteLine("long _ilgpuc_maxThreads = stream.MaxThreadsPerLaunch;");
@@ -506,10 +509,6 @@ abstract class LauncherEmitter
         {
             ctx.WriteLine("int _ilgpuc_blockSize = _ilgpuc_groupSize;");
             ctx.WriteLine("long _ilgpuc_total = launchConfig.GridSize;");
-            ctx.WriteLine("long _ilgpuc_gridDim = _ilgpuc_total;");
-            ctx.WriteLine(
-                "long _ilgpuc_chunk = System.Math.Max(" +
-                "_ilgpuc_maxThreads / _ilgpuc_blockSize, 1L);");
         }
         else
         {
@@ -530,6 +529,30 @@ abstract class LauncherEmitter
             {
                 ctx.WriteLine("int _ilgpuc_blockSize = _ilgpuc_groupSize;");
             }
+        }
+
+        // Launches with 32-bit indices run once and reject larger launches
+        if (ctx.Launch.Uses32BitIndices)
+        {
+            ctx.WriteLine(
+                "stream.VerifyThreadsPerLaunch(" +
+                (ctx.Launch.IsGrouped
+                    ? "_ilgpuc_total * _ilgpuc_blockSize"
+                    : "_ilgpuc_total") +
+                $", {ctx.KernelNameLiteral});");
+            ctx.WriteLine("long _ilgpuc_count = _ilgpuc_total;");
+            return;
+        }
+
+        if (ctx.Launch.IsGrouped)
+        {
+            ctx.WriteLine("long _ilgpuc_gridDim = _ilgpuc_total;");
+            ctx.WriteLine(
+                "long _ilgpuc_chunk = System.Math.Max(" +
+                "_ilgpuc_maxThreads / _ilgpuc_blockSize, 1L);");
+        }
+        else
+        {
             ctx.WriteLine("if (_ilgpuc_blockSize > _ilgpuc_maxThreads)");
             ctx.WriteLine("    _ilgpuc_blockSize = (int)_ilgpuc_maxThreads;");
             ctx.WriteLine(
@@ -563,20 +586,18 @@ abstract class LauncherEmitter
     /// <summary>
     /// Emits a small block of C# that derives explicit 3-D grid and block
     /// dimensions (<c>_ilgpuc_gX/Y/Z</c> / <c>_ilgpuc_bX/Y/Z</c>) of one launch
-    /// begun by <see cref="BeginLaunches"/>. Chunked launches run the groups
-    /// of size <c>_ilgpuc_blockSize</c> of the current chunk, whose
-    /// <c>_ilgpuc_count</c> threads implicitly grouped chunks also declare as
+    /// begun by <see cref="BeginLaunches"/>. Linear and grouped launches run
+    /// the groups of size <c>_ilgpuc_blockSize</c> of the current chunk, whose
+    /// <c>_ilgpuc_count</c> threads linear launches also declare as
     /// <c>_ilgpuc_extent</c>; the kernel skips the threads beyond the extent.
-    /// Unchunked grouped launches use the user's <c>KernelConfig</c> as is.
-    /// Unchunked implicitly grouped launches run a 1D grid over all threads of
-    /// the user extent (<c>userExtent</c>, or <c>_dimX * _dimY * _dimZ</c> for
-    /// int 2D/3D, which the kernel turns back into its index): a single block
-    /// of exactly the extent when it fits, otherwise blocks of the auto group
-    /// size (<c>_ilgpuc_groupSize</c>) with the grid rounded up to whole
-    /// groups. 2D/3D launches with more than <see cref="MaxImplicitThreadCount"/>
-    /// threads throw an <see cref="ArgumentOutOfRangeException"/>, and so do
-    /// grids with more than <see cref="int.MaxValue"/> groups instead of
-    /// launching fewer groups.
+    /// Int 2D/3D launches run a 1D grid over all threads of the user extent
+    /// (<c>_dimX * _dimY * _dimZ</c>, which the kernel turns back into its
+    /// index): a single block of exactly the extent when it fits, otherwise
+    /// blocks of the auto group size (<c>_ilgpuc_groupSize</c>) with the grid
+    /// rounded up to whole groups. Such launches with more than
+    /// <see cref="MaxImplicitThreadCount"/> threads throw an
+    /// <see cref="ArgumentOutOfRangeException"/>, and so do grids with more than
+    /// <see cref="int.MaxValue"/> groups instead of launching fewer groups.
     /// </summary>
     /// <param name="ctx">The emission context.</param>
     /// <param name="kernel">The variable of the loaded kernel.</param>
@@ -586,7 +607,7 @@ abstract class LauncherEmitter
     {
         ctx.WriteLine("int _ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ;");
         ctx.WriteLine("int _ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ;");
-        if (ctx.Launch.IsChunked)
+        if (ctx.Launch.IsLinear || ctx.Launch.IsGrouped)
         {
             ctx.WriteLine("_ilgpuc_bX = _ilgpuc_blockSize;");
             if (ctx.Launch.IsGrouped)

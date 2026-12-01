@@ -364,6 +364,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; cannot launch {1} threads, more than the {2} threads of a single launch, because it was compiled with 32-bit launch indices (--launch-indices 32). Compile it with 64-bit launch indices to launch more threads..
+        /// </summary>
+        internal static string ThreadsPerLaunchExceeded
+        {
+            get
+            {
+                return ResourceManager.GetString("ThreadsPerLaunchExceeded", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The given kernel specialization is not compatible with the defined group size..
         /// </summary>
         internal static string InvalidKernelSpecializationGroupSize

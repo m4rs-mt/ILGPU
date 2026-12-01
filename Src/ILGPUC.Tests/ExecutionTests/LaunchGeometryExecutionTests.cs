@@ -233,6 +233,31 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
         ProgramTimeout = System.TimeSpan.FromMinutes(10);
     }
 
+    /// <summary>
+    /// Kernels compiled with 32-bit launch indices run every launch once and
+    /// reject launches beyond the threads of a single launch.
+    /// </summary>
+    [SkippableFact]
+    public async Task ThirtyTwoBitLaunches_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/ThirtyTwoBitLaunches.cs",
+            [
+                "Kernels.Int1DKernel",
+                "Kernels.Long2DKernel",
+                "Kernels.GroupedGridKernel",
+            ],
+            [
+                "7 10 13 16 19 22 25 28 31 34 37 40 43 46 49 52 55 58 61",
+                "0 1 2 3 4 100 101 102 103 104 200 201 202 203 204",
+                "0 1 2 3 100 101 102 103 200 201 202 203 300 301 302 303 " +
+                    "400 401 402 403",
+                "implicit rejected True",
+                "grouped rejected True",
+            ],
+            new CompilationProperties(LaunchIndexBits: 32));
+    }
+
     [SkippableFact]
     public async Task Implicit2DBounds_ProducesCorrectOutput()
     {

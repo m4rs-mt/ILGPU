@@ -381,7 +381,7 @@ class CudaLanguageConfiguration : LanguageConfiguration
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
             kernelIndex.AppendLine(
-                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                $"  {paramName}.Field0 = {GetGroupOffsetPrefix(launch)}" +
                 $"(long long){GetBlockIndexExpr(xAxis)};");
             kernelIndex.AppendLine(
                 $"  {paramName}.Field1 = (int){GetThreadIndexExpr(xAxis)};");
@@ -393,6 +393,7 @@ class CudaLanguageConfiguration : LanguageConfiguration
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
+                launch,
                 typeName,
                 paramName,
                 indexType,

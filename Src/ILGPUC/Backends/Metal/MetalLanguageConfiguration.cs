@@ -337,7 +337,7 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             var lines = new StringBuilder();
             lines.AppendLine($"  {typeName} {paramName};");
             lines.AppendLine(
-                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                $"  {paramName}.Field0 = {GetGroupOffsetPrefix(launch)}" +
                 "(long)threadgroup_position_in_grid.x;");
             lines.AppendLine(
                 $"  {paramName}.Field1 = (int)thread_position_in_threadgroup.x;");
@@ -349,7 +349,12 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
-                typeName, paramName, indexType, "(long)thread_position_in_grid.x");
+                launch,
+                typeName,
+                paramName,
+                indexType,
+                "(long)thread_position_in_grid.x",
+                "thread_position_in_grid.x");
         }
 
         // Struct index types (Index2D/Index3D): the dispatch is a 1D grid of

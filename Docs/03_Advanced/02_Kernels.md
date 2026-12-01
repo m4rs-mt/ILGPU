@@ -755,10 +755,12 @@ split such launches into several launches that fit the limits of the backends an
 offsets of each launch and the grid dimension) to the kernel. On Metal, these values take one buffer of the 31 buffers
 a kernel may use.
 
-Kernels whose parameters exceed the hard parameter limit of the backend, counting the hidden launch values, are
-rejected with error `ILGPU1218`. The limits are 31 buffers on Metal and 32,764 bytes on CUDA. On OpenCL and ROCm, whose
-limits depend on the device, parameters of more than the size every device supports (1024 bytes on OpenCL, 4 KB on
-ROCm) cause warning `ILGPU1219`.
+The compiler option `--launch-indices 32` compiles kernels with 32-bit launch indices instead: every launch runs once,
+without hidden launch values, and the launchers throw an `ArgumentOutOfRangeException` for launches of more than
+`int.MaxValue` threads. Kernels whose parameters exceed the parameter limit of the backend are rejected with error
+`ILGPU1218`, which suggests 32-bit launch indices if the hidden launch values exceed the limit. The limits are 31
+buffers on Metal and 32,764 bytes on CUDA. On OpenCL and ROCm, whose limits depend on the device, parameters of more
+than the size every device supports (1024 bytes on OpenCL, 4 KB on ROCm) cause warning `ILGPU1219`.
 
 CUDA kernels take at most 4 KB of parameters on every device. Devices of compute capability 7.0 or later (Volta or
 newer) with a CUDA 12.1 or later driver accept up to 32,764 bytes. Kernels with parameters between 4 KB and 32,764

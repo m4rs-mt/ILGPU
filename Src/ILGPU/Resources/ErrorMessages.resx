@@ -749,6 +749,10 @@
     <value>Kernel '{0}' has {1} {2} of kernel parameters, more than the {3} that {4} supports. Pass fewer or smaller parameters, for example by combining views into a single view.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticParameterLimitLaunchIndices" xml:space="preserve">
+    <value>The hidden launch values of 64-bit launch indices take {0} of these {1}; compile the kernel with 32-bit launch indices (--launch-indices 32) to leave them out.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticParameterSize" xml:space="preserve">
     <value>Kernel '{0}' has {1} bytes of kernel parameters, more than the {2} bytes that every {3} device supports; {4}</value>
     <comment/>

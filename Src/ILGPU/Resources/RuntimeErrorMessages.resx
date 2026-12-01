@@ -189,6 +189,10 @@
     <value>Invalid group dimensions {0} (exceeds maximum {1})</value>
     <comment/>
   </data>
+  <data name="ThreadsPerLaunchExceeded" xml:space="preserve">
+    <value>Kernel '{0}' cannot launch {1} threads, more than the {2} threads of a single launch, because it was compiled with 32-bit launch indices (--launch-indices 32). Compile it with 64-bit launch indices to launch more threads.</value>
+    <comment/>
+  </data>
   <data name="InvalidKernelSpecializationGroupSize" xml:space="preserve">
     <value>The given kernel specialization is not compatible with the defined group size.</value>
     <comment/>
