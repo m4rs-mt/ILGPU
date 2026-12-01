@@ -132,8 +132,15 @@ static partial class ArrayBufferVerifier
 
     /// <summary>
     /// Returns the out parameters to which the given method stores the arrays it
-    /// allocates during a call, or null if it stores them anywhere else. Loads
-    /// of out parameters read what the method stored and are traced as well.
+    /// allocates during a call, or null if it stores them anywhere else. The
+    /// arrays are the ones that the method allocates itself, that the methods it
+    /// calls return and that it loads from its own out parameters, as these loads
+    /// read what the method stored. The result is null if such an array is
+    /// stored to anything but an out parameter (see <see cref="IsOutput"/>),
+    /// passed to a method that stores it, or returned although the method does
+    /// not return the arrays it allocates, or if a method it calls stores the
+    /// arrays it allocates. An empty set means that the method stores no array
+    /// to any out parameter.
     /// </summary>
     private static HashSet<int>? GetOutputs(Context context, Method method)
     {
@@ -289,6 +296,9 @@ static partial class ArrayBufferVerifier
         private Dominators<Forwards>? _dominators;
         private readonly HashSet<Value> _locals = [];
         private readonly Dictionary<Load, (bool Refers, bool Stale)> _loads = [];
+        private readonly Dictionary<BasicBlock, (bool Refers, bool Stale)> _entries =
+            [];
+        private readonly Stack<BasicBlock> _worklist = new();
 
         public LoopAnalysis(Context context, Method method)
         {
@@ -371,8 +381,10 @@ static partial class ArrayBufferVerifier
         /// </summary>
         private void ReadLocal(Arrays arrays, Value local)
         {
-            var entries = new Dictionary<BasicBlock, (bool Refers, bool Stale)>();
-            var worklist = new Stack<BasicBlock>();
+            var entries = _entries;
+            var worklist = _worklist;
+            entries.Clear();
+            worklist.Clear();
             entries.Add(_method.EntryBlock, default);
             worklist.Push(_method.EntryBlock);
             while (worklist.TryPop(out var block))

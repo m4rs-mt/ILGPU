@@ -385,8 +385,7 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     /// A helper that is not inlined and stores its array to an out parameter in
     /// a loop reuses the buffer of the array in every call, which the build used
     /// to reject even where no iteration uses an array of an earlier iteration
-    /// after the call. The CPU backend cannot keep arrays in variables whose
-    /// address is passed to a helper.
+    /// after the call.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
@@ -399,9 +398,6 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
         RoslynOptimizationLevel programOptimization,
         OptimizationLevel level)
     {
-        Skip.If(
-            Backend == BackendType.CPU,
-            "The CPU backend cannot store arrays to variables whose address is taken");
         await VerifyProgramOutputAsync(
             "TestPrograms/Array/ArrayOutLoopAllocations.cs",
             ["Kernels.ArrayOutLoopAllocationKernel"],
