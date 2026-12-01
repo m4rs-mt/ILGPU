@@ -204,7 +204,7 @@ partial class CodeGenerator
                 KernelDiagnostic.DelegateStaticFieldId,
                 string.Format(
                     ErrorMessages.KernelDiagnosticDelegateStaticField,
-                    $"{field.DeclaringType?.Name}.{field.Name}"),
+                    FormatStaticField(field)),
                 Location);
         }
         VerifyStaticFieldLoad(field);
@@ -415,10 +415,10 @@ partial class CodeGenerator
     /// </remarks>
     private static bool IsManagedReference(Type type) =>
         type.IsImmutableArray(out _) ||
-        (type.IsClass || type.IsInterface) &&
-        !type.IsPointer &&
-        !type.IsFunctionPointer &&
-        !type.IsDelegate();
+        ((type.IsClass || type.IsInterface) &&
+            !type.IsPointer &&
+            !type.IsFunctionPointer &&
+            !type.IsDelegate());
 
     /// <summary>
     /// Formats a static field as <c>Type.Field</c> for error messages, naming

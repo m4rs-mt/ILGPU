@@ -3,7 +3,7 @@
 //                           Copyright (c) 2026 ILGPU Project
 //                                    www.ilgpu.net
 //
-// File: StaticViewFieldTests.cs
+// File: StaticFieldDiagnosticTests.cs
 //
 // This file is part of ILGPU and is distributed under the University of Illinois Open
 // Source License. See LICENSE.txt for details.
@@ -30,7 +30,7 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// arrays, strings or class instances, which do not exist on the device, while
 /// static fields without them are still inlined.
 /// </summary>
-public sealed class StaticViewFieldTests
+public sealed class StaticFieldDiagnosticTests
 {
     #region Kernels
 
@@ -825,7 +825,7 @@ public sealed class StaticViewFieldTests
         // The error points at the load of the field in the kernel
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
-            nameof(StaticViewFieldTests) + ".cs",
+            nameof(StaticFieldDiagnosticTests) + ".cs",
             Path.GetFileName(location.FileName));
         var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
         Assert.Contains(
@@ -1025,18 +1025,15 @@ public sealed class StaticViewFieldTests
         string sourceLine,
         BackendType backend)
     {
-        var exception = Assert.Throws<InternalCompilerException>(() =>
+        var exception = Assert.Throws<KernelCompilationException>(() =>
             GenerateBackendCode(kernelName, backend, kernels: typeof(ArrayKernels)));
-        var notSupported = Assert.IsType<NotSupportedException>(
-            exception.InnerException);
+        Assert.Equal("ILGPU1200", exception.Id);
         Assert.StartsWith(
             "Cannot load from the static array 'ArrayKernels.Values': its elements " +
                 "can change at run time.",
-            notSupported.Message,
+            exception.Message,
             StringComparison.Ordinal);
-        var location = Assert.IsAssignableFrom<FileLocation>(exception.SourceLocation);
-        var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
-        Assert.Contains(sourceLine, line, StringComparison.Ordinal);
+        AssertLocation(exception, sourceLine);
     }
 
     /// <summary>
@@ -1065,6 +1062,7 @@ public sealed class StaticViewFieldTests
         var result = GenerateBackendCode(
             nameof(ArrayKernels.PicksValue),
             BackendType.CPU,
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays),
             kernels: typeof(ArrayKernels));
         Assert.Contains(
             StoreOf(BackendType.CPU, 4),
@@ -1439,7 +1437,7 @@ public sealed class StaticViewFieldTests
     {
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
-            nameof(StaticViewFieldTests) + ".cs",
+            nameof(StaticFieldDiagnosticTests) + ".cs",
             Path.GetFileName(location.FileName));
         var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
         Assert.Contains(sourceLine, line, StringComparison.Ordinal);

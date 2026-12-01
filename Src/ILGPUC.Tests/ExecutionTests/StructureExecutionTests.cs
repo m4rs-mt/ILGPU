@@ -97,8 +97,8 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     {
         await VerifyProgramOutputAsync(
             "TestPrograms/Structure/StaticWideValues.cs",
-            ["Kernels.ValueKernel", "Kernels.StructKernel"],
-            ["True", "True"],
+            ["Kernels.ValueKernel", "Kernels.StructKernel", "Kernels.TableKernel"],
+            ["True", "True", "True"],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }

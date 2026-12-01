@@ -11,11 +11,13 @@
 
 // Test program: StaticWideValues
 // Kernels copy static readonly Int128, UInt128 and decimal values, and a structure
-// mixing them with smaller fields, whose values are inlined into the kernels.
+// mixing them with smaller fields, whose values are inlined into the kernels, and
+// elements of static readonly immutable arrays of Int128 and UInt128, which are tables.
 // Expected output: one line per kernel, True if the bytes of the copied values
 // match the bytes of the static values on the host.
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 using ILGPU;
@@ -44,6 +46,20 @@ static class Kernels
         Small = -3,
         Unsigned = UInt128.MaxValue - 4,
     };
+
+    public static readonly ImmutableArray<Int128> SignedTable =
+        [Signed, Negative, -5, Int128.MaxValue];
+    public static readonly ImmutableArray<UInt128> UnsignedTable =
+        [Unsigned, UInt128.MaxValue - 9, 0, 17];
+
+    public static void TableKernel(
+        Index1D index,
+        ArrayView1D<Int128, Stride1D.Dense> signed,
+        ArrayView1D<UInt128, Stride1D.Dense> unsigned)
+    {
+        signed[index] = SignedTable[index.X % SignedTable.Length];
+        unsigned[index] = UnsignedTable[(index.X + 1) % UnsignedTable.Length];
+    }
 
     public static void ValueKernel(
         Index1D index,
@@ -101,6 +117,11 @@ static class Program
         var vv = values.View;
         stream.Launch((Index1D)2, index => Kernels.ValueKernel(index, sv, uv, av));
         stream.Launch((Index1D)2, index => Kernels.StructKernel(index, hv, vv));
+        using var signedTable = stream.Allocate1D<Int128>(5);
+        using var unsignedTable = stream.Allocate1D<UInt128>(5);
+        var stv = signedTable.View;
+        var utv = unsignedTable.View;
+        stream.Launch((Index1D)5, index => Kernels.TableKernel(index, stv, utv));
         stream.Synchronize();
 
         Console.WriteLine(
@@ -110,5 +131,16 @@ static class Program
         Console.WriteLine(
             SameFields(Kernels.Mixed, holders.GetAsArray1D()) &&
             SameBytes([Kernels.Mixed.Value, Kernels.Mixed.Value], values.GetAsArray1D()));
+        var expectedSigned = new Int128[5];
+        var expectedUnsigned = new UInt128[5];
+        for (int i = 0; i < 5; ++i)
+        {
+            expectedSigned[i] = Kernels.SignedTable[i % Kernels.SignedTable.Length];
+            expectedUnsigned[i] =
+                Kernels.UnsignedTable[(i + 1) % Kernels.UnsignedTable.Length];
+        }
+        Console.WriteLine(
+            SameBytes(expectedSigned, signedTable.GetAsArray1D()) &&
+            SameBytes(expectedUnsigned, unsignedTable.GetAsArray1D()));
     }
 }
