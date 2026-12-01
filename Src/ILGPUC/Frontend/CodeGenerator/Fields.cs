@@ -211,8 +211,7 @@ partial class CodeGenerator
         // functions on the host
         if (field.FieldType.IsFunctionPointer)
         {
-            throw GetFunctionPointerException(
-                $"{field.DeclaringType?.Name}.{field.Name}");
+            throw GetFunctionPointerException(FormatStaticField(field));
         }
         VerifyStaticFieldLoad(field);
 

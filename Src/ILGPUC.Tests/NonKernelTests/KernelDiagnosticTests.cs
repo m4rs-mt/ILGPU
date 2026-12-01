@@ -2378,6 +2378,35 @@ public sealed class KernelDiagnosticTests
             optimizationLevel);
 
     /// <summary>
+    /// A lock statement is rejected also in a branch that no thread takes, as the
+    /// calls of the lock are found before the variables of the method are set up.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInUnreachedBranch_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    if (i.X < 0)
+                    {
+                        System.Threading.Monitor.Enter(Gate); // error
+                        System.Threading.Monitor.Exit(Gate);
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    /// <summary>
     /// A lock statement on a <see cref="System.Threading.Lock"/> calls
     /// EnterScope and disposes the scope it returns. C# has no sequence point
     /// for the lock statement, which is reported at its first statement.
@@ -3696,6 +3725,22 @@ public sealed class KernelDiagnosticTests
         "uses delegate* in 'K.H'")]
     [InlineData(
         RoslynOptimizationLevel.Debug,
+        "data[i] = UseStruct(default);",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = UseStruct(default);",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = StaticS.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = StaticS.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
         "delegate*<int, int>* p = null; data[i] = p == null ? 0 : 1;",
         "uses delegate*")]
     [InlineData(
@@ -3730,6 +3775,9 @@ public sealed class KernelDiagnosticTests
             {
                 static readonly delegate*<int, int> G;
                 static delegate*<int, int> H;
+                static readonly S StaticS;
+
+                static int UseStruct(S s) => s.F == null ? 0 : 1;
 
                 public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
                 {
@@ -3739,6 +3787,32 @@ public sealed class KernelDiagnosticTests
             """,
             "ILGPU1200",
             "Function pointers are not supported in kernels: 'K.Kern' " + message,
+            optimizationLevel);
+
+    /// <summary>
+    /// An auto-property of a function pointer type is reported at the call of its
+    /// getter.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task FunctionPointerProperty_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static unsafe class K
+            {
+                static delegate*<int, int> P { get; }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = P == null ? 0 : 1; // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Function pointers are not supported in kernels: 'K.get_P' uses " +
+            "delegate*",
             optimizationLevel);
 
     /// <summary>
