@@ -380,4 +380,33 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// A helper that is not inlined and stores its array to an out parameter in
+    /// a loop reuses the buffer of the array in every call, which the build used
+    /// to reject even where no iteration uses an array of an earlier iteration
+    /// after the call. The CPU backend cannot keep arrays in variables whose
+    /// address is passed to a helper.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ArrayOutLoopAllocations_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        Skip.If(
+            Backend == BackendType.CPU,
+            "The CPU backend cannot store arrays to variables whose address is taken");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ArrayOutLoopAllocations.cs",
+            ["Kernels.ArrayOutLoopAllocationKernel"],
+            ["10", "1", "31", "2", "63", "3", "106", "4"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

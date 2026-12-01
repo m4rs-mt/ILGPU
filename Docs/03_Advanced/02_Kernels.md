@@ -52,7 +52,8 @@ a loop reuses.
 A loop that uses the array of an iteration after its allocation has run again, such as an array kept in a variable, a
 structure or memory for the next iteration, or compared with the array of a later iteration, is rejected with error
 `ILGPU1200` at the allocation, also for the arrays that a helper method called in the loop returns or stores.
-Arrays used in their iteration and the array of the last iteration used after the loop are supported.
+Arrays used in their iteration and the array of the last iteration used after the loop are supported, also when a
+helper method returns them through an `out` parameter.
 Arrays allocated in a loop with a size that is only known at runtime or with more than 1024 elements are reused without
 being cleared, and the build does not diagnose it.
 Kernels do not clear the arrays they allocate outside of loops, so the build cannot see where such an array is

@@ -96,6 +96,11 @@ static partial class ArrayBufferVerifier
         /// How the arrays that methods allocate during a call escape them.
         /// </summary>
         public Dictionary<Method, Allocation> Allocations { get; } = [];
+
+        /// <summary>
+        /// The out parameters to which methods store the arrays they allocate.
+        /// </summary>
+        public Dictionary<Method, HashSet<int>?> Outputs { get; } = [];
     }
 
     /// <summary>

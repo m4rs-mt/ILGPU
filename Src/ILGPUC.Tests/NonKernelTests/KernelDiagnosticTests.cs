@@ -3197,8 +3197,10 @@ public sealed class KernelDiagnosticTests
     /// Kernels using the array of an iteration after its allocation has run
     /// again: kept in a variable, a structure or an outer array, compared with
     /// the next array, also an empty one, in a do loop, after the loop, two
-    /// iterations later, from a helper that is not inlined, or in a helper
-    /// calling itself in tail position, which becomes a loop.
+    /// iterations later, from a helper that is not inlined, also through an out
+    /// parameter whose value is kept, that is not always stored, that the helper
+    /// reads before storing to it or returns, or in a helper calling itself in
+    /// tail position, which becomes a loop.
     /// </summary>
     private static readonly Dictionary<string, string> ArraysReusedInLoops = new()
     {
@@ -3300,6 +3302,91 @@ public sealed class KernelDiagnosticTests
                 prev = a;
             }
             """,
+        ["OutKept"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeOut(k, out a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutCopy"] = """
+            MakeOther(out var prev);
+            for (int k = 0; k < 2; ++k)
+            {
+                MakeOut(k, out var a);
+                if (k > 0)
+                    d[i] = prev[0];
+                prev = a;
+            }
+            """,
+        ["OutMaybe"] = """
+            int[] a = null;
+            for (int k = 0; k < 3; ++k)
+            {
+                MakeMaybe(k, ref a);
+                if (a != null)
+                    d[i] += a[0];
+            }
+            """,
+        ["OutRead"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+                d[i] += MakeRead(k, ref a);
+            """,
+        ["OutReturned"] = """
+            int[] prev = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var r = MakeReturned(k, out var a);
+                if (prev != null)
+                    d[i] = prev[0];
+                prev = r;
+            }
+            """,
+        ["OutField"] = """
+            Holder h = default;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = h.Values;
+                MakeOut(k, out h.Values);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutElement"] = """
+            var outer = new Holder[1];
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = outer[0].Values;
+                MakeOut(k, out outer[0].Values);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutTwice"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeTwo(k, out a, out a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutAlsoRef"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeOut(k, out a);
+                Touch(ref a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
         ["TailCall"] = """
             d[i] = Sum(0, 0, default);
             """,
@@ -3318,6 +3405,10 @@ public sealed class KernelDiagnosticTests
             {
                 foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
                 {
+                    // Metal rejects the address of an array element passed to a
+                    // helper before the loop check runs
+                    if (name == "OutElement" && backend == BackendType.Metal)
+                        continue;
                     data.Add(name, backend, RoslynOptimizationLevel.Debug);
                     data.Add(name, backend, RoslynOptimizationLevel.Release);
                 }
@@ -3325,6 +3416,14 @@ public sealed class KernelDiagnosticTests
             return data;
         }
     }
+
+    /// <summary>
+    /// Returns true if the kernel of the given name rejects the allocation in
+    /// the out helper.
+    /// </summary>
+    private static bool RejectsMakeOut(string name) =>
+        name is "OutKept" or "OutCopy" or "OutField" or "OutElement" or
+            "OutAlsoRef";
 
     /// <summary>
     /// Every iteration of a loop reuses the buffer of an array allocated in it,
@@ -3348,6 +3447,52 @@ public sealed class KernelDiagnosticTests
                 static int[] MakeShared(int k)
                 {
                     var a = new int[1];{{(name == "Helper" ? " // error" : "")}}
+                    a[0] = k;
+                    return a;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOut(int k, out int[] a)
+                {
+                    a = new int[1];{{(RejectsMakeOut(name) ? " // error" : "")}}
+                    a[0] = k;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeTwo(int k, out int[] a, out int[] b)
+                {
+                    a = new int[1];
+                    a[0] = k;
+                    b = new int[1];{{(name == "OutTwice" ? " // error" : "")}}
+                    b[0] = k;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void Touch(ref int[] a)
+                {
+                    if (a != null)
+                        a[0] += 1;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOther(out int[] a) => a = new int[1];
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeMaybe(int k, ref int[] a)
+                {
+                    var t = new int[1];{{(name == "OutMaybe" ? " // error" : "")}}
+                    t[0] = k;
+                    if (k == 1)
+                        a = t;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int MakeRead(int k, ref int[] a)
+                {
+                    var t = new int[1];{{(name == "OutRead" ? " // error" : "")}}
+                    int old = a != null ? a[0] : 0;
+                    t[0] = k + 1;
+                    a = t;
+                    return old;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int[] MakeReturned(int k, out int[] a)
+                {
+                    a = new int[1];{{(name == "OutReturned" ? " // error" : "")}}
                     a[0] = k;
                     return a;
                 }
@@ -3403,7 +3548,9 @@ public sealed class KernelDiagnosticTests
     /// Arrays allocated in a loop and used in their iteration, the array of the
     /// last iteration used after the loop, the array of the previous iteration
     /// used before the allocation, arrays allocated before a loop and swapped in
-    /// it, the arrays of a helper used in their iteration and Array.Empty build.
+    /// it, the arrays of a helper used in their iteration, also those it stores
+    /// to an out parameter, two locals filled by the same helper, and Array.Empty
+    /// build.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
@@ -3417,9 +3564,40 @@ public sealed class KernelDiagnosticTests
             {
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 static int[] MakeArray(int k) { var a = new int[2]; a[0] = k; return a; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOut(int k, out int[] a) { a = new int[2]; a[0] = k; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeTwo(int k, out int[] a, out int[] b)
+                {
+                    a = new int[1]; a[0] = k;
+                    b = new int[1]; b[0] = k + 1;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeIn(out int[] a) { a = new int[4]; }
                 public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
                 {
                     int s = 0;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        MakeIn(out var a);
+                        a[0] = k;
+                        d[k] = a[0];
+                    }
+                    for (int k = 0; k < i; ++k)
+                    {
+                        MakeTwo(k, out var u, out var v);
+                        s += u[0] + v[0];
+                    }
+                    int[] o = null;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        if (o != null)
+                            s += o[0];
+                        MakeOut(k, out o);
+                        o[1] = k;
+                        s += o[0] + o[1];
+                    }
+                    s += o != null ? o[1] : 0;
                     for (int k = 0; k < i; ++k)
                     {
                         var a = new int[2];

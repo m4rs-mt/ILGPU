@@ -29,10 +29,12 @@ namespace ILGPUC.Backends;
 /// array is rejected. Arrays reach later iterations through phis, and pure
 /// values refer to the arrays of their operands. An array stored to memory
 /// before its allocation can run again is rejected, as a later iteration could
-/// load it. An allocation runs where the frontend clears the elements of an
-/// array, which it does in loops and in all methods but kernels, or where a
-/// method returning or storing its arrays is called. Otherwise, it can run
-/// anywhere in the blocks dominating the uses of the array.
+/// load it, unless the memory is a local that is only loaded, stored to and
+/// passed to out parameters: its loads refer to the arrays last stored to it.
+/// An allocation runs where the frontend clears the elements of an array, which
+/// it does in loops and in all methods but kernels, or where a method returning
+/// or storing its arrays is called. Otherwise, it can run anywhere in the blocks
+/// dominating the uses of the array.
 /// </remarks>
 static partial class ArrayBufferVerifier
 {
@@ -129,6 +131,124 @@ static partial class ArrayBufferVerifier
     }
 
     /// <summary>
+    /// Returns the out parameters to which the given method stores the arrays it
+    /// allocates during a call, or null if it stores them anywhere else. Loads
+    /// of out parameters read what the method stored and are traced as well.
+    /// </summary>
+    private static HashSet<int>? GetOutputs(Context context, Method method)
+    {
+        if (context.Outputs.TryGetValue(method, out var outputs))
+            return outputs;
+        context.Outputs.Add(method, null);
+
+        var values = GetValues(context, method);
+        var derived = new HashSet<Value>();
+        foreach (var value in values)
+        {
+            if (value is Global { IsAllocatedPerCopy: true })
+            {
+                derived.Add(value);
+            }
+            else if (value is MethodCall { Target.HasImplementation: true } call)
+            {
+                var inner = GetAllocation(context, call.Target).Escape;
+                if (inner.Stored)
+                    return null;
+                if (inner.Returned && HoldsAddress(call.Type))
+                    derived.Add(call);
+            }
+            else if (value is Load { Source: Parameter parameter } load &&
+                HoldsAddress(load.Type) && IsOutput(context, method, parameter))
+            {
+                derived.Add(load);
+            }
+        }
+        if (Trace(context, method, derived).Returned &&
+            !GetAllocation(context, method).Escape.Returned)
+        {
+            return null;
+        }
+
+        outputs = [];
+        foreach (var value in values)
+        {
+            if (value is Store store && derived.Contains(store.Value))
+            {
+                if (store.Target is not Parameter parameter ||
+                    !IsOutput(context, method, parameter))
+                {
+                    return null;
+                }
+                outputs.Add(parameter.Index);
+            }
+            else if (value is MethodCall { Target.HasImplementation: true } call)
+            {
+                for (int i = 0; i < call.Arguments.Length; ++i)
+                {
+                    if (derived.Contains(call.Arguments[i]) &&
+                        GetParameterEscape(context, call.Target, i).Stored)
+                    {
+                        return null;
+                    }
+                }
+            }
+        }
+        context.Outputs[method] = outputs;
+        return outputs;
+    }
+
+    /// <summary>
+    /// Returns true if the given parameter is only a target of stores and loads,
+    /// and a store runs on every path to a return or a load: the method neither
+    /// reads the memory it refers to before storing to it nor keeps its value.
+    /// </summary>
+    private static bool IsOutput(Context context, Method method, Parameter parameter)
+    {
+        foreach (var value in GetValues(context, method))
+        {
+            if (value is Store store && store.Target == parameter &&
+                store.Value != parameter || value is Load)
+            {
+                continue;
+            }
+            foreach (var operand in value.Values)
+            {
+                if (operand == parameter)
+                    return false;
+            }
+        }
+        foreach (var block in method.Blocks)
+        {
+            if (block.TerminationValue == parameter)
+                return false;
+        }
+
+        var visited = new HashSet<BasicBlock>();
+        var worklist = new Stack<BasicBlock>();
+        worklist.Push(method.EntryBlock);
+        while (worklist.TryPop(out var block))
+        {
+            if (!visited.Add(block))
+                continue;
+            bool stored = false;
+            foreach (var value in block.Values)
+            {
+                if (value is Load load && load.Source == parameter)
+                    return false;
+                if (stored = value is Store store && store.Target == parameter)
+                    break;
+            }
+            if (stored)
+                continue;
+            if (block.TerminationKind == BlockTerminationKind.Return)
+                return false;
+            foreach (var successor in block.Successors)
+                worklist.Push(successor);
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Throws if the given method uses an array allocated in a loop after its
     /// allocation has run again.
     /// </summary>
@@ -167,6 +287,8 @@ static partial class ArrayBufferVerifier
         private readonly Dictionary<BasicBlock, int> _ends = [];
         private readonly Dictionary<Value, HashSet<Value>> _leaves = [];
         private Dominators<Forwards>? _dominators;
+        private readonly HashSet<Value> _locals = [];
+        private readonly Dictionary<Load, (bool Refers, bool Stale)> _loads = [];
 
         public LoopAnalysis(Context context, Method method)
         {
@@ -179,9 +301,120 @@ static partial class ArrayBufferVerifier
                     _positions[value] = new(block, value is PhiValue ? -1 : index++);
                 _ends[block] = index;
             }
+            FindLocals();
         }
 
         private Position End(BasicBlock block) => new(block, _ends[block]);
+
+        /// <summary>
+        /// Finds the allocas that are only loaded, stored to and passed to the out
+        /// parameters of calls: their loads are traced instead of their stores.
+        /// </summary>
+        private void FindLocals()
+        {
+            var values = GetValues(_context, _method);
+            foreach (var value in values)
+            {
+                if (value is Alloca)
+                    _locals.Add(value);
+            }
+            foreach (var value in values)
+            {
+                switch (value)
+                {
+                    case Load:
+                        continue;
+                    case Store store:
+                        _locals.Remove(store.Value);
+                        continue;
+                    case MethodCall { Target.HasImplementation: true } call:
+                        var outputs = GetOutputs(_context, call.Target);
+                        var passed = new HashSet<Value>();
+                        for (int i = 0; i < call.Arguments.Length; ++i)
+                        {
+                            var argument = call.Arguments[i];
+                            if (outputs?.Contains(i) != true || !passed.Add(argument))
+                                _locals.Remove(argument);
+                        }
+                        continue;
+                }
+                foreach (var operand in value.Values)
+                    _locals.Remove(operand);
+            }
+            foreach (var block in _method.Blocks)
+            {
+                if (block.TerminationValue is { } terminationValue)
+                    _locals.Remove(terminationValue);
+            }
+        }
+
+        /// <summary>
+        /// Returns true if the given call stores the arrays it allocates to locals
+        /// only.
+        /// </summary>
+        private bool StoresToLocals(MethodCall call)
+        {
+            if (GetOutputs(_context, call.Target) is not { } outputs)
+                return false;
+            foreach (int index in outputs)
+            {
+                if (!_locals.Contains(call.Arguments[index]))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Traces the arrays that the loads of a local can read: the values last
+        /// stored to it, which are stale if the allocation can run after them.
+        /// The call storing the arrays of an allocation stores them after it.
+        /// </summary>
+        private void ReadLocal(Arrays arrays, Value local)
+        {
+            var entries = new Dictionary<BasicBlock, (bool Refers, bool Stale)>();
+            var worklist = new Stack<BasicBlock>();
+            entries.Add(_method.EntryBlock, default);
+            worklist.Push(_method.EntryBlock);
+            while (worklist.TryPop(out var block))
+            {
+                var state = entries[block];
+                foreach (var (value, _) in block)
+                {
+                    var position = _positions[value];
+                    if (arrays.Allocates(block, position.Index, position.Index))
+                        state.Stale |= state.Refers;
+                    if (value is Load load && load.Source == local)
+                    {
+                        _loads[load] = state;
+                    }
+                    else if (value is Store store && store.Target == local)
+                    {
+                        state = (RefersTo(arrays, store.Value),
+                            IsStale(arrays, store.Value, position));
+                    }
+                    else if (value is MethodCall call && UsesAny(call, [local]))
+                    {
+                        state = (call.Target == arrays.Callee, false);
+                        foreach (var argument in call.Arguments)
+                            state.Refers |= RefersTo(arrays, argument);
+                    }
+                }
+                if (arrays.Allocates(block, _ends[block], _ends[block]))
+                    state.Stale |= state.Refers;
+                foreach (var successor in block.Successors)
+                {
+                    if (entries.TryGetValue(successor, out var entry) &&
+                        (entry.Refers | state.Refers, entry.Stale | state.Stale) ==
+                        entry)
+                    {
+                        continue;
+                    }
+                    entries[successor] = (entry.Refers | state.Refers,
+                        entry.Stale | state.Stale);
+                    worklist.Push(successor);
+                }
+            }
+        }
 
         /// <summary>
         /// Returns the arrays of all allocations of the method with the positions
@@ -475,6 +708,7 @@ static partial class ArrayBufferVerifier
             for (bool changed = true; changed;)
             {
                 changed = false;
+                _loads.Clear();
                 foreach (var block in _method.Blocks)
                 {
                     foreach (var (value, _) in block)
@@ -563,7 +797,13 @@ static partial class ArrayBufferVerifier
                     break;
                 case Store store:
                     Pass(store.Value, position,
-                        new(HoldsAddress(store.Value.Type), false));
+                        new(HoldsAddress(store.Value.Type) &&
+                            !_locals.Contains(store.Target), false));
+                    break;
+                case Load load when _locals.Contains(load.Source):
+                    if (!_loads.ContainsKey(load))
+                        ReadLocal(arrays, load.Source);
+                    (refers, stale) = _loads.GetValueOrDefault(load);
                     break;
                 case Load or Alloca:
                     break;
@@ -572,7 +812,7 @@ static partial class ArrayBufferVerifier
                     {
                         var escape = GetAllocation(_context, call.Target).Escape;
                         refers = escape.Returned;
-                        stores = escape.Stored;
+                        stores = escape.Stored && !StoresToLocals(call);
                     }
                     for (int i = 0; i < call.Arguments.Length; ++i)
                     {
