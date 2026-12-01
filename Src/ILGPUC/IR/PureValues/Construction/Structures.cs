@@ -53,6 +53,19 @@ partial class PureValueBuilder
                     ModuleBuilder.IntPointerType.BasicValueType,
                     rawValue)).AsNotNull();
         }
+
+        // 128-bit integers are structures of their lower and upper 64 bits in
+        // the IR, whose type information has no fields to read the value from
+        if (instance is Int128 or UInt128)
+        {
+            var bits = instance is Int128 signed ? (UInt128)signed : (UInt128)instance;
+            var wideBuilder = CreateStructure(
+                location,
+                ModuleBuilder.CreateType(managedType).As<StructureType>());
+            wideBuilder.Add(CreatePrimitiveValue(location, (long)(ulong)bits));
+            wideBuilder.Add(CreatePrimitiveValue(location, (long)(ulong)(bits >> 64)));
+            return wideBuilder.Seal();
+        }
         if (managedType.IsArray || managedType.IsImmutableArray(out _))
         {
             // Arrays inside other values would have to be copied on every load

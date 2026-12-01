@@ -1393,6 +1393,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Static field &apos;{0}&apos; of type &apos;{1}&apos; holds elements of the reference type &apos;{2}&apos;, which kernels cannot load, even if they are null: arrays, strings and class instances do not exist on the device. Pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string KernelDiagnosticStaticArrayReferenceElements {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticStaticArrayReferenceElements", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Static field &apos;{0}&apos; has the reference type &apos;{1}&apos;, which kernels cannot load, even if the field is null: strings, class instances and other objects, such as Type objects, do not exist on the device. Pass the data to the kernel in an ArrayView or as a parameter instead, or keep it in a static field of a primitive, enum or structure type..
         /// </summary>
         internal static string KernelDiagnosticStaticObjectField {

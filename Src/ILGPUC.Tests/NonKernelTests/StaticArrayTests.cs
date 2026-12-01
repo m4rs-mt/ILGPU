@@ -1016,12 +1016,12 @@ public sealed class StaticArrayTests
         {
             nameof(Kernels.ReadsJagged),
             true,
-            ["System.Int32[]", "inside a static value"]
+            ["Kernels.Jagged", "int[]", "holds elements of the reference type"]
         },
         {
             nameof(Kernels.ReadsJaggedTable),
             false,
-            ["System.Int32[]", "inside a static value"]
+            ["int[]", "holds elements of the reference type"]
         },
         { nameof(Kernels.StoresElement), true, ["Kernels.Writable", "store"] },
         { nameof(Kernels.IncrementsElement), true, ["Kernels.Writable", "store"] },

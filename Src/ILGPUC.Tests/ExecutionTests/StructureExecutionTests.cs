@@ -81,6 +81,28 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             ["True", "True", "True"]);
     }
 
+    /// <summary>
+    /// Static readonly Int128 and UInt128 values, and structures holding them,
+    /// failed with internal compiler errors, since their values were built
+    /// from type information without fields. Their values and those of decimal
+    /// fields are inlined with all their bits.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    public async Task StaticWideValues_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/StaticWideValues.cs",
+            ["Kernels.ValueKernel", "Kernels.StructKernel"],
+            ["True", "True"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
     [SkippableFact]
     public async Task StructPassByValue_ProducesCorrectOutput()
     {

@@ -251,7 +251,7 @@ partial class CodeGenerator
                     string.Format(
                         CultureInfo.InvariantCulture,
                         ErrorMessages.NotSupportedLoadFromStaticArray,
-                        FormatField(field)),
+                            FormatStaticField(field)),
                     Location);
             }
             return CreateStaticArrayValue(field, fieldValue as Array);
@@ -273,24 +273,18 @@ partial class CodeGenerator
 
     /// <summary>
     /// Rejects static fields whose values refer to memory, which does not exist
-    /// on the device: views and pointers, strings and class instances, and
-    /// arrays inside structures, which cannot be inlined as IR constants.
+    /// on the device: views and pointers, strings and class instances, arrays
+    /// inside structures, which cannot be inlined as IR constants, and static
+    /// arrays of strings, class instances or arrays.
     /// </summary>
     /// <param name="field">The static field.</param>
     /// <remarks>
-    /// Static arrays and delegates are left to their own handling.
+    /// Static arrays of other elements and delegates are left to their own
+    /// handling.
     /// </remarks>
     private void VerifyNoMemoryReferences(FieldInfo field)
     {
-        // Auto-properties store their values in backing fields named after them
-        const string BackingFieldSuffix = ">k__BackingField";
-        string name = field.Name;
-        if (name.StartsWith('<') &&
-            name.EndsWith(BackingFieldSuffix, StringComparison.Ordinal))
-        {
-            name = name[1..^BackingFieldSuffix.Length];
-        }
-        string fieldName = $"{field.DeclaringType?.Name}.{name}";
+        string fieldName = FormatStaticField(field);
 
         // Strings, class instances and the objects held by fields of interface
         // types; pointers count as classes in reflection
@@ -307,6 +301,24 @@ partial class CodeGenerator
                     ErrorMessages.KernelDiagnosticStaticObjectField,
                     fieldName,
                     TypeDisplay.Format(fieldType)),
+                Location);
+        }
+
+        // Strings, class instances and nested arrays held by static arrays
+        var elementType = fieldType.IsArray
+            ? fieldType.GetElementType()
+            : fieldType.IsImmutableArray(out var immutableElementType)
+                ? immutableElementType
+                : null;
+        if (elementType is not null && IsManagedReference(elementType))
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.StaticMemoryReferenceFieldId,
+                string.Format(
+                    ErrorMessages.KernelDiagnosticStaticArrayReferenceElements,
+                    fieldName,
+                    TypeDisplay.Format(fieldType),
+                    TypeDisplay.Format(elementType)),
                 Location);
         }
 
@@ -383,20 +395,47 @@ partial class CodeGenerator
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
             var fieldType = field.FieldType;
-            // Pointers count as classes in reflection, but are left to the
-            // checks for memory references
-            if (fieldType.IsImmutableArray(out _) ||
-                (fieldType.IsClass || fieldType.IsInterface) &&
-                !fieldType.IsPointer &&
-                !fieldType.IsFunctionPointer &&
-                !fieldType.IsDelegate())
-            {
+            if (IsManagedReference(fieldType))
                 return field;
-            }
             if (FindManagedReference(fieldType, visited) is { } nested)
                 return nested;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> if values of the given type hold a managed
+    /// reference: an array, a string, a class instance or an
+    /// <c>ImmutableArray&lt;T&gt;</c>, which wraps an array.
+    /// </summary>
+    /// <param name="type">The managed type.</param>
+    /// <remarks>
+    /// Pointers count as classes in reflection, but are left to the checks for
+    /// memory references, and delegates are left to the delegate checks.
+    /// </remarks>
+    private static bool IsManagedReference(Type type) =>
+        type.IsImmutableArray(out _) ||
+        (type.IsClass || type.IsInterface) &&
+        !type.IsPointer &&
+        !type.IsFunctionPointer &&
+        !type.IsDelegate();
+
+    /// <summary>
+    /// Formats a static field as <c>Type.Field</c> for error messages, naming
+    /// auto-properties after themselves rather than their backing fields.
+    /// </summary>
+    /// <param name="field">The static field.</param>
+    private static string FormatStaticField(FieldInfo field)
+    {
+        // Auto-properties store their values in backing fields named after them
+        const string BackingFieldSuffix = ">k__BackingField";
+        string name = field.Name;
+        if (name.StartsWith('<') &&
+            name.EndsWith(BackingFieldSuffix, StringComparison.Ordinal))
+        {
+            name = name[1..^BackingFieldSuffix.Length];
+        }
+        return $"{field.DeclaringType?.Name}.{name}";
     }
 
     /// <summary>
@@ -486,7 +525,7 @@ partial class CodeGenerator
                 string.Format(
                     CultureInfo.InvariantCulture,
                     ErrorMessages.NotSupportedNullStaticArray,
-                    FormatField(field)),
+                        FormatStaticField(field)),
                 Location);
         }
         // The same type that loads of the field and calls on it expect
@@ -531,8 +570,8 @@ partial class CodeGenerator
                 string.Format(
                     CultureInfo.InvariantCulture,
                     ErrorMessages.NotSupportedStaticArrayTooLarge,
-                    FormatField(field),
-                    array.Length),
+                        FormatStaticField(field),
+                        array.Length),
                 Location);
         }
 
@@ -549,12 +588,12 @@ partial class CodeGenerator
             {
                 throw Location.GetNotSupportedException(
                     ErrorMessages.NotSupportedStaticTableElement,
-                    FormatField(field),
+                    FormatStaticField(field),
                     TypeDisplay.Format(array.GetType().GetElementType()!));
             }
         }
         return new StaticTableData(
-            FormatField(field),
+            FormatStaticField(field),
             array.Length,
             valuesPerElement,
             values);
@@ -594,16 +633,10 @@ partial class CodeGenerator
             default:
                 throw Location.GetNotSupportedException(
                     ErrorMessages.NotSupportedStaticTableElement,
-                    FormatField(field),
+                    FormatStaticField(field),
                     TypeDisplay.Format(value.Type.GetType()));
         }
     }
-
-    /// <summary>
-    /// Formats a field as <c>Type.Field</c> for error messages.
-    /// </summary>
-    private static string FormatField(FieldInfo field) =>
-        $"{field.DeclaringType?.Name}.{field.Name}";
 
     /// <summary>
     /// Loads a static field value.
