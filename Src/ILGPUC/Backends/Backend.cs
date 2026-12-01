@@ -444,7 +444,9 @@ abstract class Backend(
                 finalModule,
                 specification),
         };
-        return warning is null ? result : result with { Warnings = [warning] };
+        return warning is null
+            ? result
+            : result with { Warnings = [.. result.Warnings ?? [], warning] };
     }
 
     /// <summary>

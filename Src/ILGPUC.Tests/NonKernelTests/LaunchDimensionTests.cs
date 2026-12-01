@@ -90,6 +90,39 @@ public sealed class LaunchDimensionTests
         }
     }
 
+    /// <summary>
+    /// A launch with an empty extent has no threads, also if the product of the
+    /// other extents is beyond the range of long.
+    /// </summary>
+    [Theory]
+    [InlineData(1L << 33, 1L << 33, 0L)]
+    [InlineData(0L, 1L << 33, 1L << 33)]
+    [InlineData(1L << 33, 0L, 1L << 33)]
+    [InlineData(long.MaxValue, long.MaxValue, 0L)]
+    [InlineData(0L, 0L, 0L)]
+    public void GetLaunchThreadCount_EmptyExtent_ReturnsZero(long x, long y, long z)
+    {
+        Assert.Equal(0L, AcceleratorStream.GetLaunchThreadCount(x, y, z));
+    }
+
+    /// <summary>
+    /// A negative extent is reported also behind an empty extent, and a negative Z
+    /// extent also if the product of X and Y is beyond the range of long.
+    /// </summary>
+    [Theory]
+    [InlineData(0L, 5L, -1L)]
+    [InlineData(1L << 33, 1L << 33, -1L)]
+    public void GetLaunchThreadCount_NegativeLaterExtent_IsReported(
+        long x,
+        long y,
+        long z)
+    {
+        var e = Assert.Throws<ArgumentOutOfRangeException>(
+            () => AcceleratorStream.GetLaunchThreadCount(x, y, z));
+        Assert.Equal("extent", e.ParamName);
+        Assert.Equal(z, e.ActualValue);
+    }
+
     [Theory]
     [InlineData(-1L, 5L, 5L)]
     [InlineData(5L, -1L, 5L)]

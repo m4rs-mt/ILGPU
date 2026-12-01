@@ -797,15 +797,24 @@ partial class AcceleratorStream
     public static long GetLaunchThreadCount(long x, long y, long z)
     {
         // Each extent is at most long.MaxValue, so the product of two extents fits
-        // into an Int128 and is checked before multiplying by the third extent
-        var threadCount =
-            (Int128)GetLaunchDimension(x) * GetLaunchDimension(y);
-        if (threadCount <= long.MaxValue)
-            threadCount *= GetLaunchDimension(z);
+        // into an Int128 and is checked before multiplying by the third extent. All
+        // extents are validated first, and a launch of an empty extent has no
+        // threads, whatever the other extents are
+        long extentX = GetLaunchDimension(x);
+        long extentY = GetLaunchDimension(y);
+        long extentZ = GetLaunchDimension(z);
+        if (extentX == 0 || extentY == 0 || extentZ == 0)
+            return 0L;
+
+        // The extent that makes the product exceed the range is the one reported
+        var threadCount = (Int128)extentX * extentY;
+        bool exceedsAtY = threadCount > long.MaxValue;
+        if (!exceedsAtY)
+            threadCount *= extentZ;
         if (threadCount > long.MaxValue)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(x),
+                exceedsAtY ? nameof(y) : nameof(z),
                 threadCount,
                 string.Format(
                     CultureInfo.CurrentCulture,

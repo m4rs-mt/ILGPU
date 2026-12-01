@@ -676,14 +676,13 @@ abstract class LanguageConfiguration
     /// Returns the size and alignment of a kernel parameter of the given type
     /// in the parameter buffer, for limits that count bytes (see
     /// <see cref="ParameterLimit"/>). Pointers take 8 bytes, the views of
-    /// languages that keep them take 16 bytes.
+    /// languages that keep them take the 16 bytes of the view type.
     /// </summary>
     /// <param name="type">The IR type of the parameter.</param>
     public virtual (int Size, int Alignment) GetKernelParameterLayout(
         TypeValue type) =>
         type switch
         {
-            ViewType => (16, 8),
             PointerType => (8, 8),
             _ => (Math.Max(type.Size, 1), Math.Max(type.Alignment, 1)),
         };

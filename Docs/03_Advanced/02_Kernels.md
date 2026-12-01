@@ -510,8 +510,8 @@ The launch splits the extent into groups of the group size:
   Launches with an explicit `KernelConfig` are not affected: they run the grid and groups that the configuration
   defines.
   Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds run in several launches (see
-  [Launch Extents](#launch-extents)), as 1D launches do; only negative dimensions throw an
-  `ArgumentOutOfRangeException`.
+  [Launch Extents](#launch-extents)), as 1D launches do; negative dimensions and launches of more than
+  `long.MaxValue` threads throw an `ArgumentOutOfRangeException`.
 - On the CPU accelerator, a group consists of as many threads as the SIMD width of the CPU backend (8 by default,
   `--simd-width`).
 
