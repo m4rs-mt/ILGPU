@@ -691,6 +691,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Lock statements are not supported in kernels: &apos;{0}&apos; uses lock through &apos;{1}&apos;. Use atomic operations to update shared values instead.
+        /// </summary>
+        internal static string NotSupportedLock {
+            get {
+                return ResourceManager.GetString("NotSupportedLock", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The math intrinsic with {0} arguments is not supported.
         /// </summary>
         internal static string NotSupportedMathIntrinsic {

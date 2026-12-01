@@ -24,6 +24,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Threading;
 
 namespace ILGPUC.Frontend;
 
@@ -169,6 +170,48 @@ partial class CodeGenerator
             KernelDiagnostic.UnsupportedConstructId,
             message,
             Location);
+    }
+
+    /// <summary>
+    /// Rejects a call to <see cref="Monitor"/> or <see cref="Lock"/>, which lock
+    /// statements use. The variables of their lock objects have unsupported
+    /// class types, so calls are found before the variables are set up, also
+    /// in code that is not reached.
+    /// </summary>
+    /// <param name="instructionIndex">The index of the call instruction.</param>
+    private void VerifyNoLock(int instructionIndex)
+    {
+        var instruction = DisassembledMethod[instructionIndex];
+        var target = instruction.GetArgumentAs<MethodBase>();
+        var type = target.DeclaringType;
+        if (type != typeof(Monitor) &&
+            type != typeof(Lock) &&
+            type != typeof(Lock.Scope))
+        {
+            return;
+        }
+
+        // C# has no sequence point for a lock statement on a Lock: report it at
+        // the first statement of its body, the try block that follows the call
+        // and the store of its scope
+        var location = instruction.Location;
+        if (target.Name == nameof(Lock.EnterScope))
+        {
+            foreach (var clause in DisassembledMethod.FinallyClauses.Span)
+            {
+                if (clause.TryStart == instructionIndex + 2)
+                {
+                    location = GetTryLocation(
+                        clause.TryStart,
+                        clause.TryLength,
+                        finallyClause: null);
+                }
+            }
+        }
+        throw location.GetNotSupportedException(
+            ErrorMessages.NotSupportedLock,
+            FrontendDisplay.Format(Method),
+            FrontendDisplay.Format(target));
     }
 
     /// <summary>

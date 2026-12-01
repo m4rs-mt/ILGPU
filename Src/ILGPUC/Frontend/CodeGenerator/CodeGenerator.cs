@@ -330,6 +330,10 @@ sealed partial class CodeGenerator
                             _localStoreCounts.GetValueOrDefault(index) + 1;
                     }
                     break;
+                case ILInstructionType.Call:
+                case ILInstructionType.Callvirt:
+                    VerifyNoLock(i);
+                    break;
             }
         }
 

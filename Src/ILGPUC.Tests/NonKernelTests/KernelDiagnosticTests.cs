@@ -2245,6 +2245,169 @@ public sealed class KernelDiagnosticTests
 
     #endregion
 
+    #region Lock Statements (ILGPU1200)
+
+    private const string LockMessage =
+        "Lock statements are not supported in kernels: 'K.Kern' uses lock through " +
+        "'Monitor.Enter'";
+
+    /// <summary>
+    /// The variable of the lock object has an unsupported class type, which
+    /// was reported instead of the lock.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnStaticObject_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    lock (Gate) // error
+                    {
+                        data[i] = data[i] + 1;
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnCapturedObject_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var gate = Gate;
+                    lock (gate) // error
+                        data[i] = Read();
+                    int Read() => gate is null ? 0 : data[i] + 1;
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInHelper_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                static int Increment(int x)
+                {
+                    lock (Gate)
+                        return x + 1;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = Increment(data[i]); // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lock statements are not supported in kernels: 'K.Increment' uses lock",
+            optimizationLevel);
+
+    /// <summary>
+    /// A helper with a lock fails like other helpers that cannot be compiled:
+    /// only calls that remain after optimization are errors.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInRemovedHelper_Compiles(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                static int Increment(int x)
+                {
+                    lock (Gate)
+                        return x + 1;
+                }
+                static int Pick(int m, int x) => m == 0 ? x : Increment(x);
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d) =>
+                    d[i] = Pick((((int a, int b))(0, i.X)).a, d[i]);
+            }
+            """,
+            optimizationLevel);
+
+    /// <summary>
+    /// A static field of a reference type was reported as ILGPU1214 at its load.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MonitorCalls_FailBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    System.Threading.Monitor.Enter(Gate); // error
+                    data[i] = data[i] + 1;
+                    System.Threading.Monitor.Exit(Gate);
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    /// <summary>
+    /// A lock statement on a <see cref="System.Threading.Lock"/> calls
+    /// EnterScope and disposes the scope it returns. C# has no sequence point
+    /// for the lock statement, which is reported at its first statement.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnLockObject_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly System.Threading.Lock Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    lock (Gate)
+                    {
+                        data[i] = data[i] + 1; // error
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lock statements are not supported in kernels: 'K.Kern' uses lock " +
+            "through 'Lock.EnterScope'",
+            optimizationLevel);
+
+    #endregion
+
     #region Delegate Storage and Other Frontend Diagnostics (ILGPU1205-1209, 1214, 1200)
 
     [Fact]

@@ -833,6 +833,10 @@
     <value>Exceptions are not supported in kernels: '{1}' throws '{0}' in code that is reachable for these type arguments. Exceptions may only be thrown in branches that are removed at compile time, for example by a typeof(T) test</value>
     <comment/>
   </data>
+  <data name="NotSupportedLock" xml:space="preserve">
+    <value>Lock statements are not supported in kernels: '{0}' uses lock through '{1}'. Use atomic operations to update shared values instead</value>
+    <comment/>
+  </data>
   <data name="NotSupportedCallToFailedMethod" xml:space="preserve">
     <value>'{0}' calls '{1}', which could not be compiled: {2}</value>
     <comment/>
