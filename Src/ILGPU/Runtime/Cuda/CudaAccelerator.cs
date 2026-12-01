@@ -344,10 +344,69 @@ public sealed class CudaAccelerator : Accelerator
         int elementSize) =>
         new CudaMemoryBuffer(this, length, elementSize);
 
+    /// <summary>
+    /// The size of the kernel parameters that every Cuda device supports.
+    /// </summary>
+    internal const int PortableParameterBytes = 4096;
+
+    /// <summary>
+    /// The minimum driver version for kernels with more than
+    /// <see cref="PortableParameterBytes"/> of parameters.
+    /// </summary>
+    internal static readonly CudaDriverVersion LargeParameterDriverVersion =
+        CudaDriverVersion.FromMajorMinor(12, 1);
+
+    /// <summary>
+    /// Verifies that a device can launch the given kernel, whose parameters may
+    /// exceed the 4 KB that every Cuda device supports: kernels with up to 32,764
+    /// bytes of parameters require a device of compute capability 7.0 or later
+    /// and a driver of Cuda 12.1 or later.
+    /// </summary>
+    /// <param name="kernel">The compiled kernel to load.</param>
+    /// <param name="deviceName">The name of the device.</param>
+    /// <param name="architecture">The architecture of the device, if known.</param>
+    /// <param name="driverVersion">The version of the Cuda driver.</param>
+    /// <exception cref="CapabilityNotSupportedException">
+    /// If the device or the driver cannot launch the kernel.
+    /// </exception>
+    internal static void VerifyLargeParameters(
+        CompiledKernel kernel,
+        string deviceName,
+        AcceleratorArchitecture? architecture,
+        CudaDriverVersion driverVersion)
+    {
+        if (kernel.LargeParameterBytes is not int bytes ||
+            bytes <= PortableParameterBytes)
+        {
+            return;
+        }
+
+        bool deviceSupported = architecture is { } arch &&
+            arch >= CudaArchitecture.SM_70;
+        if (deviceSupported && driverVersion >= LargeParameterDriverVersion)
+            return;
+
+        throw new CapabilityNotSupportedException(
+            string.Format(
+                RuntimeErrorMessages.NotSupportedLargeKernelParameters,
+                kernel.DisplayName,
+                bytes,
+                deviceName,
+                architecture is { } a
+                    ? $"{a.Major}.{a.Minor}"
+                    : "<Unknown>",
+                driverVersion));
+    }
+
     /// <inheritdoc/>
     protected override Kernel LoadKernel(CompiledKernel compiledKernel)
     {
         var cudaCompiledKernel = (CudaCompiledKernel)compiledKernel;
+        VerifyLargeParameters(
+            cudaCompiledKernel,
+            Device.Name,
+            Device.Architecture,
+            Device.DriverVersion);
 
         // Load new compiled program kernel
         return new CudaKernel(this, cudaCompiledKernel);

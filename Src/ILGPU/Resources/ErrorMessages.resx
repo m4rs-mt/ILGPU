@@ -745,6 +745,26 @@
     <value>Method '{0}' returns the address of a static field, which kernels hold as a copy local to the method that no longer exists once the method returns. Return the value instead, or an address of memory that the caller provides, such as a parameter passed by reference or an element of a view.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticParameterLimit" xml:space="preserve">
+    <value>Kernel '{0}' has {1} {2} of kernel parameters, more than the {3} that {4} supports. Pass fewer or smaller parameters, for example by combining views into a single view.</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticParameterSize" xml:space="preserve">
+    <value>Kernel '{0}' has {1} bytes of kernel parameters, more than the {2} bytes that every {3} device supports; {4}</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticParameterSizeOpenCL" xml:space="preserve">
+    <value>devices with a smaller CL_DEVICE_MAX_PARAMETER_SIZE cannot launch it.</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticParameterSizeCuda" xml:space="preserve">
+    <value>the kernel needs a Volta or newer GPU (compute capability 7.0 or higher) and a CUDA 12.1 or newer driver, and fails to load on older devices and drivers.</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticParameterSizeROCm" xml:space="preserve">
+    <value>devices with a smaller kernel argument limit cannot launch it.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticPointerComparison" xml:space="preserve">
     <value>Method '{0}' compares a pointer to {1} memory with a pointer to {2} memory, which {3} does not support: without generic pointers, addresses in different address spaces cannot be compared. Compare pointers into the same address space instead.</value>
     <comment/>

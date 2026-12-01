@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
@@ -329,6 +330,25 @@ class CudaLanguageConfiguration : LanguageConfiguration
     /// <c>an illegal memory access was encountered</c>.
     /// </remarks>
     public override bool SkipsIndexParameter => true;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The CUDA C++ Programming Guide limits the parameters of a
+    /// <c>__global__</c> function to 4 KB, except for Volta and later devices
+    /// (compute capability 7.0) with a CUDA 12.1 or later driver, which accept
+    /// up to 32,764 bytes. Kernels with more than 32,764 bytes are errors, and
+    /// kernels between 4 KB and 32,764 bytes are warnings, because the device
+    /// that loads the kernel decides (the CUDA runtime throws when it loads
+    /// such a kernel on a device or driver that is too old, see
+    /// <see cref="CodeGenerationResult.LargeParameterBytes"/>). The ROCm
+    /// configuration overrides this limit.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(
+            32764,
+            4096,
+            CountsBuffers: false,
+            PortableDetail: ErrorMessages.KernelDiagnosticParameterSizeCuda);
 
     /// <inheritdoc/>
     /// <remarks>

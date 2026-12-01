@@ -237,6 +237,10 @@
     <value>The accelerator stream is not supported for this operation</value>
     <comment/>
   </data>
+  <data name="NotSupportedLargeKernelParameters" xml:space="preserve">
+    <value>Kernel '{0}' has {1} bytes of kernel parameters, more than the 4096 bytes that every Cuda device supports. Kernels with up to 32,764 bytes of parameters require a device of compute capability 7.0 or later and a driver of Cuda 12.1 or later, but device '{2}' has compute capability {3} and driver version {4}. Pass fewer or smaller parameters, for example by combining views into a single view.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedDriverVersion" xml:space="preserve">
     <value>Not supported driver version '{0}' (&gt;= {1} required)</value>
     <comment/>

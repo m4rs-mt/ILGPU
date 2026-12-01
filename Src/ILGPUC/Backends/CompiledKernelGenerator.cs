@@ -449,6 +449,16 @@ sealed class CompiledKernelGenerator : DisposeBase
                 $"{maxNumThreadsPerGroup};");
             WriteLine();
         }
+
+        // 5c. The size of parameters beyond what every device supports, which
+        // the runtime checks while loading the kernel
+        if (compiled.LargeParameterBytes is int largeParameterBytes)
+        {
+            WriteLine(
+                "public override int? LargeParameterBytes => " +
+                $"{largeParameterBytes};");
+            WriteLine();
+        }
     }
 
     #region Kernel Source Embedding

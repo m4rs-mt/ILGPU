@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPU.Resources;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
@@ -267,6 +268,34 @@ sealed class CLLanguageConfiguration(
     /// is computed from the work-item built-ins.
     /// </remarks>
     public override bool SkipsIndexParameter => true;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The limit of OpenCL kernel parameters depends on the device
+    /// (<c>CL_DEVICE_MAX_PARAMETER_SIZE</c>); the OpenCL specification
+    /// guarantees at least 1024 bytes for devices of the full profile, so larger
+    /// parameters only cause a warning.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(
+            int.MaxValue,
+            1024,
+            CountsBuffers: false,
+            PortableDetail: ErrorMessages.KernelDiagnosticParameterSizeOpenCL);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Buffers are passed as a buffer and a long byte offset (see
+    /// <see cref="EmitNonFlattenedKernelParam"/>), bools as one byte.
+    /// </remarks>
+    public override (int Size, int Alignment) GetKernelParameterLayout(
+        TypeValue type) =>
+        type switch
+        {
+            PointerType => (16, 8),
+            PrimitiveType { BasicValueType: BasicValueType.Int1 } => (1, 1),
+            _ => base.GetKernelParameterLayout(type),
+        };
 
     /// <inheritdoc/>
     /// <remarks>

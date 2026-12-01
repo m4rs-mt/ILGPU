@@ -283,6 +283,16 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
+    /// A Metal kernel function takes at most 31 buffer arguments (the
+    /// "maximum number of entries in the buffer argument table, per graphics
+    /// or kernel function" of the Metal feature set tables, on all GPU
+    /// families). Every kernel parameter is one buffer.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(31, 31, CountsBuffers: true);
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Chunked launches dispatch whole groups, whose extra threads the guard
     /// against the extents skips; long 2D and 3D indices are rebuilt from the
     /// linear index with the extents.

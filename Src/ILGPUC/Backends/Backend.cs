@@ -433,13 +433,18 @@ abstract class Backend(
             VerifyNoRecursion(finalModule);
         ArrayBufferVerifier.Verify(finalModule);
 
-        var result = GenerateCode(finalModule, launch);
-        return result with
+        var warning = VerifyParameterLimit(
+            finalModule,
+            launch,
+            out int? largeParameterBytes);
+        var result = GenerateCode(finalModule, launch) with
         {
+            LargeParameterBytes = largeParameterBytes,
             MaxNumThreadsPerGroup = GetMaxNumThreadsPerGroup(
                 finalModule,
                 specification),
         };
+        return warning is null ? result : result with { Warnings = [warning] };
     }
 
     /// <summary>
@@ -671,6 +676,115 @@ abstract class Backend(
                     call.Location);
             });
         }
+    }
+
+    /// <summary>
+    /// Rejects kernels whose parameters exceed the hard parameter limit of the
+    /// backend (see <see cref="LanguageConfiguration.ParameterLimit"/>),
+    /// counting the hidden launch parameters, or warns about kernels whose
+    /// parameters exceed the portable limit that every device supports. The
+    /// diagnostic is located at the kernel method, which builds report at the
+    /// launch site of the kernel.
+    /// </summary>
+    /// <param name="module">The final module after all transformations.</param>
+    /// <param name="launch">How the entry point is launched.</param>
+    /// <param name="largeParameterBytes">
+    /// Receives the bytes of the parameters if they exceed the portable limit.
+    /// </param>
+    /// <returns>The warning about the parameters, if any.</returns>
+    private KernelCompilationWarning? VerifyParameterLimit(
+        Module module,
+        EntryPointLaunch launch,
+        out int? largeParameterBytes)
+    {
+        largeParameterBytes = null;
+        if (LanguageConfiguration.ParameterLimit is not { } limit)
+            return null;
+
+        int total = CountParameters(module, launch, limit, out _);
+        if (total <= limit.PortableLimit)
+            return null;
+
+        var entryPoint = module.EntryPoint;
+        string unit = limit.CountsBuffers ? "buffers" : "bytes";
+        if (total <= limit.HardLimit)
+        {
+            if (!limit.CountsBuffers)
+                largeParameterBytes = total;
+            return new KernelCompilationWarning(
+                KernelDiagnostic.ParameterSizeId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticParameterSize,
+                    GetDisplayName(entryPoint),
+                    total,
+                    limit.PortableLimit,
+                    BackendType,
+                    limit.PortableDetail),
+                entryPoint.Location);
+        }
+
+        throw new KernelCompilationException(
+            KernelDiagnostic.ParameterLimitId,
+            string.Format(
+                CultureInfo.InvariantCulture,
+                ErrorMessages.KernelDiagnosticParameterLimit,
+                GetDisplayName(entryPoint),
+                total,
+                unit,
+                limit.HardLimit,
+                BackendType),
+            entryPoint.Location);
+    }
+
+    /// <summary>
+    /// Counts the kernel parameters of the entry point in the unit of the given
+    /// limit: buffers or bytes, including the hidden launch parameters.
+    /// </summary>
+    /// <param name="module">The final module after all transformations.</param>
+    /// <param name="launch">How the entry point is launched.</param>
+    /// <param name="limit">The parameter limit of the backend.</param>
+    /// <param name="hidden">Receives the part of the hidden parameters.</param>
+    /// <returns>The number of buffers or bytes of the parameters.</returns>
+    private int CountParameters(
+        Module module,
+        EntryPointLaunch launch,
+        KernelParameterLimit limit,
+        out int hidden)
+    {
+        var config = LanguageConfiguration;
+        var entryPoint = module.EntryPoint;
+        bool skipsIndex = config.SkipsIndexParameter && launch.HasIndexParameter;
+        int total = 0;
+        foreach (var param in entryPoint.Parameters)
+        {
+            if (skipsIndex && param.Index == 0)
+                continue;
+            if (limit.CountsBuffers)
+            {
+                ++total;
+                continue;
+            }
+            var (size, alignment) = config.GetKernelParameterLayout(param.Type);
+            total = (total + alignment - 1) / alignment * alignment + size;
+        }
+
+        // The hidden launch parameters are longs, packed into one buffer or
+        // trailing the kernel's own parameters
+        int numHidden = config.SkipsIndexParameter &&
+            config.LaunchExtentTypeName is not null
+            ? launch.GetHiddenParameterNames(config.GuardsUnchunkedLaunches).Count()
+            : 0;
+        if (numHidden < 1)
+            hidden = 0;
+        else if (limit.CountsBuffers)
+            hidden = config.FormatPackedLaunchParameter(0) is null ? numHidden : 1;
+        else
+        {
+            int aligned = (total + sizeof(long) - 1) / sizeof(long) * sizeof(long);
+            hidden = aligned - total + numHidden * sizeof(long);
+        }
+        return total + hidden;
     }
 
     /// <summary>

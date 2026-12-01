@@ -496,6 +496,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; has {1} bytes of kernel parameters, more than the 4096 bytes that every Cuda device supports. Kernels with up to 32,764 bytes of parameters require a device of compute capability 7.0 or later and a driver of Cuda 12.1 or later, but device &apos;{2}&apos; has compute capability {3} and driver version {4}. Pass fewer or smaller parameters, for example by combining views into a single view..
+        /// </summary>
+        internal static string NotSupportedLargeKernelParameters
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedLargeKernelParameters", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Not supported driver version &apos;{0}&apos; (&gt;= {1} required).
         /// </summary>
         internal static string NotSupportedDriverVersion

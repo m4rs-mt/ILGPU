@@ -19,6 +19,32 @@ using System.Linq;
 namespace ILGPUC.Backends;
 
 /// <summary>
+/// The limit of the parameters of a kernel.
+/// </summary>
+/// <param name="HardLimit">
+/// The largest number of buffers or bytes any device of the backend accepts:
+/// exceeding it is an error.
+/// </param>
+/// <param name="PortableLimit">
+/// The largest number of buffers or bytes that every device of the backend
+/// accepts: exceeding it, up to the <paramref name="HardLimit"/>, is a warning
+/// that names the devices that cannot launch the kernel.
+/// </param>
+/// <param name="CountsBuffers">
+/// True if the limits count buffer arguments, false if they count the bytes of
+/// the parameter buffer.
+/// </param>
+/// <param name="PortableDetail">
+/// The text of the warning that names what a device needs to launch kernels
+/// with more parameters than the <paramref name="PortableLimit"/>.
+/// </param>
+readonly record struct KernelParameterLimit(
+    int HardLimit,
+    int PortableLimit,
+    bool CountsBuffers,
+    string? PortableDetail = null);
+
+/// <summary>
 /// Configuration for language-specific code generation features.
 /// Different C-like languages (Metal, OpenCL, CUDA, HIP) have slightly different
 /// syntax and capabilities that are configured here.
@@ -612,6 +638,29 @@ abstract class LanguageConfiguration
     /// their launch rounds the threads up to whole groups.
     /// </summary>
     public virtual bool GuardsUnchunkedLaunches => true;
+
+    /// <summary>
+    /// The limit of the parameters of a kernel, counting the hidden launch
+    /// parameters, or <see langword="null"/> if the backend has no limit to
+    /// check at compile time.
+    /// </summary>
+    public virtual KernelParameterLimit? ParameterLimit => null;
+
+    /// <summary>
+    /// Returns the size and alignment of a kernel parameter of the given type
+    /// in the parameter buffer, for limits that count bytes (see
+    /// <see cref="ParameterLimit"/>). Pointers take 8 bytes, the views of
+    /// languages that keep them take 16 bytes.
+    /// </summary>
+    /// <param name="type">The IR type of the parameter.</param>
+    public virtual (int Size, int Alignment) GetKernelParameterLayout(
+        TypeValue type) =>
+        type switch
+        {
+            ViewType => (16, 8),
+            PointerType => (8, 8),
+            _ => (Math.Max(type.Size, 1), Math.Max(type.Alignment, 1)),
+        };
 
     /// <summary>
     /// The name of the kernel parameter that packs the hidden launch
