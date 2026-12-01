@@ -295,7 +295,8 @@ sealed class CLLanguageConfiguration(
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // 1D indices: the work-item id offset by the launch chunk
+        // 1D and long 2D / 3D indices: the work-item id offset by the launch
+        // chunk
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(

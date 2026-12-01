@@ -60,11 +60,14 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
     }
 
     /// <summary>
-    /// Returns true for implicitly grouped 2D and 3D launches, which dispatch
-    /// a 1D grid over all threads of the extent.
+    /// Returns true for implicitly grouped int 2D and 3D launches, which
+    /// dispatch a single 1D grid over all threads of the extent. Long 2D and
+    /// 3D launches are chunked.
     /// </summary>
     private static bool UsesLinearGrid(LauncherEmissionContext ctx) =>
-        ctx.Launch.IsImplicit && ctx.Launch.IndexDimensions >= 2;
+        ctx.Launch.IsImplicit
+        && ctx.Launch.IndexDimensions >= 2
+        && !ctx.Launch.IsChunked;
 
     protected override void EmitPrimitiveArg(
         LauncherEmissionContext ctx,

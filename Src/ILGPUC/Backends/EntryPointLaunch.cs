@@ -29,12 +29,22 @@ namespace ILGPUC.Backends;
 /// <param name="IsGrouped">
 /// True if the kernel is launched with an explicit <c>KernelConfig</c>.
 /// </param>
-readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
+/// <param name="IsLong">
+/// True for implicitly grouped launches over <c>LongIndex1D</c>,
+/// <c>LongIndex2D</c> or <c>LongIndex3D</c> extents.
+/// </param>
+readonly record struct EntryPointLaunch(
+    int IndexDimensions,
+    bool IsGrouped,
+    bool IsLong = false)
 {
     /// <summary>
     /// Returns an implicitly grouped launch with the given dimensions.
     /// </summary>
-    public static EntryPointLaunch Implicit(int dimensions) => new(dimensions, false);
+    /// <param name="dimensions">The number of index dimensions.</param>
+    /// <param name="isLong">True if the index has long components.</param>
+    public static EntryPointLaunch Implicit(int dimensions, bool isLong = false) =>
+        new(dimensions, false, isLong);
 
     /// <summary>
     /// Returns an explicitly grouped launch.
@@ -91,18 +101,19 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
         GetExtentParameterName(IndexDimensions + dimension);
 
     /// <summary>
-    /// Returns true if the launch runs a 1-D grid whose kernel computes its
-    /// index from the linear thread id alone: implicitly grouped 1D launches.
-    /// 2D and 3D launches rebuild their index from the extents and their
-    /// division magics.
+    /// Returns true if the launch runs a 1-D grid offset by the launch chunk:
+    /// 1D launches, and long 2D and 3D launches, whose kernel rebuilds the
+    /// index from the linear one with the extents and their division magics,
+    /// in 64 bits for launches of 2^32 threads or more. Int 2D and 3D
+    /// launches run a single 1-D grid over all their threads.
     /// </summary>
-    public bool IsLinear => IsImplicit && IndexDimensions == 1;
+    public bool IsLinear => IsImplicit && (IndexDimensions == 1 || IsLong);
 
     /// <summary>
     /// Returns true if the launcher splits the launch into several launches
     /// that each fit the int limits of the launch APIs: all launches but the
-    /// implicitly grouped 2D and 3D launches, which run a single 1-D grid
-    /// over all their threads. Each launch
+    /// int 2D and 3D launches, which run a single 1-D grid over all their
+    /// threads. Each launch
     /// passes the index of its first group as the hidden
     /// <see cref="GroupOffsetParameterName"/> argument and the number of
     /// groups of the whole launch as <see cref="GridDimensionParameterName"/>,
@@ -192,10 +203,16 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
         {
             return IsKernelIndexShape(st)
                 ? Grouped(hasKernelIndex: true)
-                : Implicit(st.NumFields);
+                : Implicit(st.NumFields, IsLongComponent(st.Fields[0]));
         }
-        return Implicit(1);
+        return Implicit(1, IsLongComponent(entryPoint.Parameters[0].Type));
     }
+
+    /// <summary>
+    /// Returns true if the given index component type is a long.
+    /// </summary>
+    private static bool IsLongComponent(TypeValue type) =>
+        type is PrimitiveType { BasicValueType: BasicValueType.Int64 };
 
     /// <summary>
     /// Matches the flat field layout of <c>ILGPU.KernelIndex</c>:

@@ -985,14 +985,15 @@ sealed class CompiledKernelGenerator : DisposeBase
             "long userExtent"
         };
 
-        // Add dimension parameters for multi-dim index reconstruction
+        // Add dimension parameters for multi-dim index reconstruction, long
+        // for long and int indices alike
         if (indexDims >= 2)
         {
-            sigParams.Add("int _dimX");
-            sigParams.Add("int _dimY");
+            sigParams.Add("long _dimX");
+            sigParams.Add("long _dimY");
         }
         if (indexDims >= 3)
-            sigParams.Add("int _dimZ");
+            sigParams.Add("long _dimZ");
 
         // Use Roslyn-extracted type names when available (matches call site).
         // Fall back to IR-derived names for non-Roslyn-frontend paths.

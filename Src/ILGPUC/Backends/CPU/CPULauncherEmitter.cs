@@ -146,15 +146,21 @@ sealed class CPULauncherEmitter : LauncherEmitter
         }
         else
         {
-            // The lane indices of the vectorized kernel are 32-bit
-            ctx.WriteLine("stream.VerifyLaunchExtent(userExtent, int.MaxValue);");
+            // The lane indices of the vectorized kernel are 32-bit, unless
+            // the launch is long and adds a long base index to them
+            if (!ctx.Launch.IsLong)
+                ctx.WriteLine("stream.VerifyLaunchExtent(userExtent, int.MaxValue);");
             ctx.WriteLine(
                 $"{gridDimension} = (userExtent + simdWidth - 1) / simdWidth;");
             ctx.WriteLine($"{groupDimension} = simdWidth;");
             ctx.WriteLine($"{groupOffset} = 0;");
             ctx.WriteLine("for (long _i = 0; _i < userExtent; _i += simdWidth)");
             ctx.OpenScope();
-            ctx.WriteLine("int baseIndex = (int)_i;");
+            // Long launches pass the long base index, which the entry point
+            // adds to the lane numbers, so their indices may exceed int
+            ctx.WriteLine(ctx.Launch.IsLong
+                ? "long baseIndex = _i;"
+                : "int baseIndex = (int)_i;");
             ctx.WriteLine(
                 "int activeLanes = (int)Math.Min(simdWidth, userExtent - _i);");
             ctx.WriteLine($"{gridIndex} = _i / simdWidth;");
@@ -163,7 +169,9 @@ sealed class CPULauncherEmitter : LauncherEmitter
         // Clear pooled buffers, re-init lane indices, and set active mask
         if (pool != null)
         {
-            ctx.WriteLine("pool.Clear(baseIndex, activeLanes);");
+            ctx.WriteLine(ctx.Launch.IsLong
+                ? "pool.Clear(0, activeLanes);"
+                : "pool.Clear(baseIndex, activeLanes);");
             ctx.WriteLine("");
         }
 
@@ -188,13 +196,15 @@ sealed class CPULauncherEmitter : LauncherEmitter
 
         // For multi-dim indices, pass dimension sizes so KernelEntryPoint
         // can decompose linear laneIdx into X/Y/Z components.
+        // The dimensions are long, and int for int indices.
+        var dimCast = ctx.Launch.IsLong ? string.Empty : "(int)";
         if (ctx.IndexDimensions >= 2)
         {
-            callArgs.Add("_dimX");
-            callArgs.Add("_dimY");
+            callArgs.Add($"{dimCast}_dimX");
+            callArgs.Add($"{dimCast}_dimY");
         }
         if (ctx.IndexDimensions >= 3)
-            callArgs.Add("_dimZ");
+            callArgs.Add($"{dimCast}_dimZ");
 
         ctx.WriteLine(
             $"{className}.KernelEntryPoint({string.Join(", ", callArgs)});");

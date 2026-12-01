@@ -284,15 +284,16 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     /// <inheritdoc/>
     /// <remarks>
     /// Chunked launches dispatch whole groups, whose extra threads the guard
-    /// against the extents skips.
+    /// against the extents skips; long 2D and 3D indices are rebuilt from the
+    /// linear index with the extents.
     /// </remarks>
     public override string? LaunchExtentTypeName => "long";
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Implicitly grouped 2D and 3D launches dispatch exactly their threads as
-    /// a 1D grid, and the kernel turns its linear position back into the index
-    /// with the extents it receives.
+    /// Int 2D and 3D launches dispatch exactly their threads as a 1D grid, and
+    /// the kernel turns its linear position back into the index with the
+    /// extents it receives.
     /// </remarks>
     public override bool GuardsUnchunkedLaunches => false;
 
@@ -333,8 +334,8 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             return lines.ToString().TrimEnd();
         }
 
-        // 1D indices: the linear grid position, widened before the offset of
-        // the launch chunk is added
+        // 1D and long 2D / 3D indices: the linear grid position, widened
+        // before the offset of the launch chunk is added
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(

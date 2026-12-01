@@ -179,7 +179,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
             GetKernel(typeof(ImplicitKernels), kernelName),
             EntryPointLaunch.Implicit(dimensions));
 
-        var dimZ = dimensions == 3 ? "_dimZ" : "1";
+        // The dimensions of int launches are long values within int
+        var dimZ = dimensions == 3 ? "(int)_dimZ" : "1";
         var maxThreads = backend switch
         {
             BackendType.Metal => "uint.MaxValue",
@@ -190,7 +191,7 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         };
         Assert.Contains(
             "long _ilgpuc_extent = AcceleratorStream.GetLaunchThreadCount(" +
-            $"new Index3D(_dimX, _dimY, {dimZ}), {maxThreads});",
+            $"new Index3D((int)_dimX, (int)_dimY, {dimZ}), {maxThreads});",
             wrapper,
             StringComparison.Ordinal);
         Assert.DoesNotContain("userExtent > 0", wrapper, StringComparison.Ordinal);

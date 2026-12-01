@@ -570,8 +570,8 @@ abstract class LauncherEmitter
     /// Unchunked grouped launches use the user's <c>KernelConfig</c> as is.
     /// Unchunked implicitly grouped launches run a 1D grid over all threads of
     /// the user extent (<c>userExtent</c>, or <c>_dimX * _dimY * _dimZ</c> for
-    /// 2D/3D, which the kernel turns back into its index): a single block of
-    /// exactly the extent when it fits, otherwise blocks of the auto group
+    /// int 2D/3D, which the kernel turns back into its index): a single block
+    /// of exactly the extent when it fits, otherwise blocks of the auto group
     /// size (<c>_ilgpuc_groupSize</c>) with the grid rounded up to whole
     /// groups. 2D/3D launches with more than <see cref="MaxImplicitThreadCount"/>
     /// threads throw an <see cref="ArgumentOutOfRangeException"/>, and so do
@@ -655,9 +655,10 @@ abstract class LauncherEmitter
         LauncherEmissionContext ctx,
         string maxThreadCount)
     {
-        var dimZ = ctx.Launch.IndexDimensions >= 3 ? "_dimZ" : "1";
+        // The dimensions of int launches are long values within int
+        var dimZ = ctx.Launch.IndexDimensions >= 3 ? "(int)_dimZ" : "1";
         ctx.WriteLine(
             "long _ilgpuc_extent = AcceleratorStream.GetLaunchThreadCount(" +
-            $"new Index3D(_dimX, _dimY, {dimZ}), {maxThreadCount});");
+            $"new Index3D((int)_dimX, (int)_dimY, {dimZ}), {maxThreadCount});");
     }
 }

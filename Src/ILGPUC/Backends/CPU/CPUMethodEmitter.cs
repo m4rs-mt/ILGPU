@@ -250,16 +250,17 @@ sealed partial class CPUMethodEmitter(
 
             var typeName = typeEmitter.GetTypeName(param.Type);
             // Entry point's first param: for multi-dim kernels (Index2D/3D)
-            // and long indices, emit as int (the linear base index of the
-            // launcher) instead of the index type. The decomposition into
-            // X/Y/Z happens in EmitIndexDecomposition, the widening of long
-            // indices in EmitLongLaneIndices.
+            // and long indices, emit the linear base index of the launcher
+            // instead of the index type: an int base of the lane indices, or
+            // a long base that long launches add to the lane numbers. The
+            // decomposition into X/Y/Z happens in EmitIndexDecomposition, the
+            // widening of long indices in EmitLongLaneIndices.
             if (IsEntryPointIndex(param)
                 && (param.Type is StructureType pSt && IsIndexStructType(pSt)
                     || param.Type is PrimitiveType
                         { BasicValueType: BasicValueType.Int64 }))
             {
-                typeName = "int";
+                typeName = context.Launch.IsLong ? "long" : "int";
             }
             // Non-entry methods: vectorized params become T[] arrays.
             // Entry point params keep their IR types — the first param
@@ -309,10 +310,11 @@ sealed partial class CPUMethodEmitter(
                 && method.Parameters[0].Type is StructureType idxSt
                 && IsIndexStructType(idxSt))
             {
+                var dimType = context.Launch.IsLong ? "long" : "int";
                 if (idxSt.NumFields >= 2)
-                    context.Write(", int _dimX, int _dimY");
+                    context.Write($", {dimType} _dimX, {dimType} _dimY");
                 if (idxSt.NumFields >= 3)
-                    context.Write(", int _dimZ");
+                    context.Write($", {dimType} _dimZ");
             }
         }
 
@@ -383,9 +385,10 @@ sealed partial class CPUMethodEmitter(
 
             // For non-pooled entry points, initialize laneIdx with the
             // baseIndex offset so per-lane indices are [base, base+1, ...].
-            // Grouped kernels take no linear base index.
+            // Grouped kernels take no linear base index, and long launches
+            // add their long base to the lane numbers.
             if (isEntryPoint && method != null && method.Parameters.Count > 0
-                && !context.Launch.IsGrouped)
+                && !context.Launch.IsGrouped && !context.Launch.IsLong)
             {
                 var paramName = context.GetValueName(method.Parameters[0]);
                 context.WriteLine(
@@ -547,7 +550,9 @@ sealed partial class CPUMethodEmitter(
         // Row-major (X-fastest): X = linear % dimX, Y = linear / dimX
         context.WriteLine("for (int _d = 0; _d < SIMDWidth; _d++)");
         context.OpenScope();
-        context.WriteLine("int _li = laneIdx[_d];");
+        context.WriteLine(context.Launch.IsLong
+            ? $"long _li = {context.GetValueName(param0)} + laneIdx[_d];"
+            : "int _li = laneIdx[_d];");
         if (numFields == 2)
         {
             context.WriteLine($"{fieldNames[0]}[_d] = _li % _dimX;");
@@ -577,15 +582,19 @@ sealed partial class CPUMethodEmitter(
 
     /// <summary>
     /// Aliases the long index parameter of a <c>LongIndex1D</c> launch to the
-    /// lane indices widened to long.
+    /// lane indices widened to long, which long launches add to their long
+    /// base index.
     /// </summary>
     private void EmitLongLaneIndices(Parameter param0)
     {
         const string lanes = "_idx_long";
+        var baseIndex = context.Launch.IsLong
+            ? $"{context.GetValueName(param0)} + "
+            : string.Empty;
         context.WriteLine("// Widen the lane indices to the long index");
         context.WriteLine($"var {lanes} = new long[SIMDWidth];");
         context.WriteLine("for (int _d = 0; _d < SIMDWidth; _d++)");
-        context.WriteLine($"    {lanes}[_d] = laneIdx[_d];");
+        context.WriteLine($"    {lanes}[_d] = {baseIndex}laneIdx[_d];");
         context.WriteLine();
         context.SetValueName(param0, lanes);
     }

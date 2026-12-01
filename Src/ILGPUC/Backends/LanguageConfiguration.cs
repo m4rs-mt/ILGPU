@@ -529,7 +529,12 @@ abstract class LanguageConfiguration
     /// <summary>
     /// Returns the index computation of a linear launch (see
     /// <see cref="EntryPointLaunch.IsLinear"/>): the offset of the launch
-    /// chunk plus the local linear thread id.
+    /// chunk plus the local linear thread id. Long 2D and 3D indices are
+    /// rebuilt from this linear index with the hidden launch extents (see
+    /// <see cref="EmitLinearIndexRebuild"/>), in the row-major order of
+    /// <c>Stride2D/3D.ReconstructFromElementIndex</c>: the threads beyond the
+    /// extent return first, and launches of 2^32 threads or more divide in
+    /// 64 bits.
     /// </summary>
     /// <param name="typeName">The target-language type name for the index.</param>
     /// <param name="paramName">The generated parameter name.</param>
@@ -537,14 +542,24 @@ abstract class LanguageConfiguration
     /// <param name="localLinearId">
     /// The 64-bit linear id of the thread within the launch chunk.
     /// </param>
-    protected static string EmitLinearIndexComputation(
+    protected string EmitLinearIndexComputation(
         string typeName,
         string paramName,
         TypeValue indexType,
         string localLinearId)
     {
         var linear = $"{EntryPointLaunch.OffsetParameterName} + {localLinearId}";
-        return $"  {typeName} {paramName} = ({typeName})({linear});";
+        if (indexType is not StructureType structType)
+            return $"  {typeName} {paramName} = ({typeName})({linear});";
+
+        var wideType = GetPrimitiveTypeName(ArithmeticBasicValueType.UInt64);
+        return EmitLinearIndexRebuild(
+            typeName,
+            paramName,
+            structType,
+            $"({wideType})({linear})",
+            guarded: true,
+            wide: true);
     }
 
     /// <summary>
@@ -592,8 +607,8 @@ abstract class LanguageConfiguration
         $"mulhi({left}, {right})";
 
     /// <summary>
-    /// Returns true if implicitly grouped launches that are not chunked (2D and
-    /// 3D launches) receive the hidden launch extents as well, because
+    /// Returns true if implicitly grouped launches that are not chunked (int
+    /// 2D and 3D launches) receive the hidden launch extents as well, because
     /// their launch rounds the threads up to whole groups.
     /// </summary>
     public virtual bool GuardsUnchunkedLaunches => true;

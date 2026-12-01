@@ -105,7 +105,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
     /// <summary>
     /// The <c>Launch</c> overloads and <c>Launch2D</c>/<c>Launch3D</c> for long
     /// indices check the extent of each dimension, while launches over int indices
-    /// keep passing their dimensions as they are.
+    /// keep passing their dimensions as they are, widened to long.
     /// </summary>
     [Fact]
     public void LongIndexLaunches_CheckDimensions()
@@ -169,7 +169,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
         var launchInt2D = Assert.Single(launches["LaunchInt2D"]);
         Assert.DoesNotContain(LaunchDimension, launchInt2D, StringComparison.Ordinal);
         Assert.Contains(
-            "(int)(_ilgpuc_extent.X), (int)(_ilgpuc_extent.Y)",
+            "(long)(_ilgpuc_extent.X), (long)(_ilgpuc_extent.Y)",
             launchInt2D,
             StringComparison.Ordinal);
     }

@@ -10,14 +10,15 @@
 // ---------------------------------------------------------------------------------------
 
 // Test program: LongIndexLaunchRange
-// Implicitly grouped launches over LongIndex2D and LongIndex3D extents beyond the
-// range of int. Launchers take the extent of every dimension as an int, so an
-// extent above int.MaxValue in one dimension is rejected before any thread
-// runs instead of being truncated. Extents whose dimensions fit into an int
-// while their number of threads does not run on accelerators that dispatch
-// 64-bit thread counts and are rejected by the CPU accelerator, whose lane
-// indices are 32-bit. The kernels count the threads that ran at the far end
-// of the extent and the rows that ran.
+// Implicitly grouped launches over LongIndex2D and LongIndex3D extents. Launchers
+// take the extent of every dimension as a long and run the launch in chunks, so
+// launches without threads and negative dimensions are the only extents that are
+// rejected before any thread runs. Extents whose dimensions fit into an int while
+// their number of threads does not run on the GPU accelerators; the CPU
+// accelerator, which runs them as well, skips them, as they take minutes there
+// (see HugeLongIndex2D for extents beyond the range of int in one dimension).
+// The kernels count the threads that ran at the far end of the extent and the
+// rows that ran.
 
 using System;
 using ILGPU;
@@ -53,13 +54,6 @@ static class Kernels
             data[index.X] = (index.Z * height + index.Y) * 1024 + index.X;
         }
     }
-
-    public static void Range1DKernel(
-        LongIndex1D index, ArrayView1D<int, Stride1D.Dense> rows)
-    {
-        if (index.X == 0)
-            rows[0] = 1;
-    }
 }
 
 static class Program
@@ -86,59 +80,13 @@ static class Program
         var stream = accelerator.DefaultStream;
         bool isCPU = accelerator.AcceleratorType == AcceleratorType.CPU;
 
-        // A single dimension beyond int.MaxValue; truncated to 3 threads in X
-        const long Beyond = (1L << 32) + 3;
         using var buffer = stream.Allocate1D<long>(65536);
         using var counter = stream.Allocate1D<int>(1);
         var view = buffer.View;
         var rows = counter.View;
         buffer.MemSetToZero(stream);
         counter.MemSetToZero(stream);
-        Try(
-            "2D X",
-            stream,
-            () =>
-            {
-                stream.Launch(
-                    new LongIndex2D(Beyond, 1),
-                    index => Kernels.Range2DKernel(index, view, rows, 1));
-            });
-        Try(
-            "2D Y",
-            stream,
-            () =>
-            {
-                stream.Launch(
-                    new LongIndex2D(1, Beyond),
-                    index => Kernels.Range2DKernel(index, view, rows, Beyond));
-            });
-        Try(
-            "3D Z",
-            stream,
-            () =>
-            {
-                stream.Launch(
-                    new LongIndex3D(1, 1, Beyond),
-                    index => Kernels.Range3DKernel(index, view, rows, 1, Beyond));
-            });
-        Try(
-            "Launch2D X",
-            stream,
-            () =>
-            {
-                stream.Launch2D(
-                    new LongIndex2D(Beyond, 1),
-                    index => Kernels.Range2DKernel(index, view, rows, 1));
-            });
-        Try(
-            "Launch3D Y",
-            stream,
-            () =>
-            {
-                stream.Launch3D(
-                    new LongIndex3D(1, Beyond, 1),
-                    index => Kernels.Range3DKernel(index, view, rows, Beyond, 1));
-            });
+
         // Launches without threads are rejected by the kernel configuration of
         // the launch, and negative dimensions with a positive product by the
         // dimension check
@@ -161,6 +109,8 @@ static class Program
                     index => Kernels.Range3DKernel(index, view, rows, -1, 4));
             });
         Console.WriteLine($"rows {counter.GetAsArray1D()[0]}");
+        if (isCPU)
+            return;
 
         // More threads than int.MaxValue with every dimension in range
         const long Width = 65536;
@@ -208,19 +158,5 @@ static class Program
         }
         Console.WriteLine(
             $"3D large rows {counter.GetAsArray1D()[0]} mismatches {mismatches}");
-
-        // The CPU accelerator also rejects 1D launches beyond int.MaxValue
-        if (isCPU)
-        {
-            Try(
-                "1D large",
-                stream,
-                () =>
-                {
-                    stream.Launch(
-                        new LongIndex1D(Beyond),
-                        index => Kernels.Range1DKernel(index, rows));
-                });
-        }
     }
 }

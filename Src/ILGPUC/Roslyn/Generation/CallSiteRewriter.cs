@@ -639,10 +639,9 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
     /// <summary>
     /// Adds per-dimension size arguments for multi-dimensional launch variants.
-    /// For 2D: adds (int)(extent.X) and (int)(extent.Y).
-    /// For 3D: adds X, Y, and Z.
-    /// Long variants convert each dimension with a range check, as the generated
-    /// launchers take the extent of every dimension as an <c>int</c>.
+    /// For 2D: adds (long)(extent.X) and (long)(extent.Y).
+    /// For 3D: adds X, Y, and Z. Long extents may exceed the range of int; long
+    /// variants convert each dimension with a check that it is not negative.
     /// </summary>
     private static void AddDimensionArguments(
         List<ArgumentSyntax> arguments,
@@ -664,25 +663,25 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
             case LaunchVariant.Auto2D or LaunchVariant.Auto2DStride:
                 arguments.Add(SyntaxFactory.Argument(
-                    CastToInt(MemberAccess(extentOrConfig, "X"))));
+                    CastToLong(MemberAccess(extentOrConfig, "X"))));
                 arguments.Add(SyntaxFactory.Argument(
-                    CastToInt(MemberAccess(extentOrConfig, "Y"))));
+                    CastToLong(MemberAccess(extentOrConfig, "Y"))));
                 break;
 
             case LaunchVariant.Auto3D or LaunchVariant.Auto3DStride:
                 arguments.Add(SyntaxFactory.Argument(
-                    CastToInt(MemberAccess(extentOrConfig, "X"))));
+                    CastToLong(MemberAccess(extentOrConfig, "X"))));
                 arguments.Add(SyntaxFactory.Argument(
-                    CastToInt(MemberAccess(extentOrConfig, "Y"))));
+                    CastToLong(MemberAccess(extentOrConfig, "Y"))));
                 arguments.Add(SyntaxFactory.Argument(
-                    CastToInt(MemberAccess(extentOrConfig, "Z"))));
+                    CastToLong(MemberAccess(extentOrConfig, "Z"))));
                 break;
         }
     }
 
     /// <summary>
     /// Builds the argument <c>AcceleratorStream.GetLaunchDimension(extent.member)</c>,
-    /// which rejects extents beyond the range of <c>int</c>.
+    /// which rejects negative extents.
     /// </summary>
     private static ArgumentSyntax GetLaunchDimension(
         ExpressionSyntax extent,

@@ -368,8 +368,8 @@ class CudaLanguageConfiguration : LanguageConfiguration
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // 1D indices: a linear thread id on the x axis in 64 bits, offset by
-        // the launch chunk, so long indices do not wrap.
+        // 1D and long 2D / 3D indices: a linear thread id on the x axis in
+        // 64 bits, offset by the launch chunk, so long indices do not wrap.
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(

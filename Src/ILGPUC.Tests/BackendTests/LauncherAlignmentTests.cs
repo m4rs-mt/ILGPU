@@ -143,6 +143,48 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Kernels launched over long extents. Declared outside the
+    /// <c>ILGPUC.Tests.Kernels</c> namespace so that <see cref="KernelRegistry"/>
+    /// does not discover them.
+    /// </summary>
+    private static class LongLaunchKernels
+    {
+        public static void Long1DKernel(
+            LongIndex1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            data[index] = index;
+        }
+
+        public static void Long2DKernel(
+            LongIndex2D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            long width)
+        {
+            data[index.Y * width + index.X] = index.Y;
+        }
+
+        public static void Long3DKernel(
+            LongIndex3D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            long width,
+            long height)
+        {
+            data[(index.Z * height + index.Y) * width + index.X] = index.Z;
+        }
+    }
+
+    /// <summary>
+    /// The long kernels by their number of index dimensions.
+    /// </summary>
+    private static readonly string[] LongKernelNames =
+    [
+        nameof(LongLaunchKernels.Long1DKernel),
+        nameof(LongLaunchKernels.Long2DKernel),
+        nameof(LongLaunchKernels.Long3DKernel),
+    ];
+
+    /// <summary>
     /// The loop of the generated launchers over the chunks of a launch.
     /// </summary>
     private const string ChunkLoop = "for (long _ilgpuc_base = 0;";
@@ -195,6 +237,20 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// All GPU backends combined with the dimensions of the long kernels.
+    /// </summary>
+    public static TheoryData<BackendType, int> LongKernels()
+    {
+        var data = new TheoryData<BackendType, int>();
+        foreach (var backend in GpuBackends)
+        {
+            for (int dimensions = 1; dimensions <= 3; ++dimensions)
+                data.Add(backend, dimensions);
+        }
+        return data;
+    }
+
+    /// <summary>
     /// All GPU backends.
     /// </summary>
     public static TheoryData<BackendType> Backends()
@@ -210,7 +266,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// launch extents and the division magics of 2D and 3D launches as hidden
     /// trailing parameters, which Metal packs into one buffer. 1D launches run in
     /// chunks and pass the offsets of each chunk and the grid dimension after the
-    /// extents; 2D and 3D launches run once as a 1D grid over all their threads,
+    /// extents; int 2D and 3D launches run once as a 1D grid over all their threads,
     /// which Metal dispatches exactly.
     /// </summary>
     [Theory]
@@ -232,6 +288,26 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         Assert.Equal(
             dimensions == 1,
             wrapper.Contains(ChunkLoop, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Long launches run as 1D launches in chunks: the kernel rebuilds the long 2D
+    /// and 3D index from the offset of the chunk and the extents, which the
+    /// launcher passes as hidden trailing parameters.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LongKernels))]
+    public void LongLaunch_SignatureMatchesLauncher(BackendType backend, int dimensions)
+    {
+        var (signature, wrapper) = GenerateAndAlign(
+            backend,
+            GetKernel(typeof(LongLaunchKernels), LongKernelNames[dimensions - 1]),
+            EntryPointLaunch.Implicit(dimensions, isLong: true));
+
+        AssertNoIndexParameter(signature);
+        AssertHiddenParameters(
+            backend, signature, dimensions, linear: true, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>

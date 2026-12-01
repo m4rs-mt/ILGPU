@@ -25,6 +25,9 @@ public sealed class LaunchDimensionTests
     [InlineData(1L)]
     [InlineData(65537L)]
     [InlineData((long)int.MaxValue)]
+    [InlineData((long)int.MaxValue + 1)]
+    [InlineData((1L << 32) + 3)]
+    [InlineData(long.MaxValue)]
     public void GetLaunchDimension_ReturnsExtentsInRange(long extent) =>
         Assert.Equal(extent, AcceleratorStream.GetLaunchDimension(extent));
 
@@ -35,8 +38,6 @@ public sealed class LaunchDimensionTests
     [Theory]
     [InlineData(-1L)]
     [InlineData(long.MinValue)]
-    [InlineData((long)int.MaxValue + 1)]
-    [InlineData((1L << 32) + 3)]
     public void GetLaunchDimension_RejectsExtentsOutOfRange(long extent)
     {
         var e = Assert.Throws<ArgumentOutOfRangeException>(
@@ -48,7 +49,7 @@ public sealed class LaunchDimensionTests
             e.Message,
             StringComparison.Ordinal);
         Assert.Contains(
-            "extents from 1 to 2147483647 in each dimension",
+            "extents from 1 to 9223372036854775807 in each dimension",
             e.Message,
             StringComparison.Ordinal);
     }

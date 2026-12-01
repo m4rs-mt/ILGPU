@@ -108,7 +108,7 @@ static class LauncherStubGenerator
         for (int d = 0; d < indexDims && indexDims > 1; d++)
         {
             var dimName = d switch { 0 => "_dimX", 1 => "_dimY", _ => "_dimZ" };
-            sb.Append($",\n        int {dimName}");
+            sb.Append($",\n        long {dimName}");
         }
 
         if (kernel.Parameters.Length == 0)
