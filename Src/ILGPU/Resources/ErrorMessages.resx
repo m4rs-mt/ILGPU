@@ -169,6 +169,10 @@
     <value>Function pointers are not supported in kernels: '{0}' uses delegate*</value>
     <comment/>
   </data>
+  <data name="NotSupportedFunctionPointerField" xml:space="preserve">
+    <value>Function pointers are not supported in kernels: '{0}' uses delegate* in '{1}'</value>
+    <comment/>
+  </data>
   <data name="NotSupportedInstruction" xml:space="preserve">
     <value>Not supported instruction '{0}' in method '{1}'.</value>
     <comment/>

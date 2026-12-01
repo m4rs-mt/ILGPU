@@ -3655,6 +3655,93 @@ public sealed class KernelDiagnosticTests
             optimizationLevel);
 
     /// <summary>
+    /// Fields of function pointer types, also in nested structures, static fields,
+    /// pointers to function pointers and arrays of function pointers reported an
+    /// unsupported class type for the function pointer type, a static field that
+    /// is not read-only reported that instead, and a read-only static field was
+    /// read as the address of the function on the host.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "S s = default; data[i] = s.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "S s = default; data[i] = s.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "O o = default; data[i] = o.Inner.F == null ? 0 : 1;",
+        "uses delegate* in 'O.Inner.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "O o = default; data[i] = o.Inner.F == null ? 0 : 1;",
+        "uses delegate* in 'O.Inner.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = G == null ? 0 : 1;",
+        "uses delegate* in 'K.G'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = G == null ? 0 : 1;",
+        "uses delegate* in 'K.G'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = H == null ? 0 : 1;",
+        "uses delegate* in 'K.H'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = H == null ? 0 : 1;",
+        "uses delegate* in 'K.H'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "delegate*<int, int>* p = null; data[i] = p == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "delegate*<int, int>* p = null; data[i] = p == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "var a = new delegate*<int, int>[4]; data[i] = a[0] == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "var a = new delegate*<int, int>[4]; data[i] = a[0] == null ? 0 : 1;",
+        "uses delegate*")]
+    public Task FunctionPointerType_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel,
+        string statement,
+        string message) =>
+        AssertBuildErrorAsync(
+            $$"""
+            unsafe struct S
+            {
+                public delegate*<int, int> F;
+            }
+
+            struct O
+            {
+                public S Inner;
+            }
+
+            static unsafe class K
+            {
+                static readonly delegate*<int, int> G;
+                static delegate*<int, int> H;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    {{statement}} // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Function pointers are not supported in kernels: 'K.Kern' " + message,
+            optimizationLevel);
+
+    /// <summary>
     /// The disassembler rejected the arglist instruction of a method with a
     /// variable argument list, which reported no error until the call failed
     /// with an unrelated message.

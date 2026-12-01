@@ -799,10 +799,17 @@ partial class CodeGenerator
     /// Creates the error for a function pointer in the current method, which
     /// kernels do not support.
     /// </summary>
-    private InternalCompilerException GetFunctionPointerException() =>
-        Location.GetNotSupportedException(
+    /// <param name="fieldPath">The fields holding the function pointer (if any).</param>
+    private InternalCompilerException GetFunctionPointerException(
+        string? fieldPath = null) =>
+        fieldPath is null
+        ? Location.GetNotSupportedException(
             ErrorMessages.NotSupportedIndirectMethodCall,
-            FrontendDisplay.Format(Method));
+            FrontendDisplay.Format(Method))
+        : Location.GetNotSupportedException(
+            ErrorMessages.NotSupportedFunctionPointerField,
+            FrontendDisplay.Format(Method),
+            fieldPath);
 
     /// <summary>
     /// Rejects a call to a method that takes or returns a function pointer, which

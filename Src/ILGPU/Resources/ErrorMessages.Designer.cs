@@ -529,6 +529,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Function pointers are not supported in kernels: &apos;{0}&apos; uses delegate* in &apos;{1}&apos;.
+        /// </summary>
+        internal static string NotSupportedFunctionPointerField {
+            get {
+                return ResourceManager.GetString("NotSupportedFunctionPointerField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported inline PTX format &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedInlinePTXFormat {

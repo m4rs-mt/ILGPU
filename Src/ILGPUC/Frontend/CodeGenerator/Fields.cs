@@ -207,6 +207,13 @@ partial class CodeGenerator
                     FormatStaticField(field)),
                 Location);
         }
+        // Function pointers read from static fields would be addresses of
+        // functions on the host
+        if (field.FieldType.IsFunctionPointer)
+        {
+            throw GetFunctionPointerException(
+                $"{field.DeclaringType?.Name}.{field.Name}");
+        }
         VerifyStaticFieldLoad(field);
 
         // Static field values are read when the kernel is compiled, so views and
@@ -292,7 +299,6 @@ partial class CodeGenerator
         if ((fieldType.IsClass || fieldType.IsInterface) &&
             !fieldType.IsArray &&
             !fieldType.IsPointer &&
-            !fieldType.IsFunctionPointer &&
             !fieldType.IsDelegate())
         {
             throw new KernelCompilationException(
