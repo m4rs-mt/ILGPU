@@ -518,6 +518,8 @@ If the extent is no multiple of the group size, the last group is smaller.
 `Group.Dimension` is the group size of the launch in every group, also in that last group, where fewer than
 `Group.Dimension` threads run: a kernel must not expect a thread for every `Group.Index` below `Group.Dimension`,
 for instance when it reads the shared memory element of another thread.
+The one exception are launches that fit in a single group on CUDA, ROCm and OpenCL, where `Group.Dimension` is the
+number of threads of the launch (see below).
 On Cuda, ROCm, Metal and the CPU, barriers and group and warp functions combine the threads of the group that are part
 of the extent; reading the value of a lane past the extent, for instance with `Warp.Shuffle`, returns an undefined
 value.
