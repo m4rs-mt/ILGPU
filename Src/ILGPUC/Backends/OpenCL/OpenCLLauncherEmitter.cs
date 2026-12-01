@@ -94,39 +94,44 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
         LauncherEmissionContext ctx,
         int nextArgIndex)
     {
-        // Hidden launch-extent arguments of implicitly grouped launches
-        // follow the kernel's own arguments; the kernel skips the work-items
-        // that only fill up the last work-group of a rounded-up launch.
-        var extents = GetLaunchExtentExpressions(ctx);
-        for (int i = 0; i < extents.Length; ++i)
+        ctx.WriteLine("");
+        BeginLaunches(ctx, "clKernel");
+        EmitLaunchDimensions(ctx, "clKernel");
+
+        // Hidden launch arguments follow the kernel's own arguments: the
+        // extents of implicitly grouped launches, whose kernel skips the
+        // work-items that only fill up the last work-group of a rounded-up
+        // launch, and the offsets and grid dimension of chunked launches.
+        var hidden = GetHiddenArgumentExpressions(ctx);
+        for (int i = 0; i < hidden.Length; ++i)
         {
             ctx.WriteLine(
                 $"CLException.ThrowIfFailed(CLAPI.CurrentAPI.SetKernelArgument(" +
-                $"clKernel.KernelPtr, {nextArgIndex + i}, {extents[i]}));");
+                $"clKernel.KernelPtr, {nextArgIndex + i}, {hidden[i]}));");
         }
-
         ctx.WriteLine("");
-        EmitLaunchDimensions(ctx, "clKernel");
-        ctx.WriteLine("");
-        if (extents.Length > 0)
+        if (ctx.Launch.IsImplicit)
         {
             // Where the device runs non-uniform work-groups, the launch covers
             // exactly the extent: there are no work-items to skip, and all
             // work-items of the smaller last work-group reach its barriers.
             EmitExtentLaunch(ctx);
-            return;
         }
-        ctx.WriteLine(
-            "CLException.ThrowIfFailed(" +
-            "CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(" +
-            "clStream, clKernel, " +
-            "_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
-            "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));");
+        else
+        {
+            ctx.WriteLine(
+                "CLException.ThrowIfFailed(" +
+                "CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(" +
+                "clStream, clKernel, " +
+                "_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
+                "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));");
+        }
+        EndLaunches(ctx);
     }
 
     /// <summary>
     /// Emits the launch of an implicitly grouped kernel that passes the number of
-    /// threads of its launch (<c>_ilgpuc_extent</c> of
+    /// threads of its launch or launch chunk (<c>_ilgpuc_extent</c> of
     /// <see cref="LauncherEmitter.EmitLaunchDimensions"/>) as the extent in X and
     /// 1 in Y and Z: implicitly grouped launches of every dimensionality run as a
     /// 1D NDRange over all threads of the extent.

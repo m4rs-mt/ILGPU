@@ -361,10 +361,23 @@ class CudaLanguageConfiguration : LanguageConfiguration
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
             kernelIndex.AppendLine(
-                $"  {paramName}.Field0 = (long long){GetBlockIndexExpr(xAxis)};");
+                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                $"(long long){GetBlockIndexExpr(xAxis)};");
             kernelIndex.AppendLine(
                 $"  {paramName}.Field1 = (int){GetThreadIndexExpr(xAxis)};");
             return kernelIndex.ToString().TrimEnd();
+        }
+
+        // 1D indices: a linear thread id on the x axis in 64 bits, offset by
+        // the launch chunk, so long indices do not wrap.
+        if (launch.IsLinear)
+        {
+            return EmitLinearIndexComputation(
+                typeName,
+                paramName,
+                indexType,
+                $"(long long){GetBlockIndexExpr(xAxis)} * " +
+                $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}");
         }
 
         // Multi-dim index (Index2D / Index3D): the launch is a 1D grid over
@@ -381,12 +394,7 @@ class CudaLanguageConfiguration : LanguageConfiguration
                 guarded: true,
                 wide: HasWideLinearGrid);
         }
-
-        // 1D scalar index — compute a linear thread id on the x axis in 64
-        // bits so long indices do not wrap.
-        return $"  {typeName} {paramName} = ({typeName})(" +
-            $"(long long){GetBlockIndexExpr(xAxis)} * {GetBlockDimExpr(xAxis)} + " +
-            $"{GetThreadIndexExpr(xAxis)});";
+        return null;
     }
 
     /// <inheritdoc/>

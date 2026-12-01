@@ -527,6 +527,27 @@ abstract class LanguageConfiguration
     }
 
     /// <summary>
+    /// Returns the index computation of a linear launch (see
+    /// <see cref="EntryPointLaunch.IsLinear"/>): the offset of the launch
+    /// chunk plus the local linear thread id.
+    /// </summary>
+    /// <param name="typeName">The target-language type name for the index.</param>
+    /// <param name="paramName">The generated parameter name.</param>
+    /// <param name="indexType">The IR type of the index parameter.</param>
+    /// <param name="localLinearId">
+    /// The 64-bit linear id of the thread within the launch chunk.
+    /// </param>
+    protected static string EmitLinearIndexComputation(
+        string typeName,
+        string paramName,
+        TypeValue indexType,
+        string localLinearId)
+    {
+        var linear = $"{EntryPointLaunch.OffsetParameterName} + {localLinearId}";
+        return $"  {typeName} {paramName} = ({typeName})({linear});";
+    }
+
+    /// <summary>
     /// The target-language type of the hidden launch-extent parameters, or
     /// <see langword="null"/> if the backend launches exactly the requested
     /// number of threads. When set, the entry points of implicitly grouped
@@ -534,7 +555,9 @@ abstract class LanguageConfiguration
     /// (named by <see cref="EntryPointLaunch.GetExtentParameterName"/>) and
     /// return early for threads outside the extent. The launch rounds the
     /// thread count up to whole groups, so these threads exist whenever the
-    /// extent is not a multiple of the group size.
+    /// extent is not a multiple of the group size. Chunked launches (see
+    /// <see cref="EntryPointLaunch.IsChunked"/>) also receive the hidden
+    /// offset parameter of this type.
     /// </summary>
     public virtual string? LaunchExtentTypeName => null;
 
@@ -567,6 +590,13 @@ abstract class LanguageConfiguration
     /// </summary>
     protected virtual string EmitUnsignedMultiplyHigh(string left, string right) =>
         $"mulhi({left}, {right})";
+
+    /// <summary>
+    /// Returns true if implicitly grouped launches that are not chunked (2D and
+    /// 3D launches) receive the hidden launch extents as well, because
+    /// their launch rounds the threads up to whole groups.
+    /// </summary>
+    public virtual bool GuardsUnchunkedLaunches => true;
 
     /// <summary>
     /// Returns true if struct literals should use C-style compound literal syntax:

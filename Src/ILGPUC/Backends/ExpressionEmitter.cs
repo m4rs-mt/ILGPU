@@ -230,6 +230,24 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             : new(builtIn, Prec.Atom);
 
     /// <summary>
+    /// Emits <c>Grid.Index</c>: the group built-in, offset by the first group
+    /// of the launch chunk in chunked launches.
+    /// </summary>
+    private Emitted EmitGridIndex(Value value)
+    {
+        var builtIn = EmitBuiltIn(value, IntrinsicEmitter.EmitBlockIdx(0));
+        if (!context.UsesChunkedGrid)
+            return builtIn;
+        // Widen unsigned built-ins that are not cast yet
+        var local = builtIn.Precedence == Prec.Atom
+            ? $"({typeEmitter.GetTypeName(value.Type)}){builtIn.Text}"
+            : builtIn.Text;
+        return new(
+            $"({EntryPointLaunch.GroupOffsetParameterName} + {local})",
+            Prec.Atom);
+    }
+
+    /// <summary>
     /// Emits the actual expression for a value, without checking for variable names.
     /// Used when generating the definition (RHS) of a variable assignment.
     /// </summary>
@@ -250,10 +268,14 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
 
             // Device constants
             SubGroupIndexValue or SubGroupLaneIndexValue or GroupIndexValue or
-            GridIndexValue or SubGroupDimensionValue or GroupDimensionValue or
-            GroupThreadCountValue or
-            GridDimensionValue => EmitBuiltIn(
+            SubGroupDimensionValue or GroupDimensionValue or
+            GroupThreadCountValue => EmitBuiltIn(
                 value, IntrinsicEmitter.TryEmitThreadBuiltIn(value)!),
+            GridIndexValue => EmitGridIndex(value),
+            GridDimensionValue => context.UsesChunkedGrid
+                ? new(EntryPointLaunch.GridDimensionParameterName, Prec.Atom)
+                : EmitBuiltIn(
+                    value, IntrinsicEmitter.TryEmitThreadBuiltIn(value)!),
 
             // Parameters and globals
             Parameter param => new Emitted(

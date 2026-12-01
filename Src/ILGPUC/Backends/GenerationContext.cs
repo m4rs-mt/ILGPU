@@ -65,6 +65,22 @@ sealed partial class GenerationContext(
     public EntryPointLaunch Launch { get; } = launch;
 
     /// <summary>
+    /// Returns true if the entry point receives the hidden launch parameters
+    /// (see <see cref="EntryPointLaunch.GetHiddenParameterNames"/>): on the
+    /// backends that compute the index from thread built-ins.
+    /// </summary>
+    public bool UsesHiddenLaunchParameters =>
+        LanguageConfig.SkipsIndexParameter
+        && LanguageConfig.LaunchExtentTypeName is not null;
+
+    /// <summary>
+    /// Returns true if <c>Grid.Index</c> and <c>Grid.Dimension</c> come from
+    /// the hidden group offset and grid dimension of a chunked launch instead
+    /// of the built-ins, which only describe the current chunk.
+    /// </summary>
+    public bool UsesChunkedGrid => UsesHiddenLaunchParameters && Launch.IsChunked;
+
+    /// <summary>
     /// Gets the intrinsic emitter for generating language-specific intrinsic calls.
     /// </summary>
     public IntrinsicEmitter IntrinsicEmitter { get; } =

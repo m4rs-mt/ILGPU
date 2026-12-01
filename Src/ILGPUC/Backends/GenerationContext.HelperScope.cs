@@ -12,6 +12,7 @@
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -180,6 +181,52 @@ partial class GenerationContext
         (expression.Length == name.Length || expression[name.Length] == '.');
 
     /// <summary>
+    /// Returns the helper methods that read <c>Grid.Index</c> or
+    /// <c>Grid.Dimension</c> or call a helper that does.
+    /// </summary>
+    private HashSet<Method> ComputeGridUsers()
+    {
+        var entryPoint = Module.EntryPoint;
+        var users = new HashSet<Method>();
+        var callers = new Dictionary<Method, HashSet<Method>>();
+        foreach (var method in Module.Methods)
+        {
+            if (method == entryPoint || !method.HasImplementation)
+                continue;
+            method.ForEachValue<Value<Method>>(value =>
+            {
+                if (value is GridIndexValue or GridDimensionValue)
+                    users.Add(method);
+                foreach (var operand in value.Values)
+                {
+                    if (operand is GridIndexValue or GridDimensionValue)
+                        users.Add(method);
+                }
+                if (value is MethodCall call && call.Target.HasImplementation)
+                {
+                    if (!callers.TryGetValue(call.Target, out var targetCallers))
+                        callers[call.Target] = targetCallers = [];
+                    targetCallers.Add(method);
+                }
+            });
+        }
+
+        // Propagate the users to their callers
+        var pending = new Stack<Method>(users);
+        while (pending.Count > 0)
+        {
+            if (!callers.TryGetValue(pending.Pop(), out var methodCallers))
+                continue;
+            foreach (var caller in methodCallers)
+            {
+                if (users.Add(caller))
+                    pending.Push(caller);
+            }
+        }
+        return users;
+    }
+
+    /// <summary>
     /// Computes the helper scope parameters of all helper methods.
     /// </summary>
     private Dictionary<Method, HelperScopeParameter[]> ComputeHelperScopeParameters()
@@ -187,6 +234,7 @@ partial class GenerationContext
         var entryPoint = Module.EntryPoint;
         var builtIns = LanguageConfig.GetHelperBuiltInParameters().ToArray();
 
+        var gridUsers = UsesChunkedGrid ? ComputeGridUsers() : [];
         var typeEmitter = new TypeEmitter(this);
         var result = new Dictionary<Method, HelperScopeParameter[]>();
         foreach (var method in Module.Methods)
@@ -199,6 +247,20 @@ partial class GenerationContext
                 usedBuiltIns is null
                     ? []
                     : builtIns.Where(b => usedBuiltIns.Contains(b.Argument)));
+            if (gridUsers.Contains(method))
+            {
+                // The group offset and grid dimension of the chunked launch
+                foreach (var name in new[]
+                {
+                    EntryPointLaunch.GroupOffsetParameterName,
+                    EntryPointLaunch.GridDimensionParameterName,
+                })
+                {
+                    parameters.Add(new(
+                        $"{LanguageConfig.LaunchExtentTypeName} {name}",
+                        name));
+                }
+            }
             foreach (var global in globals)
             {
                 var keyword = LanguageConfig.GetAddressSpaceKeyword(global.AddressSpace);

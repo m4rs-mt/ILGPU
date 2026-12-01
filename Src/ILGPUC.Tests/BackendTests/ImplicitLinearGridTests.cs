@@ -365,8 +365,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Implicitly grouped 1D launches keep their launch and index: the linear id
-    /// with one guard against the extent, and no rebuild.
+    /// Implicitly grouped 1D launches keep their index: the linear id, offset by
+    /// the launch chunk, with one guard against the extent, and no rebuild.
     /// </summary>
     [Theory]
     [MemberData(nameof(Backends))]
@@ -395,9 +395,14 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
             $"if (({unsignedType})param_0_index >= _ilgpuc_extent0) return;",
             source,
             StringComparison.Ordinal);
+        // The launch runs in chunks of the threads of the extent
         Assert.Contains(
-            "long _ilgpuc_extent = userExtent > 0 ? userExtent " +
+            "long _ilgpuc_total = userExtent > 0 ? userExtent " +
             ": (long)launchConfig.GridSize * _ilgpuc_groupSize;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "long _ilgpuc_extent = _ilgpuc_count;",
             wrapper,
             StringComparison.Ordinal);
     }
@@ -521,8 +526,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
     /// <summary>
     /// Explicitly grouped launches with a <c>KernelIndex</c> keep their 1D grid of
     /// <c>KernelConfig.GridSize</c> groups of <c>KernelConfig.GroupSize</c> threads,
-    /// and the kernel takes the index from the group and thread built-ins without
-    /// an extent.
+    /// in chunks of whole groups, and the kernel takes the index from the group
+    /// offset of the chunk and the group and thread built-ins without an extent.
     /// </summary>
     [Theory]
     [MemberData(nameof(Backends))]
@@ -537,13 +542,13 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         var (gridIndex, groupIndex) = backend switch
         {
             BackendType.Cuda => (
-                "Field0 = (long long)blockIdx.x;",
+                "Field0 = _ilgpuc_groupOffset + (long long)blockIdx.x;",
                 "Field1 = (int)threadIdx.x;"),
             BackendType.ROCm => (
-                "Field0 = (long long)hipBlockIdx_x;",
+                "Field0 = _ilgpuc_groupOffset + (long long)hipBlockIdx_x;",
                 "Field1 = (int)hipThreadIdx_x;"),
             BackendType.OpenCL => (
-                "Field0 = (long)get_group_id(0);",
+                "Field0 = _ilgpuc_groupOffset + (long)get_group_id(0);",
                 "Field1 = (int)get_local_id(0);"),
             _ => (
                 "Field0 = (long)threadgroup_position_in_grid.x;",
@@ -569,7 +574,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
 
     /// <summary>
     /// Asserts the launch shape of explicitly grouped launches: the configured grid
-    /// and group sizes on X, no thread count of the extent and no index rebuild.
+    /// and group sizes on X, in chunks of whole groups on the backends other than
+    /// Metal, no thread count of the extent and no index rebuild.
     /// </summary>
     private static void AssertGroupedLaunch(
         BackendType backend,
@@ -591,13 +597,21 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         }
         else
         {
+            // Chunks of whole groups of the configured group size
             Assert.Contains(
-                "_ilgpuc_bX = _ilgpuc_groupSize;",
+                "int _ilgpuc_blockSize = _ilgpuc_groupSize;",
                 wrapper,
                 StringComparison.Ordinal);
             Assert.Contains(
-                "_ilgpuc_gX = AcceleratorStream.GetLaunchGridSize(" +
-                    "launchConfig.GridSize);",
+                "long _ilgpuc_total = launchConfig.GridSize;",
+                wrapper,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "_ilgpuc_bX = _ilgpuc_blockSize;",
+                wrapper,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "_ilgpuc_gX = (int)_ilgpuc_count;",
                 wrapper,
                 StringComparison.Ordinal);
             Assert.Contains(

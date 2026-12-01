@@ -288,9 +288,18 @@ sealed class CLLanguageConfiguration(
         {
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
-            kernelIndex.AppendLine($"  {paramName}.Field0 = (long)get_group_id(0);");
+            kernelIndex.AppendLine(
+                $"  {paramName}.Field0 = {EntryPointLaunch.GroupOffsetParameterName} + " +
+                "(long)get_group_id(0);");
             kernelIndex.AppendLine($"  {paramName}.Field1 = (int)get_local_id(0);");
             return kernelIndex.ToString().TrimEnd();
+        }
+
+        // 1D indices: the work-item id offset by the launch chunk
+        if (launch.IsLinear)
+        {
+            return EmitLinearIndexComputation(
+                typeName, paramName, indexType, "(long)get_global_id(0)");
         }
 
         // Multi-dim index (Index2D / Index3D): the NDRange is 1D over all
@@ -306,8 +315,7 @@ sealed class CLLanguageConfiguration(
                 guarded: true,
                 wide: true);
         }
-
-        return $"  {typeName} {paramName} = ({typeName})get_global_id(0);";
+        return null;
     }
 
     /// <inheritdoc/>

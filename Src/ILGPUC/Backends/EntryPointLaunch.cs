@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using System.Collections.Generic;
 
 namespace ILGPUC.Backends;
 
@@ -88,6 +89,72 @@ readonly record struct EntryPointLaunch(int IndexDimensions, bool IsGrouped)
     /// <param name="dimension">The dimension of the divisor.</param>
     public string GetDivisorMagicParameterName(int dimension) =>
         GetExtentParameterName(IndexDimensions + dimension);
+
+    /// <summary>
+    /// Returns true if the launch runs a 1-D grid whose kernel computes its
+    /// index from the linear thread id alone: implicitly grouped 1D launches.
+    /// 2D and 3D launches rebuild their index from the extents and their
+    /// division magics.
+    /// </summary>
+    public bool IsLinear => IsImplicit && IndexDimensions == 1;
+
+    /// <summary>
+    /// Returns true if the launcher splits the launch into several launches
+    /// that each fit the int limits of the launch APIs: all launches but the
+    /// implicitly grouped 2D and 3D launches, which run a single 1-D grid
+    /// over all their threads. Each launch
+    /// passes the index of its first group as the hidden
+    /// <see cref="GroupOffsetParameterName"/> argument and the number of
+    /// groups of the whole launch as <see cref="GridDimensionParameterName"/>,
+    /// from which the kernel computes the 64-bit <c>Grid.Index</c> and
+    /// <c>Grid.Dimension</c>. Linear launches also pass the index of their
+    /// first thread as <see cref="OffsetParameterName"/>.
+    /// </summary>
+    public bool IsChunked => IsLinear || IsGrouped;
+
+    /// <summary>
+    /// The name of the hidden kernel parameter that carries the index of the
+    /// first thread of a launch chunk of a linear launch (see
+    /// <see cref="IsLinear"/>).
+    /// </summary>
+    public const string OffsetParameterName = "_ilgpuc_offset";
+
+    /// <summary>
+    /// The name of the hidden kernel parameter that carries the index of the
+    /// first group of a launch chunk (see <see cref="IsChunked"/>).
+    /// </summary>
+    public const string GroupOffsetParameterName = "_ilgpuc_groupOffset";
+
+    /// <summary>
+    /// The name of the hidden kernel parameter that carries the number of
+    /// groups of the whole chunked launch (see <see cref="IsChunked"/>).
+    /// </summary>
+    public const string GridDimensionParameterName = "_ilgpuc_gridDim";
+
+    /// <summary>
+    /// Returns the names of the hidden trailing kernel parameters of backends
+    /// that compute the index from thread built-ins: the
+    /// <see cref="NumLaunchArguments"/> launch extents and division magics of
+    /// implicitly grouped launches, the thread offset of linear launches, and
+    /// the group offset and grid dimension of chunked launches.
+    /// </summary>
+    /// <param name="guardsUnchunked">
+    /// True if implicitly grouped launches that are not chunked also receive
+    /// their extents, as their launch rounds the threads up to whole groups.
+    /// </param>
+    public IEnumerable<string> GetHiddenParameterNames(bool guardsUnchunked)
+    {
+        bool passesExtents = IsImplicit && (IsChunked || guardsUnchunked);
+        for (int i = 0; passesExtents && i < NumLaunchArguments; ++i)
+            yield return GetExtentParameterName(i);
+        if (IsLinear)
+            yield return OffsetParameterName;
+        if (IsChunked)
+        {
+            yield return GroupOffsetParameterName;
+            yield return GridDimensionParameterName;
+        }
+    }
 
     /// <summary>
     /// Returns the given launch, or derives one from the entry point's first
