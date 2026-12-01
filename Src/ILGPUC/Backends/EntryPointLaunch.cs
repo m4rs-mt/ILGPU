@@ -108,19 +108,23 @@ readonly record struct EntryPointLaunch(
 
     /// <summary>
     /// Returns true if the launch runs a 1-D grid offset by the launch chunk:
-    /// 1D launches, and long 2D and 3D launches, whose kernel rebuilds the
-    /// index from the linear one with the extents and their division magics,
-    /// in 64 bits for launches of 2^32 threads or more. Int 2D and 3D
-    /// launches run a single 1-D grid over all their threads.
+    /// all implicitly grouped launches. The kernels of 2D and 3D launches
+    /// rebuild the index from the linear one with the extents and their
+    /// division magics, in 64 bits for launches of 2^32 threads or more.
     /// </summary>
-    public bool IsLinear => IsImplicit && (IndexDimensions == 1 || IsLong);
+    public bool IsLinear => IsImplicit;
+
+    /// <summary>
+    /// Returns true if the linear thread ids of the launch may exceed the range
+    /// of int: long launches, and 2D and 3D launches, whose number of threads is
+    /// the product of their dimensions.
+    /// </summary>
+    public bool HasLongLinearIds => IsImplicit && (IsLong || IndexDimensions > 1);
 
     /// <summary>
     /// Returns true if the launcher splits the launch into several launches
-    /// that each fit the int limits of the launch APIs: all launches but the
-    /// int 2D and 3D launches, which run a single 1-D grid over all their
-    /// threads. Each launch
-    /// passes the index of its first group as the hidden
+    /// that each fit the int limits of the launch APIs: all launches. Each
+    /// launch passes the index of its first group as the hidden
     /// <see cref="GroupOffsetParameterName"/> argument and the number of
     /// groups of the whole launch as <see cref="GridDimensionParameterName"/>,
     /// from which the kernel computes the 64-bit <c>Grid.Index</c> and

@@ -156,19 +156,16 @@ sealed class CPULauncherEmitter : LauncherEmitter
         }
         else
         {
-            // The lane indices of the vectorized kernel are 32-bit, unless
-            // the launch is long and adds a long base index to them
-            if (!ctx.Launch.IsLong)
-                ctx.WriteLine("stream.VerifyLaunchExtent(userExtent, int.MaxValue);");
             ctx.WriteLine(
                 $"{gridDimension} = (userExtent + simdWidth - 1) / simdWidth;");
             ctx.WriteLine($"{groupDimension} = simdWidth;");
             ctx.WriteLine($"{groupOffset} = 0;");
             ctx.WriteLine("for (long _i = 0; _i < userExtent; _i += simdWidth)");
             ctx.OpenScope();
-            // Long launches pass the long base index, which the entry point
-            // adds to the lane numbers, so their indices may exceed int
-            ctx.WriteLine(ctx.Launch.IsLong
+            // Long, 2D and 3D launches pass the long base index, which the
+            // entry point adds to the lane numbers, so their linear indices
+            // may exceed int
+            ctx.WriteLine(ctx.Launch.HasLongLinearIds
                 ? "long baseIndex = _i;"
                 : "int baseIndex = (int)_i;");
             ctx.WriteLine(
@@ -179,7 +176,7 @@ sealed class CPULauncherEmitter : LauncherEmitter
         // Clear pooled buffers, re-init lane indices, and set active mask
         if (pool != null)
         {
-            ctx.WriteLine(ctx.Launch.IsLong
+            ctx.WriteLine(ctx.Launch.HasLongLinearIds
                 ? "pool.Clear(0, activeLanes);"
                 : "pool.Clear(baseIndex, activeLanes);");
             ctx.WriteLine("");

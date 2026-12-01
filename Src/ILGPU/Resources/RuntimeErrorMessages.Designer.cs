@@ -870,6 +870,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The launch of the extents {0} x {1} x {2} has more than {3} threads, the largest number of threads of a launch..
+        /// </summary>
+        internal static string LaunchThreadCountOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchThreadCountOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the OpenCL target of this sub-group size (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions.
         /// </summary>
         internal static string NotSupportedOpenCLSubGroupSize
@@ -877,17 +888,6 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedOpenCLSubGroupSize", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators..
-        /// </summary>
-        internal static string LaunchExtentOutOfRange
-        {
-            get
-            {
-                return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
             }
         }
 

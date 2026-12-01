@@ -295,21 +295,22 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Implicitly grouped 2D and 3D Metal launches with more threads than a 1D
-    /// grid can hold (2^32 - 1) are rejected instead of running.
+    /// Implicitly grouped 2D and 3D launches with more threads than a Metal 1D
+    /// grid can hold (2^32 - 1) run in chunks. Skipped on the CPU, where these
+    /// launches run for minutes.
     /// </summary>
     [SkippableFact]
     public async Task ImplicitLinearGridLimit_ProducesCorrectOutput()
     {
         Skip.If(
-            Backend != BackendType.Metal,
-            "The other backends hold these extents in a 1D grid");
+            Backend == BackendType.CPU,
+            "Runs longer than the hang timeout on the CPU");
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/ImplicitLinearGridLimit.cs",
             ["Kernels.Mark2DKernel", "Kernels.Last2DKernel", "Kernels.Mark3DKernel"],
             [
-                "2D rejected extent 4295032832",
-                "3D rejected extent 4299161600",
+                "2D launched 1",
+                "3D launched 1",
                 "2D within the limit 1 1",
             ]);
     }
@@ -510,48 +511,25 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     /// <summary>
     /// The number of threads of <c>Index2D</c> and <c>Index3D</c> launches is
     /// computed in 64 bits: more threads than <c>int.MaxValue</c> run on the GPU
-    /// accelerators and are rejected on the CPU instead of running the remainder
-    /// modulo 2^32. The GPU accelerators run the launches as a 1D grid of all their
-    /// threads, so the 65537 x 65537 launch (2^32 + 131073 threads) runs on CUDA and
-    /// OpenCL and is rejected on ROCm and Metal, whose 1D grids hold at most
-    /// 2^32 - 1 threads.
+    /// accelerators instead of running the remainder modulo 2^32. The GPU
+    /// accelerators run the launches as a 1D grid of all their threads in chunks,
+    /// so the 65537 x 65537 launch (2^32 + 131073 threads) runs on every backend.
+    /// The CPU, which runs these launches for minutes, skips them.
     /// </summary>
     [SkippableFact]
     public async Task IntLaunchThreadCount_ProducesCorrectOutput()
     {
-        string[] large =
-        [
-            "2D large launched",
-            "2D large rows 32769 mismatches 0",
-            "3D large launched",
-            "3D large rows 2049 mismatches 0",
-        ];
-        string[] expected = Backend switch
-        {
-            BackendType.CPU =>
+        string[] expected = Backend == BackendType.CPU
+            ? ["CPU skipped"]
+            :
             [
-                "2D large rejected extent",
-                "2D large rows 0 mismatches 65536",
-                "3D large rejected extent",
-                "3D large rows 0 mismatches 1024",
-                "2D wrap rejected extent",
-                "2D wrap rows 0 mismatches 65537",
-                "3D wrap rejected extent",
-                "3D wrap rows 0 mismatches 65537",
-            ],
-            BackendType.ROCm or BackendType.Metal =>
-            [
-                .. large,
-                "2D wrap rejected extent",
-                "2D wrap rows 0 mismatches 65537",
-            ],
-            _ =>
-            [
-                .. large,
+                "2D large launched",
+                "2D large rows 32769 mismatches 0",
+                "3D large launched",
+                "3D large rows 2049 mismatches 0",
                 "2D wrap launched",
                 "2D wrap rows 65537 mismatches 0",
-            ],
-        };
+            ];
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/IntLaunchThreadCount.cs",
             ["Kernels.Rows2DKernel", "Kernels.Rows3DKernel"],

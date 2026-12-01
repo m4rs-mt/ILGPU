@@ -573,20 +573,22 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
                     SyntaxKind.NumericLiteralExpression,
                     SyntaxFactory.Literal(0L)),
 
-            // 2D and 3D auto: (long)(extent.X) * extent.Y [* extent.Z]
-            _ => BuildThreadCount(extentOrConfig, variant)
+            // 2D and 3D auto: GetLaunchThreadCount(extent.X, extent.Y [, extent.Z])
+            _ => (ExpressionSyntax?)BuildThreadCount(extentOrConfig, variant)
                 ?? CastToLong(extentOrConfig),
         };
     }
 
     /// <summary>
-    /// Builds the number of threads <c>(long)(extent.X) * extent.Y</c> of a 2D
-    /// launch, or <c>(long)(extent.X) * extent.Y * extent.Z</c> of a 3D launch.
-    /// The extent is widened before multiplying, as the product of the dimensions
-    /// of an <c>Index2D</c> or <c>Index3D</c> may exceed the range of <c>int</c>.
+    /// Builds the number of threads
+    /// <c>AcceleratorStream.GetLaunchThreadCount(extent.X, extent.Y)</c> of a 2D
+    /// launch, or <c>GetLaunchThreadCount(extent.X, extent.Y, extent.Z)</c> of a 3D
+    /// launch. The product of the dimensions of an <c>Index2D</c>, <c>Index3D</c>
+    /// or of a long index may exceed the range of <c>long</c>, which the call
+    /// rejects instead of wrapping around.
     /// Returns <see langword="null"/> for 1D and grouped launches.
     /// </summary>
-    private static ExpressionSyntax? BuildThreadCount(
+    private static InvocationExpressionSyntax? BuildThreadCount(
         ExpressionSyntax extent,
         LaunchVariant variant)
     {
@@ -601,18 +603,17 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         if (dimensions == 0)
             return null;
 
-        ExpressionSyntax count = SyntaxFactory.BinaryExpression(
-            SyntaxKind.MultiplyExpression,
-            CastToLong(MemberAccess(extent, "X")),
-            MemberAccess(extent, "Y"));
-        if (dimensions == 3)
+        var arguments = new List<ArgumentSyntax>
         {
-            count = SyntaxFactory.BinaryExpression(
-                SyntaxKind.MultiplyExpression,
-                count,
-                MemberAccess(extent, "Z"));
-        }
-        return count;
+            SyntaxFactory.Argument(MemberAccess(extent, "X")),
+            SyntaxFactory.Argument(MemberAccess(extent, "Y")),
+        };
+        if (dimensions == 3)
+            arguments.Add(SyntaxFactory.Argument(MemberAccess(extent, "Z")));
+        return SyntaxFactory.InvocationExpression(
+            SyntaxFactory.ParseExpression(
+                "global::ILGPU.Runtime.AcceleratorStream.GetLaunchThreadCount"),
+            SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments)));
     }
 
     /// <summary>
@@ -639,9 +640,8 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
     /// <summary>
     /// Adds per-dimension size arguments for multi-dimensional launch variants.
-    /// For 2D: adds (long)(extent.X) and (long)(extent.Y).
-    /// For 3D: adds X, Y, and Z. Long extents may exceed the range of int; long
-    /// variants convert each dimension with a check that it is not negative.
+    /// For 2D: adds the long extents X and Y, for 3D X, Y and Z, each with a
+    /// check that it is not negative. Long extents may exceed the range of int.
     /// </summary>
     private static void AddDimensionArguments(
         List<ArgumentSyntax> arguments,
@@ -650,31 +650,17 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     {
         switch (variant)
         {
-            case LaunchVariant.AutoLong2D or LaunchVariant.AutoLong2DStride:
+            case LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
+                or LaunchVariant.Auto2DStride or LaunchVariant.AutoLong2DStride:
                 arguments.Add(GetLaunchDimension(extentOrConfig, "X"));
                 arguments.Add(GetLaunchDimension(extentOrConfig, "Y"));
                 break;
 
-            case LaunchVariant.AutoLong3D or LaunchVariant.AutoLong3DStride:
+            case LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
+                or LaunchVariant.Auto3DStride or LaunchVariant.AutoLong3DStride:
                 arguments.Add(GetLaunchDimension(extentOrConfig, "X"));
                 arguments.Add(GetLaunchDimension(extentOrConfig, "Y"));
                 arguments.Add(GetLaunchDimension(extentOrConfig, "Z"));
-                break;
-
-            case LaunchVariant.Auto2D or LaunchVariant.Auto2DStride:
-                arguments.Add(SyntaxFactory.Argument(
-                    CastToLong(MemberAccess(extentOrConfig, "X"))));
-                arguments.Add(SyntaxFactory.Argument(
-                    CastToLong(MemberAccess(extentOrConfig, "Y"))));
-                break;
-
-            case LaunchVariant.Auto3D or LaunchVariant.Auto3DStride:
-                arguments.Add(SyntaxFactory.Argument(
-                    CastToLong(MemberAccess(extentOrConfig, "X"))));
-                arguments.Add(SyntaxFactory.Argument(
-                    CastToLong(MemberAccess(extentOrConfig, "Y"))));
-                arguments.Add(SyntaxFactory.Argument(
-                    CastToLong(MemberAccess(extentOrConfig, "Z"))));
                 break;
         }
     }

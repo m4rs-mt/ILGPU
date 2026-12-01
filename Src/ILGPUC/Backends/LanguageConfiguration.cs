@@ -555,7 +555,7 @@ abstract class LanguageConfiguration
     /// <summary>
     /// Returns the index computation of a linear launch (see
     /// <see cref="EntryPointLaunch.IsLinear"/>): the offset of the launch
-    /// chunk, if chunked, plus the local linear thread id. Long 2D and 3D
+    /// chunk, if chunked, plus the local linear thread id. 2D and 3D
     /// indices are rebuilt from this linear index with the hidden launch
     /// extents (see <see cref="EmitLinearIndexRebuild"/>), in the row-major
     /// order of <c>Stride2D/3D.ReconstructFromElementIndex</c>: the threads
@@ -659,9 +659,9 @@ abstract class LanguageConfiguration
         $"mulhi({left}, {right})";
 
     /// <summary>
-    /// Returns true if implicitly grouped launches that are not chunked (int
-    /// 2D and 3D launches) receive the hidden launch extents as well, because
-    /// their launch rounds the threads up to whole groups.
+    /// Returns true if implicitly grouped launches that are not chunked
+    /// (launches with 32-bit launch indices) receive the hidden launch extents
+    /// as well, because their launch rounds the threads up to whole groups.
     /// </summary>
     public virtual bool GuardsUnchunkedLaunches => true;
 

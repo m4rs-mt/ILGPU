@@ -353,8 +353,8 @@
     <value>The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 1 to {1} in each dimension.</value>
     <comment/>
   </data>
-  <data name="LaunchExtentOutOfRange" xml:space="preserve">
-    <value>The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators.</value>
+  <data name="LaunchThreadCountOutOfRange" xml:space="preserve">
+    <value>The launch of the extents {0} x {1} x {2} has more than {3} threads, the largest number of threads of a launch.</value>
     <comment/>
   </data>
   <data name="InvalidKernelConfigGroupDimensionTooLarge" xml:space="preserve">

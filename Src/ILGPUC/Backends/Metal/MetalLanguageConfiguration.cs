@@ -294,16 +294,16 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     /// <inheritdoc/>
     /// <remarks>
     /// Chunked launches dispatch whole groups, whose extra threads the guard
-    /// against the extents skips; long 2D and 3D indices are rebuilt from the
+    /// against the extents skips; 2D and 3D indices are rebuilt from the
     /// linear index with the extents.
     /// </remarks>
     public override string? LaunchExtentTypeName => "long";
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Int 2D and 3D launches dispatch exactly their threads as a 1D grid, and
-    /// the kernel turns its linear position back into the index with the
-    /// extents it receives.
+    /// Launches with 32-bit launch indices dispatch exactly their threads; the
+    /// kernels of 2D and 3D launches receive their extents nevertheless, to
+    /// turn their linear position back into the index.
     /// </remarks>
     public override bool GuardsUnchunkedLaunches => false;
 
@@ -344,8 +344,9 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             return lines.ToString().TrimEnd();
         }
 
-        // 1D and long 2D / 3D indices: the linear grid position, widened
-        // before the offset of the launch chunk is added
+        // Implicitly grouped indices: the linear grid position, widened
+        // before the offset of the launch chunk is added; 2D and 3D indices
+        // are rebuilt from it
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
@@ -357,19 +358,6 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
                 "thread_position_in_grid.x");
         }
 
-        // Struct index types (Index2D/Index3D): the dispatch is a 1D grid of
-        // exactly the threads of the extent, so the index is rebuilt from the
-        // linear grid position, which is a uint.
-        if (indexType is StructureType structType)
-        {
-            return EmitLinearIndexRebuild(
-                typeName,
-                paramName,
-                structType,
-                "thread_position_in_grid.x",
-                guarded: false,
-                wide: false);
-        }
         return null;
     }
 

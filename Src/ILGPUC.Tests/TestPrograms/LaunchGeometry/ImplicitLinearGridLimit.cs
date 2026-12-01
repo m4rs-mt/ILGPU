@@ -11,10 +11,10 @@
 
 // Test program: ImplicitLinearGridLimit
 // Implicitly grouped 2D and 3D launches run as a 1D grid over all threads of the
-// extent. Extents with more threads than the 1D grid of the device can hold are
-// rejected before anything runs. The thread counts of the first two extents
-// exceed 2^32, so their 32-bit products are small. Metal holds up to 2^32 - 1
-// threads in its 1D grid; the last extent runs its first and last thread.
+// extent, in chunks that fit the 1D grid of the device. The thread counts of the
+// first two extents exceed 2^32, the most a Metal 1D grid holds, so their 32-bit
+// products are small; they run in several chunks and reach their first thread.
+// The last extent runs its first and last thread.
 
 using System;
 using ILGPU;
@@ -58,25 +58,29 @@ static class Program
         var stream = accelerator.DefaultStream;
         using var buffer = stream.Allocate1D<int>(1);
         var view = buffer.View;
+        buffer.MemSetToZero(stream);
 
         try
         {
             stream.Launch(
                 new Index2D(65536, 65537),
                 index => Kernels.Mark2DKernel(index, view));
-            Console.WriteLine("2D launched");
+            stream.Synchronize();
+            Console.WriteLine($"2D launched {buffer.GetAsArray1D()[0]}");
         }
         catch (ArgumentOutOfRangeException e)
         {
             Console.WriteLine($"2D rejected {e.ParamName} {e.ActualValue}");
         }
 
+        buffer.MemSetToZero(stream);
         try
         {
             stream.Launch(
                 new Index3D(2048, 2048, 1025),
                 index => Kernels.Mark3DKernel(index, view));
-            Console.WriteLine("3D launched");
+            stream.Synchronize();
+            Console.WriteLine($"3D launched {buffer.GetAsArray1D()[0]}");
         }
         catch (ArgumentOutOfRangeException e)
         {

@@ -358,13 +358,6 @@ class CudaLanguageConfiguration : LanguageConfiguration
     /// </remarks>
     public override string? LaunchExtentTypeName => "long long";
 
-    /// <summary>
-    /// True if the 1D grid of an implicitly grouped launch may have more than
-    /// <see cref="uint.MaxValue"/> threads, so that 2D and 3D indices need a
-    /// 64-bit rebuild for such extents.
-    /// </summary>
-    protected virtual bool HasWideLinearGrid => true;
-
     /// <inheritdoc/>
     public override string? EmitIndexComputation(
         string typeName,
@@ -388,8 +381,9 @@ class CudaLanguageConfiguration : LanguageConfiguration
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // 1D and long 2D / 3D indices: a linear thread id on the x axis in
-        // 64 bits, offset by the launch chunk, so long indices do not wrap.
+        // Implicitly grouped indices: a linear thread id on the x axis in 64
+        // bits, offset by the launch chunk, so long indices do not wrap; 2D
+        // and 3D indices are rebuilt from it.
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
@@ -401,20 +395,6 @@ class CudaLanguageConfiguration : LanguageConfiguration
                 $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}");
         }
 
-        // Multi-dim index (Index2D / Index3D): the launch is a 1D grid over
-        // all threads of the extent, so the index is rebuilt from the linear
-        // thread id.
-        if (indexType is StructureType structType)
-        {
-            return EmitLinearIndexRebuild(
-                typeName,
-                paramName,
-                structType,
-                $"(unsigned long long){GetBlockIndexExpr(xAxis)} * " +
-                $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}",
-                guarded: true,
-                wide: HasWideLinearGrid);
-        }
         return null;
     }
 

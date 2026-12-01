@@ -252,7 +252,8 @@ sealed partial class CPUMethodEmitter(
             // Entry point's first param: for multi-dim kernels (Index2D/3D)
             // and long indices, emit the linear base index of the launcher
             // instead of the index type: an int base of the lane indices, or
-            // a long base that long launches add to the lane numbers. The
+            // a long base that long, 2D and 3D launches add to the lane
+            // numbers. The
             // decomposition into X/Y/Z happens in EmitIndexDecomposition, the
             // widening of long indices in EmitLongLaneIndices.
             if (IsEntryPointIndex(param)
@@ -260,7 +261,7 @@ sealed partial class CPUMethodEmitter(
                     || param.Type is PrimitiveType
                         { BasicValueType: BasicValueType.Int64 }))
             {
-                typeName = context.Launch.IsLong ? "long" : "int";
+                typeName = context.Launch.HasLongLinearIds ? "long" : "int";
             }
             // Non-entry methods: vectorized params become T[] arrays.
             // Entry point params keep their IR types — the first param
@@ -385,10 +386,10 @@ sealed partial class CPUMethodEmitter(
 
             // For non-pooled entry points, initialize laneIdx with the
             // baseIndex offset so per-lane indices are [base, base+1, ...].
-            // Grouped kernels take no linear base index, and long launches
-            // add their long base to the lane numbers.
+            // Grouped kernels take no linear base index, and long, 2D and 3D
+            // launches add their long base to the lane numbers.
             if (isEntryPoint && method != null && method.Parameters.Count > 0
-                && !context.Launch.IsGrouped && !context.Launch.IsLong)
+                && !context.Launch.IsGrouped && !context.Launch.HasLongLinearIds)
             {
                 var paramName = context.GetValueName(method.Parameters[0]);
                 context.WriteLine(
@@ -550,19 +551,28 @@ sealed partial class CPUMethodEmitter(
         // Row-major (X-fastest): X = linear % dimX, Y = linear / dimX
         context.WriteLine("for (int _d = 0; _d < SIMDWidth; _d++)");
         context.OpenScope();
-        context.WriteLine(context.Launch.IsLong
+        context.WriteLine(context.Launch.HasLongLinearIds
             ? $"long _li = {context.GetValueName(param0)} + laneIdx[_d];"
             : "int _li = laneIdx[_d];");
+        // The fields of int indices lie within their int dimensions
+        var cast = context.Launch.HasLongLinearIds && !context.Launch.IsLong
+            ? $"({fieldType})"
+            : string.Empty;
+        // The product of the dimensions of an int launch of more than
+        // int.MaxValue threads exceeds int, so it is widened before multiplying
+        var area = context.Launch.HasLongLinearIds
+            ? "((long)_dimX * _dimY)"
+            : "(_dimX * _dimY)";
         if (numFields == 2)
         {
-            context.WriteLine($"{fieldNames[0]}[_d] = _li % _dimX;");
-            context.WriteLine($"{fieldNames[1]}[_d] = _li / _dimX;");
+            context.WriteLine($"{fieldNames[0]}[_d] = {cast}(_li % _dimX);");
+            context.WriteLine($"{fieldNames[1]}[_d] = {cast}(_li / _dimX);");
         }
         else if (numFields >= 3)
         {
-            context.WriteLine($"{fieldNames[0]}[_d] = _li % _dimX;");
-            context.WriteLine($"{fieldNames[1]}[_d] = (_li / _dimX) % _dimY;");
-            context.WriteLine($"{fieldNames[2]}[_d] = _li / (_dimX * _dimY);");
+            context.WriteLine($"{fieldNames[0]}[_d] = {cast}(_li % _dimX);");
+            context.WriteLine($"{fieldNames[1]}[_d] = {cast}((_li / _dimX) % _dimY);");
+            context.WriteLine($"{fieldNames[2]}[_d] = {cast}(_li / {area});");
         }
         context.CloseScope();
         context.WriteLine();

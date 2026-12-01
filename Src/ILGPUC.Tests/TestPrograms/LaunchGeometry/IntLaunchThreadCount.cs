@@ -11,14 +11,13 @@
 
 // Test program: IntLaunchThreadCount
 // Implicitly grouped launches over Index2D and Index3D extents whose number of
-// threads exceeds int.MaxValue while every dimension fits into an int. They run
-// on accelerators that dispatch 64-bit thread counts and are rejected by the
-// CPU accelerator, whose lane indices are 32-bit. 65537 x 65537 threads are
-// 131073 modulo 2^32, so a thread count computed in int would run 131073 lanes
-// on the CPU. The kernels count the rows that ran and the threads that ran in
-// the last row. The GPU accelerators run 2D and 3D launches as a 1D grid of all
-// their threads: 65537 x 65537 threads run on CUDA and OpenCL and are rejected on
-// ROCm and Metal, whose 1D grids hold at most 2^32 - 1 threads.
+// threads exceeds int.MaxValue while every dimension fits into an int. The GPU
+// accelerators run them as a 1D grid of all their threads in chunks, also beyond
+// 2^32 threads. 65537 x 65537 threads are 131073 modulo 2^32, so a thread count
+// computed in int would run 131073 threads. The kernels count the rows that ran
+// and the threads that ran in the last row. The CPU accelerator, which runs these
+// launches with a long base index of its lanes as well, skips them, as they take
+// minutes there.
 
 using System;
 using ILGPU;
@@ -103,6 +102,12 @@ static class Program
         var stream = accelerator.DefaultStream;
         bool isCPU = accelerator.AcceleratorType == AcceleratorType.CPU;
 
+        if (isCPU)
+        {
+            Console.WriteLine("CPU skipped");
+            return;
+        }
+
         using var buffer = stream.Allocate1D<int>(65537);
         using var counter = stream.Allocate1D<int>(1);
         var view = buffer.View;
@@ -154,23 +159,5 @@ static class Program
                     index => Kernels.Rows2DKernel(index, view, rows, Wrap));
             });
         Report("2D wrap", buffer, counter, Wrap);
-
-        // The same number of threads in 3D; run on the CPU accelerator only,
-        // which rejects it
-        if (isCPU)
-        {
-            buffer.MemSetToZero(stream);
-            counter.MemSetToZero(stream);
-            Try(
-                "3D wrap",
-                stream,
-                () =>
-                {
-                    stream.Launch(
-                        new Index3D(Wrap, 1, Wrap),
-                        index => Kernels.Rows3DKernel(index, view, rows, 1, Wrap));
-                });
-            Report("3D wrap", buffer, counter, Wrap);
-        }
     }
 }

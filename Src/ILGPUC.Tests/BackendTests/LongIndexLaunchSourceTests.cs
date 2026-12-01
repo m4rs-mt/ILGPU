@@ -25,14 +25,11 @@ namespace ILGPUC.Tests.BackendTests;
 /// <c>long</c>, which the launch site checks to be not negative. The GPU launchers
 /// run them in chunks of a 1D grid over all their threads, and the CPU launcher
 /// adds a long base index to its 32-bit lane indices, so that neither limits the
-/// extent. The CPU launcher still rejects int launches of more threads than its
-/// 32-bit lane indices reach.
+/// extent. The CPU launcher adds a long base index to the lanes of int 2D and 3D
+/// launches as well, whose number of threads may exceed the range of int.
 /// </summary>
 public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
 {
-    private const string VerifyExtent =
-        "stream.VerifyLaunchExtent(userExtent, int.MaxValue);";
-
     /// <summary>
     /// The GPU launchers run long 2D and 3D launches in chunks of a 1D grid of all
     /// their threads.
@@ -107,18 +104,48 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The CPU launcher of an int 1D launch rejects more threads than its 32-bit
-    /// lane indices reach.
+    /// The CPU launcher of an int 2D launch passes a long base index, so that
+    /// launches of more than <c>int.MaxValue</c> threads run.
     /// </summary>
     [Fact]
-    public void CpuIndex1DLaunch_VerifiesExtent()
+    public void CpuIndex2DLaunch_PassesLongBaseIndex()
     {
         var wrapper = GenerateWrapper(
             BackendType.CPU,
-            nameof(KernelEntryPointKernels.Index1DKernel),
-            dimensions: 1,
+            nameof(KernelEntryPointKernels.Index2DKernel),
+            dimensions: 2,
             isLong: false);
-        Assert.Contains(VerifyExtent, wrapper, StringComparison.Ordinal);
+        Assert.Contains("long baseIndex = _i;", wrapper, StringComparison.Ordinal);
+        Assert.Contains("(int)_dimX, (int)_dimY);", wrapper, StringComparison.Ordinal);
+        Assert.DoesNotContain("VerifyLaunchExtent", wrapper, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The CPU kernel of an int 3D launch rebuilds Z from a long linear index, whose
+    /// divisor <c>_dimX * _dimY</c> is widened before multiplying: int launches of
+    /// more than <c>int.MaxValue</c> threads run, and Index3D(65536, 65536, 2) would
+    /// otherwise divide by 0.
+    /// </summary>
+    [Fact]
+    public void CpuIndex3DKernel_WidensDimensionProduct()
+    {
+        var kernel = typeof(KernelEntryPointKernels).GetMethod(
+            nameof(KernelEntryPointKernels.Index3DKernel),
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var (compiled, _) = AssertionRecorder.Run(() => helper.GenerateLauncher(
+            kernel,
+            BackendType.CPU,
+            EntryPointLaunch.Implicit(3, isLong: false)));
+        output.WriteLine(compiled.SourceCode);
+        Assert.Contains(
+            "_li / ((long)_dimX * _dimY))",
+            compiled.SourceCode,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "_li / (_dimX * _dimY)",
+            compiled.SourceCode,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

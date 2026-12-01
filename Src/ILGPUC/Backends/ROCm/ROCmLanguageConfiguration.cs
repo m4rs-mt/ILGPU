@@ -141,13 +141,6 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The launcher rejects implicitly grouped launches whose 1D grid has more
-    /// than <see cref="uint.MaxValue"/> work-items.
-    /// </remarks>
-    protected override bool HasWideLinearGrid => false;
-
-    /// <inheritdoc/>
-    /// <remarks>
     /// hipcc receives <c>-fwrapv</c> instead, which covers every ROCm kernel:
     /// the ROCm runtime loads code objects only and never compiles the
     /// embedded source.

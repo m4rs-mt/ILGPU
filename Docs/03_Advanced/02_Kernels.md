@@ -509,9 +509,9 @@ The launch splits the extent into groups of the group size:
   Use the index parameter to identify a thread; ILGPU rebuilds its 2D or 3D coordinates from the linear thread.
   Launches with an explicit `KernelConfig` are not affected: they run the grid and groups that the configuration
   defines.
-  Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds throw an
-  `ArgumentOutOfRangeException`: more than `int.MaxValue` groups on Cuda and OpenCL (the group size times
-  `int.MaxValue` threads), and more than `uint.MaxValue` threads on ROCm (rounded down to whole groups) and Metal.
+  Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds run in several launches (see
+  [Launch Extents](#launch-extents)), as 1D launches do; only negative dimensions throw an
+  `ArgumentOutOfRangeException`.
 - On the CPU accelerator, a group consists of as many threads as the SIMD width of the CPU backend (8 by default,
   `--simd-width`).
 
@@ -749,18 +749,20 @@ It is also the way to warm up an accelerator: call it before you measure the tim
 
 ## Launch Extents
 
-Launches use 64-bit indices by default: `LongIndex1D`, `LongIndex2D` and `LongIndex3D` extents and `KernelConfig` grids
-may exceed the range of `int`, and `Grid.Index` and `Grid.Dimension` describe the whole launch. The generated launchers
-split such launches into several launches that fit the limits of the backends and pass hidden launch values (the
-offsets of each launch and the grid dimension) to the kernel. On Metal, these values take one buffer of the 31 buffers
-a kernel may use.
+Launches use 64-bit indices by default: `LongIndex1D`, `LongIndex2D` and `LongIndex3D` extents, `Index2D` and `Index3D`
+extents of more than `int.MaxValue` threads and `KernelConfig` grids may exceed the range of `int`, and `Grid.Index` and
+`Grid.Dimension` describe the whole launch. The generated launchers split such launches into several launches that fit
+the limits of the backends and pass hidden launch values (the offsets of each launch and the grid dimension, after the
+extents of implicitly grouped launches) to the kernel. On Metal, these values take one buffer of the 31 buffers a
+kernel may use.
 
 The compiler option `--launch-indices 32` compiles kernels with 32-bit launch indices instead: every launch runs once,
-without hidden launch values, and the launchers throw an `ArgumentOutOfRangeException` for launches of more than
-`int.MaxValue` threads. Kernels whose parameters exceed the parameter limit of the backend are rejected with error
-`ILGPU1218`, which suggests 32-bit launch indices if the hidden launch values exceed the limit. The limits are 31
-buffers on Metal and 32,764 bytes on CUDA. On OpenCL and ROCm, whose limits depend on the device, parameters of more
-than the size every device supports (1024 bytes on OpenCL, 4 KB on ROCm) cause warning `ILGPU1219`.
+without the hidden offsets and grid dimension (2D and 3D launches keep passing their extents), and the launchers throw
+an `ArgumentOutOfRangeException` for launches of more than `int.MaxValue` threads. Kernels whose parameters exceed the
+parameter limit of the backend are rejected with error `ILGPU1218`, which suggests 32-bit launch indices if the hidden
+launch values exceed the limit. The limits are 31 buffers on Metal and 32,764 bytes on CUDA. On OpenCL and ROCm, whose
+limits depend on the device, parameters of more than the size every device supports (1024 bytes on OpenCL, 4 KB on
+ROCm) cause warning `ILGPU1219`.
 
 CUDA kernels take at most 4 KB of parameters on every device. Devices of compute capability 7.0 or later (Volta or
 newer) with a CUDA 12.1 or later driver accept up to 32,764 bytes. Kernels with parameters between 4 KB and 32,764

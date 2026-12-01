@@ -77,7 +77,7 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
         // 3-D; passing gridDimY = gridDimZ = blockDimY = blockDimZ = 1 would
         // force index.Y / index.Z to 0 inside an Index2D / Index3D kernel.
         BeginLaunches(ctx, "typedKernel");
-        EmitLaunchDimensions(ctx, "typedKernel");
+        EmitLaunchDimensions(ctx);
 
         // Hidden launch arguments: the extents of implicitly grouped launches,
         // whose kernel skips the threads that only fill up the last block, and

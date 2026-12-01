@@ -324,8 +324,8 @@ sealed class CLLanguageConfiguration(
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // 1D and long 2D / 3D indices: the work-item id offset by the launch
-        // chunk
+        // Implicitly grouped indices: the work-item id offset by the launch
+        // chunk; 2D and 3D indices are rebuilt from it
         if (launch.IsLinear)
         {
             return EmitLinearIndexComputation(
@@ -337,19 +337,6 @@ sealed class CLLanguageConfiguration(
                 "get_global_id(0)");
         }
 
-        // Multi-dim index (Index2D / Index3D): the NDRange is 1D over all
-        // work-items of the extent, so the index is rebuilt from the linear
-        // global id.
-        if (indexType is StructureType structType)
-        {
-            return EmitLinearIndexRebuild(
-                typeName,
-                paramName,
-                structType,
-                "(ulong)get_global_id(0)",
-                guarded: true,
-                wide: true);
-        }
         return null;
     }
 

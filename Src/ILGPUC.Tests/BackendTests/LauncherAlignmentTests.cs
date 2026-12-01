@@ -264,10 +264,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// Implicitly grouped launches compute the index inside the kernel and pass the
     /// launch extents and the division magics of 2D and 3D launches as hidden
-    /// trailing parameters, which Metal packs into one buffer. 1D launches run in
-    /// chunks and pass the offsets of each chunk and the grid dimension after the
-    /// extents; int 2D and 3D launches run once as a 1D grid over all their threads,
-    /// which Metal dispatches exactly.
+    /// trailing parameters, which Metal packs into one buffer. The launches run as
+    /// a 1D grid over all their threads in chunks and pass the offsets of each
+    /// chunk and the grid dimension after the extents.
     /// </summary>
     [Theory]
     [MemberData(nameof(ImplicitKernels))]
@@ -282,12 +281,9 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             EntryPointLaunch.Implicit(dimensions));
 
         AssertNoIndexParameter(signature);
-        bool chunked = dimensions == 1;
         AssertHiddenParameters(
-            backend, signature, dimensions, linear: chunked, chunked: chunked);
-        Assert.Equal(
-            dimensions == 1,
-            wrapper.Contains(ChunkLoop, StringComparison.Ordinal));
+            backend, signature, dimensions, linear: true, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>

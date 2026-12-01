@@ -32,12 +32,6 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         ctx.WriteLine(
             "launchConfig = metalKernel" +
             ".GetCombinedSharedMemoryConfig(launchConfig);");
-        if (UsesLinearGrid(ctx))
-        {
-            // thread_position_in_grid is a uint. Checked before any command
-            // is encoded.
-            EmitImplicitThreadCount(ctx, "uint.MaxValue");
-        }
         if (ctx.Launch.Uses32BitIndices &&
             (ctx.Launch.IsLinear || ctx.Launch.IsGrouped))
         {
@@ -75,16 +69,6 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             "MetalAPI.SetComputePipelineState(encoder, metalKernel.PipelineState);");
         ctx.WriteLine("");
     }
-
-    /// <summary>
-    /// Returns true for implicitly grouped int 2D and 3D launches, which
-    /// dispatch a single 1D grid over all threads of the extent. Long 2D and
-    /// 3D launches are linear launches.
-    /// </summary>
-    private static bool UsesLinearGrid(LauncherEmissionContext ctx) =>
-        ctx.Launch.IsImplicit
-        && ctx.Launch.IndexDimensions >= 2
-        && !ctx.Launch.IsLinear;
 
     protected override void EmitPrimitiveArg(
         LauncherEmissionContext ctx,
@@ -178,7 +162,7 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             // beyond the extent, which leave at the guard of the kernel before
             // its group functions and make the kernel see a larger last group.
             // The grid is one-dimensional: the Y and Z extents are 1.
-            EmitLaunchDimensions(ctx, "metalKernel");
+            EmitLaunchDimensions(ctx);
             ctx.WriteLine(
                 "MetalAPI.DispatchThreads(encoder, " +
                 "new Index3D((int)_ilgpuc_count, _ilgpuc_gY, _ilgpuc_gZ), " +
@@ -189,7 +173,7 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
             // Whole groups of the same size in all chunks, so that the group
             // dimension and the grid index do not change at the end of a
             // chunk; all threads are real threads of the groups of the launch
-            EmitLaunchDimensions(ctx, "metalKernel");
+            EmitLaunchDimensions(ctx);
             ctx.WriteLine(
                 "MetalAPI.DispatchThreadgroups(encoder, " +
                 "new Index3D(_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ), " +
@@ -197,25 +181,20 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         }
         else
         {
-            // Use DispatchThreads to dispatch exactly the user's extent,
+            // Launches with 32-bit launch indices run once: use DispatchThreads
+            // to dispatch exactly the user's extent,
             // avoiding extra threads that would cause incorrect results
             // (e.g., atomics adding too many times). Grouped launches dispatch
             // all groups of the launch configuration, whose group size
             // PrepareKernelLaunch resolves when the accelerator chooses it.
-            var threads = ctx.Launch switch
-            {
-                { IsLinear: true } => "(int)_ilgpuc_count, 1, 1",
-                { IsGrouped: true } =>
-                    "(int)(_ilgpuc_count * _ilgpuc_blockSize), 1, 1",
-                _ => "(int)userExtent, 1, 1",
-            };
+            var threads = ctx.Launch.IsGrouped
+                ? "(int)(_ilgpuc_count * _ilgpuc_blockSize)"
+                : "(int)_ilgpuc_count";
             ctx.WriteLine("MetalAPI.DispatchThreads(encoder,");
             ctx.IncrementIndent();
             ctx.WriteLine(
-                UsesLinearGrid(ctx)
-                    ? "_ilgpuc_extent, launchConfig.GroupSize);"
-                    : $"new Index3D({threads}), " +
-                        "new Index3D(launchConfig.GroupSize, 1, 1));");
+                $"new Index3D({threads}, 1, 1), " +
+                "new Index3D(launchConfig.GroupSize, 1, 1));");
             ctx.DecrementIndent();
         }
         EndLaunches(ctx);

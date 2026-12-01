@@ -53,4 +53,49 @@ public sealed class LaunchDimensionTests
             e.Message,
             StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(1L, 1L, 1L)]
+    [InlineData(65537L, 65537L, 1L)]
+    [InlineData(1L << 31, 1L << 31, 1L)]
+    [InlineData(1L << 62, 1L, 1L)]
+    [InlineData(1L << 20, 1L << 20, 1L << 20)]
+    [InlineData(long.MaxValue, 1L, 1L)]
+    public void GetLaunchThreadCount_ReturnsProduct(long x, long y, long z)
+    {
+        Assert.Equal(x * y * z, AcceleratorStream.GetLaunchThreadCount(x, y, z));
+        Assert.Equal(x * y, AcceleratorStream.GetLaunchThreadCount(x, y));
+    }
+
+    /// <summary>
+    /// Products beyond the range of long are rejected instead of wrapping around,
+    /// e.g. 2^33 * 2^33 = 2^66 would be 0 modulo 2^64.
+    /// </summary>
+    [Theory]
+    [InlineData(1L << 33, 1L << 33, 1L)]
+    [InlineData(1L << 32, 1L << 31, 1L)]
+    [InlineData(long.MaxValue, long.MaxValue, 1L)]
+    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue)]
+    [InlineData(1L << 31, 1L << 31, 2L)]
+    [InlineData(long.MaxValue, 1L, 2L)]
+    public void GetLaunchThreadCount_RejectsOverflow(long x, long y, long z)
+    {
+        var e = Assert.Throws<ArgumentOutOfRangeException>(
+            () => AcceleratorStream.GetLaunchThreadCount(x, y, z));
+        Assert.Contains("9223372036854775807", e.Message, StringComparison.Ordinal);
+        if (z == 1L)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => AcceleratorStream.GetLaunchThreadCount(x, y));
+        }
+    }
+
+    [Theory]
+    [InlineData(-1L, 5L, 5L)]
+    [InlineData(5L, -1L, 5L)]
+    [InlineData(5L, 5L, -1L)]
+    [InlineData(-1L, -1L, 1L)]
+    public void GetLaunchThreadCount_RejectsNegativeExtents(long x, long y, long z) =>
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => AcceleratorStream.GetLaunchThreadCount(x, y, z));
 }
