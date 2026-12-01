@@ -1126,7 +1126,11 @@ public sealed class StaticArrayTests
                 BackendType.CPU,
                 inline ? Inline : null));
 
-        Assert.Equal("ILGPU1200", exception.Id);
+        // A jagged array holds the addresses of its rows, which the diagnostic of
+        // addresses loaded from static fields reports
+        Assert.Equal(
+            kernelName == nameof(Kernels.ReadsJagged) ? "ILGPU1214" : "ILGPU1200",
+            exception.Id);
     }
 
     [Theory]
