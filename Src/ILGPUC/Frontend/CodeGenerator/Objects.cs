@@ -309,6 +309,11 @@ partial class CodeGenerator
         var constructor = method as ConstructorInfo ??
             throw Location.GetInvalidOperationException();
 
+        // The extra arguments of a constructor with a variable argument list
+        // would stay on the stack, where they would be taken for its arguments
+        if (constructor.CallingConvention.HasFlag(CallingConventions.VarArgs))
+            MakeArgList(constructor);
+
         var type = constructor.DeclaringType.AsNotNull();
 
         // Creating an exception means the code throws, which kernels cannot do.

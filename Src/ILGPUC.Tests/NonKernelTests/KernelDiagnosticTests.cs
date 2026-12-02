@@ -4033,6 +4033,42 @@ public sealed class KernelDiagnosticTests
             optimizationLevel);
 
     /// <summary>
+    /// A constructor with a variable argument list compiled without an error:
+    /// the constructor took its arguments from the extra values at the top of
+    /// the stack, so the object was built from the wrong values.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArgListConstructor_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            struct S
+            {
+                public int X;
+
+                public S(int x, __arglist)
+                {
+                    X = x;
+                }
+            }
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int x = new S(1, __arglist(2)).X; // error
+                    data[i] = x;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Variable argument lists are not supported in kernels: 'S..ctor' " +
+            "uses __arglist",
+            optimizationLevel);
+
+    /// <summary>
     /// Creates a static method with the given IL code, which returns an int
     /// and takes a pointer to an int.
     /// </summary>
