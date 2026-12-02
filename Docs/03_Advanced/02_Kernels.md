@@ -11,7 +11,7 @@ Overflow checks are not supported either: `checked` operations compute like unch
 `OverflowException`, on every accelerator including the CPU.
 A checked integer conversion that overflows wraps around like the unchecked C# cast, such as `checked((byte)x)`, which
 yields 44 for `x = 300`, and checked additions, subtractions and multiplications compute like unchecked ones.
-A conversion of a floating-point value outside of the range of the integer type is undefined, as without `checked`.
+A conversion of a floating-point value outside of the range of the integer type saturates, as without `checked`.
 Methods that call themselves, directly or through other methods, are compiled as recursive functions instead of being
 inlined, and the build reports each of them with warning `ILGPU1210`.
 Every recursive call uses stack memory of its thread, so keep the depth of the recursion small.
@@ -83,6 +83,11 @@ With the default `--signed-overflow Fast`, signed overflow is undefined on GPUs 
 Conversions of floating-point values to integers saturate as in .NET (on x64 and Arm64 since .NET 9): `NaN` converts to
 0, and values beyond the range of the integer type convert to its minimum or maximum value, such as `(int)1e20f`, which
 is `int.MaxValue`.
+These conversions saturate in every `--signed-overflow` mode, whereas the signed overflow modes only affect integer
+arithmetic.
+On Metal, ROCm and OpenCL, the fast math modes assume that there are no NaNs, so the conversion of `NaN` to 0 is only
+guaranteed without fast math there (see [Fast Math](04_Math-Functions.md#fast-math)); the CPU and CUDA keep it in every
+math mode.
 Conversions to `sbyte`, `byte`, `short`, `ushort` and `char` convert to `int` first and keep the low bits of the
 result, so `(short)70000.5f` is 4464.
 Dividing the minimum value of `int` or `long` by -1 throws an `OverflowException` in .NET, and the CPU accelerator
