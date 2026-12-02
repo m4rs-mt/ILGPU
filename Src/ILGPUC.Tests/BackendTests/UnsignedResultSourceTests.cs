@@ -27,7 +27,9 @@ public sealed class UnsignedResultSourceTests
     /// <summary>
     /// Unsigned divisions, remainders, right shifts, Min, Max and conversions to
     /// unsigned types that are inlined into signed divisions, comparisons, shifts
-    /// and conversions are cast to the signed types of their values.
+    /// and conversions are cast to the signed types of their values. Conversions
+    /// of floating-point values to unsigned types saturate with the conversion
+    /// functions of OpenCL and the helpers of the other backends.
     /// </summary>
     [Theory]
     [InlineData(
@@ -83,7 +85,7 @@ public sealed class UnsignedResultSourceTests
             $@"{l}\({ul}\w+ / {ul}\w+\) / \w+",
             $@"{l}{min64}",
             $@"{i}{u}{ul}\w+ / \w+",
-            $@"{i}{u}\(\(float\)",
+            $@"{i}(?:convert_uint_sat_rtz|ilgpu_f32_to_u32)\(\(float\)",
         ];
         foreach (var pattern in patterns)
             Assert.Matches(pattern, source);
