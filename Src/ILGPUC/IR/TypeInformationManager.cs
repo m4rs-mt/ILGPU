@@ -48,6 +48,10 @@ sealed class TypeInformationManager
         /// <param name="fieldOffsets">All field offsets.</param>
         /// <param name="fieldTypes">All managed field types.</param>
         /// <param name="numFlattenedFields">The number of flattened fields.</param>
+        /// <param name="runtimeOffsets">
+        /// The byte offsets of all fields in the runtime layout (if any).
+        /// </param>
+        /// <param name="alignment">The runtime alignment in bytes (if any).</param>
         internal TypeInformation(
             TypeInformationManager parent,
             Type type,
@@ -55,7 +59,9 @@ sealed class TypeInformationManager
             ImmutableArray<FieldInfo> fields,
             ImmutableArray<int> fieldOffsets,
             ImmutableArray<Type> fieldTypes,
-            int numFlattenedFields)
+            int numFlattenedFields,
+            ImmutableArray<int> runtimeOffsets = default,
+            int alignment = 0)
         {
             Parent = parent;
             ManagedType = type;
@@ -64,6 +70,10 @@ sealed class TypeInformationManager
             FieldOffsets = fieldOffsets;
             FieldTypes = fieldTypes;
             NumFlattenedFields = numFlattenedFields;
+            RuntimeOffsets = runtimeOffsets.IsDefault
+                ? ImmutableArray<int>.Empty
+                : runtimeOffsets;
+            Alignment = alignment;
         }
 
         #endregion
@@ -110,6 +120,19 @@ sealed class TypeInformationManager
         /// Values of reference types are pointers and occupy a single field.
         /// </summary>
         public int NumFlattenedFields { get; }
+
+        /// <summary>
+        /// Returns the byte offsets of all fields of types whose layout the
+        /// runtime chooses, such as value tuples, or an empty array for types
+        /// whose fields kernels lay out one after another.
+        /// </summary>
+        public ImmutableArray<int> RuntimeOffsets { get; }
+
+        /// <summary>
+        /// Returns the alignment in bytes of types whose layout the runtime
+        /// chooses, or 0 for types aligned to the alignments of their fields.
+        /// </summary>
+        public int Alignment { get; }
 
         #endregion
 
@@ -291,6 +314,8 @@ sealed class TypeInformationManager
         var fieldArray = GetLayoutFields(type);
 
         int size = 0;
+        int alignment = 0;
+        var runtimeOffsets = ImmutableArray<int>.Empty;
         if (type.IsValueType && type.StructLayoutAttribute != null)
         {
             // NB: In C# 8, System.ValueTuple is considered 'unmanaged' if all of its
@@ -305,8 +330,18 @@ sealed class TypeInformationManager
                 Array.Sort(offsets, fieldArray);
 
                 // Retrieve the size of the ValueTuple, which may include trailing
-                // padding bytes.
+                // padding bytes, and keep the offsets and the alignment of the
+                // runtime, which pads nested tuples, such as the tuple (int, int)
+                // that it aligns to 8 bytes, so that buffers of the host hold the
+                // values that kernels see. Tuples holding references, such as the
+                // tuples of views AlignTo returns, have a different layout on the
+                // host and are laid out like kernels lay out their fields.
                 size = type.SizeOf();
+                if (!ContainsReferences(type))
+                {
+                    runtimeOffsets = ImmutableArray.Create(offsets);
+                    alignment = ValueTuples.GetAlignment(type);
+                }
             }
             else if (type.StructLayoutAttribute.Value == LayoutKind.Sequential)
             {
@@ -370,7 +405,9 @@ sealed class TypeInformationManager
             fields,
             fieldOffsetsBuilder.MoveToImmutable(),
             fieldTypesBuilder.MoveToImmutable(),
-            type.IsValueType ? flattenedFields : 1);
+            type.IsValueType ? flattenedFields : 1,
+            runtimeOffsets,
+            alignment);
     }
 
     /// <summary>
@@ -406,6 +443,25 @@ sealed class TypeInformationManager
         }
         return fieldArray;
     }
+
+    /// <summary>
+    /// Returns true if the given type is a reference type or a value type that
+    /// holds references, such as the buffers of views, whose fields the host lays
+    /// out differently than kernels.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>True if the type is or holds references.</returns>
+    private static bool ContainsReferences(Type type) =>
+        !type.IsPointer &&
+        !type.IsFunctionPointer &&
+        (!type.IsValueType ||
+            !type.IsPrimitive && !type.IsEnum &&
+            Array.Exists(
+                type.GetFields(
+                    BindingFlags.Instance |
+                    BindingFlags.Public |
+                    BindingFlags.NonPublic),
+                field => ContainsReferences(field.FieldType)));
 
     /// <summary>
     /// Returns true if the runtime lays out the given structure type like
@@ -454,9 +510,12 @@ sealed class TypeInformationManager
             return (primitiveSize, primitiveSize);
         }
 
+        // Kernels lay out value tuples like the runtime does
+        if (type.IsValueTuple() && !ContainsReferences(type))
+            return (type.SizeOf(), ValueTuples.GetAlignment(type));
+
         var layout = type.StructLayoutAttribute;
-        bool isSequential = layout is { Value: LayoutKind.Sequential } &&
-            !type.IsValueTuple();
+        bool isSequential = layout is { Value: LayoutKind.Sequential };
         int pack = packed && isSequential && layout!.Pack > 0
             ? layout.Pack
             : int.MaxValue;

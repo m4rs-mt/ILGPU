@@ -774,7 +774,11 @@ sealed class CompiledKernelGenerator : DisposeBase
             }
         }
 
-        WriteLine("[StructLayout(LayoutKind.Sequential)]");
+        // Explicit offsets and size of the IR type: it holds the padding of
+        // value tuples and nested structures as fields, which the device
+        // structure carries as well, so that the arguments of a launch have
+        // the same offsets on the host and on the device
+        WriteLine($"[StructLayout(LayoutKind.Explicit, Size = {st.Size})]");
         WriteLine($"private unsafe struct {GetMarshaledStructName(st)}");
         OpenScope();
 
@@ -784,7 +788,8 @@ sealed class CompiledKernelGenerator : DisposeBase
             var fieldName = StructureType.GetFieldName(i);
             var fieldTypeName = GetMarshaledFieldTypeName(fieldType);
 
-            WriteLine($"public {fieldTypeName} {fieldName};");
+            WriteLine(
+                $"[FieldOffset({st.GetOffset(i)})] public {fieldTypeName} {fieldName};");
         }
 
         CloseScope();
@@ -927,43 +932,15 @@ sealed class CompiledKernelGenerator : DisposeBase
     }
 
     /// <summary>
-    /// Recursively computes the (size, align) of a view-dependent
-    /// marshaled struct. Each field uses
-    /// <see cref="ComputeMarshaledLayout"/>; struct size is rounded up to
-    /// its overall alignment (C-style trailing pad) so that the struct
-    /// can be placed in arrays / outer structs naturally.
+    /// Returns the (size, align) of a view-dependent marshaled struct, which
+    /// are those of its IR type: the marshaled struct places every field at
+    /// the offset of the IR type (see <see cref="EmitMarshaledStructType"/>), so
+    /// that it has the layout of the device structure, whose padding the IR type
+    /// holds (value tuples, nested structures), and tiles in arrays and outer
+    /// structs like it.
     /// </summary>
     private static (int Size, int Align) ComputeMarshaledStructLayout(
-        StructureType st)
-    {
-        int offset = 0;
-        int maxAlign = 1;
-        for (int i = 0; i < st.NumFields; i++)
-        {
-            var fieldType = st.Fields[i];
-            ParameterKind fieldKind;
-            if (fieldType is ViewType)
-                fieldKind = ParameterKind.View;
-            else if (fieldType is PointerType)
-                fieldKind = ParameterKind.Pointer;
-            else if (fieldType is StructureType nested &&
-                nested.HasFlags(TypeFlags.ViewDependent))
-                fieldKind = ParameterKind.StructWithViews;
-            else if (fieldType is StructureType)
-                fieldKind = ParameterKind.StructPlain;
-            else
-                fieldKind = ParameterKind.Primitive;
-
-            var (fsize, falign) = ComputeMarshaledLayout(fieldType, fieldKind);
-            offset = AlignUp(offset, falign);
-            offset += fsize;
-            if (falign > maxAlign) maxAlign = falign;
-        }
-        // Internal struct trailing pad to its own alignment so the type
-        // tiles cleanly -- matches both C# Sequential and CUDA C++ rules.
-        int size = AlignUp(offset, maxAlign);
-        return (size, maxAlign);
-    }
+        StructureType st) => (st.Size, st.Alignment);
 
     /// <summary>
     /// Returns <paramref name="value"/> rounded up to the next multiple

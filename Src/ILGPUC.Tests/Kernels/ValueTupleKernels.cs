@@ -43,4 +43,25 @@ static class ValueTupleKernels
         intOutput[index] = tuple.Item1;
         floatOutput[index] = tuple.Item2;
     }
+
+    /// <summary>
+    /// Reads and writes buffers of tuples and takes a nested tuple parameter
+    /// behind an int parameter. The runtime aligns the nested tuples to 8 bytes
+    /// and pads the tuple of three floats to 16 bytes, which the native
+    /// structures follow.
+    /// </summary>
+    public static void HostTupleKernel(
+        Index1D index,
+        ArrayView<(int, (int, int))> tuples,
+        int scale,
+        (int, (int, int)) parameter,
+        ArrayView<(float, float, float)> floats)
+    {
+        var t = tuples[index];
+        tuples[index] = (
+            t.Item1 * scale,
+            (t.Item2.Item1 + parameter.Item1, t.Item2.Item2 + parameter.Item2.Item2));
+        var f = floats[index];
+        floats[index] = (f.Item3, f.Item1, f.Item2 * scale);
+    }
 }

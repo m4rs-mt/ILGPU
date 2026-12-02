@@ -971,8 +971,20 @@ partial class ModuleBuilder : IGenerationObject
                 this,
                 typeInfo.NumFlattenedFields,
                 typeInfo.Size);
-            foreach (var field in typeInfo.Fields)
-                builder.Add(CreateFieldType(field, addressSpace));
+            // Types whose layout the runtime chooses place their fields at the
+            // offsets of the runtime and are padded to its size and alignment
+            var runtimeOffsets = typeInfo.RuntimeOffsets;
+            for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
+            {
+                if (!runtimeOffsets.IsEmpty)
+                    builder.AddPadding(runtimeOffsets[i]);
+                builder.Add(CreateFieldType(typeInfo.Fields[i], addressSpace));
+            }
+            if (!runtimeOffsets.IsEmpty)
+            {
+                builder.AddPadding(typeInfo.Size);
+                builder.Alignment = Math.Max(builder.Alignment, typeInfo.Alignment);
+            }
         }
         finally
         {

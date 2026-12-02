@@ -163,6 +163,16 @@ sealed partial class StructureType : ObjectType
         }
 
         /// <summary>
+        /// Adds padding fields up to the given offset.
+        /// </summary>
+        /// <param name="offset">The offset in bytes of the next field.</param>
+        public void AddPadding(int offset)
+        {
+            while (Offset < offset)
+                Add(ModuleBuilder.Padding8Type);
+        }
+
+        /// <summary>
         /// Adds the given primitive type node.
         /// </summary>
         /// <param name="type">The type node to add.</param>
