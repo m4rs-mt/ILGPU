@@ -82,6 +82,38 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Structures holding views next to Int128 and UInt128 values failed with
+    /// internal compiler errors on stores of these values, since the types of
+    /// structures whose views changed their address spaces or were lowered were
+    /// rebuilt from their flattened fields, which aligned the values to 8 instead
+    /// of 16 bytes. Their values, and decimal and long-and-byte values next to
+    /// views, are stored and loaded unchanged.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task WideViewHolders_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/WideViewHolders.cs",
+            [
+                "Kernels.ChooseKernel",
+                "Kernels.LoopKernel",
+                "Kernels.HelperKernel",
+                "Kernels.OuterKernel",
+                "Kernels.SharedKernel",
+            ],
+            ["True", "True", "True", "True", "True"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
     /// Static readonly Int128 and UInt128 values, and structures holding them,
     /// failed with internal compiler errors, since their values were built
     /// from type information without fields. Their values and those of decimal

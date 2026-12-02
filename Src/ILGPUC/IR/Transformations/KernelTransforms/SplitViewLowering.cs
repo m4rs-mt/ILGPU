@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Runtime;
+using ILGPU.Util;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
@@ -93,17 +94,19 @@ sealed class SplitViewLowering(TransformationArgs args) : Transformation(args)
         }
 
         // Create one flat parameter per struct field.
-        var flatParams = new Value[structType.NumFields];
-        for (int i = 0; i < structType.NumFields; i++)
+        var rewrittenType = transform.Rewrite(structType).AsNotNullCast<StructureType>();
+        var instance = transform.CreateStructure(param.Location, rewrittenType);
+        for (int i = 0; i < rewrittenType.NumFields; i++)
         {
-            flatParams[i] = transform.CreateParameter(
-                transform.Rewrite(structType.Fields[i]),
-                $"p{param.Index}_f{i}");
+            instance.Add(transform.CreateParameter(
+                rewrittenType[i],
+                $"p{param.Index}_f{i}"));
         }
 
-        // Return a StructureValue wrapping the flat params.
+        // Return a StructureValue of the parameter type wrapping the flat params,
+        // which keeps the alignment of nested structures such as Int128.
         // CreateGetField constant-folds GetField(StructureValue{p0, p1}, i) -> pi,
         // so all downstream field accesses automatically resolve to the flat params.
-        return transform.CreateDynamicStructure(param.Location, flatParams);
+        return instance.Seal();
     }
 }

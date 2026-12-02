@@ -148,12 +148,14 @@ abstract class LowerTypes<TType>(TransformationArgs args) : Transformation(args)
 
         // Check whether we have to extract a nested type implementation
         var span = ComputeSpan(structureType, getValue.FieldSpan);
-        if (IsTypeDependent(getValue.Type))
+        if (IsTypeDependent(getValue.Type) &&
+            transform.Rewrite(getValue.Type) is StructureType loweredType)
         {
-            // Extract multiple elements from this structure
-            var instance = transform.Builder.CreateDynamicStructure(
+            // Extract multiple elements from this structure into a value of the
+            // lowered type, which keeps the alignment of nested structures
+            var instance = transform.Builder.CreateStructure(
                 getValue.Location,
-                span.Span);
+                loweredType);
             for (int i = 0; i < span.Span; ++i)
             {
                 var viewField = transform.Builder.CreateGetField(
