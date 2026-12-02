@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends.CPU;
+using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using System;
 using System.Collections.Generic;
@@ -109,13 +110,43 @@ sealed class ParameterInfo
             "decimal" or "System.Decimal";
 
     /// <summary>
+    /// User-facing property/field names of the leaf fields of struct parameters
+    /// in declaration order, as the Roslyn frontend extracts them (if known).
+    /// </summary>
+    public string[]? DeclaredFieldAccessors { get; init; }
+
+    /// <summary>
+    /// The managed parameter (if known), whose type pairs the declared field
+    /// accessors with the fields of the IR struct type.
+    /// </summary>
+    public System.Reflection.ParameterInfo? ManagedParameter { get; init; }
+
+    /// <summary>
+    /// The location of the parameter, at which errors are reported.
+    /// </summary>
+    public Location Location { get; init; } = Location.Unknown;
+
+    private string?[]? _userFieldAccessors;
+
+    /// <summary>
     /// User-facing property/field names for struct parameters, one per field of
     /// the IR struct type (see <see cref="Backends.UserFieldAccessors"/>), and
     /// <see langword="null"/> for fields without a user value, such as padding
     /// fields. Used by the launchers that marshal struct parameters field by
-    /// field from user types to IR struct types. Null for non-struct params.
+    /// field from user types to IR struct types, which report an error if the
+    /// declared accessors cannot be paired with the fields. Null for non-struct
+    /// params.
     /// </summary>
-    public string?[]? UserFieldAccessors { get; init; }
+    public string?[]? UserFieldAccessors =>
+        Type is not StructureType structureType
+            ? null
+            : _userFieldAccessors ??= DeclaredFieldAccessors is null
+                ? Backends.UserFieldAccessors.GetFieldNames(structureType)
+                : Backends.UserFieldAccessors.Map(
+                    structureType,
+                    DeclaredFieldAccessors,
+                    ManagedParameter,
+                    Location);
 
     /// <summary>
     /// Returns the expression of the basic <c>ArrayView&lt;T&gt;</c> of a view

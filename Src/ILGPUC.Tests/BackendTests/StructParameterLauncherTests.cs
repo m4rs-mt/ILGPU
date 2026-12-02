@@ -9,13 +9,22 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
+using ILGPU.Runtime;
 using ILGPUC.Backends;
+using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Xunit;
+using RoslynLocation = Microsoft.CodeAnalysis.Location;
 
 namespace ILGPUC.Tests.BackendTests;
 
@@ -28,6 +37,143 @@ namespace ILGPUC.Tests.BackendTests;
 /// </summary>
 public sealed class StructParameterLauncherTests
 {
+    /// <summary>
+    /// The structures of the kernels whose launchers cannot pair the fields of
+    /// their parameters. Their declarations are compiled with Roslyn, too, to
+    /// extract their accessors as the Roslyn frontend does.
+    /// </summary>
+    private const string UnpairedStructures = """
+        using System;
+        using System.Collections.Generic;
+        using System.Runtime.CompilerServices;
+        using ILGPU;
+
+        public struct Int128Holder { public int A; public Int128 V; }
+
+        public struct Int128ViewHolder { public ArrayView<int> W; public Int128 V; }
+
+        [InlineArray(4)]
+        public struct IntBuffer4 { private int _element0; }
+
+        public struct InlineArrayViewHolder
+        {
+            public ArrayView<int> W;
+            public IntBuffer4 Values;
+        }
+
+        public struct PlainKvp { public int A; public KeyValuePair<int, long> P; }
+
+        public struct KvpViewHolder
+        {
+            public ArrayView<long> V;
+            public KeyValuePair<int, int> P;
+            public int C;
+        }
+
+        public struct PrivateViewHolder
+        {
+            public ArrayView<int> V;
+            private int hidden;
+            public int Shown;
+            public readonly int Hidden => hidden;
+        }
+
+        public struct PrimaryViewHolder(ArrayView<int> v, int a)
+        {
+            public readonly void Store(Index1D i) => v[i] = a;
+        }
+        """;
+
+    // The fields of these structures are only read by kernels.
+#pragma warning disable CS0649, CS0169, IDE0051
+    private struct Int128Holder { public int A; public Int128 V; }
+
+    private struct Int128ViewHolder { public ArrayView<int> W; public Int128 V; }
+
+    [InlineArray(4)]
+    private struct IntBuffer4 { private int _element0; }
+
+    private struct InlineArrayViewHolder
+    {
+        public ArrayView<int> W;
+        public IntBuffer4 Values;
+    }
+
+    private struct PlainKvp { public int A; public KeyValuePair<int, long> P; }
+
+    private struct KvpViewHolder
+    {
+        public ArrayView<long> V;
+        public KeyValuePair<int, int> P;
+        public int C;
+    }
+
+    private struct PrivateViewHolder
+    {
+        public ArrayView<int> V;
+        private int hidden;
+        public int Shown;
+        public readonly int Hidden => hidden;
+    }
+
+    private struct PrimaryViewHolder(ArrayView<int> v, int a)
+    {
+        public readonly void Store(Index1D i) => v[i] = a;
+    }
+#pragma warning restore CS0649, CS0169, IDE0051
+
+    /// <summary>
+    /// Kernels whose launchers cannot pair the fields of their parameters,
+    /// declared outside the <c>ILGPUC.Tests.Kernels</c> namespace so that
+    /// <see cref="KernelRegistry"/> does not discover them.
+    /// </summary>
+    private static class UnpairedKernels
+    {
+        public static void Int128Kernel(
+            Index1D index,
+            Int128Holder holder,
+            ArrayView<Int128> output) =>
+            output[index + holder.A] = holder.V;
+
+        public static void Int128ViewKernel(
+            Index1D index,
+            Int128ViewHolder holder) =>
+            holder.W[index] = index;
+
+        public static void InlineArrayViewKernel(
+            Index1D index,
+            InlineArrayViewHolder holder) =>
+            holder.W[index] = holder.Values[1];
+
+        public static void PlainKvpKernel(
+            Index1D index,
+            PlainKvp holder,
+            ArrayView<long> output) =>
+            output[index] = holder.A + holder.P.Key + holder.P.Value;
+
+        public static void KvpViewKernel(Index1D index, KvpViewHolder holder) =>
+            holder.V[index] = holder.P.Key + holder.P.Value + holder.C;
+
+        public static void PrivateViewKernel(
+            Index1D index,
+            PrivateViewHolder holder) =>
+            holder.V[index] = holder.Shown + holder.Hidden;
+
+        public static void PrimaryViewKernel(
+            Index1D index,
+            PrimaryViewHolder holder) =>
+            holder.Store(index);
+    }
+
+    /// <summary>
+    /// The launch site of the kernels whose launchers cannot pair the fields of
+    /// their parameters.
+    /// </summary>
+    private static readonly RoslynLocation LaunchSite = RoslynLocation.Create(
+        "/src/Launch.cs",
+        default,
+        new LinePositionSpan(new LinePosition(4, 8), new LinePosition(4, 20)));
+
     /// <summary>
     /// The accessors of the user fields of the kernel parameters in declaration
     /// order, as the Roslyn frontend extracts them.
@@ -114,5 +260,87 @@ public sealed class StructParameterLauncherTests
                 @"\.Field0 = unchecked\(\(long\)param_pair\.Item2\)",
                 wrapper);
         }
+    }
+
+    /// <summary>
+    /// Launchers that pass a structure parameter field by field cannot reach
+    /// the halves of Int128 values, the elements of inline arrays, private fields
+    /// such as those of KeyValuePair, and the parameters of primary constructors,
+    /// which have no accessors, and report ILGPU1200 naming the parameter and its
+    /// type instead of pairing the remaining user fields with the wrong kernel
+    /// fields or emitting launchers that do not compile. The CPU launcher passes
+    /// all structures field by field, the other launchers only the structures
+    /// holding views, and pass the bytes of the others.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(UnpairedKernels.Int128Kernel), "Int128Holder", true)]
+    [InlineData(nameof(UnpairedKernels.Int128ViewKernel), "Int128ViewHolder", false)]
+    [InlineData(
+        nameof(UnpairedKernels.InlineArrayViewKernel),
+        "InlineArrayViewHolder",
+        false)]
+    [InlineData(nameof(UnpairedKernels.PlainKvpKernel), "PlainKvp", true)]
+    [InlineData(nameof(UnpairedKernels.KvpViewKernel), "KvpViewHolder", false)]
+    [InlineData(nameof(UnpairedKernels.PrivateViewKernel), "PrivateViewHolder", false)]
+    [InlineData(nameof(UnpairedKernels.PrimaryViewKernel), "PrimaryViewHolder", false)]
+    public void UnpairedFields_AreRejected(
+        string kernelName,
+        string typeName,
+        bool onlyCPU)
+    {
+        var kernel = typeof(UnpairedKernels).GetMethod(kernelName)!;
+        var accessors = new string[]?[kernel.GetParameters().Length - 1];
+        accessors[0] = ExtractAccessors(typeName);
+        foreach (var backend in new[]
+        {
+            BackendType.CPU,
+            BackendType.Cuda,
+            BackendType.ROCm,
+            BackendType.OpenCL,
+            BackendType.Metal,
+        })
+        {
+            using var helper = new CompilationHelper();
+            if (onlyCPU && backend != BackendType.CPU)
+            {
+                helper.GenerateLauncher(
+                    kernel,
+                    backend,
+                    launchParamFieldAccessors: accessors);
+                continue;
+            }
+
+            var exception = Assert.ThrowsAny<Exception>(() =>
+                helper.GenerateLauncher(
+                    kernel,
+                    backend,
+                    launchParamFieldAccessors: accessors));
+            Assert.True(KernelCompilationErrors.TryCreateDiagnostic(
+                exception,
+                LaunchSite,
+                out var diagnostic));
+            Assert.Equal("ILGPU1200", diagnostic!.Id);
+            Assert.Contains("kernel parameter 'holder'", diagnostic.Message);
+            Assert.Contains(typeName, diagnostic.Message);
+        }
+    }
+
+    /// <summary>
+    /// Returns the accessors of the user fields of the given structure of
+    /// <see cref="UnpairedStructures"/> as the Roslyn frontend extracts them.
+    /// </summary>
+    private static string[] ExtractAccessors(string typeName)
+    {
+        var compilation = RoslynCompiler.CreateCompilation(
+            [UnpairedStructures],
+            "UnpairedStructures",
+            Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary);
+        var tree = compilation.SyntaxTrees.Single();
+        var declaration = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<StructDeclarationSyntax>()
+            .Single(s => s.Identifier.Text == typeName);
+        var type = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        return LauncherStubGenerator.ExtractFieldAccessors(type)!;
     }
 }

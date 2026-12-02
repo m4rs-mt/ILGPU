@@ -585,6 +585,10 @@
     <value>Kernel code uses an unsupported construct: {0}</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticUnpairedParameterFields" xml:space="preserve">
+    <value>The fields of kernel parameter '{0}' of type '{1}' cannot be passed to the kernel one by one: the launcher cannot pair them with the fields of the kernel structure. Structures holding views, and all structures on the CPU, cannot hold fields that the launcher cannot reach: private fields, fields without names in the source, such as the parameters of primary constructors, and the fields of Int128, UInt128 and decimal values, fixed buffers and inline arrays.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnsupportedClassType" xml:space="preserve">
     <value>Method '{0}' uses an unsupported construct: {1}</value>
     <comment/>

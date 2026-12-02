@@ -180,7 +180,8 @@ static class LauncherStubGenerator
     /// Extracts user-facing property/field accessor names for a struct type,
     /// in declaration order (matching the IR struct field order, which itself
     /// matches CLR metadata token order). Returns <see langword="null"/> for
-    /// non-struct types or structs with no instance members.
+    /// non-struct types, and no accessors for structs whose fields have no
+    /// names in the source, such as the parameters of primary constructors.
     /// </summary>
     /// <remarks>
     /// Used by <see cref="MainKernelProvider"/> and the in-process test
@@ -197,7 +198,7 @@ static class LauncherStubGenerator
         var accessors = new System.Collections.Generic.List<string>();
         FlattenFieldAccessors(type, "", accessors);
 
-        return accessors.Count > 0 ? accessors.ToArray() : null;
+        return [.. accessors];
     }
 
     /// <summary>

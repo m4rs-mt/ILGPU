@@ -1213,6 +1213,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The fields of kernel parameter &apos;{0}&apos; of type &apos;{1}&apos; cannot be passed to the kernel one by one: the launcher cannot pair them with the fields of the kernel structure. Structures holding views, and all structures on the CPU, cannot hold fields that the launcher cannot reach: private fields, fields without names in the source, such as the parameters of primary constructors, and the fields of Int128, UInt128 and decimal values, fixed buffers and inline arrays..
+        /// </summary>
+        internal static string KernelDiagnosticUnpairedParameterFields {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnpairedParameterFields", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; uses an unsupported construct: {1}.
         /// </summary>
         internal static string KernelDiagnosticUnsupportedClassType {

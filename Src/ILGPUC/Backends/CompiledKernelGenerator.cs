@@ -590,15 +590,9 @@ sealed class CompiledKernelGenerator : DisposeBase
                 ? _launchParamFieldAccessors[paramIdx]
                 : null;
             int managedIndex = i - managedOffset;
-            var userFieldAccessors = param.Type is StructureType structureType
-                ? UserFieldAccessors.Map(
-                    structureType,
-                    fieldAccessors ?? GetFieldNames(structureType),
-                    fieldAccessors is not null &&
-                        managedIndex >= 0 &&
-                        managedIndex < managedParameters.Length
-                        ? managedParameters[managedIndex].ParameterType
-                        : null)
+            var managedParameter = managedIndex >= 0 &&
+                managedIndex < managedParameters.Length
+                ? managedParameters[managedIndex]
                 : null;
 
             // User-facing C# type name from the Roslyn frontend (when
@@ -627,28 +621,14 @@ sealed class CompiledKernelGenerator : DisposeBase
                 CSharpTypeName = csharpType,
                 MarshaledTypeName = marshaledType,
                 EntryPointTypeName = entryPointType,
-                UserFieldAccessors = userFieldAccessors,
+                DeclaredFieldAccessors = fieldAccessors,
+                ManagedParameter = managedParameter,
+                Location = param.Location,
                 LaunchTypeName = launchType,
             });
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Returns the IR names of the fields of the given structure type that are
-    /// not padding, which stand for the user accessors of structures whose user
-    /// fields are not known.
-    /// </summary>
-    private static string[] GetFieldNames(StructureType structureType)
-    {
-        var names = new List<string>(structureType.NumFields);
-        for (int i = 0; i < structureType.NumFields; i++)
-        {
-            if (structureType.Fields[i] is not PaddingType)
-                names.Add(StructureType.GetFieldName(i));
-        }
-        return [.. names];
     }
 
     /// <summary>

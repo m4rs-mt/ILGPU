@@ -9,8 +9,10 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
 using System.Globalization;
@@ -40,38 +42,56 @@ static class UserFieldAccessors
     /// </summary>
     /// <param name="structureType">The structure type of the parameter.</param>
     /// <param name="accessors">The accessors of the user fields.</param>
-    /// <param name="managedType">The managed type of the parameter (if any).</param>
+    /// <param name="parameter">The managed parameter (if known).</param>
+    /// <param name="location">The location to report errors at.</param>
     /// <returns>The accessor of every field of the structure type.</returns>
+    /// <exception cref="KernelCompilationException">
+    /// Thrown if the accessors cannot be paired with the fields of the structure
+    /// type, such as the halves of Int128 values, which the launcher cannot reach.
+    /// </exception>
     public static string?[] Map(
         StructureType structureType,
         string[] accessors,
-        Type? managedType)
+        System.Reflection.ParameterInfo? parameter,
+        Location location)
     {
         var result = new string?[structureType.NumFields];
-        if (managedType is not null &&
-            TryMapResolved(structureType, accessors, managedType, result))
+        if (parameter is not null &&
+            TryMapResolved(
+                structureType,
+                accessors,
+                parameter.ParameterType,
+                parameter.Member.Module.Assembly,
+                result))
         {
             return result;
         }
+        throw new KernelCompilationException(
+            KernelDiagnostic.UnsupportedConstructId,
+            string.Format(
+                CultureInfo.InvariantCulture,
+                ErrorMessages.KernelDiagnosticUnpairedParameterFields,
+                parameter?.Name,
+                parameter is null
+                    ? structureType.ToString()
+                    : TypeDisplay.Format(parameter.ParameterType)),
+            location);
+    }
 
-        // Accessors that cannot be resolved pair with the fields in order, and
-        // the small fields of structures holding views stand for empty
-        // structures, such as Stride1D.Dense, whose values cannot be converted
-        Array.Clear(result);
-        bool hasViews = structureType.HasFlags(TypeFlags.ViewDependent);
-        int accessorIndex = 0;
+    /// <summary>
+    /// Returns the IR field names of all fields of the given structure type, or
+    /// <see langword="null"/> for padding fields, which stand for the accessors
+    /// of structures whose user fields are not known.
+    /// </summary>
+    /// <param name="structureType">The structure type of the parameter.</param>
+    /// <returns>The field name of every field of the structure type.</returns>
+    public static string?[] GetFieldNames(StructureType structureType)
+    {
+        var result = new string?[structureType.NumFields];
         for (int i = 0; i < result.Length; ++i)
         {
-            var fieldType = structureType.Fields[i];
-            if (fieldType is PaddingType)
-                continue;
-            int userIndex = accessorIndex++;
-            if (userIndex >= accessors.Length ||
-                hasViews && fieldType is PrimitiveType { Size: <= 2 })
-            {
-                continue;
-            }
-            result[i] = accessors[userIndex];
+            if (structureType.Fields[i] is not PaddingType)
+                result[i] = StructureType.GetFieldName(i);
         }
         return result;
     }
@@ -79,11 +99,14 @@ static class UserFieldAccessors
     /// <summary>
     /// Resolves every accessor to the field of the structure type it reads.
     /// </summary>
-    /// <returns>True if all accessors map to distinct fields.</returns>
+    /// <returns>
+    /// True if all accessors map to distinct fields the launcher can access.
+    /// </returns>
     private static bool TryMapResolved(
         StructureType structureType,
         string[] accessors,
         Type managedType,
+        Assembly assembly,
         string?[] result)
     {
         // Every field that is not padding holds the value of one accessor
@@ -97,8 +120,13 @@ static class UserFieldAccessors
         var assigned = new bool[result.Length];
         foreach (var accessor in accessors)
         {
-            if (!TryResolve(types, managedType, accessor, out int index, out var type) ||
-                index >= numFields)
+            if (!TryResolve(
+                types,
+                assembly,
+                managedType,
+                accessor,
+                out int index,
+                out var type) || index >= numFields)
             {
                 return false;
             }
@@ -124,6 +152,7 @@ static class UserFieldAccessors
     /// </summary>
     private static bool TryResolve(
         TypeInformationManager types,
+        Assembly assembly,
         Type type,
         string accessor,
         out int index,
@@ -148,12 +177,12 @@ static class UserFieldAccessors
                         out int item) &&
                     item >= 8)
                 {
-                    if (!TryAddField(types, ref fieldType, "Rest", ref index))
+                    if (!TryAddField(types, assembly, ref fieldType, "Rest", ref index))
                         return false;
                     memberName = $"Item{item - 7}";
                     continue;
                 }
-                if (!TryAddField(types, ref fieldType, memberName, ref index))
+                if (!TryAddField(types, assembly, ref fieldType, memberName, ref index))
                     return false;
                 break;
             }
@@ -164,19 +193,36 @@ static class UserFieldAccessors
     /// <summary>
     /// Moves to the field of the given name or to the backing field of the
     /// property of this name, and adds the index of its first flattened field.
+    /// The field or the getter of the property must be accessible to the
+    /// launcher, which the kernel assembly holds: private fields, such as the
+    /// fields of KeyValuePair, cannot be read.
     /// </summary>
     private static bool TryAddField(
         TypeInformationManager types,
+        Assembly assembly,
         ref Type type,
         string name,
         ref int index)
     {
         if (!type.IsValueType)
             return false;
-        var field = type.GetField(name, FieldFlags) ??
-            type.GetField($"<{name}>k__BackingField", FieldFlags);
+        var field = type.GetField(name, FieldFlags);
         if (field is null)
+        {
+            field = type.GetField($"<{name}>k__BackingField", FieldFlags);
+            var getter = field is null
+                ? null
+                : type.GetProperty(name, FieldFlags)?.GetMethod;
+            if (field is null || getter is null ||
+                !IsAccessible(getter.IsPublic, getter.IsAssembly, type, assembly))
+            {
+                return false;
+            }
+        }
+        else if (!IsAccessible(field.IsPublic, field.IsAssembly, type, assembly))
+        {
             return false;
+        }
         int fieldIndex = types.GetTypeInfo(type).GetAbsoluteIndex(field);
         if (fieldIndex < 0)
             return false;
@@ -184,4 +230,15 @@ static class UserFieldAccessors
         type = field.FieldType;
         return true;
     }
+
+    /// <summary>
+    /// Returns true if a public or internal member of the given type is
+    /// accessible to launchers in the given assembly.
+    /// </summary>
+    private static bool IsAccessible(
+        bool isPublic,
+        bool isInternal,
+        Type type,
+        Assembly assembly) =>
+        isPublic || isInternal && type.Assembly == assembly;
 }
