@@ -1086,10 +1086,20 @@ sealed class CompiledKernelGenerator : DisposeBase
                     }
                     else
                     {
+                        // Use the raw (pointer, length) constructor, which
+                        // tolerates element types that differ between the
+                        // view of the user (ArrayView<nint>, ArrayView<ushort>)
+                        // and the marshaled IR element type (long, short): the
+                        // constructor of the view requires the same type.
                         var argElemType = GetElementTypeName(viewType);
+                        var plainView = param.BaseViewExpression;
                         WriteLine(
                             $"args.{param.Name} = " +
-                            $"new ViewImplementation<{argElemType}>({param.Name});");
+                            $"new ViewImplementation<{argElemType}>(" +
+                            $"{plainView}.IsValid ? " +
+                            $"Unsafe.AsPointer(ref {plainView}" +
+                            $".LoadEffectiveAddress()) : null, " +
+                            $"{plainView}.Length);");
                     }
                     break;
 

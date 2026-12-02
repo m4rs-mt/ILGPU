@@ -428,4 +428,61 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Fields of a structure nested four times are read, written, referenced
+    /// and copied. GPU backends emitted a field of a field of a nested structure
+    /// as a field of a primitive field, which failed to compile natively. The
+    /// expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task DeepNestedStructs_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/DeepNestedStructs.cs",
+            ["Kernels.DeepNestedKernel"],
+            ["4030", "14013", "5231", "15573", "6432", "17133", "7633", "18693"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The leaf fields of struct parameters that nest structures several levels
+    /// deep, also built as nested halves, are read from copies, calls and
+    /// references at their flat positions. The loads of the fields of nested
+    /// structures counted the managed fields of the nested types instead of the
+    /// fields of the IR and loaded fields of primitive fields.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NestedParameterFields_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/NestedParameterFields.cs",
+            [
+                "Kernels.SmallKernel",
+                "Kernels.MediumKernel",
+                "Kernels.LargeKernel",
+                "Kernels.HelperKernel",
+                "Kernels.HalvesKernel",
+            ],
+            ["small ok", "medium ok", "large ok", "helper ok", "halves ok"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

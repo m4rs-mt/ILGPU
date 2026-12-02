@@ -1826,17 +1826,18 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         // The IR uses field spans to extract sub-structs from flat structs.
         // E.g., aView[1, Span:2] extracts {Extent.X, Extent.Y} as a sub-struct,
         // then [1] on that gets Extent.Y. Flatten to aView[2] = Field2.
-        if (getField.Source is GetField innerGf
-            && innerGf.FieldSpan.Span > 1)
+        // Chains of nested structures, such as s.B.B.B of a structure nested
+        // three times, are flattened down to their first source, and spans
+        // that extract a nested structure again keep their span.
+        var fieldSpan = getField.FieldSpan;
+        var sourceValue = getField.Source;
+        while (sourceValue is GetField innerGf && innerGf.FieldSpan.Span > 1)
         {
-            var flatSpan = innerGf.FieldSpan.Narrow(getField.FieldSpan);
-            var flatSource = Emit(innerGf.Source);
-            var flatFieldName = StructureType.GetFieldName(flatSpan.Index);
-            var flatTarget = Parenthesize(flatSource, Prec.Postfix);
-            return new Emitted($"{flatTarget}.{flatFieldName}", Prec.Postfix);
+            fieldSpan = innerGf.FieldSpan.Narrow(fieldSpan);
+            sourceValue = innerGf.Source;
         }
 
-        var source = Emit(getField.Source);
+        var source = Emit(sourceValue);
         var target = Parenthesize(source, Prec.Postfix);
 
         // Multi-field span: the IR is extracting an N-primitive-field sub-struct
@@ -1847,7 +1848,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         // field so the expression type matches the IR Value type.
         // Triggers on Stride3D wrappers; the 2D analogue collapses to Span==1
         // because Stride2D has only one non-unit field.
-        if (getField.FieldSpan.Span > 1
+        if (fieldSpan.Span > 1
             && getField.Type is StructureType subStruct)
         {
             var subTypeName = typeEmitter.GetTypeName(subStruct);
@@ -1855,11 +1856,11 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             if (context.LanguageConfig.UsesCStyleStructLiterals)
             {
                 sb.Append($"({subTypeName}){{ ");
-                for (int i = 0; i < getField.FieldSpan.Span; i++)
+                for (int i = 0; i < fieldSpan.Span; i++)
                 {
                     if (i > 0) sb.Append(", ");
                     var srcName = StructureType.GetFieldName(
-                        getField.FieldSpan.Index + i);
+                        fieldSpan.Index + i);
                     sb.Append($"{target}.{srcName}");
                 }
                 sb.Append(" }");
@@ -1867,12 +1868,12 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             else
             {
                 sb.Append($"new {subTypeName} {{ ");
-                for (int i = 0; i < getField.FieldSpan.Span; i++)
+                for (int i = 0; i < fieldSpan.Span; i++)
                 {
                     if (i > 0) sb.Append(", ");
                     var dstName = StructureType.GetFieldName(i);
                     var srcName = StructureType.GetFieldName(
-                        getField.FieldSpan.Index + i);
+                        fieldSpan.Index + i);
                     sb.Append($"{dstName} = {target}.{srcName}");
                 }
                 sb.Append(" }");
@@ -1880,7 +1881,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             return new Emitted(sb.ToString(), Prec.Postfix);
         }
 
-        var fieldName = StructureType.GetFieldName(getField.FieldSpan.Index);
+        var fieldName = StructureType.GetFieldName(fieldSpan.Index);
         return new Emitted($"{target}.{fieldName}", Prec.Postfix);
     }
 

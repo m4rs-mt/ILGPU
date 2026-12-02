@@ -14,6 +14,7 @@ using ILGPUC.Tests.Framework;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -41,5 +42,40 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             "TestPrograms/ValueTuple/TuplePass.cs",
             ["Kernels.TuplePassKernel"],
             ["1", "1", "2", "2", "3", "3", "4", "4"]);
+    }
+
+    /// <summary>
+    /// Fields of nested tuples, of a 30-element tuple, which C# nests in Rest
+    /// fields, and of nested tuples of mixed field sizes are read, written and
+    /// referenced. The runtime pads these nested tuples, and the fields of a
+    /// nested tuple were taken without its padding, which failed with internal
+    /// compiler errors. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NestedTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/NestedTuples.cs",
+            [
+                "Kernels.NestedTupleKernel",
+                "Kernels.LongTupleKernel",
+                "Kernels.MixedTupleKernel",
+            ],
+            [
+                "42", "2822", "200", "298", "14128", "105",
+                "53", "9933", "1334", "308", "45128", "8589935817",
+                "64", "17044", "2468", "318", "76128", "17179871529",
+                "75", "24155", "3602", "328", "107128", "25769807241",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
     }
 }
