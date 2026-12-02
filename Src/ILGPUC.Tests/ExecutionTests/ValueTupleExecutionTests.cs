@@ -139,4 +139,105 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// The expected output of <c>TestPrograms/ValueTuple/TupleParameters.cs</c>,
+    /// the values .NET computes.
+    /// </summary>
+    private static readonly string[] TupleParametersOutput =
+    [
+        "11 13194139533312 13 14 515396075520 16 17 23 1649267441664 25 26 27 " +
+            "3848290697216 29 32 33 34 35 36 43 44 45 352187318272 46 47 " +
+            "26388279066624 49 50",
+        "386 387",
+        "26388279071124 26388279071125",
+    ];
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/TupleParameters.cs</c>.
+    /// </summary>
+    private static readonly string[] TupleParametersKernels =
+        ["Kernels.ParameterKernel", "Kernels.ViewWriteKernel"];
+
+    /// <summary>
+    /// Kernel parameters of tuples whose fields the runtime reorders by size,
+    /// such as (int, long), of structures holding them and of structures
+    /// holding views next to padded and reordered tuples are read as the host
+    /// passed them. Launchers that marshal parameters field by field paired the
+    /// fields in declaration order with the fields of the kernel in runtime
+    /// order and dropped the small fields of structures holding views. The
+    /// expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task TupleParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/TupleParameters.cs",
+            TupleParametersKernels,
+            TupleParametersOutput,
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="TupleParameters_ProducesCorrectOutput"/>
+    /// builds with the native compiler of the backend also without a device:
+    /// the launchers that pass structures holding views field by field named
+    /// the padding fields of their tuples by their kernel names, which the user
+    /// structures do not have.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task TupleParameters_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        using var builder = new ProgramBuilder(Backend);
+        builder.BuildExecutable(
+            [GetTestProgramPath("TestPrograms/ValueTuple/TupleParameters.cs")],
+            TupleParametersKernels,
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Structure parameters holding views next to a nested tuple store the
+    /// nested tuple and the whole tuple as values into views. The address-space
+    /// inference rebuilt the types of these structures from their flattened
+    /// fields, which aligned the nested tuple to 4 instead of 8 bytes and failed
+    /// with internal compiler errors on the stores.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewHolderTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/ViewHolderTuples.cs",
+            ["Kernels.NestedKernel", "Kernels.PairKernel", "Kernels.WholeKernel"],
+            [
+                "(2, 3) (2, 3)",
+                "1 2",
+                "(5, 6) (5, 6)",
+                "(1, (2, 3)) (1, (2, 3))",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
