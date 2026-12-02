@@ -21,7 +21,7 @@ namespace ILGPUC.Tests.BackendTests;
 /// Checks that the GPU sources give the conversions of floats to integers and
 /// the signed divisions that are undefined behavior in the C-family languages
 /// the results they have in .NET (conversions) or defined results (divisions
-/// of the minimum values by -1).
+/// of the minimum values by -1 with <see cref="SignedOverflowMode.Wrap"/>).
 /// </summary>
 public sealed class OverflowSemanticsSourceTests
 {
@@ -31,13 +31,14 @@ public sealed class OverflowSemanticsSourceTests
     private static string GenerateSource(
         System.Type type,
         string kernelName,
-        BackendType backend)
+        BackendType backend,
+        CompilationProperties? properties = null)
     {
         var kernel = type.GetMethod(
             kernelName,
             BindingFlags.Public | BindingFlags.Static)!;
         using var helper = new CompilationHelper(backend);
-        return helper.GenerateBackendCode(kernel, backend).SourceCode;
+        return helper.GenerateBackendCode(kernel, backend, properties).SourceCode;
     }
 
     /// <summary>
@@ -108,8 +109,10 @@ public sealed class OverflowSemanticsSourceTests
     }
 
     /// <summary>
-    /// Signed divisions and remainders by divisors that may be -1 call helper
-    /// functions that give the minimum value and zero for the divisor -1.
+    /// With <see cref="SignedOverflowMode.Wrap"/>, signed divisions and
+    /// remainders by divisors that may be -1 call helper functions that give the
+    /// minimum value and zero for the divisor -1. By default they are emitted as
+    /// they are, as the native compilers may assume that they never overflow.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal, "int", "uint", "long", "ulong", "inline")]
@@ -126,10 +129,18 @@ public sealed class OverflowSemanticsSourceTests
         string uint64,
         string qualifiers)
     {
-        var source = GenerateSource(
+        var fast = GenerateSource(
             typeof(BinaryIntOpKernels),
             nameof(BinaryIntOpKernels.DivRemOverflowKernel),
             backend);
+        foreach (var helper in new[] { "div_i32", "rem_i32", "div_i64", "rem_i64" })
+            Assert.DoesNotContain($"ilgpu_{helper}(", fast);
+
+        var source = GenerateSource(
+            typeof(BinaryIntOpKernels),
+            nameof(BinaryIntOpKernels.DivRemOverflowKernel),
+            backend,
+            new CompilationProperties(SignedOverflowMode: SignedOverflowMode.Wrap));
         foreach (var (signed, unsigned, suffix) in new[]
         {
             (int32, uint32, "i32"),

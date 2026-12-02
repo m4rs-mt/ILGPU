@@ -790,12 +790,13 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         }
 
         // Signed divisions and remainders of the minimum value by -1 overflow,
-        // unless the divisor is a constant other than -1
+        // which wraps around if requested, unless the divisor is a constant
+        // other than -1
         if (binary.Kind is BinaryArithmeticKind.Div or BinaryArithmeticKind.Rem &&
             !binary.IsUnsigned &&
             binary.ArithmeticBasicValueType is ArithmeticBasicValueType.Int32 or
                 ArithmeticBasicValueType.Int64 &&
-            !context.LanguageConfig.HasDotNetIntegerSemantics &&
+            WrapsSignedDivisions &&
             !IsConstantOtherThanMinusOne(binary.Right))
         {
             return new Emitted(
@@ -815,6 +816,16 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             binary.ArithmeticBasicValueType,
             binary.IsUnsigned);
     }
+
+    /// <summary>
+    /// Returns true if signed divisions and remainders of the minimum values by
+    /// -1 wrap around, as requested by <see cref="SignedOverflowMode.Wrap"/>,
+    /// which C# does not, as it throws, and the C-family languages leave
+    /// undefined.
+    /// </summary>
+    private bool WrapsSignedDivisions =>
+        context.Module.SignedOverflowMode == SignedOverflowMode.Wrap &&
+        !context.LanguageConfig.HasDotNetIntegerSemantics;
 
     /// <summary>
     /// Casts a signed 8-bit or 16-bit constant operand of an intrinsic call to

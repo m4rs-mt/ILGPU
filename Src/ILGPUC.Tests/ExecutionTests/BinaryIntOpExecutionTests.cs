@@ -250,7 +250,8 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     /// <summary>
     /// Signed divisions and remainders of the minimum values by -1, which
     /// throw an OverflowException in .NET, give the minimum value and zero on
-    /// the GPU backends. The CPU backend runs them in .NET and throws.
+    /// the GPU backends with <see cref="SignedOverflowMode.Wrap"/>. The CPU
+    /// backend runs them in .NET and throws.
     /// </summary>
     [SkippableTheory]
     [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
@@ -265,7 +266,11 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     {
         const string Program = "TestPrograms/BinaryIntOp/DivRemOverflow.cs";
         string[] kernels = ["Kernels.DivRemOverflowKernel"];
-        var props = new CompilationProperties { OptimizationLevel = level };
+        var props = new CompilationProperties
+        {
+            OptimizationLevel = level,
+            SignedOverflowMode = SignedOverflowMode.Wrap,
+        };
         if (Backend == BackendType.CPU)
         {
             var result = await RunProgramAsync(

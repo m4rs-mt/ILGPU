@@ -637,8 +637,7 @@ public sealed class JumpEliminationSourceTests
     {
         var source = Generate(nameof(GuardedDivisionKernel), backend);
         AssertNoJumps(source);
-        // The signed division calls a helper for divisors that may be -1
-        Assert.Equal(1, Count(source, @"\bilgpu_div_i32\(100,"));
+        Assert.Equal(1, Count(source, @"\b100\s*/"));
         Assert.Equal(1, Count(GetEntryPoint(source), @"\b(atomic\w*|atom_\w+)\s*\("));
     }
 

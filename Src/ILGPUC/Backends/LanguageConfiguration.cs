@@ -792,7 +792,8 @@ abstract class LanguageConfiguration
     /// operands may be the minimum value and -1, which overflow. .NET throws
     /// in this case, and the C-family languages leave it undefined. The
     /// default calls a helper function that gives the wrapped quotient, the
-    /// minimum value, and the remainder zero for the divisor -1. Languages with
+    /// minimum value, and the remainder zero for the divisor -1, which kernels
+    /// compiled with <see cref="SignedOverflowMode.Wrap"/> call. Languages with
     /// the semantics of .NET (see <see cref="HasDotNetIntegerSemantics"/>)
     /// throw as .NET does.
     /// </summary>
