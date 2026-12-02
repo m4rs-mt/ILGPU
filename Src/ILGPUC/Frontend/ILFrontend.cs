@@ -1015,7 +1015,7 @@ sealed class ILFrontend
                 };
                 codeGenerator.OnNewMethodCalled += (_, e) =>
                 {
-                    _callers.TryAdd(e, (method, codeGenerator.Location));
+                    RecordCaller(_callers, e, method, codeGenerator.Location);
                     queue.Enqueue(e);
                 };
                 codeGenerator.ClosureCaptures = closureCaptures;
@@ -1153,6 +1153,32 @@ sealed class ILFrontend
             cycle.Calls[0].Location));
     }
 
+    private static bool IsLibraryMethod(MethodBase method) =>
+        method.Module.Assembly == typeof(ArrayView<>).Assembly;
+
+    /// <summary>
+    /// Records the first caller of a method, which names the method in the
+    /// warning about checked operations. A caller of the user code replaces a
+    /// caller of the ILGPU library, as the library is not reported.
+    /// </summary>
+    /// <param name="callers">The callers recorded so far.</param>
+    /// <param name="callee">The called method.</param>
+    /// <param name="caller">The method calling it.</param>
+    /// <param name="location">The location of the call.</param>
+    internal static void RecordCaller(
+        Dictionary<MethodBase, (MethodBase Caller, Location Location)> callers,
+        MethodBase callee,
+        MethodBase caller,
+        Location location)
+    {
+        if (!callers.TryAdd(callee, (caller, location)) &&
+            IsLibraryMethod(callers[callee].Caller) &&
+            !IsLibraryMethod(caller))
+        {
+            callers[callee] = (caller, location);
+        }
+    }
+
     /// <summary>
     /// Warns once about the checked arithmetic operations and conversions of
     /// kernel code, such as <c>checked(a + b)</c>, whose overflow checks no
@@ -1176,7 +1202,7 @@ sealed class ILFrontend
             called = method;
             (method, location) = call;
         }
-        if (method.Module.Assembly == typeof(ArrayView<>).Assembly)
+        if (IsLibraryMethod(method))
             return;
 
         _warnedAboutOverflowChecks = true;

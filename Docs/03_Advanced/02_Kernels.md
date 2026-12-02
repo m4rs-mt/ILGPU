@@ -15,6 +15,8 @@ A conversion of a floating-point value outside of the range of the integer type 
 A kernel that uses checked arithmetic or conversions builds with warning `ILGPU1220` at its first checked operation, or
 at the call of a method of the .NET libraries that uses them, such as `int.CreateChecked`.
 The checks that C# inserts in unchecked code, such as the conversions of `long` array indices, cause no warning.
+Likewise, an explicit `checked((nint)x)` that is used directly as an element index or as the length of an allocation
+is not reported, as the C# compiler emits the same instruction for the implicit conversions of indices and lengths.
 Methods that call themselves, directly or through other methods, are compiled as recursive functions instead of being
 inlined, and the build reports each of them with warning `ILGPU1210`.
 Every recursive call uses stack memory of its thread, so keep the depth of the recursion small.
