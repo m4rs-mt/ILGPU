@@ -485,4 +485,36 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Interop.OffsetOf of fields that follow nested structures with explicit
+    /// sizes or nested tuples gives the offsets of the host, and loads at these
+    /// offsets read the fields. The offsets counted the padding fields of the
+    /// nested structures as fields and pointed into the padding.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task FieldOffsets_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/FieldOffsets.cs",
+            ["Kernels.FieldOffsetKernel"],
+            [
+                "16 16 2 2 2",
+                "20 20 3 3 3",
+                "12 12 7 7 7",
+                "16 16 11 11 11",
+                "40 40 21 21 21",
+                "24 24 16 16",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

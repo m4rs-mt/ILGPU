@@ -52,6 +52,12 @@ partial class Intrinsics
             }
         }
         var irType = context.ModuleBuilder.CreateType(typeInfo.ManagedType);
+
+        // The flattened fields of the structure type include the padding of
+        // nested structures with explicit sizes, which the managed field index
+        // does not count
+        if (irType is StructureType structureType)
+            fieldIndex = structureType.RemapFieldIndex(fieldIndex);
         return context.Builder.CreateOffsetOf(
             context.Location,
             irType,
