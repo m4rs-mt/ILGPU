@@ -18,9 +18,10 @@ using Xunit;
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks that the GPU sources give the conversions of floats to integers that
-/// are undefined behavior in the C-family languages the results they have in
-/// .NET.
+/// Checks that the GPU sources give the conversions of floats to integers and
+/// the signed divisions that are undefined behavior in the C-family languages
+/// the results they have in .NET (conversions) or defined results (divisions
+/// of the minimum values by -1).
 /// </summary>
 public sealed class OverflowSemanticsSourceTests
 {
@@ -104,5 +105,51 @@ public sealed class OverflowSemanticsSourceTests
             Assert.Contains($"convert_{target}_sat_rtz(", source);
         Assert.Contains("(short)convert_int_sat_rtz(", source);
         Assert.DoesNotContain("ilgpu_f", source);
+    }
+
+    /// <summary>
+    /// Signed divisions and remainders by divisors that may be -1 call helper
+    /// functions that give the minimum value and zero for the divisor -1.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, "int", "uint", "long", "ulong", "inline")]
+    [InlineData(BackendType.OpenCL, "int", "uint", "long", "ulong", "static inline")]
+    [InlineData(BackendType.Cuda,
+        "int", "unsigned int", "long long", "unsigned long long", "__device__ inline")]
+    [InlineData(BackendType.ROCm,
+        "int", "unsigned int", "long long", "unsigned long long", "__device__ inline")]
+    public void SignedDivisions_CallOverflowHelpers(
+        BackendType backend,
+        string int32,
+        string uint32,
+        string int64,
+        string uint64,
+        string qualifiers)
+    {
+        var source = GenerateSource(
+            typeof(BinaryIntOpKernels),
+            nameof(BinaryIntOpKernels.DivRemOverflowKernel),
+            backend);
+        foreach (var (signed, unsigned, suffix) in new[]
+        {
+            (int32, uint32, "i32"),
+            (int64, uint64, "i64"),
+        })
+        {
+            Assert.Contains(
+                $"{qualifiers} {signed} ilgpu_div_{suffix}({signed} x, {signed} y) {{",
+                source);
+            Assert.Contains(
+                $"return y == -1 ? ({signed})-({unsigned})x : x / y;",
+                source);
+            Assert.Contains(
+                $"{qualifiers} {signed} ilgpu_rem_{suffix}({signed} x, {signed} y) {{",
+                source);
+            Assert.Contains($"ilgpu_div_{suffix}(", source);
+            Assert.Contains($"ilgpu_rem_{suffix}(", source);
+        }
+        Assert.Contains("return y == -1 ? 0 : x % y;", source);
+        Assert.DoesNotContain(" / tmp_", source);
+        Assert.DoesNotContain(" % tmp_", source);
     }
 }

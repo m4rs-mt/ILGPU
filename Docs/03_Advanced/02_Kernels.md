@@ -85,6 +85,8 @@ Conversions of floating-point values to integers saturate as in .NET (on x64 and
 is `int.MaxValue`.
 Conversions to `sbyte`, `byte`, `short`, `ushort` and `char` convert to `int` first and keep the low bits of the
 result, so `(short)70000.5f` is 4464.
+Dividing the minimum value of `int` or `long` by -1 throws an `OverflowException` in .NET; on GPUs, the quotient is the
+minimum value and the remainder is 0, while the CPU accelerator throws the exception.
 Dividing an integer by zero gives values that differ between GPUs (the CPU accelerator throws a
 `DivideByZeroException`).
 

@@ -788,6 +788,47 @@ abstract class LanguageConfiguration
     }
 
     /// <summary>
+    /// Formats a signed 32- or 64-bit integer division or remainder, whose
+    /// operands may be the minimum value and -1, which overflow. .NET throws
+    /// in this case, and the C-family languages leave it undefined. The
+    /// default calls a helper function that gives the wrapped quotient, the
+    /// minimum value, and the remainder zero for the divisor -1. Languages with
+    /// the semantics of .NET (see <see cref="HasDotNetIntegerSemantics"/>)
+    /// throw as .NET does.
+    /// </summary>
+    /// <param name="context">The generation context.</param>
+    /// <param name="isRemainder">True for a remainder, false for a division.</param>
+    /// <param name="dividend">The dividend.</param>
+    /// <param name="divisor">The divisor.</param>
+    /// <param name="type">The signed integer type (Int32 or Int64).</param>
+    public virtual string FormatSignedDivision(
+        GenerationContext context,
+        bool isRemainder,
+        string dividend,
+        string divisor,
+        ArithmeticBasicValueType type)
+    {
+        var name = $"ilgpu_{(isRemainder ? "rem" : "div")}_{GetHelperSuffix(type)}";
+        context.AddHelperFunction(name, () =>
+        {
+            var signed = GetPrimitiveTypeName(type);
+            var unsigned = GetPrimitiveTypeName(
+                type == ArithmeticBasicValueType.Int32
+                    ? ArithmeticBasicValueType.UInt32
+                    : ArithmeticBasicValueType.UInt64);
+            var result = isRemainder
+                ? "y == -1 ? 0 : x % y"
+                : $"y == -1 ? ({signed})-({unsigned})x : x / y";
+            return string.Join(
+                Environment.NewLine,
+                $"{HelperFunctionQualifiers} {signed} {name}({signed} x, {signed} y) {{",
+                $"    return {result};",
+                "}");
+        });
+        return $"{name}({dividend}, {divisor})";
+    }
+
+    /// <summary>
     /// Returns the short name of a type in the names of helper functions.
     /// </summary>
     private static string GetHelperSuffix(ArithmeticBasicValueType type) => type switch

@@ -789,6 +789,25 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 binary.Type);
         }
 
+        // Signed divisions and remainders of the minimum value by -1 overflow,
+        // unless the divisor is a constant other than -1
+        if (binary.Kind is BinaryArithmeticKind.Div or BinaryArithmeticKind.Rem &&
+            !binary.IsUnsigned &&
+            binary.ArithmeticBasicValueType is ArithmeticBasicValueType.Int32 or
+                ArithmeticBasicValueType.Int64 &&
+            !context.LanguageConfig.HasDotNetIntegerSemantics &&
+            !IsConstantOtherThanMinusOne(binary.Right))
+        {
+            return new Emitted(
+                context.LanguageConfig.FormatSignedDivision(
+                    context,
+                    binary.Kind == BinaryArithmeticKind.Rem,
+                    left.Text,
+                    right.Text,
+                    binary.ArithmeticBasicValueType),
+                Prec.Postfix);
+        }
+
         return EmitBinaryArithmetic(
             binary.Kind,
             left,
@@ -820,6 +839,15 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 $"({typeEmitter.GetTypeName(type)}){Parenthesize(operand, Prec.Unary)}",
                 Prec.Unary)
             : operand;
+
+    /// <summary>
+    /// Returns true if the value is an integer constant other than -1.
+    /// </summary>
+    private static bool IsConstantOtherThanMinusOne(Value value) =>
+        value is PrimitiveValue constant &&
+        (constant.BasicValueType == BasicValueType.Int32
+            ? constant.Int32Value
+            : constant.Int64Value) != -1;
 
     /// <summary>
     /// Emits a binary arithmetic operation on the given operands.
