@@ -591,6 +591,18 @@ public sealed class KernelDiagnosticTests
             data[index] = pair.A + pair.B;
         }
 
+        // A pointer loaded from memory, of unknown origin, moved by an integer
+        // offset that holds the address of a local
+        public static unsafe void LoadedPointerLocalOffsetKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            int value = (int)data[index];
+            byte* loaded = *(byte**)Unsafe.AsPointer(ref data[index]);
+            *(int*)(loaded + (int)(long)&value) = 1; // LoadedPointerLocalOffset
+            data[index] = value;
+        }
+
         private struct NativeValue
         {
             public nint Value;
@@ -4330,8 +4342,9 @@ public sealed class KernelDiagnosticTests
 
     // Integers are traced through the native integers they were converted
     // from, such as a native integer selected from two local addresses and
-    // aligned, through fields of structures, and through native integers moved
-    // by an offset that holds the address
+    // aligned, through fields of structures, through native integers moved by
+    // an offset that holds the address, and through pointers of unknown origin
+    // moved by such an offset
     [Theory]
     [InlineData(
         nameof(Kernels.LocalAddressAlignedSelectKernel),
@@ -4348,6 +4361,11 @@ public sealed class KernelDiagnosticTests
         "Kernels.LocalAddressOffsetKernel",
         "local",
         "LocalAddressOffset")]
+    [InlineData(
+        nameof(Kernels.LoadedPointerLocalOffsetKernel),
+        "Kernels.LoadedPointerLocalOffsetKernel",
+        "local",
+        "LoadedPointerLocalOffset")]
     public void TracedLocalAddress_WithoutGenericPointers_Reports1215(
         string kernelName,
         string methodName,
