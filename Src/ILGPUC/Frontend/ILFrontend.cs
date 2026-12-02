@@ -94,6 +94,9 @@ sealed class ILFrontend
     private readonly Dictionary<MethodBase, DisassembledMethod?> _methods = new(1024);
     private readonly Dictionary<MethodBase, Exception> _failedMethods = [];
     private readonly List<KernelCompilationWarning> _warnings = [];
+    private bool _warnedAboutOverflowChecks;
+    private readonly Dictionary<MethodBase, (MethodBase Caller, Location Location)>
+        _callers = [];
     private readonly Stack<HashSet<MethodBase>> _methodsStack = new(2);
 
     /// <summary>
@@ -1010,7 +1013,11 @@ sealed class ILFrontend
                 {
                     ConstantEvaluator = evaluator,
                 };
-                codeGenerator.OnNewMethodCalled += (_, e) => queue.Enqueue(e);
+                codeGenerator.OnNewMethodCalled += (_, e) =>
+                {
+                    _callers.TryAdd(e, (method, codeGenerator.Location));
+                    queue.Enqueue(e);
+                };
                 codeGenerator.ClosureCaptures = closureCaptures;
                 codeGenerator.CompareExchangeOperations = compareExchangeOperations;
                 codeGenerator.LocalVariableNames = index =>
@@ -1030,6 +1037,8 @@ sealed class ILFrontend
                     _failedMethods[method] = pendingThrow;
                 }
                 methodBuilder.Seal();
+                if (codeGenerator.OverflowCheckLocation is { } overflowCheck)
+                    WarnAboutOverflowChecks(method, overflowCheck);
             }
             catch (Exception exception) when (
                 !isEntryPoint &&
@@ -1142,6 +1151,47 @@ sealed class ILFrontend
             KernelDiagnostic.RecursionId,
             string.Format(message, cycle.FormatMethodNames()),
             cycle.Calls[0].Location));
+    }
+
+    /// <summary>
+    /// Warns once about the checked arithmetic operations and conversions of
+    /// kernel code, such as <c>checked(a + b)</c>, whose overflow checks no
+    /// backend performs. The warning is located at the first checked operation;
+    /// checked operations of the base class library are reported at the call of
+    /// the method that calls into it, and the methods of the ILGPU library are
+    /// not reported.
+    /// </summary>
+    /// <param name="method">The method using checked operations.</param>
+    /// <param name="location">The location of its first checked operation.</param>
+    private void WarnAboutOverflowChecks(MethodBase method, Location location)
+    {
+        if (_warnedAboutOverflowChecks)
+            return;
+
+        MethodBase? called = null;
+        while (
+            ILFrontendCache.IsBclAssemblyName(method.Module.Assembly.GetName().Name) &&
+            _callers.TryGetValue(method, out var call))
+        {
+            called = method;
+            (method, location) = call;
+        }
+        if (method.Module.Assembly == typeof(ArrayView<>).Assembly)
+            return;
+
+        _warnedAboutOverflowChecks = true;
+        var message = called is null
+            ? string.Format(
+                ErrorMessages.KernelDiagnosticOverflowCheck,
+                method.GetDisplayName())
+            : string.Format(
+                ErrorMessages.KernelDiagnosticOverflowCheckCall,
+                method.GetDisplayName(),
+                called.GetDisplayName());
+        _warnings.Add(new KernelCompilationWarning(
+            KernelDiagnostic.OverflowCheckId,
+            message,
+            location));
     }
 
     #endregion

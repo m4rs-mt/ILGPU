@@ -4069,6 +4069,261 @@ public sealed class KernelDiagnosticTests
             optimizationLevel);
 
     /// <summary>
+    /// Checked arithmetic operations and conversions, which C# emits as
+    /// <c>add.ovf</c>, <c>sub.ovf</c>, <c>mul.ovf</c> and <c>conv.ovf</c> also in
+    /// Release IL, wrapped in kernels without a diagnostic, while .NET throws an
+    /// OverflowException. A kernel using them builds with one warning at its
+    /// first checked operation, also if a helper it calls has more of them.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = checked(data[i] + value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] + value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] - value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] * value);")]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = (int)checked(u + 1u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = (int)checked(u - 1u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = (int)checked(u * 3u);")]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = checked((short)value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked((byte)u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked((int)u);")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = checked((int)(value * 0.5f));")]
+    [InlineData(RoslynOptimizationLevel.Debug, "checked { data[i] = data[i] + value; }")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "checked { data[i] = data[i] + value; }")]
+    public async Task CheckedOperations_WarnOnce(
+        RoslynOptimizationLevel optimizationLevel,
+        string statement)
+    {
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            $$"""
+            static class K
+            {
+                static int Add(int a, int b) => checked(a + b);
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int value = data[i];
+                    uint u = (uint)value;
+                    {{statement}} // warning
+                    data[i] = Add(data[i], value);
+                }
+            }
+            """,
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Kern' uses checked arithmetic or " +
+            "conversions, which are not checked in kernels",
+            diagnostic,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// C# checks the conversions of <c>long</c> and <c>ulong</c> array indices
+    /// and lengths to native integers also in unchecked code, which warned
+    /// about checked operations the source does not have. Checked conversions
+    /// of the source still warn, also in an index.
+    /// </summary>
+    [Theory]
+    [InlineData("t[j] = 5;", false)]
+    [InlineData("t[uj] = 5;", false)]
+    [InlineData("data[i] = t[j] + t[uj];", false)]
+    [InlineData("t[j] += 2;", false)]
+    [InlineData("t[uj] = data[i] > 0 ? 1 : 2;", false)]
+    [InlineData("data[i] = (new int[Length])[j];", false)]
+    [InlineData("data[j] = data[(long)uj];", false)]
+    [InlineData("data[i] = t[checked((int)j)];", true)]
+    [InlineData("data[i] = t[checked((nint)j + 1)];", true)]
+    public async Task CompilerOverflowChecks_DoNotWarn(string statement, bool warns)
+    {
+        foreach (var optimizationLevel in new[]
+        {
+            RoslynOptimizationLevel.Debug,
+            RoslynOptimizationLevel.Release,
+        })
+        {
+            var (source, diagnostics) = await BuildDiagnosticsAsync(
+                $$"""
+                static class K
+                {
+                    const long Length = 4;
+
+                    public static void Kern(
+                        Index1D i,
+                        ArrayView1D<int, Stride1D.Dense> data)
+                    {
+                        var t = new int[4];
+                        long j = data[i] & 3;
+                        ulong uj = (ulong)j;
+                        {{statement}} // statement
+                        data[i] = t[0];
+                    }
+                }
+                """,
+                optimizationLevel);
+            if (!warns)
+            {
+                Assert.Empty(diagnostics);
+                continue;
+            }
+            int line = Array.FindIndex(
+                source.Split('\n'),
+                l => l.TrimEnd().EndsWith("// statement", StringComparison.Ordinal)) + 1;
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.StartsWith(
+                $"source0.cs({line},",
+                diagnostic,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "): warning ILGPU1220: ",
+                diagnostic,
+                StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The conversion of a <c>long</c> index of a store precedes the whole stored
+    /// value, so the instruction storing it can be arbitrarily far away. A
+    /// long value expression still does not warn about the index conversion.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CompilerOverflowChecks_LongValueExpression_DoNotWarn(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        string value = string.Join(" + ", System.Linq.Enumerable.Repeat("data[i]", 100));
+        var (_, diagnostics) = await BuildDiagnosticsAsync(
+            $$"""
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var t = new int[4];
+                    long j = data[i] & 3;
+                    t[j] = {{value}};
+                    data[i] = t[0];
+                }
+            }
+            """,
+            optimizationLevel);
+        Assert.Empty(diagnostics);
+    }
+
+    /// <summary>
+    /// Checked operations in methods of the base class library named a method
+    /// that the source does not have, at the launch of the kernel. The warning
+    /// names the method calling into the library, at the call.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CheckedLibraryOperations_WarnAtCall(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            """
+            static class K
+            {
+                static int Twice(int value) =>
+                    int.CreateChecked((long)value * 2); // warning
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = Twice(data[i]);
+                }
+            }
+            """,
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Twice' calls 'CreateChecked', which uses " +
+            "checked arithmetic or conversions",
+            diagnostic,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The warning about checked operations names the helper that uses them,
+    /// and unchecked operations and the code of the ILGPU library give no
+    /// warning.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CheckedOperations_WarnInHelpers(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        const string Kernel = """
+            static class K
+            {
+                static int Add(int a, int b) => {{operation}}; // warning
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var view = data.SubView(1, 2);
+                    int value = view[i % 2] * 3 + (short)data[i] + (int)(uint)i.X;
+                    data[i] = Add(value, (int)(value * 0.5f) + data.IntExtent.X);
+                }
+            }
+            """;
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            Kernel.Replace("{{operation}}", "checked(a + b)"),
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Add' uses checked arithmetic",
+            diagnostic,
+            StringComparison.Ordinal);
+
+        (_, diagnostics) = await BuildDiagnosticsAsync(
+            Kernel.Replace("{{operation}}", "a + b"),
+            optimizationLevel);
+        Assert.Empty(diagnostics);
+    }
+
+    /// <summary>
+    /// Builds the given kernel class <c>K</c> for the CPU and Metal backends and
+    /// returns the diagnostics of the build.
+    /// </summary>
+    private static async Task<(string Source, string[] Diagnostics)>
+        BuildDiagnosticsAsync(
+        string kernelClass,
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var (source, compilation, analysis) = AnalyzeBuild(
+            kernelClass,
+            optimizationLevel);
+        var provider = await MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [
+                CompilationHelper.CreateBackend(BackendType.CPU),
+                CompilationHelper.CreateBackend(BackendType.Metal),
+            ],
+            new KernelCompiler(new CompilationProperties()));
+        var diagnostics = new string[provider.Diagnostics.Count];
+        for (int i = 0; i < diagnostics.Length; ++i)
+            diagnostics[i] = provider.Diagnostics[i].ToString();
+        return (source, diagnostics);
+    }
+
+    /// <summary>
     /// Creates a static method with the given IL code, which returns an int
     /// and takes a pointer to an int.
     /// </summary>

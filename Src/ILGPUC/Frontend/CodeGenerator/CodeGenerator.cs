@@ -100,6 +100,13 @@ sealed partial class CodeGenerator
     public InternalCompilerException? PendingThrow => _pendingThrow;
 
     /// <summary>
+    /// Returns the location of the first reachable checked arithmetic operation
+    /// or conversion in the method, if any, whose overflow check kernels do not
+    /// perform.
+    /// </summary>
+    public Location? OverflowCheckLocation { get; private set; }
+
+    /// <summary>
     /// True while generating the call of a constrained call instruction, which
     /// makes struct instance members eligible for constant evaluation.
     /// </summary>
@@ -663,9 +670,10 @@ sealed partial class CodeGenerator
     private BasicBlockBuilder Builder => Block.Builder;
 
     /// <summary>
-    /// Gets or sets the current location.
+    /// Returns the current location, such as the location of the call for which
+    /// <see cref="OnNewMethodCalled"/> is invoked.
     /// </summary>
-    private Location Location { get; set; }
+    public Location Location { get; private set; }
 
     /// <summary>
     /// Gets or sets the IL offset of the instruction being generated.
@@ -1068,6 +1076,8 @@ sealed partial class CodeGenerator
 
             // Setup debug information
             Location = instruction.Location;
+            if (OverflowCheckLocation is null && IsSourceOverflowCheck(i))
+                OverflowCheckLocation = Location;
 
             // Try to generate code for this instruction
             bool generated;

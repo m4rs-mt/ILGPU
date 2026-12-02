@@ -1636,6 +1636,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; uses checked arithmetic or conversions, which are not checked in kernels: an overflow does not throw an OverflowException but gives the result of the unchecked operation..
+        /// </summary>
+        internal static string KernelDiagnosticOverflowCheck {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticOverflowCheck", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to devices with a smaller CL_DEVICE_MAX_PARAMETER_SIZE cannot launch it..
         /// </summary>
         internal static string KernelDiagnosticParameterSizeOpenCL {
@@ -1650,6 +1659,15 @@ namespace ILGPU.Resources {
         internal static string KernelDiagnosticParameterSizeROCm {
             get {
                 return ResourceManager.GetString("KernelDiagnosticParameterSizeROCm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; calls &apos;{1}&apos;, which uses checked arithmetic or conversions that are not checked in kernels: an overflow does not throw an OverflowException but gives the result of the unchecked operation..
+        /// </summary>
+        internal static string KernelDiagnosticOverflowCheckCall {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticOverflowCheckCall", resourceCulture);
             }
         }
 
