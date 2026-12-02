@@ -17,6 +17,7 @@ using ILGPUC.IR.ModuleValues;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace ILGPUC.Backends;
@@ -252,6 +253,35 @@ sealed partial class GenerationContext(
         PopIndent();
         WriteLine("}");
     }
+
+    #region Helper Functions
+
+    private SortedDictionary<string, string>? _helperFunctions;
+
+    /// <summary>
+    /// Returns the definitions of the helper functions the generated code
+    /// calls, ordered by their names.
+    /// </summary>
+    public IEnumerable<string> HelperFunctions =>
+        _helperFunctions?.Values ?? Enumerable.Empty<string>();
+
+    /// <summary>
+    /// Adds a helper function the generated code calls, which the code
+    /// generator defines in the header of the source, unless it is added
+    /// already.
+    /// </summary>
+    /// <param name="name">The name of the function.</param>
+    /// <param name="definition">Creates the definition of the function.</param>
+    /// <returns>The name of the function.</returns>
+    public string AddHelperFunction(string name, Func<string> definition)
+    {
+        _helperFunctions ??= new(StringComparer.Ordinal);
+        if (!_helperFunctions.ContainsKey(name))
+            _helperFunctions.Add(name, definition());
+        return name;
+    }
+
+    #endregion
 
     [GeneratedRegex(@"[^a-zA-Z0-9_]")]
     private static partial Regex SanitizeIdentifierRegex();

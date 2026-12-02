@@ -1555,6 +1555,19 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitConvert(ConvertValue convert)
     {
+        // Conversions of floats to integers are undefined behavior in the
+        // C-family languages for NaN and values beyond the integer range
+        if (convert.Value.BasicValueType.IsFloat() &&
+            convert.TargetType is ArithmeticBasicValueType.Int8 or
+                ArithmeticBasicValueType.Int16 or ArithmeticBasicValueType.Int32 or
+                ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt8 or
+                ArithmeticBasicValueType.UInt16 or ArithmeticBasicValueType.UInt32 or
+                ArithmeticBasicValueType.UInt64 &&
+            !context.LanguageConfig.HasDotNetIntegerSemantics)
+        {
+            return EmitSaturatingConversion(convert);
+        }
+
         var operand = Emit(convert.Value, ConvertsOperandType(convert));
         var targetType = typeEmitter.GetTypeName(convert.TargetType);
 
@@ -1641,6 +1654,41 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         return convert.IsSourceUnsigned &&
             context.LanguageConfig.GetPrimitiveTypeName(convert.SourceType) !=
             context.LanguageConfig.GetPrimitiveTypeName(sourceType);
+    }
+
+    /// <summary>
+    /// Emits a conversion of a floating-point value to an integer with the
+    /// semantics of .NET (see
+    /// <see cref="LanguageConfiguration.FormatSaturatingConversion"/>). Half
+    /// values are converted as floats, and conversions to the 8- and 16-bit
+    /// types convert to int and keep the low bits of the result.
+    /// </summary>
+    private Emitted EmitSaturatingConversion(ConvertValue convert)
+    {
+        var operand = Emit(convert.Value);
+        var sourceType = convert.SourceType;
+        if (sourceType == ArithmeticBasicValueType.Float16)
+        {
+            operand = WidenHalf(operand);
+            sourceType = ArithmeticBasicValueType.Float32;
+        }
+
+        var targetType = convert.TargetType;
+        var wideType = targetType is ArithmeticBasicValueType.UInt32 or
+            ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt64
+            ? targetType
+            : ArithmeticBasicValueType.Int32;
+        var result = new Emitted(
+            context.LanguageConfig.FormatSaturatingConversion(
+                context,
+                operand.Text,
+                sourceType,
+                wideType),
+            Prec.Postfix);
+        if (wideType == targetType)
+            return result;
+        var typeName = typeEmitter.GetTypeName(targetType);
+        return new Emitted($"({typeName}){result.Text}", Prec.Unary);
     }
 
     /// <summary>

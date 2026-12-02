@@ -719,6 +719,89 @@ abstract class LanguageConfiguration
     public virtual bool HasUnsignedThreadBuiltIns => false;
 
     /// <summary>
+    /// Returns true if the language is C#, whose conversions and arithmetic
+    /// have the semantics of .NET: conversions of floating-point values to
+    /// integers saturate, while they are undefined behavior in the C-family
+    /// languages.
+    /// </summary>
+    public virtual bool HasDotNetIntegerSemantics => false;
+
+    /// <summary>
+    /// Returns the qualifiers of the helper functions the generated code calls
+    /// (see <see cref="GenerationContext.AddHelperFunction"/>).
+    /// </summary>
+    public virtual string HelperFunctionQualifiers =>
+        $"{DeviceFunctionAttribute} inline".TrimStart();
+
+    /// <summary>
+    /// Formats the conversion of a floating-point value to a 32- or 64-bit
+    /// integer with the semantics of .NET: NaN converts to zero, and values
+    /// beyond the range of the integer type convert to its minimum or maximum
+    /// value. In the C-family languages, these conversions are undefined
+    /// behavior. The default calls a helper function that checks the value
+    /// before the cast. Languages with the semantics of .NET (see
+    /// <see cref="HasDotNetIntegerSemantics"/>) convert as .NET does already.
+    /// </summary>
+    /// <param name="context">The generation context.</param>
+    /// <param name="operand">The value to convert.</param>
+    /// <param name="sourceType">The type of the value (Float32 or Float64).</param>
+    /// <param name="targetType">The 32- or 64-bit integer type.</param>
+    public virtual string FormatSaturatingConversion(
+        GenerationContext context,
+        string operand,
+        ArithmeticBasicValueType sourceType,
+        ArithmeticBasicValueType targetType)
+    {
+        var name = $"ilgpu_{GetHelperSuffix(sourceType)}_to_" +
+            GetHelperSuffix(targetType);
+        context.AddHelperFunction(name, () =>
+        {
+            bool isDouble = sourceType == ArithmeticBasicValueType.Float64;
+            var source = GetPrimitiveTypeName(sourceType);
+            var target = GetPrimitiveTypeName(targetType);
+            string Bound(string value) => isDouble ? value + ".0" : value + ".0f";
+            var check = targetType switch
+            {
+                ArithmeticBasicValueType.Int32 =>
+                    $"isnan(x) ? 0 : x >= {Bound("2147483648")} ? 2147483647 : " +
+                    $"x <= {Bound("-2147483648")} ? (-2147483647 - 1)",
+                ArithmeticBasicValueType.UInt32 =>
+                    $"isnan(x) || x <= 0 ? 0 : x >= {Bound("4294967296")} " +
+                    "? 4294967295U",
+                ArithmeticBasicValueType.Int64 =>
+                    $"isnan(x) ? 0 : x >= {Bound("9223372036854775808")} " +
+                    "? 9223372036854775807L : " +
+                    $"x <= {Bound("-9223372036854775808")} " +
+                    "? (-9223372036854775807L - 1)",
+                _ =>
+                    $"isnan(x) || x <= 0 ? 0 : " +
+                    $"x >= {Bound("18446744073709551616")} " +
+                    "? 18446744073709551615UL",
+            };
+            return string.Join(
+                Environment.NewLine,
+                $"{HelperFunctionQualifiers} {target} {name}({source} x) {{",
+                $"    return {check} : ({target})x;",
+                "}");
+        });
+        return $"{name}({operand})";
+    }
+
+    /// <summary>
+    /// Returns the short name of a type in the names of helper functions.
+    /// </summary>
+    private static string GetHelperSuffix(ArithmeticBasicValueType type) => type switch
+    {
+        ArithmeticBasicValueType.Float32 => "f32",
+        ArithmeticBasicValueType.Float64 => "f64",
+        ArithmeticBasicValueType.Int32 => "i32",
+        ArithmeticBasicValueType.UInt32 => "u32",
+        ArithmeticBasicValueType.Int64 => "i64",
+        ArithmeticBasicValueType.UInt64 => "u64",
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
+    /// <summary>
     /// Returns additional built-in parameter declarations to append after all regular
     /// parameters in a kernel entry-point signature. Used by backends (Metal) where
     /// thread position, group index, etc. must be declared as explicit kernel parameters

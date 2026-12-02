@@ -76,6 +76,18 @@ Element access of an array that is statically `null`, such as `((int[])null)[0]`
 Accesses to the elements of arrays created in kernels are not bounds-checked: accessing an element outside of an array
 is undefined behavior on every accelerator.
 
+Integer arithmetic in kernels wraps around on overflow, like unchecked arithmetic in .NET, on the CPU accelerator and,
+on GPUs, with `--signed-overflow Wrap`: for example, `int.MaxValue + 1` is `int.MinValue`.
+With the default `--signed-overflow Fast`, signed overflow is undefined on GPUs (see
+[Integer Overflow](04_Math-Functions.md#integer-overflow)).
+Conversions of floating-point values to integers saturate as in .NET (on x64 and Arm64 since .NET 9): `NaN` converts to
+0, and values beyond the range of the integer type convert to its minimum or maximum value, such as `(int)1e20f`, which
+is `int.MaxValue`.
+Conversions to `sbyte`, `byte`, `short`, `ushort` and `char` convert to `int` first and keep the low bits of the
+result, so `(short)70000.5f` is 4464.
+Dividing an integer by zero gives values that differ between GPUs (the CPU accelerator throws a
+`DivideByZeroException`).
+
 The type of the first parameter must always be a supported index type in the case of implicitly grouped kernels (see
 below).
 In the case of explicitly grouped kernels, the first parameter is manually defined by the programmer (see below)
