@@ -131,6 +131,12 @@ sealed partial class CPUMethodEmitter(
         context.WriteLine();
         context.OpenScope();
 
+        // The generated code is compiled with the project that launches the
+        // kernel, which may check arithmetic for overflow, while the integer
+        // operations of the kernel wrap around
+        context.WriteLine("unchecked");
+        context.OpenScope();
+
         // Emit vectorization setup (lane indices, active mask)
         EmitVectorizationSetup(isEntryPoint, method);
 
@@ -210,6 +216,7 @@ sealed partial class CPUMethodEmitter(
             }
         }
 
+        context.CloseScope(); // unchecked
         context.CloseScope();
         context.WriteLine();
     }

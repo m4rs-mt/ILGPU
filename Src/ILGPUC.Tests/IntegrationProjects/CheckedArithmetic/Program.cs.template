@@ -1,0 +1,123 @@
+// CheckedArithmetic: a project that checks integer arithmetic for overflow
+// launches a kernel whose arithmetic is unchecked and wraps around, as in
+// .NET. The kernel code generated for the CPU is compiled with the checked
+// project as well, so it must not throw where the kernel wraps around.
+// Expected output: the output of the WrappingArithmetic test program
+
+using System;
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace CheckedArithmetic;
+
+static class Kernels
+{
+    public static void WrappingArithmeticKernel(
+        Index1D index,
+        ArrayView1D<uint, Stride1D.Dense> u32,
+        ArrayView1D<int, Stride1D.Dense> i32,
+        ArrayView1D<ulong, Stride1D.Dense> u64,
+        ArrayView1D<long, Stride1D.Dense> i64,
+        ArrayView1D<ushort, Stride1D.Dense> u16,
+        ArrayView1D<byte, Stride1D.Dense> u8,
+        ArrayView1D<long, Stride1D.Dense> output)
+    {
+        unchecked
+        {
+            // uint: 0xFFFFFFF0, 0x20, 0x80000000, 7
+            uint ua = u32[0], ub = u32[1], uc = u32[2], ud = u32[3];
+            output[0] = ua + ub;
+            output[1] = ub - ua;
+            output[2] = ua * ub;
+            output[3] = uc + uc;
+            output[4] = uc + ud;
+            output[5] = 0u - ub;
+            output[6] = uc << 1;
+            output[7] = ua / ud;
+            output[8] = ua % ud;
+            output[9] = ua > ub ? 1 : 0;
+            output[10] = ua + ub < ua ? 1 : 0;
+
+            // int: int.MaxValue, int.MinValue, 1, -1
+            int sa = i32[0], sb = i32[1], sc = i32[2], sd = i32[3];
+            output[11] = sa + sc;
+            output[12] = sb - sc;
+            output[13] = sa * sa;
+            output[14] = -sb;
+            output[15] = sa << 1;
+            output[16] = sd << 31;
+            output[17] = sa + sc > sa ? 1 : 0;
+            output[18] = sb - sc < sb ? 1 : 0;
+            int count = 0;
+            for (int i = sa - 2; i > 0 && count < 10; ++i)
+                ++count;
+            output[19] = count;
+
+            // ulong: 0xFFFFFFFFFFFFFFF0, 0x20, 0x8000000000000000, 7
+            ulong la = u64[0], lb = u64[1], lc = u64[2], ld = u64[3];
+            output[20] = (long)(la + lb);
+            output[21] = (long)(lb - la);
+            output[22] = (long)(la * lb);
+            output[23] = (long)(lc + lc);
+            output[24] = (long)(la / ld);
+            output[25] = (long)(la % ld);
+            output[26] = la > lb ? 1 : 0;
+            output[27] = (long)(lc << 1);
+
+            // long: long.MaxValue, long.MinValue, 1, -1
+            long xa = i64[0], xb = i64[1], xc = i64[2], xd = i64[3];
+            output[28] = xa + xc;
+            output[29] = xb - xc;
+            output[30] = xa * xa;
+            output[31] = -xb;
+            output[32] = xd << 63;
+            output[33] = xa + xc > xa ? 1 : 0;
+
+            // ushort: 65535, 65535; byte: 255, 255
+            ushort wa = u16[0], wb = u16[1];
+            byte ba = u8[0], bb = u8[1];
+            output[34] = wa * wb;
+            output[35] = (uint)(wa * wb);
+            output[36] = (ushort)(wa + wb);
+            output[37] = (ushort)(wa * wb);
+            output[38] = ba * bb;
+            output[39] = (byte)(ba + bb);
+            output[40] = (byte)(ba * bb);
+            output[41] = (wa << 16) + (wa << 16);
+        }
+    }
+}
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var u32 = stream.Allocate1D(
+            new uint[] { 0xFFFFFFF0u, 0x20u, 0x80000000u, 7u });
+        using var i32 = stream.Allocate1D(
+            new int[] { int.MaxValue, int.MinValue, 1, -1 });
+        using var u64 = stream.Allocate1D(
+            new ulong[] { 0xFFFFFFFFFFFFFFF0ul, 0x20ul, 0x8000000000000000ul, 7ul });
+        using var i64 = stream.Allocate1D(
+            new long[] { long.MaxValue, long.MinValue, 1L, -1L });
+        using var u16 = stream.Allocate1D(new ushort[] { 65535, 65535 });
+        using var u8 = stream.Allocate1D(new byte[] { 255, 255 });
+        using var output = stream.Allocate1D<long>(42);
+        stream.Launch(
+            (Index1D)1,
+            index => Kernels.WrappingArithmeticKernel(
+                index, u32.View, i32.View, u64.View, i64.View, u16.View, u8.View,
+                output.View));
+        stream.Synchronize();
+
+        var values = output.GetAsArray1D();
+        var lines = new[] { (0, 11), (11, 20), (20, 28), (28, 34), (34, 42) };
+        foreach (var (start, end) in lines)
+            Console.WriteLine(string.Join(" ", values[start..end]));
+    }
+}

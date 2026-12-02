@@ -1680,6 +1680,55 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 28: CheckedArithmetic — a project that checks integer arithmetic
+    // for overflow (CheckForOverflowUnderflow) compiles the generated kernel
+    // code as well, whose arithmetic must still wrap around where the kernel
+    // is unchecked.
+    // -----------------------------------------------------------------------
+
+    public sealed class CheckedArithmetic(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        [InlineData(BackendType.Metal)]
+        public async Task Build_CheckedArithmetic_WrapsUncheckedKernelArithmetic(
+            BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            using var project = new IntegrationProjectFixture(
+                "CheckedArithmetic", backend, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        "16 48 4294966784 0 2147483655 4294967264 0 613566754 2 1 1",
+                        "-2147483648 2147483647 1 -2147483648 -2 -2147483648 0 0 3",
+                        "16 48 -512 0 2635249153387078800 0 1 0",
+                        "-9223372036854775808 9223372036854775807 1 " +
+                            "-9223372036854775808 -9223372036854775808 0",
+                        "-131071 4294836225 65534 1 65025 254 1 -131072",
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
