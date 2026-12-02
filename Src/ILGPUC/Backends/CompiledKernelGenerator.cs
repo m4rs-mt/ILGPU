@@ -12,6 +12,7 @@
 using ILGPU.Runtime;
 using ILGPU.Util;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.Util;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
@@ -564,6 +565,9 @@ sealed class CompiledKernelGenerator : DisposeBase
         // Skip parameter 0 if it is the thread index. Grouped kernels
         // without a KernelIndex parameter take only real kernel params.
         int startParam = _launch.HasIndexParameter ? 1 : 0;
+        var source = entryPoint.Source;
+        var managedParameters = source?.GetParameters() ?? [];
+        int managedOffset = source?.GetParameterOffset() ?? 0;
         for (int i = startParam; i < entryPoint.NumParameters; i++)
         {
             var param = entryPoint.Parameters[i];
@@ -579,10 +583,22 @@ sealed class CompiledKernelGenerator : DisposeBase
                 ? _compiled.EntryPointParamTypeNames[paramIdx]
                 : null;
 
-            // User field accessors for struct marshaling.
+            // User field accessors for struct marshaling, paired with the
+            // fields of the structure type of the managed parameter
             var fieldAccessors = _launchParamFieldAccessors is not null
                 && paramIdx < _launchParamFieldAccessors.Length
                 ? _launchParamFieldAccessors[paramIdx]
+                : null;
+            int managedIndex = i - managedOffset;
+            var userFieldAccessors = param.Type is StructureType structureType
+                ? UserFieldAccessors.Map(
+                    structureType,
+                    fieldAccessors ?? GetFieldNames(structureType),
+                    fieldAccessors is not null &&
+                        managedIndex >= 0 &&
+                        managedIndex < managedParameters.Length
+                        ? managedParameters[managedIndex].ParameterType
+                        : null)
                 : null;
 
             // User-facing C# type name from the Roslyn frontend (when
@@ -611,12 +627,28 @@ sealed class CompiledKernelGenerator : DisposeBase
                 CSharpTypeName = csharpType,
                 MarshaledTypeName = marshaledType,
                 EntryPointTypeName = entryPointType,
-                UserFieldAccessors = fieldAccessors,
+                UserFieldAccessors = userFieldAccessors,
                 LaunchTypeName = launchType,
             });
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Returns the IR names of the fields of the given structure type that are
+    /// not padding, which stand for the user accessors of structures whose user
+    /// fields are not known.
+    /// </summary>
+    private static string[] GetFieldNames(StructureType structureType)
+    {
+        var names = new List<string>(structureType.NumFields);
+        for (int i = 0; i < structureType.NumFields; i++)
+        {
+            if (structureType.Fields[i] is not PaddingType)
+                names.Add(StructureType.GetFieldName(i));
+        }
+        return [.. names];
     }
 
     /// <summary>
@@ -1145,17 +1177,20 @@ sealed class CompiledKernelGenerator : DisposeBase
         StructureType st,
         string sourcePrefix,
         string destPrefix,
-        string[]? userFieldAccessors = null)
+        string?[]? userFieldAccessors = null)
     {
         for (int i = 0; i < st.NumFields; i++)
         {
             var fieldType = st.Fields[i];
             var irFieldName = StructureType.GetFieldName(i);
             // Source side uses user-facing accessor; dest stays IR-internal.
-            var srcAccessor = userFieldAccessors is not null
-                && i < userFieldAccessors.Length
-                ? userFieldAccessors[i]
-                : irFieldName;
+            // Fields without a user value, such as padding fields, keep the
+            // zeros of the marshaled struct.
+            var srcAccessor = userFieldAccessors is null
+                ? irFieldName
+                : userFieldAccessors[i];
+            if (srcAccessor is null)
+                continue;
             var src = $"{sourcePrefix}.{srcAccessor}";
             var dst = $"{destPrefix}.{irFieldName}";
 
@@ -1189,13 +1224,6 @@ sealed class CompiledKernelGenerator : DisposeBase
                     break;
 
                 default:
-                    // CPU's heuristic: skip small primitive fields (≤2 bytes)
-                    // inside StructWithViews because they typically come from
-                    // decomposed zero-size structs (e.g. Stride1D.Dense → byte
-                    // padding) that the user-side type does not expose as a
-                    // matching primitive accessor.
-                    if (fieldType is PrimitiveType pt && pt.Size <= 2)
-                        continue;
                     // Use Unsafe.WriteUnaligned to bit-cast the user value
                     // (e.g. LongIndex1D, which has the same memory layout as
                     // long but no implicit conversion) into the IR-typed

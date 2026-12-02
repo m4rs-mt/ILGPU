@@ -339,18 +339,14 @@ sealed class CPULauncherEmitter : LauncherEmitter
 
         ctx.WriteLine($"var {marshaledVar} = default({qualifiedType});");
 
-        // Padding fields that fill explicitly sized structures have no user
-        // accessor, so user accessors are counted separately
-        int accessorIndex = 0;
+        // Padding fields and the fields of empty structures have no user
+        // accessor and keep their default values
         for (int i = 0; i < structType.NumFields; i++)
         {
             var fieldType = structType.Fields[i];
             var irFieldName = StructureType.GetFieldName(i);
-            int userIndex = fieldType is PaddingType ? -1 : accessorIndex++;
-            var userAccessor = accessors is not null && userIndex >= 0
-                && userIndex < accessors.Length
-                ? $"{param.Name}.{accessors[userIndex]}"
-                : $"{param.Name}.{irFieldName}";
+            var accessor = accessors is null ? irFieldName : accessors[i];
+            var userAccessor = $"{param.Name}.{accessor ?? irFieldName}";
 
             if (fieldType is ViewType vt)
             {
@@ -395,11 +391,11 @@ sealed class CPULauncherEmitter : LauncherEmitter
                 ctx.WriteLine(
                     $"{marshaledVar}.{irFieldName} = {userAccessor};");
             }
-            else if (fieldType is PaddingType padType)
+            else if (fieldType is PaddingType || accessor is null)
             {
-                // Padding fields come from decomposed zero-size structs
-                // (e.g., Stride1D.Dense → byte). Use default.
-                var primName = GetPrimitiveTypeName(padType, ctx);
+                // Padding fields and the fields of decomposed zero-size
+                // structs (e.g., Stride1D.Dense → byte). Use default.
+                var primName = GetPrimitiveTypeName(fieldType, ctx);
                 ctx.WriteLine(
                     $"{marshaledVar}.{irFieldName} = default({primName});");
             }
@@ -409,12 +405,6 @@ sealed class CPULauncherEmitter : LauncherEmitter
                 // LongIndex1D → long), cast to the IR type, which differs
                 // from the user field type in signedness (e.g., sbyte and
                 // ushort fields map to byte and short).
-                // For view-containing structs, skip small fields that
-                // come from zero-size stride types (Stride1D.Dense → byte)
-                // since the user accessor type doesn't match the IR type.
-                if (param.Kind == ParameterKind.StructWithViews
-                    && fieldType is PrimitiveType pt && pt.Size <= 2)
-                    continue;
                 var value = fieldType is PrimitiveType
                     ? $"unchecked(({GetPrimitiveTypeName(fieldType, ctx)})" +
                         $"{userAccessor})"

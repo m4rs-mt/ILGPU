@@ -15,6 +15,21 @@ using ILGPU.Runtime;
 namespace ILGPUC.Tests.Kernels;
 
 /// <summary>
+/// A structure holding a view between a padded and a reordered tuple.
+/// </summary>
+// Only kernels read the fields, so the C# compiler can't see an assignment.
+#pragma warning disable CS0649
+struct TupleViewHolder
+{
+    public int A;
+    public (int, int) P;
+    public ArrayView<long> V;
+    public (byte, short, long, byte) T;
+    public byte B;
+}
+#pragma warning restore CS0649
+
+/// <summary>
 /// ValueTuple creation and access kernels.
 /// </summary>
 static class ValueTupleKernels
@@ -63,5 +78,20 @@ static class ValueTupleKernels
             (t.Item2.Item1 + parameter.Item1, t.Item2.Item2 + parameter.Item2.Item2));
         var f = floats[index];
         floats[index] = (f.Item3, f.Item1, f.Item2 * scale);
+    }
+
+    /// <summary>
+    /// Takes a tuple whose long comes first in the runtime layout and a
+    /// structure holding a view next to tuples, which launchers marshal field by
+    /// field.
+    /// </summary>
+    public static void TupleParameterKernel(
+        Index1D index,
+        (int, long) pair,
+        TupleViewHolder holder)
+    {
+        holder.V[index] = pair.Item1 + pair.Item2 + holder.A + holder.P.Item2 +
+            holder.T.Item1 + holder.T.Item2 + holder.T.Item3 + holder.T.Item4 +
+            holder.B;
     }
 }

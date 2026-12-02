@@ -109,11 +109,13 @@ sealed class ParameterInfo
             "decimal" or "System.Decimal";
 
     /// <summary>
-    /// User-facing property/field names for struct parameters, in IR field
-    /// order. Used by the CPU launcher to generate field-by-field marshaling
-    /// from user types to IR struct types. Null for non-struct params.
+    /// User-facing property/field names for struct parameters, one per field of
+    /// the IR struct type (see <see cref="Backends.UserFieldAccessors"/>), and
+    /// <see langword="null"/> for fields without a user value, such as padding
+    /// fields. Used by the launchers that marshal struct parameters field by
+    /// field from user types to IR struct types. Null for non-struct params.
     /// </summary>
-    public string[]? UserFieldAccessors { get; init; }
+    public string?[]? UserFieldAccessors { get; init; }
 
     /// <summary>
     /// Returns the expression of the basic <c>ArrayView&lt;T&gt;</c> of a view
