@@ -366,14 +366,13 @@ sealed class CPULauncherEmitter : LauncherEmitter
                         $"var {tmpView} = new CPURuntimeView<byte>(" +
                         $"(byte*)Unsafe.AsPointer(ref {userAccessor}" +
                         $".LoadEffectiveAddress()), {userAccessor}.Length);");
-                    // Copy 16 bytes (sizeof CPURuntimeView) from tmpView
-                    // to the field location in the marshaled struct.
-                    // Field0 at offset 0 for Sequential layout.
+                    // Write the 16 bytes (sizeof CPURuntimeView) of tmpView
+                    // into the field of the marshaled struct, which can be
+                    // any field, through its address, as the launcher cannot
+                    // name its view type.
                     ctx.WriteLine(
-                        $"Unsafe.CopyBlockUnaligned(" +
-                        $"ref Unsafe.As<{qualifiedType}, byte>(ref {marshaledVar})," +
-                        $" ref Unsafe.As<CPURuntimeView<byte>, byte>(ref {tmpView})," +
-                        $" (uint)Unsafe.SizeOf<CPURuntimeView<byte>>());");
+                        $"Unsafe.WriteUnaligned(Unsafe.AsPointer(" +
+                        $"ref {marshaledVar}.{irFieldName}), {tmpView});");
                     ctx.CloseScope();
                 }
                 else

@@ -554,6 +554,38 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// A structure parameter holding views of structures, of tuples and of
+    /// integers behind other fields reads and writes the elements of the views.
+    /// The CPU launcher wrote views of structures over the first field of the
+    /// structure, which crashed with a NullReferenceException. The expected
+    /// values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewFieldParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/ViewFieldParameters.cs",
+            ["Kernels.ViewFieldKernel"],
+            [
+                "13 2 2 14 2 5 2 9 15",
+                "11 17",
+                "13 19",
+                "118 119",
+                "(14, (24, 23)) (20, (33, 26))",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
     /// Static readonly values whose kernel types hold padding fields keep their
     /// data: the elements of a fixed buffer behind its first element, which the
     /// kernel type holds as padding fields, and the fields of tuples that the
