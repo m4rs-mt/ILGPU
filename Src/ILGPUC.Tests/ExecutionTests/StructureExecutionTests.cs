@@ -490,7 +490,9 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     /// Interop.OffsetOf of fields that follow nested structures with explicit
     /// sizes or nested tuples gives the offsets of the host, and loads at these
     /// offsets read the fields. The offsets counted the padding fields of the
-    /// nested structures as fields and pointed into the padding.
+    /// nested structures as fields and pointed into the padding. The sizes of
+    /// structures holding nested tuples, which the runtime aligns to 8 bytes,
+    /// and the stride of their buffers are those of the host, too.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
@@ -512,8 +514,37 @@ public abstract class StructureExecutionTests : ExecutionTestBase
                 "12 12 7 7 7",
                 "16 16 11 11 11",
                 "40 40 21 21 21",
-                "24 24 16 16",
+                "24 24 16 16 24 24 48 48",
+                "25 25 25",
             ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Static readonly values whose kernel types hold padding fields keep their
+    /// data: the elements of a fixed buffer behind its first element, which the
+    /// kernel type holds as padding fields, and the fields of tuples that the
+    /// runtime pads, of an explicitly sized structure and of a generic structure
+    /// holding a tuple. Filling the padding fields of all structures with zeros
+    /// replaced the elements of fixed buffers with zeros. The expected values
+    /// are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task StaticPaddedValues_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/StaticPaddedValues.cs",
+            ["Kernels.StaticKernel"],
+            ["1 2 3 4 9 1 2 4 1 6 120 7 8 9 10 12"],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }

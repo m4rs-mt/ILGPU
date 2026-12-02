@@ -381,4 +381,28 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// A helper that is not inlined returns a tuple of views, whose views the
+    /// kernel writes through. The runtime layout of tuples of views, which hold
+    /// references on the host, was taken for their layout in kernels.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/ViewTuples.cs",
+            ["Kernels.SplitKernel"],
+            ["0 30 60 91 121 151 181 211 241", "9"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
