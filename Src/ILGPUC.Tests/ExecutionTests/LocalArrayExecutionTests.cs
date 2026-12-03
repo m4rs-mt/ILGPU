@@ -370,4 +370,29 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// References to an element of a local array and to an element of a view
+    /// pass through the same helper or are returned by one helper on different
+    /// paths. Backends without generic pointers reject these kernels.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    public async Task MixedRefHelper_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.GenericAddressSpace);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/MixedRefHelper.cs",
+            [
+                "Kernels.ArrayAndViewRefHelperKernel",
+                "Kernels.ArrayOrViewReturnRefKernel",
+            ],
+            ["2", "13", "24", "35", "1", "12", "23", "34"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

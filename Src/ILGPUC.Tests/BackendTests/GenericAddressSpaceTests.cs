@@ -552,6 +552,29 @@ public sealed class GenericAddressSpaceTests
     }
 
     /// <summary>
+    /// A structure that holds the pointer pinned on a local array and that is
+    /// passed to a helper by value compiles: address space inference runs for
+    /// the structure although the pointer is not an argument itself.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, OptimizationLevel.O0)]
+    [InlineData(BackendType.Metal, OptimizationLevel.O2)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O0)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O2)]
+    public void HolderArgument_Compiles(BackendType backend, OptimizationLevel opt)
+    {
+        var kernel = typeof(LocalArrayKernels).GetMethod(
+            nameof(LocalArrayKernels.HolderArgumentKernel))!;
+        using var helper = new CompilationHelper(backend);
+
+        var source = helper.GenerateBackendCode(
+            kernel,
+            backend,
+            new CompilationProperties { OptimizationLevel = opt }).SourceCode;
+        Assert.False(string.IsNullOrEmpty(source));
+    }
+
+    /// <summary>
     /// Pointers that provably point into a single address space compile at
     /// every optimization level, including generic pointers left in the method
     /// body when nothing is inlined and pointers to locals or into local arrays

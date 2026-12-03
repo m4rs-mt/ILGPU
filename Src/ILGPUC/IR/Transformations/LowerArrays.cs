@@ -376,13 +376,28 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
 
     /// <summary>
     /// Returns true if a value of the given type is a pointer or view into local
-    /// memory that is used as a value of the given generic type.
+    /// memory, or a structure holding one in a field, that is used as a value of
+    /// the given generic type.
     /// </summary>
     /// <param name="type">The type of the value.</param>
     /// <param name="usedType">The type the value is used as.</param>
-    private static bool IsLocalAsGeneric(TypeValue type, TypeValue usedType) =>
-        type is AddressSpaceType { AddressSpace: MemoryAddressSpace.Local } &&
-        usedType is AddressSpaceType { AddressSpace: MemoryAddressSpace.Generic };
+    private static bool IsLocalAsGeneric(TypeValue type, TypeValue usedType)
+    {
+        if (type is StructureType structure &&
+            usedType is StructureType usedStructure &&
+            structure.NumFields == usedStructure.NumFields)
+        {
+            // Structures that hold such pointers in their fields
+            for (int i = 0; i < structure.NumFields; ++i)
+            {
+                if (IsLocalAsGeneric(structure[i], usedStructure[i]))
+                    return true;
+            }
+            return false;
+        }
+        return type is AddressSpaceType { AddressSpace: MemoryAddressSpace.Local } &&
+            usedType is AddressSpaceType { AddressSpace: MemoryAddressSpace.Generic };
+    }
 
     /// <summary>
     /// Returns true if the given call passes a pointer or view into local

@@ -516,6 +516,28 @@ static class LocalArrayKernels
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int ReadHeld(PointerHolder holder) =>
+        holder.P[holder.Step];
+
+    /// <summary>
+    /// Pass a structure holding the pointer pinned on a local array by value
+    /// to a helper that is not inlined.
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void HolderArgumentKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 20;
+        fixed (int* f = local)
+        {
+            PointerHolder holder = Hold(f, 1);
+            output[index] = ReadHeld(holder);
+        }
+    }
+
     /// <summary>
     /// Assign the pointer pinned on a local array to a field of a structure
     /// loaded from a view and store the structure back (CPU, CUDA and ROCm

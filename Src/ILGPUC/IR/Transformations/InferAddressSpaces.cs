@@ -67,6 +67,11 @@ sealed class InferAddressSpaces : Transformation
     private readonly bool _specializeReturnTypes;
 
     /// <summary>
+    /// Caches whether the return types of methods may be specialized.
+    /// </summary>
+    private readonly Dictionary<ValueId, bool> _canSpecializeReturnType = [];
+
+    /// <summary>
     /// Analyzes the address spaces of the given module. Loads from allocations
     /// that may change their type read the values stored into them: such an
     /// allocation takes the address spaces of these values (see
@@ -266,7 +271,7 @@ sealed class InferAddressSpaces : Transformation
                 case Method:
                 case Store store when use.Index == 1 &&
                     (value is not PhiValue || !StoresIntoAllocation(store)):
-                case BasicBlock when !_specializeReturnTypes:
+                case BasicBlock block when !CanSpecializeReturnType(block.Method):
                     break;
                 default:
                     return true;
@@ -861,11 +866,7 @@ sealed class InferAddressSpaces : Transformation
             return result;
 
         result = null;
-        if (_specializeReturnTypes &&
-            method.HasImplementation &&
-            method.Type is AddressSpaceType &&
-            CanRewriteParameterType(method.Type, _generation) &&
-            CanRetypeCalls(method))
+        if (CanSpecializeReturnType(method))
         {
             result = SpecializeType(
                 typeRewriter.ModuleBuilder,
@@ -873,6 +874,26 @@ sealed class InferAddressSpaces : Transformation
                 _results.GetAnalysisValue(method));
         }
         _returnTypes[method.Id] = result;
+        return result;
+    }
+
+    /// <summary>
+    /// Returns true if the pointer or view return type of the given method may
+    /// be specialized: return types are specialized, the method returns an
+    /// address and the results of all calls to it may change their types. The
+    /// values it returns are only worth retyping then.
+    /// </summary>
+    private bool CanSpecializeReturnType(Method method)
+    {
+        if (!_specializeReturnTypes)
+            return false;
+        if (_canSpecializeReturnType.TryGetValue(method.Id, out var result))
+            return result;
+        result = method.HasImplementation &&
+            method.Type is AddressSpaceType &&
+            CanRewriteParameterType(method.Type, _generation) &&
+            CanRetypeCalls(method);
+        _canSpecializeReturnType[method.Id] = result;
         return result;
     }
 
