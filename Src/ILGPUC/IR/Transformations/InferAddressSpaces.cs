@@ -411,7 +411,11 @@ sealed class InferAddressSpaces : Transformation
     /// merges their analysis results field by field to determine the best
     /// element type. Allocations whose addresses meet in phis or predicates,
     /// such as the pointer locals of <c>int** p = c ? &amp;q : &amp;r</c>,
-    /// take the same type.
+    /// take the same type. The result is computed again for every phi, predicate
+    /// and allocation that uses the accesses and walks all their stores, which
+    /// is cheap for the few pointer locals of a kernel; it would have to be
+    /// cached per <see cref="PointerAddressSpaces.AllocationAccesses"/> if
+    /// kernels with very many merged pointer locals became common.
     /// </summary>
     private TypeValue? GetSpecializedAllocType(
         ITypeRewriter transform,
@@ -457,8 +461,7 @@ sealed class InferAddressSpaces : Transformation
         PointerType type)
     {
         var element = type.ElementType;
-        if (value is Alloca ||
-            element is VoidType ||
+        if (element is VoidType ||
             !_accesses.TryGetValue(value, out var entry) ||
             GetSpecializedAllocType(transform, entry.Accesses) is not { } specialized)
         {
@@ -481,6 +484,9 @@ sealed class InferAddressSpaces : Transformation
                     elementType.AddressSpace != fieldType.AddressSpace ||
                     specialized is not AddressSpaceType specializedField)
                 {
+                    // An internal error: the analysis only merges addresses of
+                    // allocations whose merged element types follow the
+                    // allocated type (see IsMergedElement of the collector)
                     throw value.Location.GetInvalidOperationException(
                         $"Cannot specialize the element type of {value}");
                 }
@@ -718,7 +724,12 @@ sealed class InferAddressSpaces : Transformation
     /// </summary>
     private Value? RewriteOperand(BasicBlockTransform transform, Value value)
     {
-        ConvertOperands(transform, value, []);
+        // Only pure values that carry addresses have operands to convert
+        if (value is PureValue &&
+            value.Type.HasFlags(TypeFlags.AddressSpaceDependent))
+        {
+            ConvertOperands(transform, value, []);
+        }
         return transform.Rewrite(value);
     }
 

@@ -499,6 +499,9 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
         /// (flattened) field or to another pointer or view in the address space
         /// of the field. Pointers to other elements, such as a nested structure
         /// holding a pointer, would not follow the specialized allocated type.
+        /// Such merges keep their allocations generic, which backends without
+        /// generic pointers report as a generic pointer that is stored to memory;
+        /// backends with generic pointers accept them.
         /// </summary>
         private bool IsMergedElement(TypeValue type, int field)
         {
