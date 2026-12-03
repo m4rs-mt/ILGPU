@@ -453,4 +453,12 @@
     <value>Cannot cast a view whose start in bytes is not a multiple of the size of the target element type</value>
     <comment/>
   </data>
+  <data name="NotSupportedHostLayout" xml:space="preserve">
+    <value>Kernel '{0}' was compiled for values of type '{1}' whose {2} is {3}, which this runtime lays out with {4}: value tuples are laid out as on the 64-bit .NET runtime that compiled the kernel</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedHostLayoutField" xml:space="preserve">
+    <value>Kernel '{0}' was compiled for views in the field '{1}' of the type '{2}', which does not hold a view</value>
+    <comment/>
+  </data>
 </root>

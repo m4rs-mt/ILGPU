@@ -30,6 +30,18 @@ struct TupleViewHolder
 #pragma warning restore CS0649
 
 /// <summary>
+/// A structure holding a view of nested tuples, whose elements kernels read at the
+/// layout of the compiler.
+/// </summary>
+#pragma warning disable CS0649
+struct TupleElementViewHolder
+{
+    public int A;
+    public ArrayView<(int, (int, int))> V;
+}
+#pragma warning restore CS0649
+
+/// <summary>
 /// ValueTuple creation and access kernels.
 /// </summary>
 static class ValueTupleKernels
@@ -93,5 +105,16 @@ static class ValueTupleKernels
         holder.V[index] = pair.Item1 + pair.Item2 + holder.A + holder.P.Item2 +
             holder.T.Item1 + holder.T.Item2 + holder.T.Item3 + holder.T.Item4 +
             holder.B;
+    }
+
+    /// <summary>
+    /// Takes a structure holding a view of nested tuples.
+    /// </summary>
+    public static void TupleElementViewKernel(
+        Index1D index,
+        TupleElementViewHolder holder)
+    {
+        var t = holder.V[index];
+        holder.V[index] = (t.Item1 + holder.A, t.Item2);
     }
 }

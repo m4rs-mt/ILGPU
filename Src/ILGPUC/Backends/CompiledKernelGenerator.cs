@@ -16,6 +16,7 @@ using ILGPUC.Util;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -1010,6 +1011,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         }
 
         var paramList = string.Join(",\n        ", sigParams);
+        var layoutChecks = GetHostLayoutChecks(parameters);
 
         WriteLine("[MethodImpl(MethodImplOptions.AggressiveOptimization)]");
         WriteLine("internal static unsafe void Launch(");
@@ -1017,6 +1019,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         WriteLine($"{paramList})");
         _indent--;
         OpenScope();
+        if (layoutChecks.Count > 0)
+            WriteLine("VerifyHostLayouts();");
 
         var ctx = CreateEmissionContext();
         ctx.IndexDimensions = _launch.IsGrouped
@@ -1032,6 +1036,134 @@ sealed class CompiledKernelGenerator : DisposeBase
 
         _launcherEmitter.EmitLaunchBody(ctx, parameters);
 
+        CloseScope();
+        WriteLine();
+
+        if (layoutChecks.Count > 0)
+            EmitHostLayoutVerification(layoutChecks);
+    }
+
+    /// <summary>
+    /// Returns the calls of the verification of the types of the parameters and of
+    /// the elements of the views in the parameters whose layout the compiler
+    /// measured on its own runtime, such as value tuples. The views in structures
+    /// holding views are marshaled field by field, but the kernel reads their
+    /// elements at the layout of the compiler as well.
+    /// </summary>
+    private List<string> GetHostLayoutChecks(List<ParameterInfo> parameters)
+    {
+        var checks = new List<string>();
+
+        // The synthetic type names of the IR are not declared in user code
+        if (_launchParamTypeNames is null)
+            return checks;
+        var kernelName = SymbolDisplay.FormatLiteral(
+            _kernelName ?? _compiled.EntryPointName,
+            quote: true);
+        foreach (var param in parameters)
+        {
+            var managedType = param.ManagedParameter?.ParameterType;
+            if (managedType is null)
+                continue;
+            switch (param.Kind)
+            {
+                case ParameterKind.StructPlain when HasHostLayout(managedType):
+                    checks.Add(
+                        $"HostLayoutVerifier.Verify({kernelName}, " +
+                        $"typeof({param.LaunchTypeName}), " +
+                        $"{FormatLayout(managedType)});");
+                    break;
+                case ParameterKind.View
+                    when GetViewElementType(managedType) is { } elementType &&
+                        HasHostLayout(elementType):
+                    checks.Add(
+                        $"HostLayoutVerifier.VerifyViewElement({kernelName}, " +
+                        $"typeof({param.LaunchTypeName}), null, " +
+                        $"{FormatLayout(elementType)});");
+                    break;
+                case ParameterKind.StructWithViews:
+                    var structure = (StructureType)param.Type;
+                    var accessors = param.UserFieldAccessors;
+                    for (int i = 0; i < structure.NumFields; ++i)
+                    {
+                        var accessor = accessors?[i];
+                        if (accessor is null || structure.Fields[i] is not ViewType)
+                            continue;
+                        if (GetViewElementType(
+                            HostLayoutVerifier.ResolveField(managedType, accessor))
+                            is { } fieldElementType &&
+                            HasHostLayout(fieldElementType))
+                        {
+                            checks.Add(
+                                "HostLayoutVerifier.VerifyViewElement(" +
+                                $"{kernelName}, typeof({param.LaunchTypeName}), " +
+                                $"{SymbolDisplay.FormatLiteral(accessor, true)}, " +
+                                $"{FormatLayout(fieldElementType)});");
+                        }
+                    }
+                    break;
+            }
+        }
+        return checks;
+    }
+
+    /// <summary>
+    /// Returns the element type of the given view type, or null if it is not a view
+    /// type.
+    /// </summary>
+    private static Type? GetViewElementType(Type? viewType) =>
+        viewType is { IsGenericType: true }
+            ? viewType.GetGenericArguments()[0]
+            : null;
+
+    /// <summary>
+    /// Returns the layout of the given type on the compiler's runtime as an
+    /// expression of the generated code.
+    /// </summary>
+    private static string FormatLayout(Type type) =>
+        "new[] { " +
+        string.Join(
+            ", ",
+            Array.ConvertAll(
+                HostLayoutVerifier.Measure(type),
+                value => value.ToString(CultureInfo.InvariantCulture))) +
+        " }";
+
+    /// <summary>
+    /// Returns true if the layout of the given type follows the layout the
+    /// compiler measured on its own runtime: value tuples and the structures
+    /// that hold them.
+    /// </summary>
+    private static bool HasHostLayout(Type type) =>
+        type.IsValueType && !type.IsPrimitive && !type.IsEnum &&
+        (type.IsValueTuple() ||
+            Array.Exists(
+                type.GetFields(
+                    System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.NonPublic),
+                field => HasHostLayout(field.FieldType)));
+
+    /// <summary>
+    /// Emits the verification that the runtime lays out the given types like the
+    /// kernel was compiled for, which runs once before the first launch. The
+    /// compiler measures the layout of value tuples on its own runtime, a 64-bit
+    /// .NET runtime, which other runtimes may not share. It compares the sizes and
+    /// alignments of the types and the offsets of their fields.
+    /// </summary>
+    private void EmitHostLayoutVerification(List<string> checks)
+    {
+        WriteLine("private static bool _hostLayoutsVerified;");
+        WriteLine();
+        WriteLine("private static void VerifyHostLayouts()");
+        OpenScope();
+        WriteLine("if (_hostLayoutsVerified)");
+        _indent++;
+        WriteLine("return;");
+        _indent--;
+        foreach (var check in checks)
+            WriteLine(check);
+        WriteLine("_hostLayoutsVerified = true;");
         CloseScope();
         WriteLine();
     }
