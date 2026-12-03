@@ -2,6 +2,7 @@
     <Type Name="System.Runtime.CompilerServices.RuntimeHelpers">
         <Generators Target="Frontend.Intrinsic.Intrinsics">
             <Generator Name="InitializeArray" Target="RuntimeHelpers_InitializeArray" />
+            <Generator Name="CreateSpan" Target="RuntimeHelpers_CreateSpan" />
         </Generators>
     </Type>
     <Type Name="System.Runtime.CompilerServices.Unsafe">

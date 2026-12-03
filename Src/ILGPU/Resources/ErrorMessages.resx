@@ -461,6 +461,10 @@
     <value>Not supported inline PTX format '{0}; must be a constant string reference</value>
     <comment/>
   </data>
+  <data name="NotSupportedSpanTable" xml:space="preserve">
+    <value>Lookup tables in spans over constant data, such as 'ReadOnlySpan&lt;int&gt; table = [1, 2, 3];' or UTF-8 literals, are not supported in kernels. Pass the table to the kernel in an ArrayView instead.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedLoadFromStaticArray" xml:space="preserve">
     <value>Cannot load from the static array '{0}': its elements can change at run time. Use a static readonly ImmutableArray, pass the data to the kernel in an ArrayView, or compile with '--arrays InlineMutableStaticArrays' to use the contents the array has at compile time.</value>
     <comment/>

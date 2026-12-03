@@ -673,6 +673,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Lookup tables in spans over constant data, such as &apos;ReadOnlySpan&lt;int&gt; table = [1, 2, 3];&apos; or UTF-8 literals, are not supported in kernels. Pass the table to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string NotSupportedSpanTable {
+            get {
+                return ResourceManager.GetString("NotSupportedSpanTable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Cannot load from the static array &apos;{0}&apos;: its elements can change at run time. Use a static readonly ImmutableArray, pass the data to the kernel in an ArrayView, or compile with &apos;--arrays InlineMutableStaticArrays&apos; to use the contents the array has at compile time..
         /// </summary>
         internal static string NotSupportedLoadFromStaticArray {

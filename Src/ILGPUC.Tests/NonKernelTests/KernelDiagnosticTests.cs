@@ -1153,7 +1153,8 @@ public sealed class KernelDiagnosticTests
         string message,
         RoslynOptimizationLevel optimizationLevel = RoslynOptimizationLevel.Release,
         MetadataReference[]? additionalReferences = null,
-        BackendType backend = BackendType.CPU)
+        BackendType backend = BackendType.CPU,
+        OptimizationLevel kernelOptimization = OptimizationLevel.O1)
     {
         var (source, compilation, analysis) = AnalyzeBuild(
             kernelClass,
@@ -1164,7 +1165,8 @@ public sealed class KernelDiagnosticTests
                 compilation,
                 analysis,
                 [CompilationHelper.CreateBackend(backend)],
-                new KernelCompiler()));
+                new KernelCompiler(new CompilationProperties(
+                    OptimizationLevel: kernelOptimization))));
         int line = Array.FindIndex(
             source.Split('\n'),
             l => l.TrimEnd().EndsWith("// error", StringComparison.Ordinal)) + 1;
@@ -4566,6 +4568,106 @@ public sealed class KernelDiagnosticTests
             diagnostic,
             StringComparison.Ordinal);
     }
+
+    #endregion
+
+    #region Span Lookup Tables (ILGPU1200)
+
+    /// <summary>
+    /// Kernels reading lookup tables in spans over constant data, keyed by
+    /// name. The C# compiler creates spans of ints with
+    /// RuntimeHelpers.CreateSpan and spans of bytes from the address of the
+    /// data.
+    /// </summary>
+    private static readonly Dictionary<string, string> SpanTables = new()
+    {
+        ["IntCollection"] = """
+            ReadOnlySpan<int> table = [1, 2, 3, 4]; // error
+            d[i] = table[i & 3];
+            """,
+        ["ByteArray"] = """
+            ReadOnlySpan<byte> table = new byte[] { 1, 2, 3, 4 }; // error
+            d[i] = table[i & 3];
+            """,
+        ["Utf8"] = """
+            ReadOnlySpan<byte> table = "abcd"u8; // error
+            d[i] = table[i & 3];
+            """,
+        ["IntProperty"] = """
+            d[i] = Table[i & 3]; // error
+            """,
+    };
+
+    /// <summary>
+    /// The kernels of <see cref="SpanTables"/> on the CPU and Metal, from
+    /// Debug and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        string,
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> SpanTablesData
+    {
+        get
+        {
+            var data = new TheoryData<
+                string,
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var name in SpanTables.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    foreach (var il in new[]
+                    {
+                        RoslynOptimizationLevel.Debug,
+                        RoslynOptimizationLevel.Release,
+                    })
+                    {
+                        data.Add(name, backend, il, OptimizationLevel.O0);
+                        data.Add(name, backend, il, OptimizationLevel.O1);
+                        data.Add(name, backend, il, OptimizationLevel.O2);
+                    }
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Lookup tables in spans over constant data failed with errors about type
+    /// handles in RuntimeHelpers.CreateSpan for elements larger than a byte,
+    /// and about exceptions in the indexer of the span, reported at the
+    /// launch, for bytes. They are reported as unsupported at the span.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SpanTablesData))]
+    public Task SpanTable_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            $$"""
+            static class K
+            {
+                static ReadOnlySpan<int> Table => [1, 2, 3, 4];
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+            {{SpanTables[name]}}
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lookup tables in spans over constant data, such as " +
+            "'ReadOnlySpan<int> table = [1, 2, 3];' or UTF-8 literals, are not " +
+            "supported in kernels. Pass the table to the kernel in an ArrayView " +
+            "instead.",
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
 
     #endregion
 

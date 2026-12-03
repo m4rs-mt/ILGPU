@@ -664,6 +664,14 @@ partial class CodeGenerator
     /// <param name="field">The field.</param>
     private void MakeLoadStaticFieldAddress(FieldInfo field)
     {
+        // Fields with RVA data hold the constant data that the C# compiler emits
+        // for spans over bytes, such as lookup tables and UTF-8 literals
+        if ((field.Attributes & FieldAttributes.HasFieldRVA) != 0)
+        {
+            throw Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedSpanTable);
+        }
+
         var fieldValue = CreateLoadStaticFieldValue(field);
         var tempAlloca = CreateTempAlloca(fieldValue.Type);
         _staticFieldAllocas.Add(tempAlloca);

@@ -74,6 +74,17 @@ partial class Intrinsics
     }
 
     /// <summary>
+    /// Rejects <c>RuntimeHelpers.CreateSpan&lt;T&gt;(RuntimeFieldHandle)</c>,
+    /// which the C# compiler calls for spans over constant data of elements
+    /// larger than one byte. Its library body asks the runtime for the address
+    /// of the data, which kernels cannot do.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    private static Value? RuntimeHelpers_CreateSpan(ref InvocationContext context) =>
+        throw context.Location.GetNotSupportedException(
+            ErrorMessages.NotSupportedSpanTable);
+
+    /// <summary>
     /// Converts basic reinterpret casts.
     /// </summary>
     /// <param name="context">The current invocation context.</param>
