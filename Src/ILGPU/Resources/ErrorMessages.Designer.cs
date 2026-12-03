@@ -673,6 +673,24 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Cannot call &apos;{0}&apos;, which takes an array as a System.Array parameter: kernels do not support System.Array objects. Use a typed array, such as int[], or pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string NotSupportedArrayParameter {
+            get {
+                return ResourceManager.GetString("NotSupportedArrayParameter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Array initializers of multi-dimensional arrays and of arrays created outside the initializing method are not supported in kernels. Use a one-dimensional array with an initializer instead..
+        /// </summary>
+        internal static string NotSupportedArrayInitializer {
+            get {
+                return ResourceManager.GetString("NotSupportedArrayInitializer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Lookup tables in spans over constant data, such as &apos;ReadOnlySpan&lt;int&gt; table = [1, 2, 3];&apos; or UTF-8 literals, are not supported in kernels. Pass the table to the kernel in an ArrayView instead..
         /// </summary>
         internal static string NotSupportedSpanTable {

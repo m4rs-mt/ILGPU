@@ -477,6 +477,14 @@
     <value>Not supported cuRAND API platform.</value>
     <comment/>
   </data>
+  <data name="NotSupportedArrayParameter" xml:space="preserve">
+    <value>Cannot call '{0}', which takes an array as a System.Array parameter: kernels do not support System.Array objects. Use a typed array, such as int[], or pass the data to the kernel in an ArrayView instead.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedArrayInitializer" xml:space="preserve">
+    <value>Array initializers of multi-dimensional arrays and of arrays created outside the initializing method are not supported in kernels. Use a one-dimensional array with an initializer instead.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedArrayView64" xml:space="preserve">
     <value>This function does not currently support ArrayViews of length &gt; int.MaxValue.</value>
     <comment/>

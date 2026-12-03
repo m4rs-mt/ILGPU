@@ -17,59 +17,23 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
 using System;
 using System.Reflection;
-using System.Runtime.InteropServices;
 
 namespace ILGPUC.Frontend.Intrinsic;
 
 partial class Intrinsics
 {
     /// <summary>
-    /// Initializes arrays.
+    /// Initializes arrays with the data of a field (see
+    /// <see cref="CodeGenerator.InitializeArray"/>).
     /// </summary>
     /// <param name="context">The current invocation context.</param>
-    private static unsafe Value? RuntimeHelpers_InitializeArray(
+    private static Value? RuntimeHelpers_InitializeArray(
         ref InvocationContext context)
     {
-        var builder = context.Builder;
-        var location = context.Location;
-
-        // Resolve the array data
         var handle = context[1].AsNotNullCast<HandleValue>();
-        var fieldInfo = handle.GetHandle<FieldInfo>();
-        var value = fieldInfo.GetValue(null).AsNotNull();
-        int valueSize = Marshal.SizeOf(value);
-
-        // Load the associated array data
-        byte* data = stackalloc byte[valueSize];
-        Marshal.StructureToPtr(value, new IntPtr(data), true);
-
-        // Convert unsafe data into target chunks and emit
-        // appropriate store instructions
-        Value target = builder.CreateArrayToViewCast(location, context[0]).AsNotNull();
-        var arrayType = target.Type.AsNotNullCast<ViewType>();
-        var elementType = fieldInfo.FieldType.GetElementType().ThrowIfNull();
-
-        // Convert values to IR values
-        int elementSize = elementType.SizeOf();
-        for (int i = 0, e = valueSize / elementSize; i < e; ++i)
-        {
-            byte* address = data + elementSize * i;
-            var instance =
-                Marshal.PtrToStructure(new IntPtr(address), elementType).AsNotNull();
-
-            // Convert element to IR value
-            var irValue = builder.CreateValue(location, instance, elementType);
-            var targetIndex = builder.CreatePrimitiveValue(location, i);
-
-            // Store element
-            builder.CreateStore(
-                location,
-                builder.CreateLoadElementAddress(
-                    location,
-                    target,
-                    targetIndex),
-                irValue);
-        }
+        context.CodeGenerator.InitializeArray(
+            context[0],
+            handle.GetHandle<FieldInfo>());
         return context.Builder.UndefinedValue;
     }
 

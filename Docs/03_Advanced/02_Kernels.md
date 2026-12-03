@@ -173,6 +173,13 @@ or with `EnableMetalNullSafeLocals = false` in the `CompilationProperties` passe
 The Metal runtime then writes a warning to `System.Diagnostics.Trace` when it loads such a kernel on the Apple
 Paravirtual device; the other backends do not warn.
 
+Known issue on Metal: Apple's GPU compiler can fail to create the pipeline of a kernel with thousands of straight-line
+stores into a local array, such as a large array initializer (`int[] table = [...]`) or a long run of stores at constant
+indices.
+The device reports "AGXMetalG16X ... Internal compiler error", and ILGPU reports that the kernel is not loaded on Metal.
+The failure does not follow a strict size; it has been seen from about 2,500 stores.
+Fill large tables in a loop instead, or pass them to the kernel in an `ArrayView`.
+
 Kernel code can convert pointers to integers and native integers (`nint`, `nuint`, `IntPtr` or `UIntPtr`), such as
 `(long)p` or `(nint)Unsafe.AsPointer(ref view[i])`, for example to test the alignment of an address with
 `((nint)p & 15) == 0` or to compute the distance between two addresses.
