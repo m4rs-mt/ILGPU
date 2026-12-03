@@ -12,8 +12,11 @@
 using ILGPU;
 using ILGPU.Util;
 using ILGPUC.IR;
+using ILGPUC.IR.Analyses;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Reflection;
@@ -271,6 +274,36 @@ public sealed class IfConversionIRTests : DisposeBase
         return count;
     }
 
+    /// <summary>
+    /// Returns the number of values of the given type in the method.
+    /// </summary>
+    private static int CountValues<T>(Method method)
+        where T : Value
+    {
+        int count = 0;
+        foreach (var block in method.Blocks)
+        {
+            foreach (var value in block.Values)
+            {
+                if (value is T)
+                    ++count;
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Returns the number of loops of the given method.
+    /// </summary>
+    private static int CountLoops(Method method)
+    {
+        var loops = method.CreateLoops();
+        int count = 0;
+        foreach (var loop in loops.TopLevelLoops)
+            count += 1 + loop.Children.Length;
+        return count;
+    }
+
     #endregion
 
     #region Tests
@@ -372,6 +405,12 @@ public sealed class IfConversionIRTests : DisposeBase
         // stays, including the branches of the loops
         var method = ApplyIfConversion(GetSnippet(snippet));
         Assert.Equal(numBranches, CountBranches(method));
+
+        // No arm became a predicate: the loops and the phis that join the
+        // arms are kept
+        Assert.Equal(0, CountValues<Predicate>(method));
+        Assert.True(CountValues<PhiValue>(method) > 0);
+        Assert.True(CountLoops(method) > 0);
     }
 
     #endregion
