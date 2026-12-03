@@ -318,7 +318,11 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     /// memory and the fields of structure values, whose types follow the
     /// unchanged types of their memory and structures, such as the pointer of a
     /// fixed statement stored in a pointer local whose address is passed to a
-    /// helper method.
+    /// helper method. The cast replaces the element address for all of its
+    /// users, also for those that would accept the local address, as a value
+    /// has one replacement: splitting it per user would need a copy of the
+    /// address for the typed users, and the cast to the generic space is
+    /// removed again where address space inference shows that no user needs it.
     /// </summary>
     /// <param name="transform">The current transformation.</param>
     /// <param name="value">The original element address.</param>

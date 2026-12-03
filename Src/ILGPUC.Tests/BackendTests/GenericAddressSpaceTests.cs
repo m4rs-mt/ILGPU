@@ -320,10 +320,40 @@ public sealed class GenericAddressSpaceTests
         nameof(LocalArrayKernels.FixedPointerHelperKernel),
         StoredLocal)]
     [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
         BackendType.OpenCL,
         OptimizationLevel.O2,
         typeof(LocalArrayKernels),
         nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
         StoredLocal)]
     [InlineData(
         BackendType.Metal,
@@ -333,7 +363,19 @@ public sealed class GenericAddressSpaceTests
         StoredLocal)]
     [InlineData(
         BackendType.OpenCL,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
         OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
         typeof(LocalArrayKernels),
         nameof(LocalArrayKernels.FixedPointerHolderKernel),
         StoredLocal)]
@@ -345,7 +387,19 @@ public sealed class GenericAddressSpaceTests
         StoredLocal)]
     [InlineData(
         BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
         OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O0,
         typeof(LocalArrayKernels),
         nameof(LocalArrayKernels.StoredHolderKernel),
         StoredLocal)]
