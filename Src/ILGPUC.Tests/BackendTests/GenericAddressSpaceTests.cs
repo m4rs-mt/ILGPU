@@ -180,7 +180,9 @@ public sealed class GenericAddressSpaceTests
     /// another field. The error is located in the kernel instead of failing the
     /// native build, and it is reported instead of comparisons of the pointers
     /// loaded from memory whose address escapes, which do not point to global
-    /// memory (ILGPU1216). The cases of <see cref="MixedSelectCases"/> are
+    /// memory (ILGPU1216). The pointer pinned on a local array is reported at
+    /// O1 and O2 as well, where it is selected by a predicate. The cases of
+    /// <see cref="MixedSelectCases"/> are
     /// pointers and references to locals selected on the IL stack with pointers
     /// to view elements, also loaded from a view, or with null in a helper that
     /// is not inlined, whose operands failed to join in a phi, pointers to one
@@ -305,6 +307,60 @@ public sealed class GenericAddressSpaceTests
         typeof(PointerFieldKernels),
         nameof(PointerFieldKernels.LaterGlobalCounterKernel),
         StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
     [MemberData(nameof(MixedSelectCases))]
     public void GenericLocalPointer_ReportsLocatedError(
         BackendType backend,
@@ -399,8 +455,8 @@ public sealed class GenericAddressSpaceTests
     /// <summary>
     /// Pointers that provably point into a single address space compile at
     /// every optimization level, including generic pointers left in the method
-    /// body when nothing is inlined and pointers to locals held in a pointer
-    /// local whose address is taken.
+    /// body when nothing is inlined and pointers to locals or into local arrays
+    /// held in a pointer local whose address is taken.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal, OptimizationLevel.O0)]
@@ -423,6 +479,10 @@ public sealed class GenericAddressSpaceTests
                 nameof(AddressSpaceKernels.SharedRefSelectKernel))!,
             typeof(AddressSpaceKernels).GetMethod(
                 nameof(AddressSpaceKernels.LocalAddressInLocalPointerKernel))!,
+            typeof(LocalArrayKernels).GetMethod(
+                nameof(LocalArrayKernels.FixedPointerLocalKernel))!,
+            typeof(LocalArrayKernels).GetMethod(
+                nameof(LocalArrayKernels.HolderLocalKernel))!,
         };
         var properties = new CompilationProperties(OptimizationLevel: level);
         foreach (var kernel in kernels)

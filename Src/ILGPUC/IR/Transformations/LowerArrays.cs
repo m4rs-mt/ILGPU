@@ -314,7 +314,11 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     /// to the address space of the original element address if it flows into a
     /// phi, such as a reference that selects one of two elements of a local
     /// array (c ? ref a[1] : ref a[2]) at O0. A phi keeps its type, so all of
-    /// its arguments must keep their types as well.
+    /// its arguments must keep their types as well. So do values stored to
+    /// memory and the fields of structure values, whose types follow the
+    /// unchanged types of their memory and structures, such as the pointer of a
+    /// fixed statement stored in a pointer local whose address is passed to a
+    /// helper method.
     /// </summary>
     /// <param name="transform">The current transformation.</param>
     /// <param name="value">The original element address.</param>
@@ -328,7 +332,7 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
         if (value.Type is not PointerType { AddressSpace: var addressSpace } ||
             address?.Type is not PointerType loweredType ||
             loweredType.AddressSpace == addressSpace ||
-            !FlowsIntoPhi(value))
+            !FlowsIntoTypedUser(value))
         {
             return address;
         }
@@ -362,21 +366,23 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     /// Returns true if the given address flows into a phi directly or through
     /// addresses derived from it, whose types follow the type of the address,
     /// such as the selected values of predicates (the pointer of a fixed
-    /// statement or the null pointer).
+    /// statement or the null pointer), or into a stored value or a field of a
+    /// structure value, which keep their types like phis.
     /// </summary>
     /// <param name="address">The address to test.</param>
-    private static bool FlowsIntoPhi(Value address)
+    private static bool FlowsIntoTypedUser(Value address)
     {
         foreach (var use in address.Uses)
         {
             switch (use.Target)
             {
-                case PhiValue:
+                case PhiValue or StructureValue:
+                case Store or SetField when use.Index == 1:
                     return true;
                 case PointerCast or LoadElementAddress or LoadFieldAddress
-                    when use.Index == 0 && FlowsIntoPhi(use.Target):
+                    when use.Index == 0 && FlowsIntoTypedUser(use.Target):
                     return true;
-                case Predicate when use.Index > 0 && FlowsIntoPhi(use.Target):
+                case Predicate when use.Index > 0 && FlowsIntoTypedUser(use.Target):
                     return true;
             }
         }
