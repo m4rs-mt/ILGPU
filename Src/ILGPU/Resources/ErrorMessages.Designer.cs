@@ -952,6 +952,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Interop.OffsetOf: type &apos;{0}&apos; has no field named &apos;{1}&apos;.
+        /// </summary>
+        internal static string NotSupportedInteropOffsetOfField {
+            get {
+                return ResourceManager.GetString("NotSupportedInteropOffsetOfField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported write format &apos;{0}; must be a constant string reference.
         /// </summary>
         internal static string NotSupportedWriteFormatConstant {

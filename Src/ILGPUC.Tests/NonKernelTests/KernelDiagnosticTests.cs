@@ -2255,6 +2255,35 @@ public sealed class KernelDiagnosticTests
             "contains a try block",
             optimizationLevel);
 
+    /// <summary>
+    /// Interop.OffsetOf of a name that is not a field of the type gave the
+    /// offset of its first field.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task OffsetOfMissingField_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            struct S
+            {
+                public int A;
+                public long B;
+            }
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = Interop.OffsetOf<S>("Missing"); // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Interop.OffsetOf: type 'S' has no field named 'Missing'",
+            optimizationLevel);
+
     #endregion
 
     #region Lock Statements (ILGPU1200)

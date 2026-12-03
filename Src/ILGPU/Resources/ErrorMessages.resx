@@ -421,6 +421,10 @@
     <value>Not supported write format argument type '{1}' in '{0}'</value>
     <comment/>
   </data>
+  <data name="NotSupportedInteropOffsetOfField" xml:space="preserve">
+    <value>Interop.OffsetOf: type '{0}' has no field named '{1}'</value>
+    <comment/>
+  </data>
   <data name="NotSupportedWriteFormatConstant" xml:space="preserve">
     <value>Not supported write format '{0}; must be a constant string reference</value>
     <comment/>

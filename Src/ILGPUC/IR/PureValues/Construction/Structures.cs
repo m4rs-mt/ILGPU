@@ -108,7 +108,7 @@ partial class PureValueBuilder
         for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
         {
             if (hasRuntimeLayout)
-                AddRuntimePaddingFields(ref instanceBuilder, location, instance);
+                AddRuntimePaddingFields(ref instanceBuilder, location);
             var field = typeInfo.Fields[i];
             var rawFieldValue = field.GetValue(instance).AsNotNull();
             Value fieldValue = CreateObjectValue(
@@ -148,38 +148,28 @@ partial class PureValueBuilder
             }
         }
         if (hasRuntimeLayout)
-            AddRuntimePaddingFields(ref instanceBuilder, location, instance);
+            AddRuntimePaddingFields(ref instanceBuilder, location);
         return instanceBuilder.Seal();
     }
 
     /// <summary>
-    /// Fills the padding fields that the structure expects next with the bytes
-    /// of the given instance at their offsets, which are the offsets of the
-    /// runtime, such as the padding in front of the nested tuple of a value
-    /// tuple.
+    /// Fills the padding fields that the structure expects next with zeros. These
+    /// are the padding fields at the offsets of the runtime, such as the padding
+    /// in front of the nested tuple of a value tuple. Their bytes in the host
+    /// value are not initialized and must not become part of the constant.
     /// </summary>
     /// <param name="instanceBuilder">The current structure builder.</param>
     /// <param name="location">The current location.</param>
-    /// <param name="instance">The boxed instance of the structure.</param>
     private void AddRuntimePaddingFields(
         ref StructureValue.Builder instanceBuilder,
-        Location location,
-        object instance)
+        Location location)
     {
-        // The data of a boxed value follows the header of the object, where
-        // the value of a boxed byte would be
-        ref byte data = ref Unsafe.As<StrongBox<byte>>(instance).Value;
         while (instanceBuilder.NextExpectedType is PaddingType paddingType)
         {
-            int offset = instanceBuilder.Parent.GetOffset(
-                new FieldAccess(instanceBuilder.Count));
-            long rawValue = 0;
-            for (int i = 0; i < paddingType.Size; ++i)
-                rawValue |= (long)Unsafe.Add(ref data, offset + i) << (i * 8);
             instanceBuilder.Add(CreatePrimitiveValue(
                 location,
                 paddingType.BasicValueType,
-                rawValue));
+                0));
         }
     }
 
