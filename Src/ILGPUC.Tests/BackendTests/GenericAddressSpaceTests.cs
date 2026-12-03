@@ -180,7 +180,12 @@ public sealed class GenericAddressSpaceTests
     /// another field. The error is located in the kernel instead of failing the
     /// native build, and it is reported instead of comparisons of the pointers
     /// loaded from memory whose address escapes, which do not point to global
-    /// memory (ILGPU1216).
+    /// memory (ILGPU1216). The cases of <see cref="MixedSelectCases"/> are
+    /// pointers and references to locals selected on the IL stack with pointers
+    /// to view elements, also loaded from a view, or with null in a helper that
+    /// is not inlined, whose operands failed to join in a phi, and pointers to a
+    /// pointer local that hold the address of a local and are null unless a
+    /// condition holds.
     /// </summary>
     [Theory]
     [InlineData(
@@ -295,6 +300,7 @@ public sealed class GenericAddressSpaceTests
         typeof(PointerFieldKernels),
         nameof(PointerFieldKernels.LaterGlobalCounterKernel),
         StoredLocal)]
+    [MemberData(nameof(MixedSelectCases))]
     public void GenericLocalPointer_ReportsLocatedError(
         BackendType backend,
         OptimizationLevel opt,
@@ -327,7 +333,7 @@ public sealed class GenericAddressSpaceTests
     /// stack with pointers to view elements or with null, with the reasons for
     /// which Metal and OpenCL reject them, at every optimization level.
     /// </summary>
-    public static TheoryData<BackendType, OptimizationLevel, string, string>
+    public static TheoryData<BackendType, OptimizationLevel, Type, string, string>
         MixedSelectCases()
     {
         const string Mixed = "can point to global and local memory";
@@ -342,7 +348,8 @@ public sealed class GenericAddressSpaceTests
                 "is passed to or returned from a helper method as a generic pointer"),
             (nameof(AddressSpaceKernels.NestedLocalNullKernel), StoredLocal),
         };
-        var data = new TheoryData<BackendType, OptimizationLevel, string, string>();
+        var data =
+            new TheoryData<BackendType, OptimizationLevel, Type, string, string>();
         foreach (var backend in new[] { BackendType.Metal, BackendType.OpenCL })
         {
             foreach (var level in new[]
@@ -353,43 +360,11 @@ public sealed class GenericAddressSpaceTests
             })
             {
                 foreach (var (name, reason) in kernels)
-                    data.Add(backend, level, name, reason);
+                    data.Add(
+                        backend, level, typeof(AddressSpaceKernels), name, reason);
             }
         }
         return data;
-    }
-
-    /// <summary>
-    /// Pointers and references to locals selected on the IL stack with
-    /// pointers to view elements, also loaded from a view, or with null in a
-    /// helper that is not inlined, whose operands failed to join in a phi, and
-    /// pointers to a pointer local that hold the address of a local and are
-    /// null unless a condition holds: the errors are located in the kernel.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(MixedSelectCases))]
-    public void MixedPointerSelect_ReportsLocatedError(
-        BackendType backend,
-        OptimizationLevel opt,
-        string kernelName,
-        string reason)
-    {
-        var kernel = typeof(AddressSpaceKernels).GetMethod(kernelName)!;
-        using var helper = new CompilationHelper(backend);
-
-        var exception = Assert.Throws<NotSupportedException>(
-            () => helper.GenerateBackendCode(
-                kernel,
-                backend,
-                new CompilationProperties { OptimizationLevel = opt }));
-        Assert.Contains(
-            $"Kernel 'AddressSpaceKernels.{kernelName}': a pointer or reference " +
-            reason,
-            exception.Message);
-        Assert.Contains("AddressSpaceKernels.cs', line ", exception.Message);
-        Assert.Contains(
-            $"{backend} does not support generic pointers",
-            exception.Message);
     }
 
     /// <summary>
