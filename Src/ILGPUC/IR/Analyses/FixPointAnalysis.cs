@@ -77,6 +77,13 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
     protected virtual bool AnalyzesPureValues => false;
 
     /// <summary>
+    /// Returns true if this analysis merges the values a method returns into
+    /// the value of the method, which <see cref="Analyze"/> can use for the
+    /// results of calls to the method.
+    /// </summary>
+    protected virtual bool TracksReturnValues => false;
+
+    /// <summary>
     /// Computes the analysis value for a given IR value.
     /// </summary>
     /// <param name="value">The IR value to analyze.</param>
@@ -333,6 +340,18 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
             // Terminators are not block values; analyze the pure values they use
             if (AnalyzesPureValues && block.TerminationValue is { } terminationValue)
                 changed |= UpdatePureValue(terminationValue);
+
+            // Merge the returned value into the value of the method
+            if (TracksReturnValues &&
+                ReturnView.TryCreate(block, out var returnView) &&
+                !returnView.IsVoidReturn &&
+                valueData.TryGetValue(returnView.ReturnValue, out var returned))
+            {
+                var oldReturn = valueData[method];
+                var newReturn = Merge(oldReturn, returned);
+                valueData[method] = newReturn;
+                changed |= !oldReturn.Equals(newReturn);
+            }
 
             return changed;
         }

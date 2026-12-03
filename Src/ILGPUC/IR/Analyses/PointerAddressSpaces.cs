@@ -307,6 +307,12 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
         /// Ignores generic address-space types during the analysis.
         /// </summary>
         IgnoreGenericAddressSpace = 1 << 0,
+
+        /// <summary>
+        /// Gives the results of calls to methods with an implementation the
+        /// address spaces of the values these methods return.
+        /// </summary>
+        TrackReturnValues = 1 << 1,
     }
 
     /// <summary>
@@ -798,6 +804,14 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
     protected override bool AnalyzesPureValues => true;
 
     /// <summary>
+    /// Returned values are merged into the values of their methods if the
+    /// results of calls take the address spaces of the returned values (see
+    /// <see cref="AnalysisFlags.TrackReturnValues"/>).
+    /// </summary>
+    protected override bool TracksReturnValues =>
+        HasFlags(AnalysisFlags.TrackReturnValues);
+
+    /// <summary>
     /// Returns the initial value of all values that are not seeded explicitly.
     /// </summary>
     /// <remarks>
@@ -916,11 +930,12 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
     /// </summary>
     /// <remarks>
     /// Values that derive an address from another one point into the address
-    /// spaces of their source, and loads from tracked allocations into the
-    /// address spaces of the values stored into them. All other values point
-    /// into the address spaces of their types, including the generic one: a
-    /// pointer loaded from other memory or returned from a call may point
-    /// anywhere.
+    /// spaces of their source, loads from tracked allocations into the
+    /// address spaces of the values stored into them and, when tracking return
+    /// values, the results of calls into the address spaces of the values
+    /// their targets return. All other values point into the address spaces of
+    /// their types, including the generic one: a pointer loaded from other
+    /// memory or returned from a call may point anywhere.
     /// </remarks>
     protected override AnalysisValue<AddressSpaceInfo> Analyze(
         Value value,
@@ -971,6 +986,12 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
             // A null pointer is compatible with every address space
             case NullValue:
                 return AnalysisValue.Create(default(AddressSpaceInfo), value.Type);
+
+            // A call returns the values its target returns
+            case MethodCall call when TracksReturnValues &&
+                call.Target.HasImplementation &&
+                !call.Target.IsVoid:
+                return GetOperand(call.Target, data);
 
             default:
                 return AddressSpaceInfo.AnalysisValueFromType(value.Type);

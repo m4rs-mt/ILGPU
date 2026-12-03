@@ -333,4 +333,41 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// References to elements of local arrays returned from helpers that are
+    /// not inlined: written through directly and through a ref local, to a
+    /// field of an element of a local array of structures, taken and returned
+    /// by a helper, also to a field, passed to another helper, and returned
+    /// from two local arrays on two paths. Metal and OpenCL need the return
+    /// types of the helpers in local memory.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task RefReturn_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/RefReturn.cs",
+            [
+                "Kernels.ReturnRefKernel",
+                "Kernels.FieldReturnRefKernel",
+                "Kernels.PassRefKernel",
+                "Kernels.TwoArraysReturnRefKernel",
+            ],
+            [
+                "17", "117", "217", "317",
+                "3", "113", "223", "333",
+                "601", "703", "805", "907",
+                "10", "2", "30", "4",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

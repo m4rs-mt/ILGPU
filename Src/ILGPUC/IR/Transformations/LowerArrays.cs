@@ -350,10 +350,12 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     /// Returns true if the given module, whose arrays have been lowered, uses
     /// the address of an element of a local array as a generic pointer: it
     /// casts the address back to the generic address space (see
-    /// <see cref="KeepAddressSpace"/>) or passes it, or an address derived from
+    /// <see cref="KeepAddressSpace"/>), passes it, or an address derived from
     /// it, to a generic parameter of a helper method, which keeps its type
-    /// (such as <c>Increment(ref a[i])</c>). The address of the first element
-    /// is the global of the array or the pointer of its lowered view.
+    /// (such as <c>Increment(ref a[i])</c>), or returns it from a method whose
+    /// return type is generic (such as <c>ref int At(int[] a, int i)</c>). The
+    /// address of the first element is the global of the array or the pointer
+    /// of its lowered view.
     /// </summary>
     /// <param name="module">The module to test.</param>
     public static bool UsesElementAddressesAsGeneric(Module module)
@@ -367,9 +369,20 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
                     cast.SourceType.AddressSpace == MemoryAddressSpace.Local);
             method.ForEachValue<MethodCall>(call =>
                 result |= PassesLocalAddressAsGeneric(call));
+            result |= ReturnsLocalAddressAsGeneric(method);
         }
         return result;
     }
+
+    /// <summary>
+    /// Returns true if a value of the given type is a pointer or view into local
+    /// memory that is used as a value of the given generic type.
+    /// </summary>
+    /// <param name="type">The type of the value.</param>
+    /// <param name="usedType">The type the value is used as.</param>
+    private static bool IsLocalAsGeneric(TypeValue type, TypeValue usedType) =>
+        type is AddressSpaceType { AddressSpace: MemoryAddressSpace.Local } &&
+        usedType is AddressSpaceType { AddressSpace: MemoryAddressSpace.Generic };
 
     /// <summary>
     /// Returns true if the given call passes a pointer or view into local
@@ -384,14 +397,25 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
         var arguments = call.Arguments;
         for (int i = 0; i < arguments.Length; ++i)
         {
-            if (arguments[i].Type is AddressSpaceType
-                {
-                    AddressSpace: MemoryAddressSpace.Local
-                } &&
-                target.Parameters[i].Type is AddressSpaceType
-                {
-                    AddressSpace: MemoryAddressSpace.Generic
-                })
+            if (IsLocalAsGeneric(arguments[i].Type, target.Parameters[i].Type))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if the given method returns a pointer or view into local
+    /// memory as its generic return type.
+    /// </summary>
+    /// <param name="method">The method to test.</param>
+    private static bool ReturnsLocalAddressAsGeneric(Method method)
+    {
+        if (!method.HasImplementation)
+            return false;
+        foreach (var block in method.Blocks)
+        {
+            if (ReturnView.TryCreate(block, out var returnView) &&
+                IsLocalAsGeneric(returnView.ReturnValue.Type, method.Type))
             {
                 return true;
             }

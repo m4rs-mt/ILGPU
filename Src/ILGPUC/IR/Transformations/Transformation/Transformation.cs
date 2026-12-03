@@ -414,6 +414,17 @@ abstract partial class Transformation(TransformationArgs args)
     protected virtual void OnMap(ModuleTransform transform) { }
 
     /// <summary>
+    /// Returns the declaration of the method that replaces the given method,
+    /// whose return type is rewritten by default.
+    /// </summary>
+    /// <param name="transform">The module transform to use.</param>
+    /// <param name="oldMethod">The method to replace.</param>
+    protected internal virtual MethodDeclaration RewriteDeclaration(
+        ModuleTransform transform,
+        Method oldMethod) =>
+        oldMethod.Declaration.Rewrite(transform);
+
+    /// <summary>
     /// Transforms the given module.
     /// </summary>
     /// <param name="transform">The module transform to use.</param>

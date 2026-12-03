@@ -174,6 +174,9 @@ public sealed class GenericAddressSpaceTests
     private const string MixedHelperReference =
         "in 'LocalArrayKernels.Increment' can point to global and local memory";
 
+    private const string MixedReturnedReference =
+        "in 'LocalArrayKernels.ElementOrView' can point to global and local memory";
+
     /// <summary>
     /// Pointers to locals in structure fields and in pointer locals that cannot
     /// stay in local memory: the address of the holder or pointer local escapes
@@ -181,12 +184,12 @@ public sealed class GenericAddressSpaceTests
     /// O0, after a loop, they are selected with pointers loaded from global
     /// memory, or they are stored through an element address relative to
     /// another field, and references to an element of a local array and to an
-    /// element of a view passed to the same helper. The error is located in
-    /// the kernel instead of failing the native build, and it is reported
-    /// instead of comparisons of the pointers loaded from memory whose address
-    /// escapes, which do not point to global memory (ILGPU1216). The pointer
-    /// pinned on a local array is reported at O1 and O2 as well, where it is
-    /// selected by a predicate.
+    /// element of a view passed to or returned from the same helper. The error
+    /// is located in the kernel instead of failing the native build, and it is
+    /// reported instead of comparisons of the pointers loaded from memory whose
+    /// address escapes, which do not point to global memory (ILGPU1216). The
+    /// pointer pinned on a local array is reported at O1 and O2 as well, where
+    /// it is selected by a predicate.
     /// The cases of
     /// <see cref="MixedSelectCases"/> are
     /// pointers and references to locals selected on the IL stack with pointers
@@ -439,6 +442,24 @@ public sealed class GenericAddressSpaceTests
         typeof(LocalArrayKernels),
         nameof(LocalArrayKernels.ArrayAndViewRefHelperKernel),
         MixedHelperReference)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
     [MemberData(nameof(MixedSelectCases))]
     public void GenericLocalPointer_ReportsLocatedError(
         BackendType backend,

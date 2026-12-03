@@ -25,7 +25,8 @@ namespace ILGPUC.IR.Transformations;
 /// <summary>
 /// Infers and optimizes address spaces using the PointerAddressSpaces analysis.
 /// Removes redundant address space casts and specializes phi values, allocations
-/// and method parameters to use more specific address spaces when possible.
+/// and method parameters to use more specific address spaces when possible, and
+/// optionally the pointer and view return types of methods.
 /// </summary>
 /// <remarks>
 /// Changing the type of a value changes the types of all address computations
@@ -61,20 +62,36 @@ sealed class InferAddressSpaces : Transformation
         (PointerAddressSpaces.AllocationAccesses Accesses, int Field)> _accesses = [];
 
     /// <summary>
+    /// True if the pointer and view return types of methods are specialized.
+    /// </summary>
+    private readonly bool _specializeReturnTypes;
+
+    /// <summary>
     /// Analyzes the address spaces of the given module. Loads from allocations
     /// that may change their type read the values stored into them: such an
     /// allocation takes the address spaces of these values (see
     /// <see cref="RewriteAlloca"/>), and so do its loads.
     /// </summary>
     /// <param name="args">The transformation args.</param>
-    public InferAddressSpaces(TransformationArgs args)
+    /// <param name="specializeReturnTypes">
+    /// True if the pointer and view return types of methods are specialized to
+    /// the address spaces of the values they return, which the results of all
+    /// calls to them then point into.
+    /// </param>
+    public InferAddressSpaces(
+        TransformationArgs args,
+        bool specializeReturnTypes = false)
         : base(args)
     {
         _generation = args.Module.Generation;
         CollectAccesses(args.Module);
+        _specializeReturnTypes = specializeReturnTypes;
+        var flags = PointerAddressSpaces.AnalysisFlags.IgnoreGenericAddressSpace;
+        if (specializeReturnTypes)
+            flags |= PointerAddressSpaces.AnalysisFlags.TrackReturnValues;
         _results = PointerAddressSpaces.AnalyzeModule(
             args.Module.EntryPoint,
-            PointerAddressSpaces.AnalysisFlags.IgnoreGenericAddressSpace,
+            flags,
             CanTrack);
     }
 
@@ -134,6 +151,12 @@ sealed class InferAddressSpaces : Transformation
     /// parameter keeps its type).
     /// </summary>
     private readonly Dictionary<ValueId, TypeValue?> _parameterTypes = [];
+
+    /// <summary>
+    /// Caches the specialized return types of all methods (null if a method
+    /// keeps its return type).
+    /// </summary>
+    private readonly Dictionary<ValueId, TypeValue?> _returnTypes = [];
 
     /// <summary>
     /// Specializes a type based on detailed analysis value information.
@@ -229,7 +252,8 @@ sealed class InferAddressSpaces : Transformation
     /// Returns true if the given value may change its type and if this is
     /// worth it: values that are only stored or returned would be converted
     /// back right away, except phis stored into allocations that may change
-    /// their type.
+    /// their type and returned values of methods whose return types may be
+    /// specialized.
     /// </summary>
     private bool ShouldRetype(Value value)
     {
@@ -242,7 +266,7 @@ sealed class InferAddressSpaces : Transformation
                 case Method:
                 case Store store when use.Index == 1 &&
                     (value is not PhiValue || !StoresIntoAllocation(store)):
-                case BasicBlock:
+                case BasicBlock when !_specializeReturnTypes:
                     break;
                 default:
                     return true;
@@ -363,10 +387,10 @@ sealed class InferAddressSpaces : Transformation
             builder.Seal();
         }
 
-        // Convert all returned values to the (unchanged) return type
+        // Convert all returned values to the (possibly specialized) return type
         if (!oldMethod.Type.HasFlags(TypeFlags.AddressSpaceDependent))
             return;
-        var returnType = transform.Rewrite(oldMethod.Type);
+        var returnType = transform.Method.Type;
         foreach (var block in oldMethod.Blocks)
         {
             if (!ReturnView.TryCreate(block, out var returnView) ||
@@ -822,6 +846,70 @@ sealed class InferAddressSpaces : Transformation
         }
         _parameterTypes[parameter.Id] = result;
         return result;
+    }
+
+    /// <summary>
+    /// Returns the specialized pointer or view return type of the given method,
+    /// or null if the method keeps its return type. The results of all calls
+    /// to the method must be able to change their types.
+    /// </summary>
+    private TypeValue? GetSpecializedReturnType(
+        ITypeRewriter typeRewriter,
+        Method method)
+    {
+        if (_returnTypes.TryGetValue(method.Id, out var result))
+            return result;
+
+        result = null;
+        if (_specializeReturnTypes &&
+            method.HasImplementation &&
+            method.Type is AddressSpaceType &&
+            CanRewriteParameterType(method.Type, _generation) &&
+            CanRetypeCalls(method))
+        {
+            result = SpecializeType(
+                typeRewriter.ModuleBuilder,
+                typeRewriter.Rewrite(method.Type),
+                _results.GetAnalysisValue(method));
+        }
+        _returnTypes[method.Id] = result;
+        return result;
+    }
+
+    /// <summary>
+    /// Returns true if the given method is only called and the results of all
+    /// calls may change their types.
+    /// </summary>
+    private bool CanRetypeCalls(Method method)
+    {
+        foreach (var use in method.Uses)
+        {
+            if (use.Target is not MethodCall call ||
+                use.Index != 0 ||
+                !CanRetype(call))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Declares the methods whose return types are specialized with their
+    /// specialized return types.
+    /// </summary>
+    protected internal override MethodDeclaration RewriteDeclaration(
+        ModuleTransform transform,
+        Method oldMethod)
+    {
+        var declaration = base.RewriteDeclaration(transform, oldMethod);
+        if (GetSpecializedReturnType(transform, oldMethod) is not { } returnType)
+            return declaration;
+        return new(
+            declaration.Handle,
+            returnType,
+            declaration.Source,
+            declaration.Flags);
     }
 
     /// <summary>

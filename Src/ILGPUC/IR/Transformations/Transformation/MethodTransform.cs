@@ -109,7 +109,7 @@ sealed class MethodTransform :
         : base(
             parent,
             initializer,
-            oldMethod.Declaration.Rewrite(parent),
+            parent.RewriteDeclaration(oldMethod),
             initialBlockCapacity: oldMethod.Blocks.Count,
             setupEntryBuilder: false)
     {
