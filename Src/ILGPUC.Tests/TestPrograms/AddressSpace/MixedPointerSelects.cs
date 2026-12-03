@@ -16,9 +16,11 @@
 // that is not inlined: the operands of these selects point into different
 // address spaces and failed to join in a phi. Pointers select two pointer
 // locals and two pointer fields of a structure local holding the addresses of
-// a local and of a view element. Metal and OpenCL reject all of these pointers
-// (see GenericAddressSpaceTests). Each kernel runs on the values 10 20 30 40
-// and prints one line.
+// a local and of a view element, and nested structures holding the addresses
+// of locals in two structure locals, and a pointer to one of two pointer
+// locals holding addresses of locals stores the address of a view element.
+// Metal and OpenCL reject all of these pointers (see GenericAddressSpaceTests).
+// Each kernel runs on the values 10 20 30 40 and prints one line.
 // Expected output:
 //   10111 120021 30131 140041 (reference to a local or a view element)
 //   10111 120021 30131 140041 (pointer to a local or a view element)
@@ -27,6 +29,12 @@
 //   11 -1 31 -1 (helper returning a pointer to a local or null)
 //   22 40 62 80 (pointer to pointer locals holding local and view addresses)
 //   33 60 93 120 (pointer to pointer fields holding local and view addresses)
+//   21012 21042 41032 41062 (pointer to nested structures, selected)
+//   21012 21042 41032 41062 (pointer to nested structures, through a phi)
+//   110012 21120 130032 41140 (view address stored through the pointer)
+//   111012 21122 131032 41142 (pointer local or pointer field)
+//   111012 121022 131032 141042 (void pointers to a structure and its field)
+//   111012 21122 131032 41142 (pointer fields of local array elements)
 
 using System;
 using System.Runtime.CompilerServices;
@@ -43,6 +51,18 @@ unsafe struct PointerPair
 {
     public int* A;
     public int* B;
+}
+
+unsafe struct TaggedField
+{
+    public int* P;
+    public int K;
+}
+
+struct NestedField
+{
+    public int N;
+    public TaggedField I;
 }
 
 static unsafe class Kernels
@@ -122,6 +142,102 @@ static unsafe class Kernels
         int value = **p;
         data[index] = value * 3;
     }
+
+    public static void NestedFieldSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        NestedField n1;
+        n1.N = 1;
+        n1.I.P = &a;
+        n1.I.K = 10;
+        NestedField n2;
+        n2.N = 2;
+        n2.I.P = &b;
+        n2.I.K = 20;
+        TaggedField* field = (index.X & 1) == 0 ? &n1.I : &n2.I;
+        *field->P += field->K;
+        data[index] = a * 1000 + b;
+    }
+
+    public static void NestedFieldPhiKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        NestedField n1;
+        n1.N = 1;
+        n1.I.P = &a;
+        n1.I.K = 10;
+        NestedField n2;
+        n2.N = 2;
+        n2.I.P = &b;
+        n2.I.K = 20;
+        TaggedField* field;
+        if ((index.X & 1) == 0)
+            field = &n1.I;
+        else
+            field = &n2.I;
+        *field->P += field->K;
+        data[index] = a * 1000 + b;
+    }
+
+    public static void MergedGlobalStoreKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        int* r = &b;
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        *p = (int*)Unsafe.AsPointer(ref data[index]);
+        **p += 100;
+        data[index] = *q * 1000 + *r;
+    }
+
+    public static void ForeignAllocationSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        PointerPair pair;
+        pair.A = &b;
+        pair.B = null;
+        int** p = (index.X & 1) == 0 ? &q : &pair.A;
+        **p += 100;
+        data[index] = a * 1000 + b;
+    }
+
+    public static void VoidElementSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        PointerPair pair;
+        pair.A = &a;
+        pair.B = &b;
+        void* v = (index.X & 1) == 0 ? (void*)&pair : (void*)&pair.A;
+        int* t = *(int**)v;
+        *t += 100;
+        data[index] = a * 1000 + b;
+    }
+
+    public static void ElementFieldSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        var pairs = new PointerPair[2];
+        pairs[0].A = &a;
+        pairs[1].A = &b;
+        int** p = (index.X & 1) == 0
+            ? (int**)Unsafe.AsPointer(ref pairs[0])
+            : (int**)Unsafe.AsPointer(ref pairs[1]);
+        **p += 100;
+        data[index] = a * 1000 + b;
+    }
 }
 
 static class Program
@@ -169,10 +285,43 @@ static class Program
         fields.View.CopyFromCPU(stream, input);
         stream.Launch((Index1D)4, index =>
             Kernels.MixedPointerFieldsKernel(index, fields.View));
+
+        using var nestedSelect = stream.Allocate1D<int>(4);
+        nestedSelect.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.NestedFieldSelectKernel(index, nestedSelect.View));
+
+        using var nestedPhi = stream.Allocate1D<int>(4);
+        nestedPhi.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.NestedFieldPhiKernel(index, nestedPhi.View));
+
+        using var globalStore = stream.Allocate1D<int>(4);
+        globalStore.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.MergedGlobalStoreKernel(index, globalStore.View));
+
+        using var foreign = stream.Allocate1D<int>(4);
+        foreign.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.ForeignAllocationSelectKernel(index, foreign.View));
+
+        using var voidSelect = stream.Allocate1D<int>(4);
+        voidSelect.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.VoidElementSelectKernel(index, voidSelect.View));
+
+        using var elementFields = stream.Allocate1D<int>(4);
+        elementFields.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.ElementFieldSelectKernel(index, elementFields.View));
         stream.Synchronize();
 
         foreach (var buffer in new[]
-            { localRef, local, element, loaded, helper, mixed, fields })
+        {
+            localRef, local, element, loaded, helper, mixed, fields, nestedSelect,
+            nestedPhi, globalStore, foreign, voidSelect, elementFields,
+        })
         {
             Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
         }
