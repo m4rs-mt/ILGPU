@@ -14,17 +14,19 @@
 // and pointers to view elements, in both orders and as pointers loaded from a
 // view of structures, and a pointer to a local selected with null in a helper
 // that is not inlined: the operands of these selects point into different
-// address spaces and failed to join in a phi. Pointers to a pointer local
-// holding the address of a local are null unless a condition holds. Metal and
-// OpenCL reject all of these pointers (see GenericAddressSpaceTests). Each
-// kernel runs on the values 10 20 30 40 and prints one line.
+// address spaces and failed to join in a phi. Pointers select two pointer
+// locals and two pointer fields of a structure local holding the addresses of
+// a local and of a view element. Metal and OpenCL reject all of these pointers
+// (see GenericAddressSpaceTests). Each kernel runs on the values 10 20 30 40
+// and prints one line.
 // Expected output:
 //   10111 120021 30131 140041 (reference to a local or a view element)
 //   10111 120021 30131 140041 (pointer to a local or a view element)
 //   110011 20121 130031 40141 (pointer to a view element or a local)
 //   110011 20121 130031 40141 (pointer loaded from a view or a local)
 //   11 -1 31 -1 (helper returning a pointer to a local or null)
-//   11 120 131 140 (pointers to a pointer local or null)
+//   22 40 62 80 (pointer to pointer locals holding local and view addresses)
+//   33 60 93 120 (pointer to pointer fields holding local and view addresses)
 
 using System;
 using System.Runtime.CompilerServices;
@@ -35,6 +37,12 @@ unsafe struct TaggedPointer
 {
     public int* P;
     public int Tag;
+}
+
+unsafe struct PointerPair
+{
+    public int* A;
+    public int* B;
 }
 
 static unsafe class Kernels
@@ -92,20 +100,27 @@ static unsafe class Kernels
         data[index] = p != null ? *p + 1 : -1;
     }
 
-    public static void NestedLocalNullKernel(
+    public static void MixedPointerLocalsKernel(
         Index1D index, ArrayView1D<int, Stride1D.Dense> data)
     {
-        int value = data[index];
-        int* q = &value;
-        int** pp = null;
-        if (value > 15)
-            pp = &q;
-        int** selected = (index.X & 1) == 0 ? &q : null;
-        if (pp != null)
-            **pp += 100;
-        if (selected != null)
-            **selected += 1;
-        data[index] = value;
+        int a = data[index] + 1;
+        int* q = &a;
+        int* r = (int*)Unsafe.AsPointer(ref data[index]);
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        int value = **p;
+        data[index] = value * 2;
+    }
+
+    public static void MixedPointerFieldsKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        PointerPair pair;
+        pair.A = &x;
+        pair.B = (int*)Unsafe.AsPointer(ref data[index]);
+        int** p = (index.X & 1) == 0 ? &pair.A : &pair.B;
+        int value = **p;
+        data[index] = value * 3;
     }
 }
 
@@ -145,13 +160,21 @@ static class Program
         stream.Launch((Index1D)4, index =>
             Kernels.HelperLocalNullSelectKernel(index, helper.View));
 
-        using var nested = stream.Allocate1D<int>(4);
-        nested.View.CopyFromCPU(stream, input);
+        using var mixed = stream.Allocate1D<int>(4);
+        mixed.View.CopyFromCPU(stream, input);
         stream.Launch((Index1D)4, index =>
-            Kernels.NestedLocalNullKernel(index, nested.View));
+            Kernels.MixedPointerLocalsKernel(index, mixed.View));
+
+        using var fields = stream.Allocate1D<int>(4);
+        fields.View.CopyFromCPU(stream, input);
+        stream.Launch((Index1D)4, index =>
+            Kernels.MixedPointerFieldsKernel(index, fields.View));
         stream.Synchronize();
 
-        foreach (var buffer in new[] { localRef, local, element, loaded, helper, nested })
+        foreach (var buffer in new[]
+            { localRef, local, element, loaded, helper, mixed, fields })
+        {
             Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+        }
     }
 }

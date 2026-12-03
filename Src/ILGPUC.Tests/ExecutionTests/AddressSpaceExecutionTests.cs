@@ -296,10 +296,10 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
     /// <summary>
     /// References and pointers to a local selected with references and
     /// pointers to view elements on the IL stack, a pointer to a local selected
-    /// with null in a helper that is not inlined, and pointers to a pointer
-    /// local holding the address of a local that are null unless a condition
-    /// holds, compiled in Debug and in Release (Metal and OpenCL reject them,
-    /// see GenericAddressSpaceTests).
+    /// with null in a helper that is not inlined, and pointers to one of two
+    /// pointer locals or pointer fields holding the addresses of a local and
+    /// of a view element, compiled in Debug and in Release (Metal and OpenCL
+    /// reject them, see GenericAddressSpaceTests).
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
@@ -321,7 +321,8 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
                 "Kernels.ElementOrLocalKernel",
                 "Kernels.LoadedOrLocalKernel",
                 "Kernels.HelperLocalNullSelectKernel",
-                "Kernels.NestedLocalNullKernel",
+                "Kernels.MixedPointerLocalsKernel",
+                "Kernels.MixedPointerFieldsKernel",
             ],
             [
                 "10111 120021 30131 140041",
@@ -329,7 +330,8 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
                 "110011 20121 130031 40141",
                 "110011 20121 130031 40141",
                 "11 -1 31 -1",
-                "11 120 131 140",
+                "22 40 62 80",
+                "33 60 93 120",
             ],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);

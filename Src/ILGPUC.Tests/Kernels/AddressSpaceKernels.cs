@@ -43,6 +43,24 @@ unsafe struct NestedTaggedPointer
 }
 
 /// <summary>
+/// A pointer and a value in a structure nested in another one.
+/// </summary>
+unsafe struct TaggedField
+{
+    public int* P;
+    public int K;
+}
+
+/// <summary>
+/// A structure with a nested structure holding a pointer.
+/// </summary>
+struct NestedField
+{
+    public int N;
+    public TaggedField I;
+}
+
+/// <summary>
 /// Kernel definitions for address space inference: references into shared,
 /// local and global memory that flow through phis and helper methods.
 /// </summary>

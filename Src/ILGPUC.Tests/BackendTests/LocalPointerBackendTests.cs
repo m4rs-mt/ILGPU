@@ -24,7 +24,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// native compilers at O0 and O2. At O0, the pointers are compared before any
 /// folding, also as phis of the null pointer, and the element addresses of
 /// local arrays, and the field addresses derived from them, flow into phis,
-/// which Metal and OpenCL need in local memory.
+/// which Metal and OpenCL need in local memory. Pointer locals whose addresses
+/// meet in phis and selects hold pointers into local or shared memory.
 /// </summary>
 public sealed class LocalPointerBackendTests
 {
@@ -39,6 +40,19 @@ public sealed class LocalPointerBackendTests
         (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefSelectIndexKernel)),
         (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefFieldSelectKernel)),
         (typeof(PointerFieldKernels), nameof(PointerFieldKernels.NestedLocalNullKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.MergedPointerLocalsKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.MergedPointerStoreKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.MergedPointerLoopKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.SharedPointerLocalKernel)),
+        (typeof(PointerFieldKernels), nameof(PointerFieldKernels.MergedHolderKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.NestedPointerFieldKernel)),
+        (typeof(PointerFieldKernels),
+            nameof(PointerFieldKernels.MergedPointerSwapKernel)),
     ];
 
     public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()
