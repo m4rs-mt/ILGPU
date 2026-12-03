@@ -532,28 +532,4 @@ static class AddressSpaceKernels
         int* p = SelectOrNull(&value, (index.X & 1) == 0);
         data[index] = p != null ? *p + 1 : -1;
     }
-
-    /// <summary>
-    /// Pointers to a pointer local holding the address of a local that are
-    /// null unless a condition holds, merged in a phi and in a select (CPU,
-    /// CUDA and ROCm only: the address of the pointer local escapes into the
-    /// phi and the select, so that Metal and OpenCL reject the pointer to local
-    /// memory stored into it).
-    /// </summary>
-    [RequiresCapability(BackendCapability.GenericAddressSpace)]
-    public static unsafe void NestedLocalNullKernel(
-        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
-    {
-        int value = data[index];
-        int* q = &value;
-        int** pp = null;
-        if (value > 15)
-            pp = &q;
-        int** selected = (index.X & 1) == 0 ? &q : null;
-        if (pp != null)
-            **pp += 100;
-        if (selected != null)
-            **selected += 1;
-        data[index] = value;
-    }
 }

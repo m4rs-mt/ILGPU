@@ -659,4 +659,26 @@ static unsafe class PointerFieldKernels
         **b += 10;
         data[index] = (a == b ? 1000 : 0) + (a != b ? 100 : 0) + x + **b;
     }
+
+    /// <summary>
+    /// Pointers to a pointer local holding the address of a local that are
+    /// null unless a condition holds, merged in a phi and in a select, whose
+    /// address is a void* on the IL stack.
+    /// </summary>
+    public static void NestedLocalNullKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        int* q = &value;
+        int** pp = null;
+        if (value > 15)
+            pp = &q;
+        int** selected = (index.X & 1) == 0 ? &q : null;
+        if (pp != null)
+            **pp += 100;
+        if (selected != null)
+            **selected += 1;
+        data[index] = value;
+    }
 }

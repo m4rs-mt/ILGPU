@@ -183,9 +183,7 @@ public sealed class GenericAddressSpaceTests
     /// memory (ILGPU1216). The cases of <see cref="MixedSelectCases"/> are
     /// pointers and references to locals selected on the IL stack with pointers
     /// to view elements, also loaded from a view, or with null in a helper that
-    /// is not inlined, whose operands failed to join in a phi, and pointers to a
-    /// pointer local that hold the address of a local and are null unless a
-    /// condition holds.
+    /// is not inlined, whose operands failed to join in a phi.
     /// </summary>
     [Theory]
     [InlineData(
@@ -346,7 +344,6 @@ public sealed class GenericAddressSpaceTests
             (nameof(AddressSpaceKernels.HelperLocalNullSelectKernel),
                 "in 'AddressSpaceKernels.SelectOrNull' points to local memory but " +
                 "is passed to or returned from a helper method as a generic pointer"),
-            (nameof(AddressSpaceKernels.NestedLocalNullKernel), StoredLocal),
         };
         var data =
             new TheoryData<BackendType, OptimizationLevel, Type, string, string>();

@@ -38,6 +38,7 @@ public sealed class LocalPointerBackendTests
         (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefSelectKernel)),
         (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefSelectIndexKernel)),
         (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefFieldSelectKernel)),
+        (typeof(PointerFieldKernels), nameof(PointerFieldKernels.NestedLocalNullKernel)),
     ];
 
     public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()
