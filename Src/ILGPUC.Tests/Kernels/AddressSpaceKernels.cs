@@ -452,4 +452,108 @@ static class AddressSpaceKernels
             data[index] = q == null ? -1 : *q;
         }
     }
+
+    /// <summary>
+    /// A reference to a local or to a view element, selected on the IL stack
+    /// (CPU, CUDA and ROCm only: Metal and OpenCL reject references that can
+    /// point to global and local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static void LocalOrElementRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        ref int r = ref (index.X & 1) == 0 ? ref x : ref data[index];
+        r += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer to a local or to a view element, selected on the IL stack
+    /// (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void LocalOrElementKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        int* p = (index.X & 1) == 0 ? &x : element;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer to a view element or to a local, selected on the IL stack
+    /// (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void ElementOrLocalKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        int* p = (index.X & 1) == 0 ? element : &x;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer loaded from a view of structures or a pointer to a local,
+    /// selected on the IL stack (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void LoadedOrLocalKernel(
+        Index1D index,
+        ArrayView1D<TaggedPointer, Stride1D.Dense> pointers,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        pointers[index].P = (int*)Unsafe.AsPointer(ref data[index]);
+        pointers[index].Tag = index;
+        int x = data[index] + 1;
+        int* p = (index.X & 1) == 0 ? pointers[index].P : &x;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int* SelectOrNull(int* p, bool c) => c ? p : null;
+
+    /// <summary>
+    /// A helper that selects a pointer to a local with null and returns it
+    /// (CPU, CUDA and ROCm only: Metal and OpenCL reject pointers to local
+    /// memory passed to helpers as generic pointers).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void HelperLocalNullSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        int* p = SelectOrNull(&value, (index.X & 1) == 0);
+        data[index] = p != null ? *p + 1 : -1;
+    }
+
+    /// <summary>
+    /// Pointers to a pointer local holding the address of a local that are
+    /// null unless a condition holds, merged in a phi and in a select (CPU,
+    /// CUDA and ROCm only: the address of the pointer local escapes into the
+    /// phi and the select, so that Metal and OpenCL reject the pointer to local
+    /// memory stored into it).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void NestedLocalNullKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        int* q = &value;
+        int** pp = null;
+        if (value > 15)
+            pp = &q;
+        int** selected = (index.X & 1) == 0 ? &q : null;
+        if (pp != null)
+            **pp += 100;
+        if (selected != null)
+            **selected += 1;
+        data[index] = value;
+    }
 }

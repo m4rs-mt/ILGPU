@@ -292,4 +292,46 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// References and pointers to a local selected with references and
+    /// pointers to view elements on the IL stack, a pointer to a local selected
+    /// with null in a helper that is not inlined, and pointers to a pointer
+    /// local holding the address of a local that are null unless a condition
+    /// holds, compiled in Debug and in Release (Metal and OpenCL reject them,
+    /// see GenericAddressSpaceTests).
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task MixedPointerSelects_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.GenericAddressSpace);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/MixedPointerSelects.cs",
+            [
+                "Kernels.LocalOrElementRefKernel",
+                "Kernels.LocalOrElementKernel",
+                "Kernels.ElementOrLocalKernel",
+                "Kernels.LoadedOrLocalKernel",
+                "Kernels.HelperLocalNullSelectKernel",
+                "Kernels.NestedLocalNullKernel",
+            ],
+            [
+                "10111 120021 30131 140041",
+                "10111 120021 30131 140041",
+                "110011 20121 130031 40141",
+                "110011 20121 130031 40141",
+                "11 -1 31 -1",
+                "11 120 131 140",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
