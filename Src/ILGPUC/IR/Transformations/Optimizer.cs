@@ -182,16 +182,17 @@ static class Optimizer
         // Accelerators without generic pointers need the pointers into local
         // arrays that the lowering casts back to generic ones (such as the
         // element references of c ? ref a[1] : ref a[2], which flow into a
-        // phi) in local memory. The other accelerators (except the CPU, whose
-        // atomics work on any memory) need them for atomic operations on such
-        // pointers, which are only recognized as operations on thread-local
-        // memory, and lowered below, in the local address space.
+        // phi) or passes to generic helper parameters (Increment(ref a[i])) in
+        // local memory. The other accelerators (except the CPU, whose atomics work
+        // on any memory) need them for atomic operations on such pointers, which
+        // are only recognized as operations on thread-local memory, and lowered
+        // below, in the local address space.
         if (specification.AcceleratorType != AcceleratorType.CPU)
         {
             bool hasGenericPointers = specification.AcceleratorType is
                 not (AcceleratorType.Metal or AcceleratorType.OpenCL);
             builder.Add(args =>
-                LowerArrays.CastsElementAddressesToGeneric(args.Module) &&
+                LowerArrays.UsesElementAddressesAsGeneric(args.Module) &&
                 (!hasGenericPointers ||
                 LowerLocalAtomics.HasGenericAtomics(args.Module))
                     ? new InferAddressSpaces(args)

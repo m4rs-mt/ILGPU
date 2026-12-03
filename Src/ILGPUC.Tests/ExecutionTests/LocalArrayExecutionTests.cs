@@ -291,4 +291,46 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// References to elements of local arrays passed to helpers that are not
+    /// inlined: at an index that is not a constant, as an in reference, at a
+    /// constant index and forwarded to another helper, to a field of an element
+    /// of a local array of structures, elements of two local arrays, and an
+    /// element of a local array and a plain local passed to the same helper.
+    /// Metal and OpenCL need the helper parameters in local memory, which only
+    /// the lowering of the arrays reveals.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task RefHelper_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/RefHelper.cs",
+            [
+                "Kernels.RefHelperKernel",
+                "Kernels.InHelperKernel",
+                "Kernels.ConstantRefHelperKernel",
+                "Kernels.FieldRefHelperKernel",
+                "Kernels.TwoArraysRefHelperKernel",
+                "Kernels.ArrayAndLocalRefHelperKernel",
+            ],
+            [
+                "10", "110", "210", "310",
+                "10", "12", "14", "16",
+                "27", "37", "47", "57",
+                "1", "111", "221", "331",
+                "202", "1312", "2422", "3532",
+                "101", "221", "341", "461",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

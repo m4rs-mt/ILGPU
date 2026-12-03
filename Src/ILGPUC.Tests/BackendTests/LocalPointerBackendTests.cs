@@ -20,12 +20,14 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Compiles kernels whose pointers into local or shared memory are compared
-/// with null or select elements of local arrays, or fields of them, with the
-/// native compilers at O0 and O2. At O0, the pointers are compared before any
-/// folding, also as phis of the null pointer, and the element addresses of
-/// local arrays, and the field addresses derived from them, flow into phis,
-/// which Metal and OpenCL need in local memory. Pointer locals whose addresses
-/// meet in phis and selects hold pointers into local or shared memory.
+/// with null or select elements of local arrays, or fields of them, or that
+/// pass references to elements of local arrays, or fields of them, to helpers,
+/// with the native compilers at O0 and O2. At O0, the pointers are compared
+/// before any folding, also as phis of the null pointer, and the element
+/// addresses of local arrays, and the field addresses derived from them, flow
+/// into phis, which Metal and OpenCL need in local memory, like the parameters
+/// of the helpers. Pointer locals whose addresses meet in phis and selects hold
+/// pointers into local or shared memory.
 /// </summary>
 public sealed class LocalPointerBackendTests
 {
@@ -53,6 +55,13 @@ public sealed class LocalPointerBackendTests
             nameof(PointerFieldKernels.NestedPointerFieldKernel)),
         (typeof(PointerFieldKernels),
             nameof(PointerFieldKernels.MergedPointerSwapKernel)),
+        (typeof(LocalArrayKernels), nameof(LocalArrayKernels.RefHelperKernel)),
+        (typeof(LocalArrayKernels), nameof(LocalArrayKernels.InHelperKernel)),
+        (typeof(LocalArrayKernels), nameof(LocalArrayKernels.ConstantRefHelperKernel)),
+        (typeof(LocalArrayKernels), nameof(LocalArrayKernels.FieldRefHelperKernel)),
+        (typeof(LocalArrayKernels), nameof(LocalArrayKernels.TwoArraysRefHelperKernel)),
+        (typeof(LocalArrayKernels),
+            nameof(LocalArrayKernels.ArrayAndLocalRefHelperKernel)),
     ];
 
     public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()

@@ -347,13 +347,16 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     }
 
     /// <summary>
-    /// Returns true if the given module, whose arrays have been lowered, casts
-    /// the address of an element of a local array back to the generic address
-    /// space (see <see cref="KeepAddressSpace"/>). The address of the first
-    /// element is the global of the array or the pointer of its lowered view.
+    /// Returns true if the given module, whose arrays have been lowered, uses
+    /// the address of an element of a local array as a generic pointer: it
+    /// casts the address back to the generic address space (see
+    /// <see cref="KeepAddressSpace"/>) or passes it, or an address derived from
+    /// it, to a generic parameter of a helper method, which keeps its type
+    /// (such as <c>Increment(ref a[i])</c>). The address of the first element
+    /// is the global of the array or the pointer of its lowered view.
     /// </summary>
     /// <param name="module">The module to test.</param>
-    public static bool CastsElementAddressesToGeneric(Module module)
+    public static bool UsesElementAddressesAsGeneric(Module module)
     {
         bool result = false;
         foreach (var method in module.Methods)
@@ -362,8 +365,38 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
                 result |= cast.TargetAddressSpace == MemoryAddressSpace.Generic &&
                     cast.Source is LoadElementAddress or GetField or Global &&
                     cast.SourceType.AddressSpace == MemoryAddressSpace.Local);
+            method.ForEachValue<MethodCall>(call =>
+                result |= PassesLocalAddressAsGeneric(call));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Returns true if the given call passes a pointer or view into local
+    /// memory to a generic parameter of a method with an implementation.
+    /// </summary>
+    /// <param name="call">The call to test.</param>
+    private static bool PassesLocalAddressAsGeneric(MethodCall call)
+    {
+        var target = call.Target;
+        if (!target.HasImplementation)
+            return false;
+        var arguments = call.Arguments;
+        for (int i = 0; i < arguments.Length; ++i)
+        {
+            if (arguments[i].Type is AddressSpaceType
+                {
+                    AddressSpace: MemoryAddressSpace.Local
+                } &&
+                target.Parameters[i].Type is AddressSpaceType
+                {
+                    AddressSpace: MemoryAddressSpace.Generic
+                })
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
