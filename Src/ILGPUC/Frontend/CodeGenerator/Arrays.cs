@@ -57,7 +57,9 @@ partial class CodeGenerator
     /// passed to <c>RuntimeHelpers.InitializeArray</c> right away, as the C#
     /// compiler emits array initializers (<c>newarr</c>, <c>dup</c>,
     /// <c>ldtoken</c>, <c>call</c>). <see cref="InitializeArray"/> stores every
-    /// element, so the array does not have to be cleared in loops.
+    /// element, so the array does not have to be cleared in loops. The pattern
+    /// is the one of the <c>RuntimeHelpers.InitializeArray</c> intrinsic, whose
+    /// handler depends on it as well.
     /// </summary>
     private bool IsInitializedRightAway()
     {

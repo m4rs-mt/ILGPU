@@ -27,6 +27,13 @@ partial class Intrinsics
     /// <see cref="CodeGenerator.InitializeArray"/>).
     /// </summary>
     /// <param name="context">The current invocation context.</param>
+    /// <remarks>
+    /// The <c>newarr</c> that precedes this call in the instruction pattern of
+    /// array initializers is not cleared in loops (see
+    /// <c>CodeGenerator.IsInitializedRightAway</c>): both depend on this
+    /// handler storing every element, and on the pattern that the C# compiler
+    /// emits, so they have to change together.
+    /// </remarks>
     private static Value? RuntimeHelpers_InitializeArray(
         ref InvocationContext context)
     {
