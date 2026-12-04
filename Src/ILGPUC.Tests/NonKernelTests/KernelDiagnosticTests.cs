@@ -5257,6 +5257,363 @@ public sealed class KernelDiagnosticTests
 
     #endregion
 
+    #region Dynamically Sized Arrays and stackalloc (ILGPU1200)
+
+    /// <summary>
+    /// The CPU and Metal backends with Debug and Release IL at the optimization
+    /// levels O0 to O2.
+    /// </summary>
+    public static TheoryData<BackendType, RoslynOptimizationLevel, OptimizationLevel>
+        BuildConfigurations
+    {
+        get
+        {
+            var data = new TheoryData<
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            {
+                foreach (var optimizationLevel in new[]
+                {
+                    RoslynOptimizationLevel.Debug,
+                    RoslynOptimizationLevel.Release,
+                })
+                {
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O0);
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O1);
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O2);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Builds the given kernel class <c>K</c> like
+    /// <see cref="AssertBuildErrorAsync"/> for the given backend at the given
+    /// optimization level.
+    /// </summary>
+    private static async Task<string> AssertBuildErrorAtLevelAsync(
+        string kernelClass,
+        string message,
+        RoslynOptimizationLevel optimizationLevel,
+        BackendType backend,
+        OptimizationLevel level)
+    {
+        var (source, compilation, analysis) = AnalyzeBuild(
+            kernelClass,
+            optimizationLevel);
+        var exception = await Assert.ThrowsAsync<KernelDiagnosticException>(() =>
+            MainKernelProvider.CreateAsync(
+                compilation,
+                analysis,
+                [CompilationHelper.CreateBackend(backend)],
+                new KernelCompiler(
+                    new CompilationProperties(OptimizationLevel: level))));
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// error", StringComparison.Ordinal)) + 1;
+        Assert.True(line > 0, "Marker '// error' not found");
+        var diagnostic = exception.Diagnostic.ToString();
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("): error ILGPU1200: ", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(message, diagnostic, StringComparison.Ordinal);
+        return diagnostic;
+    }
+
+    /// <summary>
+    /// The message for arrays whose length is not a compile-time constant,
+    /// after the name of the method.
+    /// </summary>
+    private const string NonConstantArrayLengthMessage =
+        "allocates an array whose length is not a compile-time constant. Local " +
+        "arrays need a length that is a constant when the method is compiled, " +
+        "before inlining";
+
+    /// <summary>
+    /// The replacement that the messages for arrays whose length is not a
+    /// compile-time constant and for stackalloc recommend.
+    /// </summary>
+    private const string LocalMemoryAdvice =
+        "Group.GetLocalMemoryPerThread<T>(int)";
+
+    /// <summary>
+    /// An array whose length was not a compile-time constant had no back buffer:
+    /// the build failed with an internal compiler error (an
+    /// ArgumentNullException) at every optimization level.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BuildConfigurations))]
+    public async Task NonConstantArrayLength_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level)
+    {
+        var diagnostic = await AssertBuildErrorAtLevelAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var a = new int[d.IntLength]; // error
+                    a[0] = i;
+                    d[i] = a[0] + a.Length;
+                }
+            }
+            """,
+            "Method 'Kern' " + NonConstantArrayLengthMessage,
+            optimizationLevel,
+            backend,
+            level);
+        Assert.Contains("ArrayView parameter", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(LocalMemoryAdvice, diagnostic, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetSharedMemory", diagnostic, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Lengths computed from the index or merged from branches, arrays of
+    /// structures, of arrays and of two dimensions are rejected likewise, and so
+    /// are lengths that become constants only after inlining, such as the length
+    /// of another array or the result of a helper method.
+    /// </summary>
+    [Theory]
+    [InlineData("var a = new int[i + 1]; // error", "a[0]")]
+    [InlineData("int n = i > 1 ? 4 : 8; var a = new int[n]; // error", "a[0]")]
+    [InlineData("var a = new Pair[d.IntLength]; // error", "a[0].X")]
+    [InlineData("var a = new int[d.IntLength][]; // error", "a.Length")]
+    [InlineData("var a = new int[d.IntLength, 2]; // error", "a[0, 1]")]
+    [InlineData("var t = new int[4]; var a = new int[t.Length]; // error", "a[0]")]
+    [InlineData("static int N() => 4; var a = new int[N()]; // error", "a[0]")]
+    public async Task NonConstantArrayLengthVariants_FailBuild(
+        string allocation,
+        string value)
+    {
+        foreach (var optimizationLevel in new[]
+        {
+            RoslynOptimizationLevel.Debug,
+            RoslynOptimizationLevel.Release,
+        })
+        {
+            await AssertBuildErrorAtLevelAsync(
+                $$"""
+                struct Pair { public int X; public float Y; }
+                static class K
+                {
+                    public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                    {
+                        {{allocation}}
+                        d[i] = {{value}};
+                    }
+                }
+                """,
+                "Method 'Kern' " + NonConstantArrayLengthMessage,
+                optimizationLevel,
+                BackendType.CPU,
+                OptimizationLevel.O1);
+        }
+    }
+
+    /// <summary>
+    /// A helper is compiled before it is inlined: the length of its array is a
+    /// parameter even if every call passes a constant, and the call is rejected
+    /// at every optimization level.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BuildConfigurations))]
+    public Task ArrayLengthFromHelperParameter_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level) =>
+        AssertBuildErrorAtLevelAsync(
+            """
+            static class K
+            {
+                static int Sum(int n, int k)
+                {
+                    var a = new int[n];
+                    a[k & 3] = 1;
+                    return a[0] + a.Length;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d) =>
+                    d[i] = Sum(4, i); // error
+            }
+            """,
+            "'K.Kern' calls 'K.Sum', which could not be compiled: Method 'Sum' " +
+            NonConstantArrayLengthMessage,
+            optimizationLevel,
+            backend,
+            level);
+
+    /// <summary>
+    /// Lengths that are constants when the method is compiled build at every
+    /// optimization level: literals, const locals, locals stored once, static
+    /// readonly fields, static properties of type arguments and the sizes of
+    /// type arguments.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BuildConfigurations))]
+    public async Task ConstantArrayLengths_Build(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level)
+    {
+        var (_, compilation, analysis) = AnalyzeBuild(
+            """
+            using System.Runtime.CompilerServices;
+            interface ISize { static abstract int Size { get; } }
+            struct Four : ISize { public static int Size => 4; }
+            static class K
+            {
+                static readonly int Length = 4;
+
+                static int Sum<T>(int k) where T : ISize
+                {
+                    var a = new int[T.Size];
+                    a[k & 3] = 1;
+                    return a[0] + a.Length;
+                }
+
+                static int Bytes<T>(int k) where T : unmanaged
+                {
+                    var a = new int[Unsafe.SizeOf<T>()];
+                    a[k & 3] = 1;
+                    return a[0] + a.Length;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    const int c = 4;
+                    int n = 4;
+                    var a = new int[4];
+                    var b = new int[c];
+                    var e = new int[n];
+                    var f = new int[Length];
+                    a[i & 3] = 1;
+                    b[i & 3] = 2;
+                    e[i & 3] = 3;
+                    f[i & 3] = 4;
+                    d[i] = a[0] + b[0] + e[0] + f[0] + Sum<Four>(i) + Bytes<int>(i);
+                }
+            }
+            """,
+            optimizationLevel);
+        await MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [CompilationHelper.CreateBackend(backend)],
+            new KernelCompiler(new CompilationProperties(OptimizationLevel: level)));
+    }
+
+    /// <summary>
+    /// The uses of stackalloc in kernels: in unsafe code and for spans, of
+    /// constant and other lengths, and with initializers.
+    /// </summary>
+    private static readonly Dictionary<string, string> Stackallocs = new()
+    {
+        ["Pointer"] = "int* p = stackalloc int[4]; // error",
+        ["PointerOfLength"] = "int* p = stackalloc int[d.IntLength]; // error",
+        ["PointerWithInitializer"] = "int* p = stackalloc int[] { 1, 2 }; // error",
+        ["Span"] = "Span<int> p = stackalloc int[4]; // error",
+        ["SpanOfLength"] = "Span<int> p = stackalloc int[d.IntLength]; // error",
+        ["SpanWithInitializer"] = "Span<int> p = stackalloc int[] { 1, 2 }; // error",
+    };
+
+    /// <summary>
+    /// The uses of <see cref="Stackallocs"/> on the CPU and Metal.
+    /// </summary>
+    public static TheoryData<string, BackendType, RoslynOptimizationLevel>
+        StackallocData
+    {
+        get
+        {
+            var data = new TheoryData<string, BackendType, RoslynOptimizationLevel>();
+            foreach (var name in Stackallocs.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    data.Add(name, backend, RoslynOptimizationLevel.Debug);
+                    data.Add(name, backend, RoslynOptimizationLevel.Release);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// stackalloc was rejected as the unsupported instruction Localloc, without
+    /// advice.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StackallocData))]
+    public async Task Stackalloc_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var diagnostic = await AssertBuildErrorAsync(
+            $$"""
+            static unsafe class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    {{Stackallocs[name]}}
+                    p[i & 1] = i;
+                    d[i] = p[0];
+                }
+            }
+            """,
+            "ILGPU1200",
+            "stackalloc is not supported in kernels ('Kern')",
+            optimizationLevel,
+            backend: backend);
+        Assert.Contains("a local array", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("not through a Span", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(LocalMemoryAdvice, diagnostic, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The replacement that the messages recommend builds at every optimization
+    /// level: per-thread local memory whose length is a constant, also in a
+    /// helper whose length becomes a constant only after inlining.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BuildConfigurations))]
+    public async Task LocalMemoryPerThreadOfConstantLength_Builds(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level)
+    {
+        var (_, compilation, analysis) = AnalyzeBuild(
+            """
+            static class K
+            {
+                static int Sum(int n, int k)
+                {
+                    var a = Group.GetLocalMemoryPerThread<int>(n);
+                    a[k & 3] = 1;
+                    return a[0] + a.IntLength;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var p = Group.GetLocalMemoryPerThread<int>(4);
+                    p[i & 3] = i;
+                    d[i] = p[0] + Sum(4, i);
+                }
+            }
+            """,
+            optimizationLevel);
+        await MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [CompilationHelper.CreateBackend(backend)],
+            new KernelCompiler(new CompilationProperties(OptimizationLevel: level)));
+    }
+
+    #endregion
+
     #region Pointers Compared Across Address Spaces (ILGPU1216)
 
     // Without generic pointers, addresses in different address spaces can be

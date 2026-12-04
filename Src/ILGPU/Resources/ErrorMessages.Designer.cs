@@ -1006,6 +1006,24 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; allocates an array whose length is not a compile-time constant. Local arrays need a length that is a constant when the method is compiled, before inlining, such as &apos;new int[4]&apos;, a const or a static readonly field; a parameter of the method or a value that becomes a constant only after inlining, such as the length of another array, is not. Allocate local memory per thread with Group.GetLocalMemoryPerThread&lt;T&gt;(int) instead, whose length only needs to be a constant after inlining, or pass the data to the kernel in an ArrayView parameter..
+        /// </summary>
+        internal static string NotSupportedNonConstantArrayLength {
+            get {
+                return ResourceManager.GetString("NotSupportedNonConstantArrayLength", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to stackalloc is not supported in kernels (&apos;{0}&apos;). Allocate local memory per thread of constant length with Group.GetLocalMemoryPerThread&lt;T&gt;(int), which returns an ArrayView&lt;T&gt;, or use a local array of constant length directly, such as &apos;int[] values = new int[4];&apos;, not through a Span, or pass the data to the kernel in an ArrayView parameter..
+        /// </summary>
+        internal static string NotSupportedStackalloc {
+            get {
+                return ResourceManager.GetString("NotSupportedStackalloc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to There are no uses to resolve.
         /// </summary>
         internal static string NoUses {

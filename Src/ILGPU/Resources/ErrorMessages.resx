@@ -473,6 +473,14 @@
     <value>The array dimension '{0}' must be a compile-time constant and within the range of the array.</value>
     <comment/>
   </data>
+  <data name="NotSupportedNonConstantArrayLength" xml:space="preserve">
+    <value>Method '{0}' allocates an array whose length is not a compile-time constant. Local arrays need a length that is a constant when the method is compiled, before inlining, such as 'new int[4]', a const or a static readonly field; a parameter of the method or a value that becomes a constant only after inlining, such as the length of another array, is not. Allocate local memory per thread with Group.GetLocalMemoryPerThread&lt;T&gt;(int) instead, whose length only needs to be a constant after inlining, or pass the data to the kernel in an ArrayView parameter.</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedStackalloc" xml:space="preserve">
+    <value>stackalloc is not supported in kernels ('{0}'). Allocate local memory per thread of constant length with Group.GetLocalMemoryPerThread&lt;T&gt;(int), which returns an ArrayView&lt;T&gt;, or use a local array of constant length directly, such as 'int[] values = new int[4];', not through a Span, or pass the data to the kernel in an ArrayView parameter.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedCuRandAPI" xml:space="preserve">
     <value>Not supported cuRAND API platform.</value>
     <comment/>

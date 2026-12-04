@@ -1239,13 +1239,7 @@ partial class ModuleBuilder : IGenerationObject
             // contain MethodValues (Parameters). Skip assertion
             // if any non-PureValue child is found — the value
             // will be wrapped in an initializer method below.
-            bool allPure = true;
-            pureValue.VisitDFS(childValue =>
-            {
-                if (childValue is not PureValue)
-                    allPure = false;
-            });
-            if (!allPure)
+            if (!pureValue.IsCompileTimeConstant)
                 return (null, null);
 
             // Test whether we can fold the array length computation

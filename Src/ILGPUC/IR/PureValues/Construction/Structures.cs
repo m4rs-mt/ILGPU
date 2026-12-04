@@ -664,6 +664,15 @@ partial class PureValueBuilder
         if (totalLength.IsPrimitiveValue(0))
             return CreateEmptyArray(location, arrayType, ref dimensions);
 
+        // Globals have a constant length or one computed from constants: a
+        // length that depends on parameters or loaded values has no global
+        if (totalLength is not PureValue { IsCompileTimeConstant: true })
+        {
+            throw location.GetNotSupportedException(
+                ErrorMessages.NotSupportedNonConstantArrayLength,
+                Method.Source?.GetDisplayName() ?? Method.Name);
+        }
+
         // Create new global back buffer and return lightweight value reference
         var global = ModuleBuilder.CreateGlobal(
             location,
