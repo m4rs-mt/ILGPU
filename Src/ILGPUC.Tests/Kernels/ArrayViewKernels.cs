@@ -174,4 +174,30 @@ static class ArrayViewKernels
         if (index < main.Length)
             main[index] = prefix.Length;
     }
+
+    /// <summary>
+    /// Writes through a view marked as aligned to 16 bytes.
+    /// </summary>
+    public static void AsAligned16Kernel(
+        Index1D index,
+        ArrayView<int> data)
+    {
+        var aligned = data.AsAligned16();
+        if (index < aligned.Length)
+            aligned[index] = index;
+    }
+
+    /// <summary>
+    /// Writes through a view marked as aligned to an alignment that is not
+    /// constant.
+    /// </summary>
+    public static void AsAlignedKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data,
+        int alignment)
+    {
+        var aligned = data.AsAligned(alignment);
+        if (index < aligned.Length)
+            aligned[index] = index;
+    }
 }

@@ -74,6 +74,49 @@ partial class PureValueBuilder
         ViewType viewType,
         Value alignmentInBytes)
     {
+        var length = CreateGetViewLongLength(location, view);
+        var elementsToSkip = CreateNumUnalignedElements(
+            location,
+            view,
+            viewType,
+            alignmentInBytes);
+
+        // The prefix starts at the start of the view and the main view after the
+        // skipped elements
+        var prefix = CreateSubView(
+            location,
+            view,
+            CreatePrimitiveValue(location, 0L),
+            elementsToSkip);
+        var main = CreateSubView(
+            location,
+            view,
+            elementsToSkip,
+            CreateArithmetic(
+                location,
+                length,
+                elementsToSkip,
+                BinaryArithmeticKind.Sub));
+        return CreateDynamicStructure(location, prefix, main);
+    }
+
+    /// <summary>
+    /// Creates the number of elements of the given view in front of its first
+    /// element whose address is aligned to the given number of bytes, at most all
+    /// elements, with the arithmetic of
+    /// <c>ArrayView.ComputeNumUnalignedElementsToSkip</c> on the host.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="view">The source view.</param>
+    /// <param name="viewType">The type of the source view.</param>
+    /// <param name="alignmentInBytes">The alignment in bytes.</param>
+    /// <returns>The number of unaligned elements as a 64-bit integer.</returns>
+    public Value? CreateNumUnalignedElements(
+        Location location,
+        Value view,
+        ViewType viewType,
+        Value alignmentInBytes)
+    {
         // The number of bytes up to the next aligned address:
         // (address & (alignment - 1)) == 0 ? 0 : alignment - (address & (alignment - 1))
         var address = CreatePointerAsIntCast(
@@ -108,57 +151,14 @@ partial class PureValueBuilder
                 BinaryArithmeticKind.Sub));
 
         // The number of elements to skip: Min(offset / SizeOf(ElementType), length)
-        var length = CreateGetViewLongLength(location, view);
-        var elementsToSkip = CreateArithmetic(
+        return CreateArithmetic(
             location,
             CreateArithmetic(
                 location,
                 offsetInBytes,
                 CreateLongSizeOf(location, viewType.ElementType),
                 BinaryArithmeticKind.Div),
-            length,
+            CreateGetViewLongLength(location, view),
             BinaryArithmeticKind.Min);
-
-        // The prefix starts at the start of the view and the main view after the
-        // skipped elements
-        var prefix = CreateSubView(
-            location,
-            view,
-            CreatePrimitiveValue(location, 0L),
-            elementsToSkip);
-        var main = CreateSubView(
-            location,
-            view,
-            elementsToSkip,
-            CreateArithmetic(
-                location,
-                length,
-                elementsToSkip,
-                BinaryArithmeticKind.Sub));
-        return CreateDynamicStructure(location, prefix, main);
-    }
-
-    /// <summary>
-    /// Creates a node that treats the given view or pointer as an aligned
-    /// view/pointer that is aligned to a given number of bytes.
-    /// </summary>
-    /// <param name="location">The current location.</param>
-    /// <param name="viewOrPointer">The source view or pointer.</param>
-    /// <param name="alignmentInBytes">The alignment in bytes.</param>
-    /// <returns>The created node.</returns>
-    public Value? CreateAsAligned(
-        Location location,
-        Value? viewOrPointer,
-        Value? alignmentInBytes)
-    {
-        if (viewOrPointer is null || alignmentInBytes is null) return null;
-
-        location.Assert(viewOrPointer.Type is ViewType or PointerType);
-        location.Assert(alignmentInBytes.Type.BasicValueType.IsInt());
-
-        return Append(new AsAligned(
-            GetInitializer(location),
-            viewOrPointer,
-            alignmentInBytes));
     }
 }

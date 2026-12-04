@@ -482,4 +482,69 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             Enumerable.Repeat(line, 8).ToArray());
     }
 
+    /// <summary>
+    /// AsAligned16 and AsAligned return the sub-views they are given unchanged:
+    /// aligned sub-views, like they do on the host for the same sub-views, and
+    /// sub-views whose device address is not aligned, as kernels do not evaluate
+    /// the assertion that checks the alignment (see
+    /// <c>ArrayViewIRTests.AsAligned_AssertsAlignment</c>); no backend emitted the
+    /// aligned view. Assertions are enabled.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task AsAligned_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AsAligned.cs",
+            ["Kernels.AsAligned16Kernel", "Kernels.AsAlignedKernel"],
+            AsAlignedOutput,
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// AsAligned16 and AsAligned return the sub-views they are given unchanged
+    /// with assertions disabled, which remove the assertion that checks the
+    /// alignment.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task AsAligned_WithoutAssertions_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AsAligned.cs",
+            ["Kernels.AsAligned16Kernel", "Kernels.AsAlignedKernel"],
+            AsAlignedOutput,
+            new CompilationProperties
+            {
+                OptimizationLevel = level,
+                EnableAssertions = false,
+            });
+    }
+
+    /// <summary>
+    /// The output of the AsAligned program: 8 elements written through the view at
+    /// offsets 0, 4 and 2 of the buffer, which are aligned, and at offsets 1, 2
+    /// and 3, which are not.
+    /// </summary>
+    private static readonly string[] AsAlignedOutput =
+    [
+        "8 True", AsAlignedBuffer(0), "8 True", AsAlignedBuffer(4),
+        "8 True", AsAlignedBuffer(2),
+        "8", AsAlignedBuffer(1), "8", AsAlignedBuffer(2), "8", AsAlignedBuffer(3),
+    ];
+
+    private static string AsAlignedBuffer(int offset) =>
+        string.Join(" ", Enumerable.Range(0, 16).Select(i =>
+            i < offset || i >= offset + 8 ? 0 : 100 + i - offset));
 }

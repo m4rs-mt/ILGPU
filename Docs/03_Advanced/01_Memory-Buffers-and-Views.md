@@ -78,7 +78,10 @@ class ...
 
 `AlignTo(alignmentInBytes)` and `AlignTo16()` to `AlignTo512()` split a view into a prefix and a main view, whose first
 element is the first element of the view at an address aligned to the given number of bytes.
-`AsAligned(alignmentInBytes)` asserts that a view starts at such an address.
+`AsAligned(alignmentInBytes)` asserts that a view starts at such an address, with the arithmetic of the split of
+`AlignTo`: the assertion holds if no whole element lies in front of that address, also for empty views and for
+elements whose size does not divide the distance to it (12-byte elements, for example).
+Kernels do not check the assertion.
 On the host and in kernels, the address is the one at which kernels see the view, so both split a view at the same
 element:
 

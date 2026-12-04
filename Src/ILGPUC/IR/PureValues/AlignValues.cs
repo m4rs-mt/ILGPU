@@ -72,37 +72,3 @@ sealed partial class AlignTo : BaseAlignOperationValue
     /// <inheritdoc cref="Value.ToPrefixString"/>
     protected override string ToPrefixString() => "alignPtrTo";
 }
-
-/// <summary>
-/// Interprets the given pointer or view to be aligned to the given alignment in
-/// bytes.
-/// </summary>
-sealed partial class AsAligned : BaseAlignOperationValue
-{
-    /// <summary>
-    /// Constructs an alignment interpretation value.
-    /// </summary>
-    /// <param name="initializer">The value initializer.</param>
-    /// <param name="source">The underlying view.</param>
-    /// <param name="alignmentInBytes">The alignment in bytes.</param>
-    public AsAligned(
-        in PureValueInitializer initializer,
-        Value source,
-        Value alignmentInBytes)
-        : base(initializer, source.Type)
-    {
-        Seal(source, alignmentInBytes);
-    }
-
-    /// <inheritdoc/>/>
-    public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
-        rewriter.Builder.CreateAsAligned(
-            Location,
-            rewriter.Rewrite(Source),
-            rewriter.Rewrite(AlignmentInBytes));
-
-
-    /// <inheritdoc cref="Value.ToPrefixString"/>
-    protected override string ToPrefixString() =>
-        IsViewOperation ? "asAlignedView" : "asAlignedPtr";
-}

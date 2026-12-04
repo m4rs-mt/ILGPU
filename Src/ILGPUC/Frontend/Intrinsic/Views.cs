@@ -10,10 +10,12 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.IR.PureValues.Construction;
 using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
@@ -32,16 +34,38 @@ partial class Intrinsics
             context.Pull());
 
     /// <summary>
-    /// Handles view alignment reinterpret operations.
+    /// Handles view alignment reinterpret operations: asserts that no element of
+    /// the view lies in front of its first element whose device address is
+    /// aligned, like <c>ArrayView.AsAlignedInternal</c> checks views on the host,
+    /// with the arithmetic of the split of AlignTo (see
+    /// <see cref="PureValueBuilder.CreateNumUnalignedElements"/>),
+    /// and returns the view. The assertion is a check of the ILGPU library, which
+    /// does not report the warning about unchecked assertions in kernels.
     /// </summary>
     /// <param name="context">The current invocation context.</param>
     /// <returns>The resulting value.</returns>
-    private static Value? Views_AsAlignedInternal(
-        ref InvocationContext context) =>
-        context.Builder.CreateAsAligned(
-            context.Location,
-            context.PullInstance(),
-            context.Pull());
+    private static Value? Views_AsAlignedInternal(ref InvocationContext context)
+    {
+        var builder = context.Builder;
+        var location = context.Location;
+        var view = context.PullInstance();
+        builder.CreateDebugAssert(
+            location,
+            builder.CreateCompare(
+                location,
+                builder.CreateNumUnalignedElements(
+                    location,
+                    view,
+                    view.GetTypeAs<ViewType>(),
+                    context.Pull()),
+                builder.CreatePrimitiveValue(location, 0L),
+                CompareKind.Equal),
+            builder.CreatePrimitiveValue(
+                location,
+                RuntimeErrorMessages.InvalidlyAssumedPointerOrViewAlignment),
+            IsLibraryCheck(context.CallerMethod));
+        return view;
+    }
 
     /// <summary>
     /// Handles view cast operations

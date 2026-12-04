@@ -20,7 +20,6 @@
             BasicValueType="true" />
     </Mappings>
     <Generators>
-        <Generator Source="AsAligned" Target="Backends.PTX.Intrinsics.PTXDebug" />
         <Generator Source="DebugAssert" Target="Backends.PTX.Intrinsics.PTXDebug" />
         <Generator Source="WriteToOutput" Target="Backends.PTX.Intrinsics.PTXDebug" />
     </Generators>
@@ -28,7 +27,6 @@
         <BackendMap Source="IntAsPointerCast" Target="value.Value" />
         <BackendMap Source="PointerAsIntCast" Target="value.Value" />
         <BackendMap Source="PointerCast" Target="value.Value" />
-        <BackendMap Source="AsAligned" Target="value.Source" />
     </BackendMappings>
     <Incompatibilities>
         <Incompatibility Group="Arrays" />
