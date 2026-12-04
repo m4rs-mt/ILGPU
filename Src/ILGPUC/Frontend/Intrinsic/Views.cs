@@ -12,7 +12,9 @@
 using ILGPU;
 using ILGPU.Util;
 using ILGPUC.IR;
+using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
 
@@ -206,5 +208,37 @@ partial class Intrinsics
             context.Location,
             instance,
             indexValue);
+    }
+
+    /// <summary>
+    /// Handles the indexers of <c>Span&lt;T&gt;</c> and <c>ReadOnlySpan&lt;T&gt;</c>,
+    /// which return the address of an element like the indexers of views.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    /// <remarks>
+    /// C# reads and writes the elements of inline arrays with dynamic indices
+    /// through spans. Kernels cannot throw the exception of the bounds check of the
+    /// BCL indexers, so the index is not checked, as for views and arrays.
+    /// </remarks>
+    private static Value? Spans_Item(ref InvocationContext context)
+    {
+        var location = context.Location;
+        var builder = context.Builder;
+        var instance = context.PullInstance();
+        var indexValue = context.Pull();
+
+        // Spans hold a reference to their first element and their length
+        var spanType = context.Method.DeclaringType.AsNotNull();
+        var typeInfo = context.ModuleBuilder.GetTypeInfo(spanType);
+        var referenceField = typeInfo.Fields.Single(field => field.FieldType.IsByRef);
+        int fieldIndex = typeInfo.GetAbsoluteIndex(referenceField);
+        if (instance.Type is StructureType structureType)
+            fieldIndex = structureType.RemapFieldIndex(fieldIndex);
+        var reference = builder.CreateGetField(
+            location,
+            instance,
+            new FieldAccess(fieldIndex));
+        return builder.CreateLoadElementAddress(location, reference, indexValue);
     }
 }

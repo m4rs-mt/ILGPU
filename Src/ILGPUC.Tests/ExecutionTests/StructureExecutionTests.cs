@@ -678,4 +678,51 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Elements of inline arrays are read through read-only references: static
+    /// readonly fields, ref readonly locals and in parameters, with constant and
+    /// dynamic indices, through read-only spans and with foreach loops, and written
+    /// through spans and references of a local inline array and through the
+    /// references <c>Unsafe.AsRef</c> returns, also fields of structures with
+    /// padding through a span of them. The read-only paths call
+    /// <c>Unsafe.AsRef</c>, and dynamic indices go through span indexers, whose
+    /// bounds checks failed as exceptions in kernels. The expected values are those
+    /// of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task InlineArrayReads_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        Skip.If(
+            Backend is BackendType.Metal or BackendType.OpenCL &&
+                level == OptimizationLevel.O0,
+            "Spans over local inline arrays that O0 creates in helpers stay generic");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/InlineArrayReads.cs",
+            ["Kernels.ReadKernel", "Kernels.WriteKernel", "Kernels.PairWriteKernel"],
+            [
+                "12 10 51 11 13 10 23 26 104 92 4646 1955",
+                "12 11 52 21 22 21 44 25 114 172 8646 1955",
+                "12 12 53 31 31 32 65 24 124 252 12646 1955",
+                "12 13 51 41 40 43 86 23 134 332 16646 1955",
+                "1010 11 12 113",
+                "31 1021 122 23",
+                "52 131 1032 33",
+                "173 41 42 1043",
+                "20 1030 42 31 22 32",
+                "20 30 21 1030 45 32",
+                "42 28 21 31 22 1032",
+                "20 1030 45 31 22 29",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

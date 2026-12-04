@@ -144,6 +144,9 @@ Memory allocation is performed via so called `memory buffers`, which are classes
 CPU.
 Since they cannot be passed directly to kernels, you can pass `views` (`Span<T>` like data structures) to these buffers
 by value as kernel arguments.
+Indexing a `Span<T>` or `ReadOnlySpan<T>` in a kernel, such as the spans that C# uses to index inline arrays with
+non-constant indices, does not check the index, like indexing an `ArrayView` or an array: an index outside of the span
+is undefined behavior instead of throwing an `IndexOutOfRangeException`.
 
 Note that you must not pass pointers to non-accessible memory regions since these are also passed by value and cannot be
 marshalled automatically by ILGPU when launching kernels.

@@ -16,4 +16,14 @@
             <Generator Name="get_Item" Target="Views_Item" />
         </Generators>
     </Type>
+    <Type Name="System.Span&lt;T&gt;">
+        <Generators Target="Frontend.Intrinsic.Intrinsics">
+            <Generator Name="get_Item" Target="Spans_Item" />
+        </Generators>
+    </Type>
+    <Type Name="System.ReadOnlySpan&lt;T&gt;">
+        <Generators Target="Frontend.Intrinsic.Intrinsics">
+            <Generator Name="get_Item" Target="Spans_Item" />
+        </Generators>
+    </Type>
 </Intrinsics>

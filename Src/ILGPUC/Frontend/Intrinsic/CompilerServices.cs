@@ -342,7 +342,15 @@ partial class Intrinsics
     /// the same reference as a writable one, and
     /// <c>Unsafe.AsRef&lt;T&gt;(void* source)</c>, which converts the pointer
     /// into a reference.
+    /// <para>C# reads the elements of read-only inline arrays through this method,
+    /// such as the elements of static readonly fields, ref readonly locals and in
+    /// parameters, and those of read-only spans over inline arrays, which
+    /// <c>MemoryMarshal.CreateReadOnlySpan</c> creates.</para>
     /// </summary>
+    /// <remarks>
+    /// The IR does not distinguish read-only from mutable references, so the
+    /// reference is returned unchanged and keeps its address space.
+    /// </remarks>
     private static Value? Unsafe_AsRef(ref InvocationContext context) =>
         context.Method.GetParameters()[0].ParameterType.IsPointer
             ? context.CodeGenerator.CreateConversion(
