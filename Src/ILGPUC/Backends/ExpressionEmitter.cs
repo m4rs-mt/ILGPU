@@ -2131,6 +2131,32 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private bool TryGetWideLocalAccess(Value address, out WideLocalAccess access)
     {
+        // The provenance walk below is repeated for every load and store of the
+        // same address, so its result is kept for the emitted values
+        if (_wideLocalAccesses.TryGetValue(address, out var cached))
+        {
+            access = cached.Access;
+            return cached.IsWide;
+        }
+        bool isWide = ComputeWideLocalAccess(address, out access);
+        _wideLocalAccesses[address] = (isWide, access);
+        return isWide;
+    }
+
+    /// <summary>
+    /// The results of <see cref="TryGetWideLocalAccess"/> by address.
+    /// </summary>
+    private readonly Dictionary<Value, (bool IsWide, WideLocalAccess Access)>
+        _wideLocalAccesses = [];
+
+    /// <summary>
+    /// Computes the result of <see cref="TryGetWideLocalAccess"/>. The analysis
+    /// of the origins of pointers lives in this emitter, which is shared by all
+    /// text backends, because only the backends that widen narrow accesses of
+    /// locals need it; it is cheap enough to compute once per address.
+    /// </summary>
+    private bool ComputeWideLocalAccess(Value address, out WideLocalAccess access)
+    {
         access = default;
         if (!context.LanguageConfig.WidensNarrowLocalAccesses ||
             address.Type is not PointerType { ElementType: PrimitiveType accessType } ||
