@@ -44,10 +44,12 @@ sealed class MetalCompiledKernelEmitter(
             $"MetalGPUFamily.{gpuFamily}",
         ];
 
-        // In source fallback mode, pass KernelSource to the constructor.
-        // Source compiled at runtime defaults to strict math; the fast math
-        // modes opt into the Metal compiler's fast math.
-        if (ctx.ActiveEmbedMode == KernelEmbedMode.Source)
+        // Pass embedded source to the constructor, in source fallback mode
+        // and next to a binary, which the runtime compiles again when Apple's
+        // GPU compiler fails on it. Source compiled at runtime defaults to
+        // strict math; the fast math modes opt into the Metal compiler's fast
+        // math.
+        if (ctx.EmbedsSource)
         {
             args.Add("KernelSource");
             if (ctx.MathMode != MathMode.Default)

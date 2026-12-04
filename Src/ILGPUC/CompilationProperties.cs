@@ -323,6 +323,14 @@ public enum ArrayMode
 /// launchers reject launches beyond <c>AcceleratorStream.MaxThreadsPerLaunch</c>
 /// threads.
 /// </param>
+/// <param name="EmbedKernelSource">
+/// True if the generated kernel classes embed the kernel source next to the
+/// native binary of <c>--compile</c> (<c>--embed-source</c>), which is off by
+/// default. The Metal runtime compiles embedded source again without
+/// optimizations when Apple's GPU compiler fails to create the pipeline of a
+/// kernel; other runtimes return it from <c>GetSourceAsString</c>. Kernels
+/// compiled without <c>--compile</c> always embed their source.
+/// </param>
 public sealed record class CompilationProperties(
     DebugSymbolsMode DebugSymbolsMode = DebugSymbolsMode.Default,
     bool EnableAssertions = true,
@@ -339,7 +347,8 @@ public sealed record class CompilationProperties(
     bool EnableMetalNullSafeLocals = true,
     bool EnableSingleWarpVariants = true,
     bool EnableFallbackVariants = true,
-    int LaunchIndexBits = 64)
+    int LaunchIndexBits = 64,
+    bool EmbedKernelSource = false)
 {
     /// <summary>
     /// The default of <see cref="ConstantEvaluationBudget"/>.

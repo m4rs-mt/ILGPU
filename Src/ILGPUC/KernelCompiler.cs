@@ -535,7 +535,8 @@ sealed class KernelCompiler
             launch: launch,
             displayName: displayName,
             singleWarpBinary: singleWarpBinary,
-            fallbackBinary: fallbackBinary);
+            fallbackBinary: fallbackBinary,
+            embedSource: _properties.EmbedKernelSource);
         var genResult = compiledKernelGen.Generate();
 
         return new KernelCompilationResult(

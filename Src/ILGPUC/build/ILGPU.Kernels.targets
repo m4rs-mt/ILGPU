@@ -35,6 +35,12 @@
          and let the GPU runtime JIT. -->
     <ILGPUCompile Condition="'$(ILGPUCompile)' == ''">false</ILGPUCompile>
 
+    <!-- User-configurable: when true, the kernels compiled with
+         ILGPUCompile=true embed their source next to the binary. The Metal
+         runtime compiles it again without optimizations when Apple's GPU
+         compiler fails on a kernel. Off by default. -->
+    <ILGPUEmbedSource Condition="'$(ILGPUEmbedSource)' == ''">false</ILGPUEmbedSource>
+
     <!-- User-configurable: semicolon-delimited list of remote
          ILGPUC.CompilerService base URLs. Each URL is probed for
          capabilities; the first URL to advertise a backend wins. Only
@@ -217,6 +223,7 @@
       <_ILGPURspLines Include="-b" />
       <_ILGPURspLines Include="@(_ILGPUBackendItem)" />
       <_ILGPURspLines Include="--compile" Condition="'$(ILGPUCompile)' == 'true'" />
+      <_ILGPURspLines Include="--embed-source" Condition="'$(ILGPUEmbedSource)' == 'true'" />
       <!-- Emit a &quot;compiler-service&quot; flag plus each URI; the CLI accepts
            multiple URIs after a single flag thanks to AllowMultipleArgumentsPerToken. -->
       <_ILGPURspLines Include="--compiler-service"
