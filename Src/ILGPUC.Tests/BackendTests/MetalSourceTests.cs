@@ -18,6 +18,7 @@ using ILGPUC.Tests.Kernels;
 using System;
 using System.CommandLine;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Xunit;
@@ -382,6 +383,257 @@ public sealed class MetalSourceTests
             Assert.Contains("'LocalStorageKernel'", warning);
             Assert.Contains("--metal-null-safe-locals", warning);
         }
+    }
+
+    /// <summary>
+    /// Reads a byte of a pointer selected between two int locals, a byte at
+    /// offset 1 of one of them and writes a byte of a second selected pointer.
+    /// </summary>
+    internal static unsafe void SelectedLocalBytesKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int other = 1;
+        int value = data[index];
+        bool even = (index & 1) == 0;
+        ref int first = ref even ? ref value : ref other;
+        ref int second = ref even ? ref other : ref value;
+        byte low = Unsafe.As<int, byte>(ref first);
+        Unsafe.As<int, byte>(ref second) = 7;
+        data[index] = low + ((byte*)&value)[1] + second;
+    }
+
+    private static readonly MethodInfo SelectedLocalBytes = typeof(MetalSourceTests)
+        .GetMethod(
+            nameof(SelectedLocalBytesKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// Apple's GPU compiler crashes on byte accesses of int locals reached
+    /// through selected pointers. Metal reads and writes the whole locals
+    /// instead and shifts and masks the bytes out of them or into them, while
+    /// other backends keep the byte accesses.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void NarrowLocalAccesses_ReadAndWriteWholeLocals(OptimizationLevel level)
+    {
+        var properties = new CompilationProperties(OptimizationLevel: level);
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(
+            SelectedLocalBytes,
+            BackendType.Metal,
+            properties).SourceCode;
+
+        Assert.DoesNotContain("*(thread char*)", source);
+        Assert.DoesNotContain("*((thread char*)", source);
+        Assert.Matches(@"= \(char\)\*", source);
+        Assert.Matches(@"= \(char\)\(\(uint\)\*[^;]* >> 8\);", source);
+        Assert.Matches(
+            @"= \(int\)\(\(\(uint\)\*[^;]* & 0xFFFFFF00u\) \| \(uint\)\(uchar\)7\);",
+            source);
+
+        using var cudaHelper = new CompilationHelper(BackendType.Cuda);
+        var cudaSource = cudaHelper.GenerateBackendCode(
+            SelectedLocalBytes,
+            BackendType.Cuda,
+            properties).SourceCode;
+        Assert.Contains("*(signed char*)", cudaSource);
+        Assert.DoesNotContain("0xFFFFFF00u", cudaSource);
+    }
+
+    /// <summary>
+    /// Writes a byte at offset 3 of a long local and a byte at offset 1 of a
+    /// short local, and reads the byte at offset 1 of the short local.
+    /// </summary>
+    internal static unsafe void WideAndShortLocalBytesKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data)
+    {
+        long wide = data[index];
+        short narrow = (short)index;
+        ((byte*)&wide)[3] = 0x5A;
+        ((byte*)&narrow)[1] = 0xA5;
+        data[index] = wide + ((byte*)&narrow)[1];
+    }
+
+    private static readonly MethodInfo WideAndShortLocalBytes =
+        typeof(MetalSourceTests).GetMethod(
+            nameof(WideAndShortLocalBytesKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// The mask of a widened store keeps the other bits of the local at the
+    /// width of the local: 64 bits with an "ul" suffix for long locals and 16
+    /// bits for short locals, which are shifted and masked as unsigned values.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void NarrowLocalAccesses_MaskLongAndShortLocals(OptimizationLevel level)
+    {
+        var properties = new CompilationProperties(OptimizationLevel: level);
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(
+            WideAndShortLocalBytes,
+            BackendType.Metal,
+            properties).SourceCode;
+
+        Assert.Matches(
+            @"= \(long\)\(\(\(ulong\)\*[^;]* & 0xFFFFFFFF00FFFFFFul\) \| " +
+            @"\(ulong\)\(uchar\)[^;]* << 24\);",
+            source);
+        Assert.Matches(
+            @"= \(short\)\(\(\(ushort\)\*[^;]* & 0x00FFu\) \| " +
+            @"\(ushort\)\(uchar\)[^;]* << 8\);",
+            source);
+        Assert.Matches(@"= \(char\)\(\(ushort\)\*[^;]* >> 8\);", source);
+    }
+
+    /// <summary>
+    /// Writes a byte of an int local through a pointer that is moved from one
+    /// local to another in a loop, whose number of iterations is not known.
+    /// </summary>
+    internal static unsafe void LoopLocalBytesKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int first = data[index];
+        int second = first + 1;
+        int* current = &first;
+        int count = (data[index] & 3) + 1;
+        for (int i = 0; i < count; ++i)
+        {
+            *(byte*)current = (byte)(0x10 * i);
+            current = &second;
+        }
+        data[index] = first + second;
+    }
+
+    private static readonly MethodInfo LoopLocalBytes = typeof(MetalSourceTests)
+        .GetMethod(
+            nameof(LoopLocalBytesKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// The read-modify-write of a widened byte store through a pointer that
+    /// is moved in a loop writes its whole local through a volatile pointer,
+    /// like the stores to local memory of other pointers based on phis, which
+    /// the Apple compiler would drop when it unrolls the loop.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void NarrowLocalAccesses_StoreThroughMovedPointersVolatile(
+        OptimizationLevel level)
+    {
+        var properties = new CompilationProperties(OptimizationLevel: level);
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(
+            LoopLocalBytes,
+            BackendType.Metal,
+            properties).SourceCode;
+
+        Assert.Matches(
+            @"\*\(volatile thread int\*\)[^;]* = \(int\)\(\(\(uint\)\*[^;]* & " +
+            @"0xFFFFFF00u\) \| \(uint\)\(uchar\)",
+            source);
+
+        using var cudaHelper = new CompilationHelper(BackendType.Cuda);
+        var cudaSource = cudaHelper.GenerateBackendCode(
+            LoopLocalBytes,
+            BackendType.Cuda,
+            properties).SourceCode;
+        Assert.DoesNotContain("0xFFFFFF00u", cudaSource);
+    }
+
+    /// <summary>
+    /// Writes and reads a byte of an element of a local array.
+    /// </summary>
+    internal static void LocalArrayBytesKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int[] values = new int[3];
+        values[0] = data[index];
+        Unsafe.As<int, byte>(ref values[index % 3]) = 7;
+        data[index] = values[0] + Unsafe.As<int, byte>(ref values[1]);
+    }
+
+    private static readonly MethodInfo LocalArrayBytes = typeof(MetalSourceTests)
+        .GetMethod(
+            nameof(LocalArrayBytesKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// Local arrays are lowered to globals, which Metal does not trace back to
+    /// integer locals, so byte accesses of their elements stay narrow.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void NarrowArrayAccesses_KeepNarrowAccesses(OptimizationLevel level)
+    {
+        var properties = new CompilationProperties(OptimizationLevel: level);
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(
+            LocalArrayBytes,
+            BackendType.Metal,
+            properties).SourceCode;
+
+        Assert.Matches(@"\*\((volatile )?thread char\*\)", source);
+        Assert.DoesNotContain("0xFFFFFF00u", source);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void SetLowByte(int* pointer, byte value) =>
+        *(byte*)pointer = value;
+
+    /// <summary>
+    /// Writes a byte through an int pointer parameter of a helper that is not
+    /// inlined, passed a pointer to an odd byte of a long local.
+    /// </summary>
+    internal static unsafe void HelperParameterByteKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data)
+    {
+        long value = data[index];
+        SetLowByte((int*)((byte*)&value + 6), 0x5A);
+        data[index] = value;
+    }
+
+    private static readonly MethodInfo HelperParameterByte = typeof(MetalSourceTests)
+        .GetMethod(
+            nameof(HelperParameterByteKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// A helper cannot see what its pointer parameters point to, such as an
+    /// int pointer to the last two bytes of a long local, so Metal keeps the
+    /// byte store through the parameter instead of writing a whole int.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void NarrowParameterAccesses_KeepNarrowAccesses(OptimizationLevel level)
+    {
+        var properties = new CompilationProperties(OptimizationLevel: level);
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var source = helper.GenerateBackendCode(
+            HelperParameterByte,
+            BackendType.Metal,
+            properties).SourceCode;
+
+        Assert.Matches(
+            @"\*\((volatile )?thread char\*\)\(thread char\*\)\w+ = \w+;",
+            source);
+        Assert.DoesNotContain("0xFFFFFF00u", source);
     }
 
     /// <summary>
