@@ -701,10 +701,6 @@ public abstract class StructureExecutionTests : ExecutionTestBase
         RoslynOptimizationLevel programOptimization,
         OptimizationLevel level)
     {
-        Skip.If(
-            Backend is BackendType.Metal or BackendType.OpenCL &&
-                level == OptimizationLevel.O0,
-            "Spans over local inline arrays that O0 creates in helpers stay generic");
         await VerifyProgramOutputAsync(
             "TestPrograms/Structure/InlineArrayReads.cs",
             ["Kernels.ReadKernel", "Kernels.WriteKernel", "Kernels.PairWriteKernel"],

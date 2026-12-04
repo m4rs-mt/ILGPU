@@ -53,6 +53,25 @@ sealed class InferAddressSpaces : Transformation
     private readonly Dictionary<ValueId, bool> _canRetype = [];
 
     /// <summary>
+    /// Returns true if the given module casts an address in local memory to the
+    /// generic address space, such as the address of an element of a lowered local
+    /// array (see <see cref="LowerArrays"/>) or the reference to a local held by a
+    /// span that a helper inlined after the last inference returns.
+    /// </summary>
+    /// <param name="module">The module to test.</param>
+    public static bool CastsLocalAddressesToGeneric(Module module)
+    {
+        bool result = false;
+        foreach (var method in module.Methods)
+        {
+            method.ForEachValue<AddressSpaceCast>(cast =>
+                result |= cast.TargetAddressSpace == MemoryAddressSpace.Generic &&
+                    cast.SourceType.AddressSpace == MemoryAddressSpace.Local);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Maps all allocations whose addresses do not escape, and the phis,
     /// predicates and pointer casts merging their addresses, to their accesses
     /// and to the first field of the allocated type they point to.

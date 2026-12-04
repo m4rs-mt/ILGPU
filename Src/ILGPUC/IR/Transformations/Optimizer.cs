@@ -180,26 +180,38 @@ static class Optimizer
             builder.Add(static args => new LowerViews(args));
 
         // Accelerators without generic pointers need the pointers into local
-        // arrays that the lowering casts back to generic ones (such as the
-        // element references of c ? ref a[1] : ref a[2], which flow into a
-        // phi), passes to generic helper parameters (Increment(ref a[i])) or
-        // returns from helpers (ref a[i] returned by ref int At(...)) in local
-        // memory, also the return types of these helpers. The other accelerators
-        // (except the CPU, whose atomics work on any memory) need them for atomic
-        // operations on such pointers, which are only recognized as operations on
-        // thread-local memory, and lowered below, in the local address space.
+        // memory that are cast to generic ones in local memory: the pointers
+        // into local arrays that the lowering casts back (such as the element
+        // references of c ? ref a[1] : ref a[2], which flow into a phi), and
+        // the pointers that helpers inlined above return (such as the spans
+        // over local inline arrays, which O0 creates in helpers it keeps).
+        // The pointers into local arrays that the module passes to generic
+        // helper parameters (Increment(ref a[i])) or returns from helpers
+        // (ref a[i] returned by ref int At(...)) also need the return types of
+        // these helpers in local memory. The other accelerators (except the CPU,
+        // whose atomics work on any memory) need them for atomic operations on
+        // such pointers, which are only recognized as operations on thread-local
+        // memory, and lowered below, in the local address space.
         if (specification.AcceleratorType != AcceleratorType.CPU)
         {
             bool hasGenericPointers = specification.AcceleratorType is
                 not (AcceleratorType.Metal or AcceleratorType.OpenCL);
             builder.Add(args =>
-                LowerArrays.UsesElementAddressesAsGeneric(args.Module) &&
-                (!hasGenericPointers ||
-                LowerLocalAtomics.HasGenericAtomics(args.Module))
+            {
+                bool usesElementAddresses =
+                    LowerArrays.UsesElementAddressesAsGeneric(args.Module);
+                bool infers = hasGenericPointers
+                    ? usesElementAddresses &&
+                        LowerLocalAtomics.HasGenericAtomics(args.Module)
+                    : usesElementAddresses ||
+                        InferAddressSpaces.CastsLocalAddressesToGeneric(args.Module);
+                return infers
                     ? new InferAddressSpaces(
                         args,
-                        specializeReturnTypes: !hasGenericPointers)
-                    : null);
+                        specializeReturnTypes:
+                            !hasGenericPointers && usesElementAddresses)
+                    : null;
+            });
         }
 
         // Atomic operations on thread-local memory, which no other thread can
