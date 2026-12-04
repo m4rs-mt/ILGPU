@@ -395,4 +395,104 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Array initializers of primitive types and enums, which the C# compiler
+    /// copies from constant data with RuntimeHelpers.InitializeArray, failed
+    /// with internal compiler errors. The arrays hold the elements of .NET,
+    /// also for enums with byte and ulong underlying types and when they are
+    /// written or created in a loop; a two-element initializer is filled with
+    /// element stores.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task Initializers_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/Initializers.cs",
+            [
+                "Kernels.IntegerTablesKernel",
+                "Kernels.FloatTableKernel",
+                "Kernels.WritesKernel",
+            ],
+            [
+                "1", "200", "3", "255", "5",
+                "-1", "2", "-128", "127", "-5",
+                "-300", "2", "-32768", "32767", "5",
+                "1", "65535", "3", "40000", "5",
+                "97", "90", "48", "233", "65535",
+                "-1", "100000", "-2147483648", "2147483647", "7",
+                "1", "4000000000", "3", "4294967295", "5",
+                "-1", "1099511627776", "-9223372036854775808", "9223372036854775807", "9",
+                "1", "-1", "3", "-9223372036854775808", "5",
+                "1", "0", "0", "1", "1",
+                "1", "0", "6", "5", "2",
+                "200", "1", "200", "200", "1",
+                "-1", "0", "1099511627776", "-1", "0",
+                "1.5", "-2.25", "3E+38", "0.1", "1024",
+                "80", "110", "160", "230", "120",
+                "1490", "2090", "1490", "1290", "1490",
+                "3", "4", "3", "4", "3",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// An array initializer of doubles holds the elements of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task InitializerDouble_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/InitializerDouble.cs",
+            ["Kernels.DoubleTableKernel"],
+            ["0.1", "-2.5", "1E+300", "3", "-0.5"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// A 2048-byte array initializer holds the elements of .NET, and an
+    /// initializer of 1100 ints in a loop, whose array is not cleared in every
+    /// iteration, starts from its initial elements in every iteration.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task InitializerLarge_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/InitializerLarge.cs",
+            ["Kernels.LargeTableKernel", "Kernels.LargeLoopTableKernel"],
+            [
+                "3", "4", "5", "6", "6",
+                "214893", "214893", "214893", "214893", "214893",
+                "243096", "246096", "249096", "252096", "255096",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
