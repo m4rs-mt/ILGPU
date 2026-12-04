@@ -32,6 +32,20 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
     internal override long DeviceAddress { get; }
 
     /// <summary>
+    /// The page size of Apple silicon, up to which the CPU address of the
+    /// contents of a buffer is aligned like its GPU address.
+    /// </summary>
+    private const int PageSize = 16 * 1024;
+
+    /// <summary>
+    /// Returns <see cref="int.MaxValue"/> if <see cref="DeviceAddress"/> is the
+    /// GPU address, and the page size if it is the CPU address of the contents
+    /// (macOS before version 13), which only agrees with the GPU address up to
+    /// the page size.
+    /// </summary>
+    internal override int MaxDeviceAlignmentInBytes { get; } = int.MaxValue;
+
+    /// <summary>
     /// Creates a new Metal memory buffer.
     /// </summary>
     /// <param name="accelerator">The parent Metal accelerator.</param>
@@ -70,11 +84,15 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
             // Kernels see the GPU address, which differs from the CPU address
             // of the contents above the page size (16 KiB on Apple silicon).
             // Without gpuAddress (before macOS 13), fall back to the latter.
-            DeviceAddress = MetalAPI.TryGetBufferGPUAddress(
-                MetalBuffer,
-                out ulong gpuAddress)
-                ? (long)gpuAddress
-                : NativePtr.ToInt64();
+            if (MetalAPI.TryGetBufferGPUAddress(MetalBuffer, out ulong gpuAddress))
+            {
+                DeviceAddress = (long)gpuAddress;
+            }
+            else
+            {
+                DeviceAddress = NativePtr.ToInt64();
+                MaxDeviceAlignmentInBytes = PageSize;
+            }
         }
     }
 

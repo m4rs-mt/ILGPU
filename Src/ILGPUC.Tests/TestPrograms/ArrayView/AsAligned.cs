@@ -22,9 +22,10 @@
 // Expected output per launch of an aligned view: the length, whether the length
 // and the buffer match the view AsAligned returns on the host for the same
 // sub-view, and the buffer (allocations are aligned to at least 16 bytes). The
-// host checks the address the buffer exposes on the host, which agrees with the
-// device address for these alignments on the CPU, CUDA, ROCm and Metal, but not
-// on OpenCL (the handle of the buffer). Expected output per launch of a view
+// host checks the device address of the buffer: its native pointer on the CPU,
+// CUDA and ROCm and its GPU address on Metal. OpenCL hides the device address,
+// so the host only checks alignments up to the base address alignment of the
+// device, with the offset in the buffer. Expected output per launch of a view
 // that is not aligned: the length and the buffer. The host does not call
 // AsAligned for these views, as it asserts their alignment.
 
