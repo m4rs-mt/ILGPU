@@ -26,6 +26,12 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
     internal IntPtr MetalBuffer { get; private set; }
 
     /// <summary>
+    /// Returns the GPU address of the buffer, or the CPU address of its contents
+    /// on versions of macOS without <c>MTLBuffer.gpuAddress</c>.
+    /// </summary>
+    internal override long DeviceAddress { get; }
+
+    /// <summary>
     /// Creates a new Metal memory buffer.
     /// </summary>
     /// <param name="accelerator">The parent Metal accelerator.</param>
@@ -60,6 +66,15 @@ public sealed class MetalMemoryBuffer : MemoryBuffer
             // For shared storage mode, contents returns a CPU-accessible pointer
             // that is also accessible by the GPU (unified memory).
             NativePtr = MetalAPI.GetBufferContents(MetalBuffer);
+
+            // Kernels see the GPU address, which differs from the CPU address
+            // of the contents above the page size (16 KiB on Apple silicon).
+            // Without gpuAddress (before macOS 13), fall back to the latter.
+            DeviceAddress = MetalAPI.TryGetBufferGPUAddress(
+                MetalBuffer,
+                out ulong gpuAddress)
+                ? (long)gpuAddress
+                : NativePtr.ToInt64();
         }
     }
 

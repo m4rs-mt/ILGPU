@@ -74,6 +74,23 @@ class ...
 }
 ```
 
+### Aligned Views
+
+`AlignTo(alignmentInBytes)` and `AlignTo16()` to `AlignTo512()` split a view into a prefix and a main view, whose first
+element is the first element of the view at an address aligned to the given number of bytes.
+`AsAligned(alignmentInBytes)` asserts that a view starts at such an address.
+On the host and in kernels, the address is the one at which kernels see the view, so both split a view at the same
+element:
+
+- On the CPU, Cuda and ROCm, it is the native pointer of the buffer plus the offset of the view.
+- On Metal, it is the GPU address of the buffer (`MTLBuffer.gpuAddress`) plus the offset of the view, not the CPU
+  address of the buffer contents, from which it differs above the page size.
+  Before macOS 13, which has no `gpuAddress`, the host falls back to the CPU address.
+- On OpenCL, the host cannot see the device address of a buffer; it only knows that all buffers are aligned to
+  `CL_DEVICE_MEM_BASE_ADDR_ALIGN` (at least 128 bytes on full-profile devices).
+  The host computes the split from the offset of the view in its buffer up to that alignment and throws a
+  `NotSupportedException` for larger alignments; kernels split views at any alignment.
+
 ### Optimized 32-bit and 64-bit Memory Accesses
 
 All addresses on a 64-bit GPU system will be represented using 64-bit addresses under the hood.

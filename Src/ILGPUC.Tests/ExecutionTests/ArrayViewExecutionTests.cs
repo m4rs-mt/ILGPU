@@ -464,4 +464,22 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             programOptimization);
     }
 
+    /// <summary>
+    /// AlignTo splits views at the same element in kernels and on the host also
+    /// for alignments above the page size: the host aligned the CPU address of
+    /// Metal buffers, while kernels align their GPU address. On OpenCL, the
+    /// host cannot align views above the base address alignment of buffers.
+    /// </summary>
+    [SkippableFact]
+    public async Task AlignToDevice_ProducesCorrectOutput()
+    {
+        string line = Backend == BackendType.OpenCL
+            ? "unsupported unsupported"
+            : "True True";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AlignToDevice.cs",
+            ["Kernels.AlignToKernel"],
+            Enumerable.Repeat(line, 8).ToArray());
+    }
+
 }

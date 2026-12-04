@@ -441,15 +441,28 @@ public readonly struct ArrayView<T> :
 
     /// <summary>
     /// Computes the number of unaligned elements in this view while taking the given
-    /// alignment into account.
+    /// alignment into account. The alignment is the one of the address kernels see
+    /// (<see cref="MemoryBuffer.DeviceAddress"/>), which is not the native pointer
+    /// on Metal and OpenCL.
     /// </summary>
     /// <param name="alignmentInBytes">The alignment in bytes.</param>
     /// <returns>The number of unaligned elements to skip.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The device address of the buffer is not known for the given alignment.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private long ComputeNumUnalignedElementsToSkip(int alignmentInBytes)
     {
+        int maxAlignment = Buffer.MaxDeviceAlignmentInBytes;
+        if (alignmentInBytes > maxAlignment)
+        {
+            throw new NotSupportedException(string.Format(
+                RuntimeErrorMessages.NotSupportedHostViewAlignment,
+                alignmentInBytes,
+                maxAlignment));
+        }
         long alignmentOffset = Interop.ComputeAlignmentOffset(
-            LoadEffectiveAddressAsPtr().ToInt64(),
+            Buffer.DeviceAddress + GetIndexInBytes(),
             alignmentInBytes);
         return XMath.Min(alignmentOffset / Interop.SizeOf<T>(), Length);
     }

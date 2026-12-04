@@ -40,6 +40,9 @@ partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <remarks>
+    /// The host computes the split like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<#= alignment #><T>(
         this ArrayView<T> view)
         where T : unmanaged =>
@@ -55,6 +58,9 @@ partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <remarks>
+    /// The host computes the split like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<#= alignment #><T>(
         this ArrayView1D<T, Stride1D.Dense> view)
         where T : unmanaged =>

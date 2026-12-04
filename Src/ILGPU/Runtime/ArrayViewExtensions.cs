@@ -75,6 +75,15 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// The split is the same on the host and in kernels: the host computes it from
+    /// the address at which kernels see the view (the GPU address of the buffer on
+    /// Metal, not the CPU address of its contents). On OpenCL, the host cannot see
+    /// that address: it computes the split from the offset of the view in its
+    /// buffer, whose device address is aligned to
+    /// <c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>, and throws a
+    /// <see cref="NotSupportedException"/> for larger alignments.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView<T> view,
@@ -101,6 +110,15 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// The split is the same on the host and in kernels: the host computes it from
+    /// the address at which kernels see the view (the GPU address of the buffer on
+    /// Metal, not the CPU address of its contents). On OpenCL, the host cannot see
+    /// that address: it computes the split from the offset of the view in its
+    /// buffer, whose device address is aligned to
+    /// <c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>, and throws a
+    /// <see cref="NotSupportedException"/> for larger alignments.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView1D<T, Stride1D.Dense> view,
@@ -125,6 +143,10 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// On the host, the alignment is checked at the address at which kernels see
+    /// the view, like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView<T> AsAligned<T>(
         this ArrayView<T> view,
@@ -147,6 +169,10 @@ public static partial class ArrayViewExtensions
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>
     /// <returns>The validated input view.</returns>
+    /// <remarks>
+    /// On the host, the alignment is checked at the address at which kernels see
+    /// the view, like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView1D<T, Stride1D.Dense> AsAligned<T>(
         this ArrayView1D<T, Stride1D.Dense> view,
