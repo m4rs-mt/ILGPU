@@ -612,4 +612,38 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Static readonly inline arrays, of integers, of structures with padding, of
+    /// inline arrays and of a generic element type, and a structure holding them
+    /// keep the values of all of their elements.
+    /// Inline arrays repeat their element field in the kernel type, and every
+    /// element of their constants was read from this field, which holds the first
+    /// element. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task StaticInlineArrays_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/StaticInlineArrays.cs",
+            ["Kernels.StaticKernel"],
+            [
+                "10 11 12 13",
+                "7 1 2 3 4 9",
+                "20 30 21 31 22 32",
+                "10 11 12 13",
+                "60 61 62 63 70 71 72 73",
+                "40 50 41 51",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
