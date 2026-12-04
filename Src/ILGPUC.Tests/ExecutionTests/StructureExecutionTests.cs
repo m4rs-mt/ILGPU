@@ -646,4 +646,36 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Structure parameters holding views of tuples and of structures that no
+    /// value of the kernel uses compile and launch, whether the kernel leaves them
+    /// unused or reads only the fields next to the views. The element types of
+    /// these views were not declared in the generated source, which failed to
+    /// compile on the CPU. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task UnusedViewParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/UnusedViewParameters.cs",
+            [
+                "Kernels.UnusedKernel",
+                "Kernels.FieldKernel",
+            ],
+            [
+                "6 7 8 9",
+                "345 346 347 348",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
