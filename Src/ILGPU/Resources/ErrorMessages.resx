@@ -757,6 +757,10 @@
     <value>Method '{0}' converts an integer that holds the address of {1} memory to a pointer, which {2} does not support: without generic pointers, integers converted to pointers refer to global memory. Use the original pointer or reference instead.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticArraySpan" xml:space="preserve">
+    <value>Spans over arrays are not supported in kernels: '{0}' creates a span or a reference from an array, as 'Span&lt;int&gt; span = array;', 'array.AsSpan()' and MemoryMarshal.GetArrayDataReference do. Index the array directly, or pass the data to the kernel in an ArrayView instead.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnsupportedNumericOperation" xml:space="preserve">
     <value>Kernel code cannot call '{0}', which computes with values of type '{1}'. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead.</value>
     <comment/>

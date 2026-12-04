@@ -1582,6 +1582,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Spans over arrays are not supported in kernels: &apos;{0}&apos; creates a span or a reference from an array, as &apos;Span&lt;int&gt; span = array;&apos;, &apos;array.AsSpan()&apos; and MemoryMarshal.GetArrayDataReference do. Index the array directly, or pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string KernelDiagnosticArraySpan {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticArraySpan", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The compare-exchange operation of Atomic.MakeAtomic, {0}, is not supported. Atomic.MakeAtomic supports only Atomic.CompareExchange as its compare-exchange delegate: pass Atomic.CompareExchange, or a lambda, local function or method that only returns Atomic.CompareExchange(ref target, compare, value) of its parameters in this order. The compare-and-swap loop of the atomic always uses Atomic.CompareExchange..
         /// </summary>
         internal static string KernelDiagnosticUnsupportedCompareExchangeOperation {

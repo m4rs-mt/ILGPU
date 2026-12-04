@@ -24,6 +24,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace ILGPUC.Frontend;
@@ -48,6 +49,7 @@ partial class CodeGenerator
     {
         bool isConstrainedCall = _isConstrainedCall;
         _isConstrainedCall = false;
+        VerifyNoArraySpan(method);
 
         // Members without a kernel implementation become calls to an external
         // method, which is a compile error if the call remains after optimization
@@ -170,6 +172,55 @@ partial class CodeGenerator
             KernelDiagnostic.UnsupportedConstructId,
             message,
             Location);
+    }
+
+    /// <summary>
+    /// Rejects spans over arrays: the constructors and conversions of spans
+    /// that take arrays, <c>MemoryExtensions.AsSpan</c> of arrays and
+    /// <c>MemoryMarshal.GetArrayDataReference</c>, through which they reach the
+    /// first element. Its library body calls itself, since the JIT replaces
+    /// it, so kernels recursed endlessly on the CPU. Like
+    /// <see cref="VerifyNoNumericOperation"/>, a call is reported at its
+    /// location in code with source locations and fails the calling method in
+    /// library code.
+    /// </summary>
+    /// <param name="method">The called method.</param>
+    private void VerifyNoArraySpan(MethodBase method)
+    {
+        if (!IsArraySpanMethod(method))
+            return;
+        var message = string.Format(
+            ErrorMessages.KernelDiagnosticArraySpan,
+            FrontendDisplay.Format(method));
+        if (!Location.IsKnown)
+            throw Location.GetException(new NotSupportedException(message));
+        throw new KernelCompilationException(
+            KernelDiagnostic.UnsupportedConstructId,
+            message,
+            Location);
+    }
+
+    /// <summary>
+    /// Returns true if the given method creates a span or a reference from an
+    /// array (see <see cref="VerifyNoArraySpan"/>).
+    /// </summary>
+    /// <param name="method">The called method.</param>
+    private static bool IsArraySpanMethod(MethodBase method)
+    {
+        var type = method.DeclaringType;
+        if (type == typeof(MemoryMarshal))
+            return method.Name == nameof(MemoryMarshal.GetArrayDataReference);
+
+        bool isSpanMember = type is { IsGenericType: true } &&
+            (type.GetGenericTypeDefinition() == typeof(Span<>) ||
+            type.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>)) &&
+            (method is ConstructorInfo || method.Name == "op_Implicit");
+        bool isAsSpan = type == typeof(MemoryExtensions) &&
+            method.Name == nameof(MemoryExtensions.AsSpan);
+        if (!isSpanMember && !isAsSpan)
+            return false;
+        var parameters = method.GetParameters();
+        return parameters.Length > 0 && parameters[0].ParameterType.IsArray;
     }
 
     /// <summary>

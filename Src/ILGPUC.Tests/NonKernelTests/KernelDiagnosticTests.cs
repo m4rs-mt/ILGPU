@@ -4875,6 +4875,128 @@ public sealed class KernelDiagnosticTests
 
     #endregion
 
+    #region Spans over Arrays (ILGPU1200)
+
+    /// <summary>
+    /// Kernels creating spans or references from arrays, keyed by name, with
+    /// the method that the error names.
+    /// </summary>
+    private static readonly Dictionary<string, (string Body, string Message)>
+        ArraySpans = new()
+    {
+        ["Conversion"] = (
+            """
+            ReadOnlySpan<int> span = values; // error
+            d[i] = span.Length;
+            """,
+            "'ReadOnlySpan<Int32>.op_Implicit' creates a span"),
+        ["Constructor"] = (
+            """
+            var span = new Span<int>(values); // error
+            d[i] = span[2];
+            """,
+            "'Span<Int32>..ctor' creates a span"),
+        ["AsSpan"] = (
+            """
+            d[i] = values.AsSpan(1, 2)[0]; // error
+            """,
+            "'MemoryExtensions.AsSpan<Int32>' creates a span"),
+        ["DataReference"] = (
+            """
+            ref int first = ref MemoryMarshal.GetArrayDataReference(values); // error
+            d[i] = first;
+            """,
+            "'MemoryMarshal.GetArrayDataReference<Int32>' creates a span"),
+        ["Helper"] = (
+            """
+            d[i] = Length(values); // error
+            """,
+            "'ReadOnlySpan<Int32>.op_Implicit' creates a span"),
+        ["Fill"] = (
+            """
+            Array.Fill(values, 3); // error
+            d[i] = values[i & 3];
+            """,
+            "'K.Kern' calls 'Array.Fill<Int32>', which could not be compiled: " +
+            "Spans over arrays are not supported in kernels: 'Span<Int32>..ctor' " +
+            "creates a span"),
+    };
+
+    /// <summary>
+    /// The kernels of <see cref="ArraySpans"/> on the CPU and Metal, from Debug
+    /// and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        string,
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> ArraySpansData
+    {
+        get
+        {
+            var data = new TheoryData<
+                string,
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var name in ArraySpans.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    foreach (var il in new[]
+                    {
+                        RoslynOptimizationLevel.Debug,
+                        RoslynOptimizationLevel.Release,
+                    })
+                    {
+                        data.Add(name, backend, il, OptimizationLevel.O0);
+                        data.Add(name, backend, il, OptimizationLevel.O1);
+                        data.Add(name, backend, il, OptimizationLevel.O2);
+                    }
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Spans over arrays reached the first element through
+    /// MemoryMarshal.GetArrayDataReference, whose library body calls itself:
+    /// the program crashed with a stack overflow on the CPU, Metal reported
+    /// recursion at the launch, and indexers and other members failed on
+    /// exceptions reported at the launch. They are reported as unsupported
+    /// where the span is created.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ArraySpansData))]
+    public Task ArraySpan_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            $$"""
+            using System.Runtime.InteropServices;
+            static class K
+            {
+                static int Length(ReadOnlySpan<int> span) => span.Length;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    int[] values = new int[4];
+                    values[2] = d[i];
+            {{ArraySpans[name].Body}}
+                }
+            }
+            """,
+            "ILGPU1200",
+            ArraySpans[name].Message,
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
+
+    #endregion
+
     #region Integers Converted to Pointers (ILGPU1215)
 
     // Integers are traced through phis, as the addresses they hold remain the
