@@ -523,4 +523,36 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Loops copy the elements of a local array of structures holding arrays, and
+    /// the structures nested in these elements, into locals, in helpers that are
+    /// not inlined and in the kernel. Their sums flow into the phis of the loop
+    /// headers, whose lowering rewrote the loads of the elements before the
+    /// addresses of the elements were lowered, which failed with an internal
+    /// compiler error. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task StructElementCopies_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/StructElementCopies.cs",
+            ["Kernels.StructElementCopyKernel"],
+            [
+                "14 618 8",
+                "34 638 14",
+                "54 658 20",
+                "74 678 26",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

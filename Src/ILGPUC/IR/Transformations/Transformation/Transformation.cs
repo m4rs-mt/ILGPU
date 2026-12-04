@@ -458,13 +458,25 @@ abstract partial class Transformation(TransformationArgs args)
         }
 
         // Map all blocks
-        ValueSet<Method, PureValue> visited = UsesPureValueMapping
-            ? transform.OldMethod.CreateSet<PureValue>()
+        ValueSet<Method, Value<Method>> visited = UsesPureValueMapping
+            ? transform.OldMethod.CreateSet<Value<Method>>()
             : default;
         if (UsesBlockValueMapping || UsesPureValueMapping)
         {
             void MapPureValue(Value value)
             {
+                // Look through the values of blocks that come later, such as the
+                // loads of loop bodies whose results flow into the phis of loop
+                // headers: converters rewrite them via transform.Rewrite, which
+                // needs their pure operands to be mapped already
+                if (value is BasicBlockValue blockValue and not PhiValue)
+                {
+                    if (!visited.Add(blockValue))
+                        return;
+                    foreach (var child in blockValue.Values)
+                        MapPureValue(child);
+                    return;
+                }
                 if (value is not PureValue pureValue || !visited.Add(pureValue))
                     return;
 
@@ -503,7 +515,7 @@ abstract partial class Transformation(TransformationArgs args)
                             Rewrite(blockTransform, bbValue);
 
                         // Map all pure values if necessary
-                        if (UsesPureValueMapping)
+                        if (UsesPureValueMapping && visited.Add(bbValue))
                         {
                             foreach (var childValue in bbValue.Values)
                                 MapPureValue(childValue);
