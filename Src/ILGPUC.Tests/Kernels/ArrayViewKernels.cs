@@ -144,4 +144,34 @@ static class ArrayViewKernels
         if (index == 0 && main.Length > 0)
             main[0] = 1;
     }
+
+    /// <summary>
+    /// Splits a view with AlignTo16 and writes through both views of the split.
+    /// </summary>
+    public static void AlignTo16Kernel(
+        Index1D index,
+        ArrayView<int> data,
+        ArrayView<long> lengths)
+    {
+        var (prefix, main) = data.AlignTo16();
+        if (index < prefix.Length)
+            prefix[index] = index;
+        else if (index < data.Length)
+            main[index - prefix.Length] = index;
+        if (index == 0)
+            lengths[0] = prefix.Length;
+    }
+
+    /// <summary>
+    /// Splits a view with an alignment that is not constant.
+    /// </summary>
+    public static void AlignToDynamicAlignmentKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data,
+        int alignment)
+    {
+        var (prefix, main) = data.AlignTo(alignment);
+        if (index < main.Length)
+            main[index] = prefix.Length;
+    }
 }

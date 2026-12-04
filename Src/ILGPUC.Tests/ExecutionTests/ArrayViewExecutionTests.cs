@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -405,4 +407,61 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// AlignTo16 and AlignTo split sub-views at different offsets of a buffer
+    /// into a prefix and a main view whose device address is aligned, also views
+    /// shorter than their unaligned part, views of 12-byte elements, whose size
+    /// does not divide the alignment, and empty views; no backend lowered or
+    /// emitted the split. The expected values follow from the alignment of the
+    /// allocations (16 bytes) and, for the 12-byte elements, from an address the
+    /// kernel aligns to 32 bytes: the number of bytes to the next address whose
+    /// bits of the alignment minus one are zero, divided by the element size, at
+    /// most the length. The program also compares the views of the first two
+    /// kernels with those AlignTo returns on the host, which agree for these
+    /// alignments on every backend but OpenCL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task AlignToSubViews_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        static string Buffer(int offset, int length, int prefix) =>
+            string.Join(" ", Enumerable.Range(0, 24).Select(i =>
+                i < offset || i >= offset + length ? 0
+                : i < offset + prefix ? 100 + i - offset
+                : 200 + i - offset - prefix));
+        static string Tri(int alignment, int offset, int length)
+        {
+            int misalignment = offset * 12 & (alignment - 1);
+            int prefix = Math.Min(
+                (misalignment == 0 ? 0 : alignment - misalignment) / 12,
+                length);
+            return string.Join(" ", new[] { prefix, length - prefix }.Concat(
+                Enumerable.Range(0, length).Select(i =>
+                    i < prefix ? 100 + i : 200 + i - prefix)));
+        }
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AlignToSubViews.cs",
+            ["Kernels.AlignTo16Kernel", "Kernels.AlignToKernel", "Kernels.TriKernel"],
+            [
+                "0 16 True", Buffer(0, 16, 0), "0 16 True", Buffer(0, 16, 0),
+                "1 15 True", Buffer(3, 16, 1), "1 15 True", Buffer(3, 16, 1),
+                "2 14 True", Buffer(6, 16, 2), "0 16 True", Buffer(6, 16, 0),
+                "2 0 True", Buffer(1, 2, 2), "1 1 True", Buffer(1, 2, 1),
+                Tri(16, 0, 4), Tri(16, 1, 4), Tri(16, 2, 4), Tri(16, 3, 4),
+                Tri(16, 3, 0), Tri(16, 1, 0),
+                Tri(24, 0, 4), Tri(24, 1, 4), Tri(24, 2, 4), Tri(24, 3, 4),
+                Tri(24, 3, 0), Tri(24, 1, 0),
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
 }
