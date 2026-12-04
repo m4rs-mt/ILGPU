@@ -6263,4 +6263,284 @@ public sealed class KernelDiagnosticTests
     }
 
     #endregion
+
+    #region Jagged Arrays (ILGPU1200)
+
+    /// <summary>
+    /// The message for element accesses of jagged arrays, after the name of the
+    /// method.
+    /// </summary>
+    private const string JaggedArrayMessage =
+        "accesses an element of an array of arrays, such as 'int[][]': jagged " +
+        "arrays are not supported in kernels, since their elements refer to " +
+        "other arrays.";
+
+    /// <summary>
+    /// The CPU and Metal backends with Debug and Release IL at the optimization
+    /// levels O0 to O2, for jagged arrays.
+    /// </summary>
+    public static TheoryData<BackendType, RoslynOptimizationLevel, OptimizationLevel>
+        JaggedArrayConfigurations
+    {
+        get
+        {
+            var data = new TheoryData<
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            {
+                foreach (var optimizationLevel in new[]
+                {
+                    RoslynOptimizationLevel.Debug,
+                    RoslynOptimizationLevel.Release,
+                })
+                {
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O0);
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O1);
+                    data.Add(backend, optimizationLevel, OptimizationLevel.O2);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Builds the given kernel class <c>K</c> like
+    /// <see cref="AssertBuildErrorAsync"/> for the given backend at the given
+    /// optimization level.
+    /// </summary>
+    private static Task BuildJaggedArrayKernelAsync(
+        string kernelClass,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level,
+        out string source)
+    {
+        var (kernelSource, compilation, analysis) = AnalyzeBuild(
+            kernelClass,
+            optimizationLevel);
+        source = kernelSource;
+        return MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [CompilationHelper.CreateBackend(backend)],
+            new KernelCompiler(new CompilationProperties(OptimizationLevel: level)));
+    }
+
+    /// <summary>
+    /// Asserts that the build of the given kernel class fails with ILGPU1200
+    /// and the given message at the line marked with <c>// error</c>.
+    /// </summary>
+    /// <returns>The diagnostic of the build.</returns>
+    private static async Task<string> AssertJaggedArrayErrorAsync(
+        string kernelClass,
+        string message,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level)
+    {
+        var build = BuildJaggedArrayKernelAsync(
+            kernelClass,
+            backend,
+            optimizationLevel,
+            level,
+            out var source);
+        var exception = await Assert.ThrowsAsync<KernelDiagnosticException>(
+            () => build);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// error", StringComparison.Ordinal)) + 1;
+        Assert.True(line > 0, "Marker '// error' not found");
+        var diagnostic = exception.Diagnostic.ToString();
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("): error ILGPU1200: ", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(message, diagnostic, StringComparison.Ordinal);
+        return diagnostic;
+    }
+
+    /// <summary>
+    /// C# loads and stores the elements of jagged arrays with ldelem.ref and
+    /// stelem.ref, typed as object: the build failed with the unnamed error that
+    /// the class type System.Object is not supported.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(JaggedArrayConfigurations))]
+    public async Task JaggedArrayElementStore_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level)
+    {
+        var diagnostic = await AssertJaggedArrayErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    int[][] a = new int[2][];
+                    a[0] = new int[2]; // error
+                    a[1] = new int[3];
+                    a[0][1] = i;
+                    d[i] = a[0][1] + a[1].Length;
+                }
+            }
+            """,
+            "Method 'Kern' " + JaggedArrayMessage,
+            backend,
+            optimizationLevel,
+            level);
+        Assert.Contains(
+            "'new int[Rows * Columns]' indexed by 'row * Columns + column'",
+            diagnostic,
+            StringComparison.Ordinal);
+        Assert.Contains("ArrayView2D parameter", diagnostic, StringComparison.Ordinal);
+        Assert.DoesNotContain("System.Object", diagnostic, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Initializers, loads of rows, their lengths and comparisons with null,
+    /// foreach loops over rows and rows of structures are rejected likewise.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        "int[][] a = { new[] { 1, 2 }, new[] { 3, 4 } }; // error\n" +
+        "d[i] = a[i & 1][1];")]
+    [InlineData("var a = new int[2][];\nd[i] = a[i & 1].Length; // error")]
+    [InlineData("var a = new int[2][];\nd[i] = a[0] == null ? 1 : 0; // error")]
+    [InlineData(
+        "var a = new int[2][];\nint s = 0;\n" +
+        "foreach (var row in a) // error\n    s += row.Length;\nd[i] = s;")]
+    [InlineData(
+        "var a = new Pair[2][];\na[0] = new Pair[2]; // error\n" +
+        "a[0][1].X = i;\nd[i] = a[0][1].X;")]
+    [InlineData(
+        "var a = new int[2][];\na[1] = new int[2]; // error\n" +
+        "a[1][0] += i;\nd[i] = a[1][0];")]
+    public async Task JaggedArrayElementAccesses_FailBuild(string statements)
+    {
+        foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+        {
+            foreach (var optimizationLevel in new[]
+            {
+                RoslynOptimizationLevel.Debug,
+                RoslynOptimizationLevel.Release,
+            })
+            {
+                await AssertJaggedArrayErrorAsync(
+                    $$"""
+                    struct Pair { public int X; public float Y; }
+                    static class K
+                    {
+                        public static void Kern(
+                            Index1D i,
+                            ArrayView1D<int, Stride1D.Dense> d)
+                        {
+                            {{statements}}
+                        }
+                    }
+                    """,
+                    "Method 'Kern' " + JaggedArrayMessage,
+                    backend,
+                    optimizationLevel,
+                    OptimizationLevel.O1);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Helpers taking, returning or reading jagged arrays, also of generic
+    /// element types, cannot be compiled, and their calls are rejected.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        "static int Sum(int[][] a) => a[0].Length + a[1].Length;",
+        "var a = new int[2][];\nd[i] = Sum(a); // error",
+        "Sum",
+        "Sum")]
+    [InlineData(
+        "static int[][] Make(int i)\n{\n    var a = new int[2][];\n" +
+        "    a[0] = new[] { i };\n    return a;\n}",
+        "d[i] = Make(i).Length; // error",
+        "Make",
+        "Make")]
+    [InlineData(
+        "static T Get<T>(T[][] a, int r, int c) => a[r][c];",
+        "var a = new int[2][];\nd[i] = Get(a, 1, 0); // error",
+        "Get<Int32>",
+        "Get")]
+    public async Task JaggedArrayInHelper_FailsBuild(
+        string helper,
+        string statements,
+        string callee,
+        string helperName)
+    {
+        foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+        {
+            foreach (var optimizationLevel in new[]
+            {
+                RoslynOptimizationLevel.Debug,
+                RoslynOptimizationLevel.Release,
+            })
+            {
+                await AssertJaggedArrayErrorAsync(
+                    $$"""
+                    static class K
+                    {
+                        {{helper}}
+
+                        public static void Kern(
+                            Index1D i,
+                            ArrayView1D<int, Stride1D.Dense> d)
+                        {
+                            {{statements}}
+                        }
+                    }
+                    """,
+                    $"'K.Kern' calls 'K.{callee}', which could not be compiled: " +
+                    $"Method '{helperName}' " + JaggedArrayMessage,
+                    backend,
+                    optimizationLevel,
+                    OptimizationLevel.O1);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Jagged arrays whose elements are not loaded or stored by C# directly
+    /// still build: lengths of arrays of arrays, also empty ones, and rows
+    /// stored and loaded through generic helpers or element references, which
+    /// optimization removes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(JaggedArrayConfigurations))]
+    public Task JaggedArraysWithoutElementAccesses_Build(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel level) =>
+        BuildJaggedArrayKernelAsync(
+            """
+            static class K
+            {
+                static T Get<T>(T[] a, int k) => a[k];
+                static void Set<T>(T[] a, int k, T v) => a[k] = v;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var a = new int[3][];
+                    var e = new int[0][];
+                    var b = new int[2][];
+                    Set(b, 0, new int[] { i, 1 });
+                    ref int[] r = ref b[1];
+                    r = new int[] { 5 };
+                    d[i] = a.Length + e.Length + Get(b, 0)[0] + r[0] +
+                        (Get(b, 1) == null ? 100 : 0);
+                }
+            }
+            """,
+            backend,
+            optimizationLevel,
+            level,
+            out _);
+
+    #endregion
 }

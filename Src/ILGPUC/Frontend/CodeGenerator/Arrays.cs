@@ -228,12 +228,38 @@ partial class CodeGenerator
     {
         var index = Block.PopInt(Location, ConvertFlags.None);
         var array = Block.Pop();
+        VerifyNoJaggedArrayElement(elementType, array);
 
         type = ModuleBuilder.CreateType(elementType);
 
         var laeaBuilder = Builder.CreateLoadArrayElementAddress(Location, array);
         laeaBuilder.Add(index);
         return laeaBuilder.Seal();
+    }
+
+    /// <summary>
+    /// Rejects the loads and stores of elements of jagged arrays (arrays of
+    /// arrays), for which C# emits ldelem.ref and stelem.ref. These are typed as
+    /// object, the class type of which would be rejected instead of the array.
+    /// </summary>
+    /// <param name="elementType">The element type of the instruction.</param>
+    /// <param name="array">The array instance.</param>
+    /// <remarks>
+    /// Accesses typed by the array type of the elements, such as the ldelem and
+    /// stelem instructions of generic code and the element addresses of
+    /// ldelema, are left unchanged: these build where optimization removes the
+    /// array of arrays.
+    /// </remarks>
+    private void VerifyNoJaggedArrayElement(Type elementType, Value array)
+    {
+        if (elementType != typeof(object) ||
+            array.Type is not ArrayType { ElementType: ArrayType })
+        {
+            return;
+        }
+        throw Location.GetNotSupportedException(
+            ErrorMessages.NotSupportedJaggedArray,
+            Method.GetDisplayName());
     }
 
     /// <summary>

@@ -655,6 +655,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; accesses an element of an array of arrays, such as &apos;int[][]&apos;: jagged arrays are not supported in kernels, since their elements refer to other arrays. Store the elements in one array of constant length instead, such as &apos;new int[Rows * Columns]&apos; indexed by &apos;row * Columns + column&apos;, or pass the data to the kernel in an ArrayView2D parameter..
+        /// </summary>
+        internal static string NotSupportedJaggedArray {
+            get {
+                return ResourceManager.GetString("NotSupportedJaggedArray", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported kernel-parameter type &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedKernelParameterType {

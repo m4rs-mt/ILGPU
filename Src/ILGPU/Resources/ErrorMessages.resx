@@ -193,6 +193,10 @@
     <value>Type tests ('is', 'as' or 'isinst') against '{0}' are not supported in kernels; compare types with typeof(T) == typeof({0}) instead</value>
     <comment/>
   </data>
+  <data name="NotSupportedJaggedArray" xml:space="preserve">
+    <value>Method '{0}' accesses an element of an array of arrays, such as 'int[][]': jagged arrays are not supported in kernels, since their elements refer to other arrays. Store the elements in one array of constant length instead, such as 'new int[Rows * Columns]' indexed by 'row * Columns + column', or pass the data to the kernel in an ArrayView2D parameter.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedKernelParameterType" xml:space="preserve">
     <value>Not supported kernel-parameter type '{0}'</value>
     <comment/>
