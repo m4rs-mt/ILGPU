@@ -219,8 +219,7 @@ static class StructureKernels
     /// Stores static readonly inline arrays of structures with padding, of inline
     /// arrays and of a generic element type, a structure holding a character, and
     /// a static readonly character. Their constants read every element of inline
-    /// arrays as the first one, and the constants of characters failed with an
-    /// internal compiler error.
+    /// arrays as the first one.
     /// </summary>
     public static void StaticConstantKernel(
         Index1D index,

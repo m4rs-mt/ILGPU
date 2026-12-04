@@ -473,6 +473,7 @@ abstract partial class Transformation(TransformationArgs args)
                 {
                     if (!visited.Add(blockValue))
                         return;
+                    StackGuard.EnsureSufficientStack(blockValue, transform.OldMethod);
                     foreach (var child in blockValue.Values)
                         MapPureValue(child);
                     return;

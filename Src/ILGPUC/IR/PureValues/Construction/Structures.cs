@@ -106,6 +106,7 @@ partial class PureValueBuilder
         // padding fields hold data, such as the elements of fixed buffers
         bool hasRuntimeLayout = !typeInfo.RuntimeOffsets.IsEmpty;
         var instanceBuilder = CreateStructure(location, structureType);
+        MethodInfo? inlineArrayElementReader = null;
         for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
         {
             if (hasRuntimeLayout)
@@ -115,8 +116,8 @@ partial class PureValueBuilder
             // Inline arrays repeat their element field (see GetLayoutFields), whose
             // value is always the first element: read the i-th element instead
             var rawFieldValue = (i > 0 && field == typeInfo.Fields[0]
-                ? GetInlineArrayElementMethod
-                    .MakeGenericMethod(field.FieldType)
+                ? (inlineArrayElementReader ??=
+                    GetInlineArrayElementMethod.MakeGenericMethod(field.FieldType))
                     .Invoke(null, [instance, i])
                 : field.GetValue(instance)).AsNotNull();
             Value fieldValue = CreateObjectValue(
