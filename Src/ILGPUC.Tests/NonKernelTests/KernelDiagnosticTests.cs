@@ -6513,6 +6513,30 @@ public sealed class KernelDiagnosticTests
     /// </summary>
     [Theory]
     [MemberData(nameof(JaggedArrayConfigurations))]
+    [InlineData(
+        BackendType.Cuda,
+        RoslynOptimizationLevel.Release,
+        OptimizationLevel.O1)]
+    [InlineData(
+        BackendType.ROCm,
+        RoslynOptimizationLevel.Release,
+        OptimizationLevel.O1)]
+    [InlineData(
+        BackendType.OpenCL,
+        RoslynOptimizationLevel.Release,
+        OptimizationLevel.O1)]
+    [InlineData(
+        BackendType.Cuda,
+        RoslynOptimizationLevel.Debug,
+        OptimizationLevel.O0)]
+    [InlineData(
+        BackendType.ROCm,
+        RoslynOptimizationLevel.Debug,
+        OptimizationLevel.O0)]
+    [InlineData(
+        BackendType.OpenCL,
+        RoslynOptimizationLevel.Debug,
+        OptimizationLevel.O0)]
     public Task JaggedArraysWithoutElementAccesses_Build(
         BackendType backend,
         RoslynOptimizationLevel optimizationLevel,

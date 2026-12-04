@@ -81,6 +81,12 @@ Element access of an array that is statically `null`, such as `((int[])null)[0]`
 Accesses to the elements of arrays created in kernels are not bounds-checked: accessing an element outside of an array
 is undefined behavior on every accelerator.
 
+Jagged arrays, such as `int[][]`, are not supported: loading or storing one of their elements, which C# does with an
+instruction typed as `object`, is rejected with error `ILGPU1200`. Use a single array indexed by `row * columns + column`
+or an `ArrayView2D` instead. The rejection does not cover every use of an array of arrays: the lengths of jagged
+arrays, and rows that generic helpers or element references load and store (such as `Get<int[]>(rows, 0)`), build where
+optimization removes the array of arrays, and are not guaranteed to work otherwise.
+
 Integer arithmetic in kernels wraps around on overflow, like unchecked arithmetic in .NET, on the CPU accelerator and,
 on GPUs, with `--signed-overflow Wrap`: for example, `int.MaxValue + 1` is `int.MinValue`.
 With the default `--signed-overflow Fast`, signed overflow is undefined on GPUs (see
