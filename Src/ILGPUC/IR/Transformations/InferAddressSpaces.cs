@@ -67,6 +67,10 @@ sealed class InferAddressSpaces : Transformation
             method.ForEachValue<AddressSpaceCast>(cast =>
                 result |= cast.TargetAddressSpace == MemoryAddressSpace.Generic &&
                     cast.SourceType.AddressSpace == MemoryAddressSpace.Local);
+
+            // The first method with such a cast decides
+            if (result)
+                break;
         }
         return result;
     }
