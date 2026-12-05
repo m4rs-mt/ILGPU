@@ -80,10 +80,6 @@ static class CpuSourceCompiler
     /// </summary>
     private static readonly Dictionary<string, string> s_allowedWarnings = new()
     {
-        // Converting null to a non-nullable type
-        ["CS8600"] =
-            "CPU kernels initialize their string and array temporaries with " +
-            "default, which nullable reference types report",
     };
 
     /// <summary>

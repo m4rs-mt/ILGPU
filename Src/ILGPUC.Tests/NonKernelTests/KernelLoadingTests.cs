@@ -77,20 +77,13 @@ public sealed partial class KernelLoadingTests
             CompiledKernelType.Auto,
             CompiledKernelSharedMemoryMode.Static,
             8,
-            "TestCPUKernel"),
-        ICompiledKernelKind
+            "TestCPUKernel")
     {
         private int _numLoads;
 
         public TestCPUKernel(Func<Exception?>? failure = null, int loadDelay = 0)
             : this(Guid.NewGuid(), failure, loadDelay)
         { }
-
-        /// <summary>
-        /// Allows registering the kernel with
-        /// <see cref="Context.RegisterKernels{TKernel}"/>.
-        /// </summary>
-        public static AcceleratorType GeneralAcceleratorType => AcceleratorType.CPU;
 
         /// <summary>
         /// Returns how often an accelerator loaded this kernel.

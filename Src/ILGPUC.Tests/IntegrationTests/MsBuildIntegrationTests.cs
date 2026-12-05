@@ -2136,6 +2136,96 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 31: WarningsAsErrors — the classes generated for the kernels compile
+    // without warnings, so projects with TreatWarningsAsErrors build for every
+    // backend alone and for all of them at once, also with ILGPU's debug mode.
+    // The generated files are marked as generated code, which every analyzer
+    // of AnalysisMode=All skips.
+    // -----------------------------------------------------------------------
+
+    public sealed class WarningsAsErrors(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData("CPU")]
+        [InlineData("Metal")]
+        [InlineData("Cuda")]
+        [InlineData("OpenCL")]
+        [InlineData("ROCm")]
+        [InlineData("CPU;Metal;Cuda;OpenCL;ROCm")]
+        public async Task Build_TreatWarningsAsErrors_BuildsAndRuns(string backends)
+        {
+            // The kernels of the GPU backends embed their source, so the build
+            // needs no native compiler and only running them needs a device.
+            // CUDA and ROCm load binaries only: a build that is run on a device
+            // of them compiles the kernels of all its backends, so that the row
+            // skips where the compiler of one of them is missing.
+            var types = backends.Split(';');
+            var compile = types.Any(t =>
+                t is "Cuda" or "ROCm" &&
+                Availability.IsRuntimeAvailable(Enum.Parse<BackendType>(t)));
+            if (compile)
+            {
+                foreach (var type in types.Where(t => t != "CPU"))
+                {
+                    Skip.IfNot(
+                        await Availability.IsCompilerAvailableAsync(
+                            Enum.Parse<BackendType>(type)).ConfigureAwait(false),
+                        $"Native compiler for {type} is not available on this machine");
+                }
+            }
+            using var project = new IntegrationProjectFixture(
+                "MultiBackend",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ILGPU_BACKEND)"] = backends,
+                    ["$(ACCELERATOR_TYPES)"] = string.Join(
+                        ", ",
+                        types.Select(t => $"AcceleratorType.{t}")),
+                });
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["TreatWarningsAsErrors"] = "true",
+                        // Every analyzer rule as a warning
+                        ["AnalysisMode"] = "All",
+                        // Assertions give the CPU kernels string temporaries
+                        ["ILGPUCompilationOptions"] = "--debug",
+                        ["ILGPUCompile"] = compile ? "true" : "false",
+                    });
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Output: {combined}");
+                Assert.DoesNotContain("warning CS", combined, StringComparison.Ordinal);
+
+                const string Results = "0 2 4 6 | 5 6 7 8 | 0 3 6 9";
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        .. types.Select(t =>
+                            Availability.IsRuntimeAvailable(Enum.Parse<BackendType>(t))
+                                ? $"{t}: {Results}"
+                                : $"{t}: no device"),
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
