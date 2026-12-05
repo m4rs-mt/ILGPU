@@ -106,6 +106,7 @@ var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends;
+using Xunit;
 using Xunit.Abstractions;
 
 namespace ILGPUC.Tests.ExecutionTests;
@@ -115,6 +116,8 @@ namespace ILGPUC.Tests.ExecutionTests;
 // <#= backend #> backend
 // ============================================================
 <#  foreach (var cls in testClasses) { #>
+[Trait("Backend", "<#= backend #>")]
+[Trait("Category", "Execution")]
 public sealed class <#= backend #>_<#= cls #> : <#= cls #>
 {
     public <#= backend #>_<#= cls #>(ITestOutputHelper output)

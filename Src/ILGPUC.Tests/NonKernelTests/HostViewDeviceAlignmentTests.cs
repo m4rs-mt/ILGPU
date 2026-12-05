@@ -90,10 +90,6 @@ public sealed class HostViewDeviceAlignmentTests
 
     [SkippableTheory]
     [InlineData(BackendType.CPU)]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.OpenCL)]
     public void AlignTo_AlignsTheDeviceAddress(BackendType backend)
     {
         Skip.IfNot(
@@ -160,4 +156,28 @@ public sealed class HostViewDeviceAlignmentTests
                 buffer.Dispose();
         }
     }
+
+    [SkippableFact]
+    [Trait("Backend", "Cuda")]
+    [Trait("Category", "Execution")]
+    public void Cuda_AlignTo_AlignsTheDeviceAddress() =>
+        AlignTo_AlignsTheDeviceAddress(BackendType.Cuda);
+
+    [SkippableFact]
+    [Trait("Backend", "ROCm")]
+    [Trait("Category", "Execution")]
+    public void ROCm_AlignTo_AlignsTheDeviceAddress() =>
+        AlignTo_AlignsTheDeviceAddress(BackendType.ROCm);
+
+    [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
+    public void Metal_AlignTo_AlignsTheDeviceAddress() =>
+        AlignTo_AlignsTheDeviceAddress(BackendType.Metal);
+
+    [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
+    public void OpenCL_AlignTo_AlignsTheDeviceAddress() =>
+        AlignTo_AlignsTheDeviceAddress(BackendType.OpenCL);
 }

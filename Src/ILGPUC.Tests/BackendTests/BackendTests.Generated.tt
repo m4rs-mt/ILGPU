@@ -65,6 +65,7 @@ namespace ILGPUC.Tests.BackendTests;
 /// </summary>
 public static class <#= name #>BackendTests
 {
+    [Trait("Backend", "<#= backend #>")]
     public sealed class Debug(ITestOutputHelper output)
         : BackendTestBase(output, BackendType.<#= backend #>)
     {
@@ -76,6 +77,7 @@ public static class <#= name #>BackendTests
                 required: KernelRegistry.GetRequiredCapabilities(kernelName));
     }
 
+    [Trait("Backend", "<#= backend #>")]
     public sealed class Release(ITestOutputHelper output)
         : BackendTestBase(output, BackendType.<#= backend #>)
     {
@@ -109,6 +111,7 @@ public static class <#= name #>BackendTests
 <#  if (compiler != null) { #>
 <#      for (int shard = 0; shard < NativeShards; ++shard) { #>
 
+    [Trait("Backend", "<#= backend #>")]
     public sealed class Native<#= shard #>(ITestOutputHelper output)
         : BackendTestBase(output, BackendType.<#= backend #>)
     {

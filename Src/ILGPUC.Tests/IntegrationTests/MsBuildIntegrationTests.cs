@@ -33,8 +33,9 @@ namespace ILGPUC.Tests.IntegrationTests;
 /// test layers (IRTests/, BackendTests/, ExecutionTests/) never exercise.
 ///
 /// Backend coverage: CPU runs everywhere; Metal is gated by both the
-/// compiler and runtime availability checks (so it runs on macOS dev
-/// machines and skips on Linux CI).
+/// compiler and runtime availability checks, so it runs on macOS machines
+/// and skips elsewhere. The Metal tests carry the Metal backend and the
+/// execution category traits, which select the Metal execution job of CI.
 ///
 /// Every scenario is a nested class of its own, since xUnit runs the tests of a
 /// class one after another and different classes in parallel. Each test builds a
@@ -54,7 +55,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_HelloKernel_ProducesArtifactsAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -142,6 +142,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_HelloKernel_ProducesArtifactsAndRuns() =>
+            Build_HelloKernel_ProducesArtifactsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -198,7 +204,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_MultiKernel_GeneratesAllKernelsAndRuns(
             BackendType backend)
         {
@@ -243,6 +248,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_MultiKernel_GeneratesAllKernelsAndRuns() =>
+            Build_MultiKernel_GeneratesAllKernelsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -261,7 +272,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_BackendPropertyOverride_HonoredInArgsRspAndRegistrar(
             BackendType backend)
         {
@@ -304,6 +314,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_BackendPropertyOverride_HonoredInArgsRspAndRegistrar() =>
+            Build_BackendPropertyOverride_HonoredInArgsRspAndRegistrar(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -485,7 +501,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_InlineLambdaKernels_CompilesAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -547,6 +562,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_InlineLambdaKernels_CompilesAndRuns() =>
+            Build_InlineLambdaKernels_CompilesAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -600,7 +621,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LaunchSiteShapes_CompilesAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -633,6 +653,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LaunchSiteShapes_CompilesAndRuns() =>
+            Build_LaunchSiteShapes_CompilesAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -645,7 +671,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LibraryAlgorithms_ReportsNotCompiledKernel(
             BackendType backend)
         {
@@ -681,6 +706,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LibraryAlgorithms_ReportsNotCompiledKernel() =>
+            Build_LibraryAlgorithms_ReportsNotCompiledKernel(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -694,7 +725,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_NestedGenericLaunch_WarnsForOpenSiteAndRuns(
             BackendType backend)
         {
@@ -736,6 +766,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_NestedGenericLaunch_WarnsForOpenSiteAndRuns() =>
+            Build_NestedGenericLaunch_WarnsForOpenSiteAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -884,7 +920,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_TypeSpecialization_FoldsTypeTestsAndRuns(
             BackendType backend)
         {
@@ -921,6 +956,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_TypeSpecialization_FoldsTypeTestsAndRuns() =>
+            Build_TypeSpecialization_FoldsTypeTestsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -973,7 +1014,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication(
             BackendType backend)
         {
@@ -1003,6 +1043,13 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication() =>
+            Build_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication(
+                BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1058,7 +1105,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_Optimized_CompilesKernelsFromOptimizedILAndRuns(
             BackendType backend)
         {
@@ -1111,6 +1157,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_Optimized_CompilesKernelsFromOptimizedILAndRuns() =>
+            Build_Optimized_CompilesKernelsFromOptimizedILAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1124,7 +1176,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests(
             BackendType backend)
         {
@@ -1173,6 +1224,13 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests() =>
+            Build_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests(
+                BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1730,7 +1788,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CheckedArithmetic_WrapsUncheckedKernelArithmetic(
             BackendType backend)
         {
@@ -1766,6 +1823,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CheckedArithmetic_WrapsUncheckedKernelArithmetic() =>
+            Build_CheckedArithmetic_WrapsUncheckedKernelArithmetic(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1780,7 +1843,6 @@ public static class MsBuildIntegrationTests
     public sealed class MultiBackend(ITestOutputHelper output)
     {
         [SkippableTheory]
-        [InlineData(BackendType.Metal)]
         [InlineData(BackendType.Cuda)]
         public async Task Build_MultiBackend_LaunchesKernelOfEachAccelerator(
             BackendType backend)
@@ -1947,6 +2009,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_MultiBackend_LaunchesKernelOfEachAccelerator() =>
+            Build_MultiBackend_LaunchesKernelOfEachAccelerator(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------

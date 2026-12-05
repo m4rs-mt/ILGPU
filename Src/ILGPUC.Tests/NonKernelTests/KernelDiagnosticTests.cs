@@ -5164,53 +5164,33 @@ public sealed class KernelDiagnosticTests
     // Native integers that are never converted back to addresses, such as the
     // distance of two local or shared addresses, are integers, also in fields of
     // structures, returned from helpers or added to global addresses
+    public static TheoryData<string> AddressDistanceKernels() =>
+        new(
+            nameof(Kernels.LocalOffsetSelectKernel),
+            nameof(Kernels.LocalOffsetHelperKernel),
+            nameof(Kernels.LocalOffsetLoopKernel),
+            nameof(Kernels.SharedOffsetIndexKernel),
+            nameof(Kernels.LocalOffsetReturnKernel),
+            nameof(Kernels.LocalOffsetFieldKernel),
+            nameof(Kernels.GlobalAddressFieldKernel),
+            nameof(Kernels.GlobalFieldAddressKernel),
+            nameof(Kernels.GlobalBytesPlusDistanceKernel),
+            nameof(Kernels.LocalAddressRoundTripKernel),
+            nameof(Kernels.LocalAddressFieldKernel));
+
     [SkippableTheory]
-    [InlineData(nameof(Kernels.LocalOffsetSelectKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalOffsetSelectKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalOffsetHelperKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalOffsetHelperKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalOffsetLoopKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalOffsetLoopKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.SharedOffsetIndexKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.SharedOffsetIndexKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalOffsetReturnKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalOffsetReturnKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalOffsetFieldKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalOffsetFieldKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.GlobalAddressFieldKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.GlobalAddressFieldKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.GlobalFieldAddressKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.GlobalFieldAddressKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.GlobalBytesPlusDistanceKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.GlobalBytesPlusDistanceKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalAddressRoundTripKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalAddressRoundTripKernel), BackendType.OpenCL)]
-    [InlineData(nameof(Kernels.LocalAddressFieldKernel), BackendType.Metal)]
-    [InlineData(nameof(Kernels.LocalAddressFieldKernel), BackendType.OpenCL)]
-    public async Task AddressDistance_WithoutGenericPointers_Compiles(
-        string kernelName,
-        BackendType backend)
-    {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(backend),
-            $"Native compiler for {backend} is not available");
-        using var helper = new CompilationHelper(backend);
-        foreach (var level in new[]
-        {
-            OptimizationLevel.O0,
-            OptimizationLevel.O1,
-            OptimizationLevel.O2,
-        })
-        {
-            var result = await AssertionRecorder.RunAsync(() =>
-                helper.CompileToNativeAsync(
-                    GetKernel(kernelName),
-                    backend,
-                    new CompilationProperties(OptimizationLevel: level)));
-            Assert.NotNull(result);
-            Assert.True(result!.Success, $"{level}: {result.StdErr}");
-        }
-    }
+    [Trait("Backend", "Metal")]
+    [MemberData(nameof(AddressDistanceKernels))]
+    public Task Metal_AddressDistance_WithoutGenericPointers_Compiles(
+        string kernelName) =>
+        AssertCompilesNativelyAtEveryLevelAsync(kernelName, BackendType.Metal);
+
+    [SkippableTheory]
+    [Trait("Backend", "OpenCL")]
+    [MemberData(nameof(AddressDistanceKernels))]
+    public Task OpenCL_AddressDistance_WithoutGenericPointers_Compiles(
+        string kernelName) =>
+        AssertCompilesNativelyAtEveryLevelAsync(kernelName, BackendType.OpenCL);
 
     // The build reports the loop of Release IL at its line
     [Fact]
@@ -5237,10 +5217,92 @@ public sealed class KernelDiagnosticTests
             backend: BackendType.Metal);
 
     // Generic pointers keep the address space of any address
-    [SkippableTheory]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    public async Task LocalAddressRoundTrip_WithGenericPointers_Compiles(
+    [SkippableFact]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_LocalAddressRoundTrip_WithGenericPointers_Compiles() =>
+        AssertCompilesNativelyAsync(
+            nameof(Kernels.LocalAddressRoundTripKernel),
+            BackendType.Cuda);
+
+    [SkippableFact]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_LocalAddressRoundTrip_WithGenericPointers_Compiles() =>
+        AssertCompilesNativelyAsync(
+            nameof(Kernels.LocalAddressRoundTripKernel),
+            BackendType.ROCm);
+
+    #endregion
+
+    #region Pointers Compared Across Address Spaces (ILGPU1216)
+
+    // Without generic pointers, addresses in different address spaces can be
+    // equal
+    [Theory]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.OpenCL)]
+    public void MixedSpaceCompare_WithoutGenericPointers_Reports1216(
+        BackendType backend) =>
+        AssertDiagnostic(
+            Generate(nameof(Kernels.MixedSpaceCompareKernel), backend),
+            "ILGPU1216",
+            "Method 'Kernels.MixedSpaceCompareKernel' compares a pointer to local " +
+            $"memory with a pointer to global memory, which {backend} does not " +
+            "support",
+            "MixedSpaceCompare");
+
+    // Pointers of unknown origin, such as pointers loaded from memory, are
+    // treated as pointers to global memory
+    [Theory]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.OpenCL)]
+    public void LoadedPointerCompare_WithoutGenericPointers_Reports1216(
+        BackendType backend) =>
+        AssertDiagnostic(
+            Generate(nameof(Kernels.LoadedPointerCompareKernel), backend),
+            "ILGPU1216",
+            "Method 'Kernels.LoadedPointerCompareKernel' compares a pointer to " +
+            "global memory with a pointer to local memory, which " +
+            $"{backend} does not support",
+            "LoadedPointerCompare");
+
+    // An integer holding the address of a local converted back to a pointer
+    // is that pointer again, a pointer to local memory, not a pointer of
+    // unknown origin: its comparison with the address of another local is not
+    // rejected
+    [SkippableFact]
+    [Trait("Backend", "Metal")]
+    public Task Metal_LocalAddressOnlyCompare_WithoutGenericPointers_Compiles() =>
+        AssertCompilesNativelyAtEveryLevelAsync(
+            nameof(Kernels.LocalAddressOnlyCompareKernel),
+            BackendType.Metal);
+
+    [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_LocalAddressOnlyCompare_WithoutGenericPointers_Compiles() =>
+        AssertCompilesNativelyAtEveryLevelAsync(
+            nameof(Kernels.LocalAddressOnlyCompareKernel),
+            BackendType.OpenCL);
+
+    // Generic pointers compare the addresses of all address spaces
+    [SkippableFact]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_MixedSpaceCompare_WithGenericPointers_Compiles() =>
+        AssertCompilesNativelyAsync(
+            nameof(Kernels.MixedSpaceCompareKernel),
+            BackendType.Cuda);
+
+    [SkippableFact]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_MixedSpaceCompare_WithGenericPointers_Compiles() =>
+        AssertCompilesNativelyAsync(
+            nameof(Kernels.MixedSpaceCompareKernel),
+            BackendType.ROCm);
+
+    /// <summary>
+    /// Compiles the given kernel with the native compiler of the backend.
+    /// </summary>
+    private static async Task AssertCompilesNativelyAsync(
+        string kernelName,
         BackendType backend)
     {
         Skip.IfNot(
@@ -5248,11 +5310,38 @@ public sealed class KernelDiagnosticTests
             $"Native compiler for {backend} is not available");
         using var helper = new CompilationHelper(backend);
         var result = await AssertionRecorder.RunAsync(() =>
-            helper.CompileToNativeAsync(
-                GetKernel(nameof(Kernels.LocalAddressRoundTripKernel)),
-                backend));
+            helper.CompileToNativeAsync(GetKernel(kernelName), backend));
         Assert.NotNull(result);
         Assert.True(result!.Success, result.StdErr);
+    }
+
+    /// <summary>
+    /// Compiles the given kernel with the native compiler of the backend at
+    /// every optimization level.
+    /// </summary>
+    private static async Task AssertCompilesNativelyAtEveryLevelAsync(
+        string kernelName,
+        BackendType backend)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(backend),
+            $"Native compiler for {backend} is not available");
+        using var helper = new CompilationHelper(backend);
+        foreach (var level in new[]
+        {
+            OptimizationLevel.O0,
+            OptimizationLevel.O1,
+            OptimizationLevel.O2,
+        })
+        {
+            var result = await AssertionRecorder.RunAsync(() =>
+                helper.CompileToNativeAsync(
+                    GetKernel(kernelName),
+                    backend,
+                    new CompilationProperties(OptimizationLevel: level)));
+            Assert.NotNull(result);
+            Assert.True(result!.Success, $"{level}: {result.StdErr}");
+        }
     }
 
     #endregion
@@ -5610,90 +5699,6 @@ public sealed class KernelDiagnosticTests
             analysis,
             [CompilationHelper.CreateBackend(backend)],
             new KernelCompiler(new CompilationProperties(OptimizationLevel: level)));
-    }
-
-    #endregion
-
-    #region Pointers Compared Across Address Spaces (ILGPU1216)
-
-    // Without generic pointers, addresses in different address spaces can be
-    // equal
-    [Theory]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.OpenCL)]
-    public void MixedSpaceCompare_WithoutGenericPointers_Reports1216(
-        BackendType backend) =>
-        AssertDiagnostic(
-            Generate(nameof(Kernels.MixedSpaceCompareKernel), backend),
-            "ILGPU1216",
-            "Method 'Kernels.MixedSpaceCompareKernel' compares a pointer to local " +
-            $"memory with a pointer to global memory, which {backend} does not " +
-            "support",
-            "MixedSpaceCompare");
-
-    // Pointers of unknown origin, such as pointers loaded from memory, are
-    // treated as pointers to global memory
-    [Theory]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.OpenCL)]
-    public void LoadedPointerCompare_WithoutGenericPointers_Reports1216(
-        BackendType backend) =>
-        AssertDiagnostic(
-            Generate(nameof(Kernels.LoadedPointerCompareKernel), backend),
-            "ILGPU1216",
-            "Method 'Kernels.LoadedPointerCompareKernel' compares a pointer to " +
-            "global memory with a pointer to local memory, which " +
-            $"{backend} does not support",
-            "LoadedPointerCompare");
-
-    // An integer holding the address of a local converted back to a pointer
-    // is that pointer again, a pointer to local memory, not a pointer of
-    // unknown origin: its comparison with the address of another local is not
-    // rejected
-    [SkippableTheory]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.OpenCL)]
-    public async Task LocalAddressOnlyCompare_WithoutGenericPointers_Compiles(
-        BackendType backend)
-    {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(backend),
-            $"Native compiler for {backend} is not available");
-        using var helper = new CompilationHelper(backend);
-        foreach (var level in new[]
-        {
-            OptimizationLevel.O0,
-            OptimizationLevel.O1,
-            OptimizationLevel.O2,
-        })
-        {
-            var result = await AssertionRecorder.RunAsync(() =>
-                helper.CompileToNativeAsync(
-                    GetKernel(nameof(Kernels.LocalAddressOnlyCompareKernel)),
-                    backend,
-                    new CompilationProperties(OptimizationLevel: level)));
-            Assert.NotNull(result);
-            Assert.True(result!.Success, $"{level}: {result.StdErr}");
-        }
-    }
-
-    // Generic pointers compare the addresses of all address spaces
-    [SkippableTheory]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    public async Task MixedSpaceCompare_WithGenericPointers_Compiles(
-        BackendType backend)
-    {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(backend),
-            $"Native compiler for {backend} is not available");
-        using var helper = new CompilationHelper(backend);
-        var result = await AssertionRecorder.RunAsync(() =>
-            helper.CompileToNativeAsync(
-                GetKernel(nameof(Kernels.MixedSpaceCompareKernel)),
-                backend));
-        Assert.NotNull(result);
-        Assert.True(result!.Success, result.StdErr);
     }
 
     #endregion

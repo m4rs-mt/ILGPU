@@ -366,6 +366,30 @@ dotnet test --filter "FullyQualifiedName~IntegrationTests"
 
 ---
 
+## CI Jobs and Test Traits
+
+`.github/workflows/ci.yml` selects the tests of its jobs by xUnit traits, so that every test
+runs in exactly one job:
+
+| Traits | Job |
+|--------|-----|
+| `Backend=<Metal\|Cuda\|ROCm\|OpenCL>` | `test-<backend>-compile` (macOS for Metal, the compiler image otherwise) |
+| `Backend=<Metal\|Cuda\|ROCm\|OpenCL>` and `Category=Execution` | `test-<backend>-execution` |
+| no GPU `Backend` trait | `test-cpu` |
+
+The generated per-backend classes carry these traits. A hand-written test that needs the
+native compiler of a GPU backend gets `[Trait("Backend", "<backend>")]`, and one that also
+needs a device `[Trait("Category", "Execution")]` in addition. Traits apply to methods or
+classes, not to theory rows, so tests of several GPU backends are split into one method or
+nested class per backend (see `FixedArrayBackendTests`). Tests without a trait run in
+`test-cpu`, where native GPU compilers and devices are unavailable and such tests skip.
+
+```bash
+dotnet test --filter "Backend=Metal&Category!=Execution"
+```
+
+---
+
 ## Running Tests
 
 ```bash
