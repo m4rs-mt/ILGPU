@@ -853,6 +853,24 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The type &apos;{0}&apos; has a runtime layout that kernels cannot reproduce: the alignments of the kernel types of its fields place its field &apos;{1}&apos; behind the offset {2} at which the runtime places it.
+        /// </summary>
+        internal static string NotSupportedRuntimeFieldOffset {
+            get {
+                return ResourceManager.GetString("NotSupportedRuntimeFieldOffset", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The type &apos;{0}&apos; has a runtime layout that kernels cannot reproduce: its kernel fields and their alignments extend it beyond its runtime size of {1} bytes.
+        /// </summary>
+        internal static string NotSupportedRuntimeStructureSize {
+            get {
+                return ResourceManager.GetString("NotSupportedRuntimeStructureSize", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Cannot store a value to the static field &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedStoreToStaticField {
