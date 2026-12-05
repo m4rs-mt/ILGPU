@@ -187,6 +187,25 @@ public sealed class MetalUnoptimizedSourceTests
     }
 
     /// <summary>
+    /// The error of the retry without optimizations ends the message with a
+    /// placeholder if the compiler gave no description.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void PipelineErrorMessage_NamesEmptyRetryError(string retryError)
+    {
+        var message = MetalKernel.GetPipelineErrorMessage(
+            "Internal compiler error.",
+            needsSource: false,
+            retryError);
+        Assert.EndsWith(
+            "Compiled again without optimizations, it failed too: (no description)",
+            message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Scripts the attempts of a pipeline state creation and records whether
     /// each one created the optimized (O) or the unoptimized (U) kernel.
     /// </summary>

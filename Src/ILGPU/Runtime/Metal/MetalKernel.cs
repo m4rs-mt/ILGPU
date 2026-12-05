@@ -324,7 +324,9 @@ public sealed class MetalKernel : Kernel
             : string.Empty) +
         (retryError is not null
             ? " Compiled again without optimizations, it failed too: " +
-                retryError
+                (string.IsNullOrWhiteSpace(retryError)
+                    ? "(no description)"
+                    : retryError)
             : string.Empty);
 
     /// <summary>
