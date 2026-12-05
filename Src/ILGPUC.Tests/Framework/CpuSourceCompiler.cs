@@ -74,17 +74,9 @@ static class CpuSourceCompiler
     }
 
     /// <summary>
-    /// The warnings that the generated C# may cause, and why. Every other
-    /// warning fails the backend tests, as it fails the builds of projects with
-    /// TreatWarningsAsErrors.
-    /// </summary>
-    private static readonly Dictionary<string, string> s_allowedWarnings = new()
-    {
-    };
-
-    /// <summary>
-    /// Compiles <paramref name="source"/> and returns its errors and the
-    /// warnings that are not allowed, at the highest warning level.
+    /// Compiles <paramref name="source"/> and returns its errors and warnings
+    /// at the highest warning level. No warning is allowed, as warnings fail the
+    /// builds of projects with TreatWarningsAsErrors.
     /// </summary>
     public static ImmutableArray<Diagnostic> GetDiagnostics(string source)
     {
@@ -96,9 +88,8 @@ static class CpuSourceCompiler
         [
             .. s_compilation.Value.AddSyntaxTrees(tree).GetDiagnostics()
                 .Where(d =>
-                    d.Severity == DiagnosticSeverity.Error ||
-                    (d.Severity == DiagnosticSeverity.Warning &&
-                        !s_allowedWarnings.ContainsKey(d.Id))),
+                    d.Severity is DiagnosticSeverity.Error or
+                        DiagnosticSeverity.Warning),
         ];
     }
 
