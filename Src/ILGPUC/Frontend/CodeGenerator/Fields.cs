@@ -278,9 +278,10 @@ partial class CodeGenerator
             return CreateStaticArrayValue(field, contents);
         }
 
-        return fieldValue == null ?
-            Builder.CreateObjectValue(Location, field.FieldType) :
-            Builder.CreateObjectValue(Location, fieldValue);
+        return Builder.CreateObjectValue(
+            Location,
+            field.FieldType,
+            fieldValue);
     }
 
     /// <summary>
@@ -586,13 +587,17 @@ partial class CodeGenerator
                 Location);
         }
 
+        var managedElementType = array.GetType().GetElementType().AsNotNull();
         var values = new PrimitiveValueBox[numValues];
         int offset = 0;
         foreach (var element in array)
         {
-            var value = element is null
+            // Array enumeration boxes Nullable<T> elements as their underlying values
+            // or as null, which are built from the managed element type
+            var value = element is null &&
+                Nullable.GetUnderlyingType(managedElementType) is null
                 ? Builder.CreateNull(Location, elementType)
-                : Builder.CreateObjectValue(Location, element);
+                : Builder.CreateObjectValue(Location, managedElementType, element);
             int start = offset;
             AddTableValues(field, value, values, ref offset);
             if (offset - start != valuesPerElement)

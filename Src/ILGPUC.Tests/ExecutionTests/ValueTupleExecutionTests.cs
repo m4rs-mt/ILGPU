@@ -266,4 +266,93 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/NullableTuples.cs</c>.
+    /// </summary>
+    private static readonly string[] NullableTuplesKernels =
+        [
+            "Kernels.BufferKernel",
+            "Kernels.LocalKernel",
+            "Kernels.ArrayKernel",
+            "Kernels.LayoutKernel",
+        ];
+
+    /// <summary>
+    /// Tuples holding Nullable&lt;T&gt; values, such as (byte, int?), and
+    /// structures holding them in buffers that the host wrote and reads back, as
+    /// locals and in static readonly fields are read and written at the offsets
+    /// of the host, and their sizes and field offsets are those of the host,
+    /// also for Int128? values, which the runtime places at an offset of 16.
+    /// The offsets of these tuples were measured with type arguments that the
+    /// runtime does not accept for Nullable&lt;T&gt;, and static readonly
+    /// Nullable&lt;T&gt; values were read as their underlying values or as null,
+    /// which both failed with internal compiler errors. Static readonly arrays of
+    /// Nullable&lt;T&gt; elements, also in tuples and structures, hold their
+    /// values and missing values. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NullableTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/NullableTuples.cs",
+            NullableTuplesKernels,
+            [
+                "11 12 13 -2 15 584115552256 18 19 20",
+                "12 null 13 1099511627776 17 0 257698037760 18 null 120",
+                "21 -1 23 206158430208 25 927712935936 28 -4 30",
+                "22 210 23 206158430209 27 1 429496729600 28 null 130",
+                "31 32 33 292057776128 35 -3 38 39 40",
+                "32 null 33 292057776129 37 2 601295421440 38 null 140",
+                "1 0 -2 0 -4 43 -39 -60 68719476736 16",
+                "2 -1 1 8589934592 377957122049 43 -39 -60 68719476736 16",
+                "3 20 2 17179869184 -2 43 -39 -60 68719476736 16",
+                "1 4 5 4 17179869184 6",
+                "-1 6 -2 9 -3 6",
+                "3 7 8 14 240518168576 6",
+                "11 1 14 1 21 221360928884514619405 " +
+                    "19014759003423441022450548080630 7083549724304467820551",
+                "12 19014759003423441022450548080630 14 221360928884514619405 116",
+                "21 0 24 1 31 0 31691265005705735037417580134380 " +
+                    "7083549724304467820551",
+                "22 31691265005705735037417580134380 24 null 126",
+                "31 1 34 0 41 590295810358705651745 0 7083549724304467820551",
+                "32 null 34 590295810358705651745 136",
+                "16 0 4 24 8 32 8 16 8 32 8 24 48 16 64 16 48",
+                "16 0 4 24 8 32 8 16 8 32 8 24 48 16 64 16 48",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="NullableTuples_ProducesCorrectOutput"/> builds with
+    /// the native compiler of the backend also without a device.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task NullableTuples_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        var props = new CompilationProperties { OptimizationLevel = level };
+        using (var builder = new ProgramBuilder(Backend))
+        {
+            builder.BuildExecutable(
+                [GetTestProgramPath("TestPrograms/ValueTuple/NullableTuples.cs")],
+                NullableTuplesKernels,
+                props);
+        }
+    }
 }

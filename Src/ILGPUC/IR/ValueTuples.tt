@@ -19,6 +19,7 @@
 using ILGPU.Util;
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 <#
     var MaxParams = 8;
     var types =
@@ -74,14 +75,26 @@ static class ValueTuples
         .Invoke(null, null)
         .AsNotNull();
 
-    private static unsafe int CalculateOffset(byte* current, byte* baseline) =>
-        (int)(current - baseline);
+    /// <summary>
+    /// Returns the distance in bytes from the given value to the given field,
+    /// which follows it in the same structure.
+    /// </summary>
+    /// <remarks>
+    /// The types are not constrained to unmanaged types, as the runtime does not
+    /// accept Nullable&lt;T&gt; types for them, which have the fixed layout of a
+    /// boolean followed by the value and are supported in kernels.
+    /// </remarks>
+    private static int CalculateOffset<TValue, TField>(
+        ref TValue value,
+        ref TField field) =>
+        (int)Unsafe.ByteOffset(
+            ref Unsafe.As<TValue, byte>(ref value),
+            ref Unsafe.As<TField, byte>(ref field));
 
     /// <summary>
     /// A structure that places a value behind a byte at its alignment.
     /// </summary>
     private struct AlignmentProbe<T>
-        where T : unmanaged
     {
         public byte Padding;
         public T Value;
@@ -90,11 +103,10 @@ static class ValueTuples
     /// <summary>
     /// Retrieves the alignment of the given type in structures.
     /// </summary>
-    private static unsafe int GetAlignmentOf<T>()
-        where T : unmanaged
+    private static int GetAlignmentOf<T>()
     {
         AlignmentProbe<T> probe = default;
-        return CalculateOffset((byte*)&probe.Value, (byte*)&probe);
+        return CalculateOffset(ref probe.Padding, ref probe.Value);
     }
 
     private static readonly MethodInfo GetAlignmentMethod =
@@ -107,20 +119,19 @@ static class ValueTuples
     /// <summary>
     /// Retrieves the offsets for the fields in the given value tuple.
     /// </summary>
-    private static unsafe int[] GetOffsets<#= type.NumParams #><
+    private static int[] GetOffsets<#= type.NumParams #><
         <#= type.TypeParams #>>()
-<#      for (var i = 0; i < type.NumParams; i++) { #>
-        where T<#= i + 1 #> : unmanaged
+<#      if (type.NumParams == MaxParams) { #>
+        where T<#= MaxParams #> : struct
 <#      } #>
     {
-        ValueTuple<<#= type.TypeParams #>> input;
+        ValueTuple<<#= type.TypeParams #>> input = default;
         var offsets = new int[<#= type.NumParams #>];
-        byte* baseline = (byte*)&input;
 <#
     for (var i = 0; i < type.NumParams; i++) {
         var itemName = i + 1 == MaxParams ? "Rest" : $"Item{i + 1}";
 #>
-        offsets[<#= i #>] = CalculateOffset((byte*)&input.<#= itemName #>, baseline);
+        offsets[<#= i #>] = CalculateOffset(ref input, ref input.<#= itemName #>);
 <#      } #>
         return offsets;
     }

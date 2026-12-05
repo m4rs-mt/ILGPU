@@ -552,9 +552,11 @@ public sealed class StructureLayoutIRTests
             new TypeInformationManager());
 
     /// <summary>
-    /// Value tuples holding fields whose kernel types are aligned below their
-    /// runtime types (Vector128) or like them (Int128) are laid out at the size
-    /// and alignment of the runtime.
+    /// Value tuples holding fields whose kernel types are aligned differently than
+    /// their runtime types, below as Vector128 or the same as Int128, are laid
+    /// out at the size and alignment of the runtime, as are value tuples holding
+    /// Nullable&lt;T&gt; values, whose layout the runtime does not measure for
+    /// type arguments constrained to unmanaged types.
     /// </summary>
     [Theory]
     [InlineData(typeof((byte, Int128)))]
@@ -564,6 +566,11 @@ public sealed class StructureLayoutIRTests
     [InlineData(typeof((bool, char, byte)))]
     [InlineData(typeof((byte, Guid, Half)))]
     [InlineData(typeof((byte, byte, byte, byte, byte, byte, byte, byte, long)))]
+    [InlineData(typeof((byte, int?)))]
+    [InlineData(typeof((int?, long)))]
+    [InlineData(typeof((short, long?, byte)))]
+    [InlineData(typeof((byte, (int, long)?)))]
+    [InlineData(typeof((byte, byte, byte, byte, byte, byte, byte, Int128?)))]
     public void TupleTypes_HaveRuntimeLayout(Type type)
     {
         var irType = CreateModuleBuilder().CreateType(type);
