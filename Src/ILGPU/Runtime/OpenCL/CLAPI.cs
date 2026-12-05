@@ -727,6 +727,27 @@ unsafe partial class CLAPI
             Unsafe.AsPointer(ref value));
 
     /// <summary>
+    /// Sets a <see cref="Nullable{T}"/> kernel argument, which does not satisfy
+    /// the unmanaged constraint of the overload for value types.
+    /// </summary>
+    /// <typeparam name="T">The underlying value type.</typeparam>
+    /// <param name="kernel">The target kernel.</param>
+    /// <param name="index">The argument index.</param>
+    /// <param name="value">The managed value to set.</param>
+    /// <returns>The error code.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public CLError SetKernelArgument<T>(
+        IntPtr kernel,
+        int index,
+        T? value)
+        where T : unmanaged =>
+        SetKernelArgumentUnsafe(
+            kernel,
+            index,
+            sizeof(T?),
+            Unsafe.AsPointer(ref value));
+
+    /// <summary>
     /// Sets a kernel argument.
     /// </summary>
     /// <param name="kernel">The target kernel.</param>

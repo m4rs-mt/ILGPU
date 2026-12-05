@@ -882,6 +882,23 @@ public static unsafe partial class MetalAPI
         SetBytes(encoder, &value, (ulong)length, (ulong)index);
 
     /// <summary>
+    /// Sets bytes for a <see cref="Nullable{T}"/> argument, which does not
+    /// satisfy the unmanaged constraint of the overload for value types.
+    /// </summary>
+    /// <typeparam name="T">The underlying value type.</typeparam>
+    /// <param name="encoder">The compute command encoder handle.</param>
+    /// <param name="value">The value to set.</param>
+    /// <param name="length">The size in bytes.</param>
+    /// <param name="index">The argument index.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetBytes<T>(
+        IntPtr encoder,
+        T? value,
+        int length,
+        int index) where T : unmanaged =>
+        SetBytes(encoder, &value, (ulong)length, (ulong)index);
+
+    /// <summary>
     /// Sets a buffer (pointer argument) on the compute command encoder.
     /// </summary>
     /// <param name="encoder">The compute command encoder handle.</param>
