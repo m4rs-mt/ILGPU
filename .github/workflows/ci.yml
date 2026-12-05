@@ -48,8 +48,8 @@ name: CI
 #    exactly one job (checked by CheckTestSelection.py in test-cpu); a test
 #    that needs a GPU but lacks its trait fails in test-cpu instead of
 #    skipping (ILGPU_TEST_NO_GPU_SKIPS)
-#  - the four `*-execution` jobs run the `Metal_*`/`Cuda_*`/`ROCm_*`/`OpenCL_*`
-#    execution test classes; Metal is required and adds a hard preflight that
+#  - the four `*-execution` jobs run the tests with `Backend=<backend>` and
+#    `Category=Execution`; Metal is required and adds a hard preflight that
 #    asserts a Metal device is enumerable, the three Linux execution jobs are
 #    advisory and pass-through-skip when no GPU device is present
 # ---------------------------------------------------------------------------

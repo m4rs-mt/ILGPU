@@ -1852,9 +1852,13 @@ public static class MsBuildIntegrationTests
 
     public sealed class MultiBackend(ITestOutputHelper output)
     {
-        [SkippableTheory]
-        [InlineData(BackendType.Cuda)]
-        public async Task Build_MultiBackend_LaunchesKernelOfEachAccelerator(
+        [SkippableFact]
+        [Trait("Backend", "Cuda")]
+        [Trait("Category", "Execution")]
+        public Task Cuda_MultiBackend_LaunchesKernelOfEachAccelerator() =>
+            Build_MultiBackend_LaunchesKernelOfEachAccelerator(BackendType.Cuda);
+
+        private async Task Build_MultiBackend_LaunchesKernelOfEachAccelerator(
             BackendType backend)
         {
             // The kernels of the second backend embed their source, so only
@@ -2225,12 +2229,35 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData("CPU")]
-        [InlineData("Metal")]
-        [InlineData("Cuda")]
-        [InlineData("OpenCL")]
-        [InlineData("ROCm")]
         [InlineData("CPU;Metal;Cuda;OpenCL;ROCm")]
-        public async Task Build_TreatWarningsAsErrors_BuildsAndRuns(string backends)
+        public Task Build_TreatWarningsAsErrors_BuildsAndRuns(string backends) =>
+            BuildsAndRunsAsync(backends);
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("Metal");
+
+        [SkippableFact]
+        [Trait("Backend", "Cuda")]
+        [Trait("Category", "Execution")]
+        public Task Cuda_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("Cuda");
+
+        [SkippableFact]
+        [Trait("Backend", "OpenCL")]
+        [Trait("Category", "Execution")]
+        public Task OpenCL_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("OpenCL");
+
+        [SkippableFact]
+        [Trait("Backend", "ROCm")]
+        [Trait("Category", "Execution")]
+        public Task ROCm_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("ROCm");
+
+        private async Task BuildsAndRunsAsync(string backends)
         {
             // The kernels of the GPU backends embed their source, so the build
             // needs no native compiler and only running them needs a device.
