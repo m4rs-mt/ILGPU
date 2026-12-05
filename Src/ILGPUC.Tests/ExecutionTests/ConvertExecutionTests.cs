@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -602,5 +603,44 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
                 "-129 0 -129 0 -129 65407 127 127",
             ],
             new CompilationProperties(MathMode: MathMode.Fast));
+    }
+
+    /// <summary>
+    /// Returns the expected output of PerLaneUnsignedConvert, computed with
+    /// the conversions of the host.
+    /// </summary>
+    private static string[] GetPerLaneUnsignedConvertOutput() =>
+    [
+        .. Enumerable.Range(0, 19).Select(i =>
+        {
+            var b = (byte)(250 + i);
+            var us = (ushort)(65530 + i);
+            var ui = 4000000000U + (uint)i;
+            var f = 3000000000.0f + i * 1024.0f;
+            var sb = (sbyte)(i * 13 - 120);
+            return $"{i}: {b + 1L} {us + 1} {ui + 1L} {(short)(b + 1)} " +
+                $"{(ulong)(i - 3) + 1UL} {(ulong)(ui + 0.5f)} {(uint)f + 1U} " +
+                $"{ui + 1UL} {us + 1L} {4000000000U + (long)i} {sb * 2L}";
+        }),
+    ];
+
+    /// <summary>
+    /// Per-lane conversions between signed and unsigned types of different
+    /// widths and to and from float, a uniform unsigned conversion and a
+    /// per-lane sign extension.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task PerLaneUnsignedConvert_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/PerLaneUnsignedConvert.cs",
+            [
+                "Kernels.UnsignedConvertKernel",
+                "Kernels.UniformAndSignedConvertKernel",
+            ],
+            GetPerLaneUnsignedConvertOutput(),
+            new CompilationProperties { OptimizationLevel = level });
     }
 }
