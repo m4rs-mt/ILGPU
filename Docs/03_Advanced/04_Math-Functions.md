@@ -2,9 +2,7 @@ The default math functions in .Net are realized with static methods from the `Ma
 However, many operations work on doubles by default (like `Math.Sin`) and there is often no float overload.
 This causes many floating-point operations to be performed on 64-bit floats, even when this precision is not required.
 .Net Core and .Net Standard compatible frameworks ship the `MathF` class to overcome this limitation.
-ILGPU offers the `IntrinsicMath` class that supports basic math operations which are supported on all target platforms.
-The algorithms library offers the `XMath` class that has support for all common 32-bit float and 64-bit float math
-operations.
+ILGPU offers the `XMath` class that has support for all common 32-bit float and 64-bit float math operations.
 Using the 32-bit overloads ensure that the operations are performed on 32-bit floats on the GPU hardware.
 
 ### Half Precision
@@ -37,18 +35,20 @@ A member of `System.Half` without a kernel implementation, such as the conversio
 
 ### Fast Math
 
-Fast-math can be enabled using the `Math(MathMode.Fast)` method of `Context.Builder` and enables the use of fast (and
-unprecise) math functions.
-Unlike previous versions, the fast-math mode applies to all math instructions. Even to default math operations
-like `x / y`.
+Fast-math can be enabled with the `--math Fast` option of `ilgpuc`, for instance in the project file (programs that
+call the compiler API of ILGPUC directly set `MathMode.Fast` in its `CompilationProperties`):
 
-```C#
-Context context = Context.Create(builder => builder.Math(MathMode.Fast));
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>--math Fast</ILGPUCompilationOptions>
+</PropertyGroup>
 ```
 
-On Metal, the fast math modes (`--math Fast` or `--math Fast32BitOnly`, for instance
-`<ILGPUCompilationOptions>--math Fast</ILGPUCompilationOptions>` in the project file) enable the fast math of the Metal
-compiler, which approximates divisions and uses the fast variants of the math functions.
+The fast math modes (`--math Fast` and `--math Fast32BitOnly`) allow the compiler to simplify floating-point
+expressions in ways that change their rounding or the sign of zero results, such as combining constants of nested
+additions, and make `XMath.FastMath` return `true` in kernels.
+On Metal, they also enable the fast math of the Metal compiler, which approximates divisions and uses the fast variants
+of the math functions.
 Without a fast math mode, the Metal compiler runs without fast math, and Metal kernels divide `Half` values by
 constants with correct rounding instead of multiplying with the rounded reciprocal of the constant, so that `Half`
 quotients match `System.Half` on the host.
@@ -88,7 +88,7 @@ file:
 </PropertyGroup>
 ```
 
-or with `FusedMultiplyAddMode.Off` in the `CompilationProperties` passed to the compiler.
+or with `FusedMultiplyAddMode.Off` in the `CompilationProperties` of the compiler API.
 This applies to all backends: CUDA kernels are compiled with `--fmad=false`, ROCm kernels with `-ffp-contract=off`,
 OpenCL sources start with `#pragma OPENCL FP_CONTRACT OFF` and Metal sources with `#pragma STDC FP_CONTRACT OFF` (and
 are compiled with `-ffp-contract=off`), and the pragmas also apply when the runtime compiles the embedded source.
@@ -131,11 +131,13 @@ CPU kernels always wrap around: they are C# code, so they match the host in both
 
 Your kernels might rely on third-party functions that are not under your control.
 These functions typically depend on the default .Net `Math` class, and thus, work on 64-bit floating-point operations.
-You can force the use of 32-bit floating-point operations in all cases using the `Math(MathMode.Fast32BitOnly)` method
-of `Context.Builder`.
+You can force the use of 32-bit floating-point operations in all cases with the `--math Fast32BitOnly` option of
+`ilgpuc` (or `MathMode.Fast32BitOnly` in the `CompilationProperties` of the compiler API):
 
-```c#
-Context context = Context.Create(builder => builder.Math(MathMode.Fast32BitOnly));
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>--math Fast32BitOnly</ILGPUCompilationOptions>
+</PropertyGroup>
 ```
 
 Caution: All doubles will be considered as floats to circumvent issues with third-party code.
