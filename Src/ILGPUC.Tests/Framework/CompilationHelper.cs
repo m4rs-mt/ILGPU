@@ -270,12 +270,8 @@ sealed class CompilationHelper : DisposeBase
         CompilationProperties? props = null)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backendInstance.BackendType, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(
+            method, properties, backendInstance.BackendType);
 
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
     }
@@ -363,12 +359,7 @@ sealed class CompilationHelper : DisposeBase
             CompilationProperties? props = null)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var compiled = backendInstance.GenerateCode(
@@ -475,12 +466,7 @@ sealed class CompilationHelper : DisposeBase
         CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(
