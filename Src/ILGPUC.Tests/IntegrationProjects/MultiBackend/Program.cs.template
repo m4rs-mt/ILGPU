@@ -4,7 +4,8 @@
 // selects the kernel compiled for the accelerator it runs on.
 // Expected output per accelerator type: "<type>: 0 2 4 6 | 5 6 7 8 | 0 3 6 9",
 // "<type>: no device" without such an accelerator, or
-// "<type>: KernelNotCompiledException" when the build has no backend for it.
+// "<type>: KernelNotCompiledException" when the build has no backend for it, with
+// the message of the exception on stderr.
 
 using System;
 using System.Linq;
@@ -83,9 +84,10 @@ static class Program
             {
                 Console.WriteLine($"{type}: {Launch(accelerator)}");
             }
-            catch (KernelNotCompiledException)
+            catch (KernelNotCompiledException exception)
             {
                 Console.WriteLine($"{type}: KernelNotCompiledException");
+                Console.Error.WriteLine(exception.Message);
             }
         }
     }

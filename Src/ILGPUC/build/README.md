@@ -103,6 +103,12 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 </PropertyGroup>
 ```
 
+`ILGPUBackendOptions` and `ILGPUCompilationOptions` go into the response file `args.rsp`, which
+`ilgpuc` splits into arguments at whitespace outside double quotes. A word in single quotes is put in
+double quotes, so values can be quoted either way, also on the command line:
+`-p:ILGPUCompilationOptions="--optimization-level 'O1'"`. A single quote inside a word, as in
+`O'Brien`, stays as it is.
+
 ### Example: Multiple backends
 
 ```xml

@@ -27,8 +27,8 @@ Its defaults differ from those of `ilgpuc`: they emit debug symbols and enable a
 
 A backend generates the code of the kernels for one type of accelerator: CUDA C++ for Cuda, HIP for ROCm, OpenCL C for
 OpenCL, the Metal Shading Language for Metal and C# for the CPU accelerator.
-The `ILGPUBackend` property of the project selects the backend to compile the kernels for (`CPU` by default), for
-instance `<ILGPUBackend>Metal</ILGPUBackend>`; options of the backends, such as `--simd-width` of the CPU backend,
+The `ILGPUBackend` property of the project selects the backends to compile the kernels for (`CPU` by default), for
+instance `<ILGPUBackend>CPU;Metal</ILGPUBackend>`; options of the backends, such as `--simd-width` of the CPU backend,
 are passed in the `ILGPUBackendOptions` property (see [Kernel Build Integration](../../Src/ILGPUC/build/README.md)).
 
 With `<ILGPUCompile>true</ILGPUCompile>`, the build runs the native compilers of the GPU backends (nvcc, hipcc, the

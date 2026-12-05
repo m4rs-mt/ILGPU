@@ -194,8 +194,8 @@ the accelerator for you. For devices that only support older versions of OpenCL 
 * imports: using ILGPU.Runtime.Metal; using ILGPU.Runtime;
 * basic constructing: Accelerator accelerator = context.CreateMetalAccelerator(0);
 
-NOTE: An accelerator can only run the kernels that were compiled for its type, so select its backend with the
-`ILGPUBackend` property of your project (e.g. `<ILGPUBackend>Metal</ILGPUBackend>`, the default is `CPU`).
+NOTE: An accelerator can only run the kernels that were compiled for its type, so add its backend to the
+`ILGPUBackend` property of your project (e.g. `<ILGPUBackend>CPU;Metal</ILGPUBackend>`, the default is `CPU`).
 Cuda and ROCm kernels must be compiled to binaries when you build: also set `<ILGPUCompile>true</ILGPUCompile>`,
 which needs nvcc or hipcc (or an ILGPUC compiler service, `ILGPUCompilerServices`). Without it, the build embeds only
 the source of these kernels, which the Cuda and ROCm runtimes cannot load: creating the accelerator fails with a

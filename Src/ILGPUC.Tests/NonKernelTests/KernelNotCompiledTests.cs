@@ -215,8 +215,7 @@ public sealed class KernelNotCompiledTests : IDisposable
         Assert.Equal(AcceleratorType.CPU, exception.AcceleratorType);
         Assert.Equal(
             "Kernel 'CompiledKernel' was not compiled for CPU: it was compiled for " +
-            "Cuda. Build the project for CPU (ILGPUBackend property) to launch it " +
-            "on CPU.",
+            "Cuda. Add CPU to the ILGPUBackend property to launch it on CPU.",
             exception.Message);
     }
 
@@ -240,6 +239,22 @@ public sealed class KernelNotCompiledTests : IDisposable
             "Metal.",
             exception.Message,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CreateKernelNotCompiledForAcceleratorException_ListsAllTypes()
+    {
+        var exception = Stream.CreateKernelNotCompiledForAcceleratorException(
+            "CompiledKernel",
+            AcceleratorType.Cuda,
+            AcceleratorType.Metal);
+        Assert.Equal("CompiledKernel", exception.KernelName);
+        Assert.Equal(AcceleratorType.CPU, exception.AcceleratorType);
+        Assert.Equal(
+            "Kernel 'CompiledKernel' was not compiled for CPU: it was compiled for " +
+            "Cuda, Metal. Add CPU to the ILGPUBackend property to launch it on " +
+            "CPU.",
+            exception.Message);
     }
 
     [Fact]

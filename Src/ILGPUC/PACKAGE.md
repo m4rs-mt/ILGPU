@@ -36,7 +36,7 @@ Set in any `<PropertyGroup>` in the consumer's csproj. All optional.
 
 | Property                  | Default | Description                                                                                  |
 |---------------------------|---------|----------------------------------------------------------------------------------------------|
-| `ILGPUBackend`            | `CPU`   | Target backend(s). Examples: `CPU`, `Metal`, `CPU Metal`, `OpenCL`; `Cuda` and `ROCm` need `ILGPUCompile` |
+| `ILGPUBackend`            | `CPU`   | Target backend(s). Examples: `CPU`, `Metal`, `CPU;Metal`, `OpenCL`; `Cuda` and `ROCm` need `ILGPUCompile` |
 | `ILGPUBackendOptions`     | *(empty)* | Extra flags. Example: `--simd-width 16`                                                    |
 | `ILGPUCompilationOptions` | *(empty)* | Compiler flags. Example: `-opt O2`                                                         |
 | `ILGPUCompile`            | `false` | When `true`, ILGPUC invokes the native toolchain (nvcc/hipcc/ocloc/xcrun) and embeds binaries |

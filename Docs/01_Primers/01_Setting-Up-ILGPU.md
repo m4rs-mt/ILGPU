@@ -24,8 +24,9 @@ If enough people care I can record a short video of this process, but I expect t
 2. Create a new C# project, e.g. with `dotnet new console`.
 3. Add the ILGPUC package: `dotnet add package ILGPUC`. It brings the ILGPU runtime package and the
    MSBuild integration that compiles your kernels with the ILGPU compiler (`ilgpuc`) when you build.
-4. Choose the backend to compile kernels for in the project file, e.g.
-   `<PropertyGroup><ILGPUBackend>OpenCL</ILGPUBackend></PropertyGroup>` (the default is `CPU`).
+4. Choose the backends to compile kernels for in the project file, e.g.
+   `<PropertyGroup><ILGPUBackend>CPU;OpenCL</ILGPUBackend></PropertyGroup>` (the default is `CPU`); every launch
+   then runs the kernel compiled for the accelerator of its stream.
    Cuda and ROCm kernels must be compiled to binaries when you build, which needs nvcc or hipcc (or an ILGPUC compiler
    service, `ILGPUCompilerServices`): set `<ILGPUCompile>true</ILGPUCompile>` next to
    `<ILGPUBackend>Cuda</ILGPUBackend>` or `<ILGPUBackend>ROCm</ILGPUBackend>`.

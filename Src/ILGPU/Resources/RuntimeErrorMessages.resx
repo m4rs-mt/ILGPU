@@ -222,7 +222,7 @@
     <comment/>
   </data>
   <data name="KernelNotCompiledOtherAccelerator" xml:space="preserve">
-    <value>it was compiled for {0}. Build the project for {1} (ILGPUBackend property) to launch it on {1}.</value>
+    <value>it was compiled for {0}. Add {1} to the ILGPUBackend property to launch it on {1}.</value>
     <comment/>
   </data>
   <data name="KernelNotCompiledTypeArguments" xml:space="preserve">

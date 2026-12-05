@@ -46,7 +46,8 @@ public static class MsBuildIntegrationTests
 {
     // -----------------------------------------------------------------------
     // Test 1: HelloKernel — happy path. Build produces all expected artifacts
-    // AND the resulting binary runs and prints the expected output.
+    // AND the resulting binary runs and prints the expected output, also from
+    // a project directory and with an assembly name that contain spaces.
     // -----------------------------------------------------------------------
 
     public sealed class HelloKernel(ITestOutputHelper output)
@@ -89,6 +90,45 @@ public static class MsBuildIntegrationTests
                         StringComparison.Ordinal));
 
                 // Run the resulting binary and verify stdout.
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        public async Task Build_PathAndAssemblyNameWithSpaces_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            // The sources, the project directory and the assembly name each go
+            // on a line of the response file, which ilgpuc splits at spaces
+            // outside double quotes
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output, spaceInPath: true)
+            {
+                AssemblyName = "Hello Kernel",
+            };
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["AssemblyName"] = project.AssemblyName,
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+                Assert.Contains("Program.cs", project.ReadManifest());
+
                 var run = await project.RunAsync();
                 Assert.False(run.TimedOut, "Binary timed out");
                 Assert.Equal(0, run.ExitCode);
@@ -1733,7 +1773,8 @@ public static class MsBuildIntegrationTests
     // kernel gets a class per backend in a file of its own, and its
     // *_CompiledKernel class launches the one of the accelerator it runs on.
     // Rebuilding for the CPU alone removes the classes of the second backend.
-    // Two configurations of one backend are a build error.
+    // Launches on an accelerator without a class name all backends of the
+    // build. Two configurations of one backend are a build error.
     // -----------------------------------------------------------------------
 
     public sealed class MultiBackend(ITestOutputHelper output)
@@ -1833,6 +1874,50 @@ public static class MsBuildIntegrationTests
         }
 
         [SkippableFact]
+        public async Task Build_MultiBackend_ReportsAllBackendsOnOtherAccelerator()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            // The GPU kernels embed their source, so the build needs no native
+            // compiler, and the launches on the CPU find no kernel for it
+            using var project = new IntegrationProjectFixture(
+                "MultiBackend",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ILGPU_BACKEND)"] = "Cuda;OpenCL",
+                    ["$(ACCELERATOR_TYPES)"] = "AcceleratorType.CPU",
+                });
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["CPU: KernelNotCompiledException"]);
+                Assert.Contains(
+                    "Kernel 'MultiBackend.Kernels.DoubleKernel' was not compiled " +
+                    "for CPU: it was " +
+                    "compiled for Cuda, OpenCL. Add CPU to the ILGPUBackend property",
+                    run.StdErr,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
         public async Task Build_TwoConfigurationsOfOneBackend_FailsWithError()
         {
             await RequireBackendAsync(BackendType.CPU);
@@ -1868,6 +1953,8 @@ public static class MsBuildIntegrationTests
     // Test 30: Incremental — changing ILGPUCompilationOptions or
     // ILGPUBackendOptions on the command line reruns ILGPUKernelCompile with
     // the new options, and building again with the same options skips it.
+    // Options quoted with single quotes and backends separated by an escaped
+    // semicolon (%3B) on the command line build as well.
     // -----------------------------------------------------------------------
 
     public sealed class IncrementalOptionChange(ITestOutputHelper output)
@@ -1925,6 +2012,65 @@ public static class MsBuildIntegrationTests
                     File.ReadAllText(Path.Combine(
                         project.GeneratedDir, "DoubleKernel_CompiledKernel.cs")),
                     StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        public async Task Build_QuotedOptionsAndEscapedBackends_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(CONTEXT_SETUP)"] =
+                        "ILGPU.Runtime.CPU.CPUContextExtensions.CPU(b, 4)"
+                });
+            try
+            {
+                // Options with values in single quotes, as a Unix shell accepted
+                // them when they were part of the command line, and backends
+                // separated by an escaped semicolon. The Cuda kernel embeds its
+                // source, so the build needs no native compiler.
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["ILGPUBackend"] = "CPU%3BCuda",
+                        ["ILGPUCompilationOptions"] = "--optimization-level 'O1'",
+                        ["ILGPUBackendOptions"] = "--simd-width '4'",
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var rsp = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains("\n-b\nCPU\nCuda\n", rsp, StringComparison.Ordinal);
+                Assert.Contains(
+                    "\n--simd-width \"4\"\n--optimization-level \"O1\"\n",
+                    rsp,
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "SIMDWidth = 4;",
+                    File.ReadAllText(Path.Combine(
+                        project.GeneratedDir, "DoubleKernel_CompiledKernel_CPU.cs")),
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "DoubleKernel_CompiledKernel_Cuda.cs",
+                    project.ListGenerated());
 
                 var run = await project.RunAsync();
                 Assert.Equal(0, run.ExitCode);

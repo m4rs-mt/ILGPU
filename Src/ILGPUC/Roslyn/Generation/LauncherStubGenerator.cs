@@ -12,6 +12,7 @@
 using ILGPU.Runtime;
 using ILGPUC.Roslyn.Analysis;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -69,9 +70,9 @@ static class LauncherStubGenerator
     /// </summary>
     /// <param name="kernel">The kernel descriptor.</param>
     /// <param name="backendClasses">
-    /// The accelerator types and the compiled kernel classes for them. The
-    /// first class also handles the accelerator types without a class of
-    /// their own and reports that the kernel was not compiled for them.
+    /// The accelerator types and the compiled kernel classes for them. Launches
+    /// on other accelerator types report all of them as the ones the kernel was
+    /// compiled for.
     /// </param>
     /// <returns>C# source text for the dispatching class.</returns>
     public static string GenerateBackendDispatch(
@@ -93,18 +94,25 @@ static class LauncherStubGenerator
         sb.AppendLine("    {");
         sb.AppendLine("        switch (stream.AcceleratorType)");
         sb.AppendLine("        {");
-        for (int i = 1; i < backendClasses.Count; i++)
+        foreach (var (type, className) in backendClasses)
         {
-            var (type, className) = backendClasses[i];
             sb.AppendLine(
                 $"            case ILGPU.Runtime.AcceleratorType.{type}:");
             sb.AppendLine($"                {className}.Launch({arguments});");
             sb.AppendLine("                break;");
         }
         sb.AppendLine("            default:");
+        sb.AppendLine("                throw stream");
         sb.AppendLine(
-            $"                {backendClasses[0].ClassName}.Launch({arguments});");
-        sb.AppendLine("                break;");
+            "                    .CreateKernelNotCompiledForAcceleratorException(");
+        var kernelName = SymbolDisplay.FormatLiteral(kernel.RuntimeName, true);
+        sb.Append($"                        {kernelName}");
+        foreach (var (type, _) in backendClasses)
+        {
+            sb.AppendLine(",");
+            sb.Append($"                        ILGPU.Runtime.AcceleratorType.{type}");
+        }
+        sb.AppendLine(");");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine("}");

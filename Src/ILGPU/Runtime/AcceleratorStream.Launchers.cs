@@ -969,6 +969,28 @@ partial class AcceleratorStream
     }
 
     /// <summary>
+    /// Creates the exception reporting that a kernel compiled by ILGPUC for other
+    /// accelerator types is launched on this stream.
+    /// </summary>
+    /// <param name="kernelName">The name of the compiled kernel.</param>
+    /// <param name="acceleratorTypes">
+    /// The accelerator types the kernel was compiled for.
+    /// </param>
+    /// <returns>The exception to throw.</returns>
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public KernelNotCompiledException CreateKernelNotCompiledForAcceleratorException(
+        string kernelName,
+        params AcceleratorType[] acceleratorTypes) =>
+        new(
+            kernelName,
+            AcceleratorType,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.KernelNotCompiledOtherAccelerator,
+                string.Join(", ", acceleratorTypes),
+                AcceleratorType));
+
+    /// <summary>
     /// Throws the exception reporting that a kernel compiled for another accelerator
     /// type was launched on this stream.
     /// </summary>
@@ -980,14 +1002,9 @@ partial class AcceleratorStream
     private void ThrowKernelNotCompiled(
         string kernelName,
         AcceleratorType acceleratorType) =>
-        throw new KernelNotCompiledException(
+        throw CreateKernelNotCompiledForAcceleratorException(
             kernelName,
-            AcceleratorType,
-            string.Format(
-                CultureInfo.CurrentCulture,
-                RuntimeErrorMessages.KernelNotCompiledOtherAccelerator,
-                acceleratorType,
-                AcceleratorType));
+            acceleratorType);
 
     #endregion
 }
