@@ -363,4 +363,59 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
                 props);
         }
     }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/LaunchSiteConversions.cs</c>.
+    /// </summary>
+    private static readonly string[] LaunchSiteConversionsKernels =
+        ["Kernels.ConversionKernel"];
+
+    /// <summary>
+    /// Kernel parameters whose arguments in launch lambdas C# converts to the
+    /// parameter types, such as the tuple literal (11, 12) of type (int, int)
+    /// for a (byte, long) parameter, an int literal and a captured int for long
+    /// parameters, a default literal and a buffer for a view, are read as the
+    /// host passed them. The launchers took the types of the arguments instead
+    /// of the types of the parameters, which the host-layout check rejected at
+    /// the launch. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task LaunchSiteConversions_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/LaunchSiteConversions.cs",
+            LaunchSiteConversionsKernels,
+            [
+                "11 12 13 481036337152 15 16 0 0 32",
+                "200 -22 23 -1649267441664 -25 -2147483648 0 0 32",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="LaunchSiteConversions_ProducesCorrectOutput"/>
+    /// builds with the native compiler of the backend also without a device.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task LaunchSiteConversions_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        using var builder = new ProgramBuilder(Backend);
+        builder.BuildExecutable(
+            [GetTestProgramPath("TestPrograms/ValueTuple/LaunchSiteConversions.cs")],
+            LaunchSiteConversionsKernels,
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }

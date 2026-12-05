@@ -613,8 +613,9 @@ public static class MsBuildIntegrationTests
     // Test 11: LaunchSiteShapes — a public launching method capturing its
     // delegate parameter builds in an executable and runs the delegate passed
     // from another class, launches sharing their lines with other code keep the
-    // rewritten source compilable, and a grouped launch passing values computed
-    // from its index runs correctly.
+    // rewritten source compilable, a grouped launch passing values computed
+    // from its index runs correctly, and a launch passing a tuple literal of
+    // type (int, int) for a (byte, long) parameter passes the parameter type.
     // -----------------------------------------------------------------------
 
     public sealed class LaunchSiteShapes(ITestOutputHelper output)
@@ -645,6 +646,7 @@ public static class MsBuildIntegrationTests
                         "A: 5 6 7 8 9 10 11 12",
                         "B: 9 11 13 15 17 19 21 23",
                         "C: 0 1 2 3 10 11 12 13",
+                        "D: 103 107 111 115 119 123 127 131",
                     ]);
             }
             catch

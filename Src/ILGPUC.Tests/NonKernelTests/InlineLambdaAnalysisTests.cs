@@ -363,4 +363,64 @@ public sealed class InlineLambdaAnalysisTests
         Assert.Contains(kernel.Parameters, p => p.Name == "inputView");
         Assert.Contains(kernel.Parameters, p => p.Name == "scalar");
     }
+
+    /// <summary>
+    /// A launch lambda calling a kernel method takes the kernel parameters with
+    /// the types the method declares, to which C# converts the arguments, such
+    /// as the tuple literal (1, 2) of type (int, int) for a (byte, long)
+    /// parameter. The build command and the test pipeline compile the launchers
+    /// for these types, which took the types of the arguments.
+    /// </summary>
+    [Fact]
+    public void KernelCall_TakesDeclaredParameterTypes()
+    {
+        const string Source = """
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Kernels
+            {
+                public static void Kernel(
+                    Index1D index,
+                    ArrayView1D<int, Stride1D.Dense> view,
+                    (byte, long) pair,
+                    long scalar,
+                    (int, long) defaulted,
+                    int? nullable)
+                {
+                }
+            }
+
+            static class Program
+            {
+                static void Main()
+                {
+                    using var context = Context.Create(b => b.Default());
+                    using var accelerator = context.GetPreferredDevice(preferCPU: true)
+                        .CreateAccelerator(context);
+                    var stream = accelerator.DefaultStream;
+                    using var buffer = stream.Allocate1D<int>(4);
+                    int value = 3;
+                    stream.Launch((Index1D)4, index => Kernels.Kernel(
+                        index, buffer, (1, 2), value, default, 4));
+                }
+            }
+            """;
+        var compilation = RoslynCompiler.CreateCompilation(
+            [Source], "KernelCallTypesTest");
+        var kernel = Assert.Single(
+            CompilationRewriter.Analyze(compilation).UniqueKernels);
+
+        Assert.Equal(
+            [
+                "ILGPU.Runtime.ArrayView1D<int, ILGPU.Stride1D.Dense>",
+                "(byte, long)",
+                "long",
+                "(int, long)",
+                "int?",
+            ],
+            kernel.Parameters.Select(p => p.Type.ToDisplayString()));
+        Assert.Equal(ParameterKind.View, kernel.Parameters[0].Kind);
+        Assert.Equal("buffer", kernel.Parameters[0].SourceExpression.ToString());
+    }
 }
