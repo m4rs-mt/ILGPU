@@ -210,8 +210,14 @@ static class MsBuildRunner
     {
         if (properties is null)
             return;
+        // The arguments are joined into one command line, so values with
+        // spaces, such as ILGPUC options, are quoted
         foreach (var kvp in properties)
-            args.Add($"-p:{kvp.Key}={kvp.Value}");
+        {
+            args.Add(kvp.Value.Contains(' ', StringComparison.Ordinal)
+                ? $"\"-p:{kvp.Key}={kvp.Value}\""
+                : $"-p:{kvp.Key}={kvp.Value}");
+        }
     }
 
     private static async Task<MsBuildResult> RunDotnetAsync(

@@ -78,6 +78,8 @@ sealed class CompiledKernelGenerator : DisposeBase
     private readonly string? _kernelName;
     /// <summary>The name that errors and load statuses report for the kernel.</summary>
     private readonly string? _displayName;
+    /// <summary>The name of the generated class, if not the default.</summary>
+    private readonly string? _className;
     /// <summary>User-facing C# type names for Launch method parameters.</summary>
     private readonly string[]? _launchParamTypeNames;
     /// <summary>User property names per struct param for CPU marshaling.</summary>
@@ -119,6 +121,11 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// User-facing kernel method name. When provided, the generated class is named
     /// <c>{kernelName}_CompiledKernel</c> to match CallSiteRewriter expectations.
     /// When null, falls back to the internal entry point name.
+    /// </param>
+    /// <param name="className">
+    /// The name of the generated class. When null, it is derived from the kernel
+    /// name as above. Builds for several backends name the class of each backend
+    /// and dispatch to them from <c>{kernelName}_CompiledKernel</c>.
     /// </param>
     /// <param name="launchParamTypeNames">
     /// User-facing C# type names for the Launch method parameters, extracted
@@ -171,7 +178,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         string? displayName = null,
         byte[]? singleWarpBinary = null,
         byte[]? fallbackBinary = null,
-        bool embedSource = false)
+        bool embedSource = false,
+        string? className = null)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -186,6 +194,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _simdWidth = simdWidth;
         _kernelName = kernelName;
         _displayName = displayName;
+        _className = className;
         _launchParamTypeNames = launchParamTypeNames;
         _launchParamFieldAccessors = launchParamFieldAccessors;
         _launch = EntryPointLaunch.Resolve(module, launch);
@@ -229,9 +238,9 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>
     /// Returns the name of the generated class.
     /// </summary>
-    private string ClassName => _kernelName is not null
+    private string ClassName => _className ?? (_kernelName is not null
         ? $"{_kernelName}_CompiledKernel"
-        : $"{_compiled.EntryPointName}_CompiledKernel";
+        : $"{_compiled.EntryPointName}_CompiledKernel");
 
     /// <summary>
     /// Generates the complete compiled kernel class.

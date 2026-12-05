@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Runtime;
 using ILGPUC.Roslyn.Analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -33,7 +34,27 @@ interface ICompiledKernelProvider
     /// Returns C# source for the CompiledKernel class for the given kernel.
     /// </summary>
     string GetCompiledKernelSource(KernelDescriptor kernel);
+
+    /// <summary>
+    /// Returns the compiled kernel classes of the backends of the given kernel,
+    /// to which its CompiledKernel class dispatches when it was compiled for
+    /// several backends.
+    /// </summary>
+    IEnumerable<BackendKernelSource> GetBackendKernelSources(
+        KernelDescriptor kernel) => [];
 }
+
+/// <summary>
+/// The compiled kernel class of a kernel for one backend of a build for several
+/// backends.
+/// </summary>
+/// <param name="AcceleratorType">The accelerator type of the backend.</param>
+/// <param name="ClassName">The name of the class.</param>
+/// <param name="Source">The C# source of the class.</param>
+sealed record BackendKernelSource(
+    AcceleratorType AcceleratorType,
+    string ClassName,
+    string Source);
 
 /// <summary>
 /// A kernel compiled for the dispatch code of a referenced assembly.
@@ -1068,6 +1089,8 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         {
             var source = _kernelProvider.GetCompiledKernelSource(kernel);
             generatedSources.Add(source);
+            foreach (var backend in _kernelProvider.GetBackendKernelSources(kernel))
+                generatedSources.Add(backend.Source);
         }
 
         // Generate dispatch stubs for kernels launched with open type arguments
@@ -1150,6 +1173,10 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         {
             var source = _kernelProvider.GetCompiledKernelSource(kernel);
             generatedSources.Add(($"{kernel.KernelName}_CompiledKernel.cs", source));
+
+            // One file per backend, each with its own using directives
+            foreach (var backend in _kernelProvider.GetBackendKernelSources(kernel))
+                generatedSources.Add(($"{backend.ClassName}.cs", backend.Source));
         }
 
         // Generate dispatch stubs for kernels launched with open type arguments

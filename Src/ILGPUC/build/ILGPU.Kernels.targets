@@ -188,9 +188,11 @@
     <!-- Ensure output dir exists -->
     <MakeDir Directories="$(ILGPUOutputDir)" />
 
-    <!-- Split ILGPUBackend on semicolons (e.g. "CPU;Metal" → two items) -->
+    <!-- Split ILGPUBackend on semicolons (e.g. "CPU;Metal" → two items),
+         including escaped ones from the command line (-p:ILGPUBackend=CPU%3BMetal).
+         Backends separated by spaces stay one line, which ilgpuc splits. -->
     <ItemGroup>
-      <_ILGPUBackendItem Include="$(ILGPUBackend)" />
+      <_ILGPUBackendItem Include="$([MSBuild]::Unescape('$(ILGPUBackend)'))" />
     </ItemGroup>
 
     <!-- Split ILGPUCompilerServices on semicolons; each URL becomes its own
@@ -289,6 +291,12 @@
                       Condition="'@(EditorConfigFiles)' != ''" />
       <_ILGPURspLines Include="%(EditorConfigFiles.FullPath)"
                       Condition="'@(EditorConfigFiles)' != ''" />
+      <!-- The user's options go last, as on a command line. They are part of
+           the response file so that changing them reruns ilgpuc. -->
+      <_ILGPURspLines Include="$([MSBuild]::Escape('$(ILGPUBackendOptions)'))"
+                      Condition="'$(ILGPUBackendOptions)' != ''" />
+      <_ILGPURspLines Include="$([MSBuild]::Escape('$(ILGPUCompilationOptions)'))"
+                      Condition="'$(ILGPUCompilationOptions)' != ''" />
     </ItemGroup>
 
     <WriteLinesToFile
@@ -334,7 +342,7 @@
           Outputs="$(ILGPUManifest)">
 
     <!-- Run the ILGPUC build command -->
-    <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot; $(ILGPUBackendOptions) $(ILGPUCompilationOptions)"
+    <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot;"
           ConsoleToMsBuild="true" />
 
     <!-- ILGPUC writes the manifest even when MSBuild turns one of its warnings

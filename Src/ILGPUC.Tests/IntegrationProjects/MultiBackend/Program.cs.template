@@ -1,0 +1,92 @@
+// MultiBackend: kernels compiled for several backends in one build. The program
+// launches a named kernel, an inline lambda kernel and a generic kernel through a
+// generic wrapper on an accelerator of each of the given types, and every launch
+// selects the kernel compiled for the accelerator it runs on.
+// Expected output per accelerator type: "<type>: 0 2 4 6 | 5 6 7 8 | 0 3 6 9",
+// "<type>: no device" without such an accelerator, or
+// "<type>: KernelNotCompiledException" when the build has no backend for it.
+
+using System;
+using System.Linq;
+using System.Numerics;
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace MultiBackend;
+
+static class Kernels
+{
+    public static void DoubleKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        data[index] = index.X * 2;
+    }
+
+    public static void Scale<T>(
+        Index1D index,
+        ArrayView1D<T, Stride1D.Dense> data,
+        T factor)
+        where T : unmanaged, INumber<T>
+    {
+        data[index] = data[index] * factor;
+    }
+}
+
+static class Program
+{
+    static void Run<T>(
+        AcceleratorStream stream,
+        ArrayView1D<T, Stride1D.Dense> data,
+        T factor)
+        where T : unmanaged, INumber<T>
+    {
+        stream.Launch(data.IntExtent, i => Kernels.Scale(i, data, factor));
+    }
+
+    static string Launch(Accelerator accelerator)
+    {
+        var stream = accelerator.DefaultStream;
+        using var buffer = stream.Allocate1D<int>(4);
+        var view = buffer.View;
+
+        stream.Launch((Index1D)4, index => Kernels.DoubleKernel(index, view));
+        stream.Synchronize();
+        var doubled = string.Join(" ", buffer.GetAsArray1D());
+
+        stream.Launch((Index1D)4, i => view[i] = i + 5);
+        stream.Synchronize();
+        var shifted = string.Join(" ", buffer.GetAsArray1D());
+
+        stream.Launch((Index1D)4, i => view[i] = i);
+        Run(stream, view, 3);
+        stream.Synchronize();
+        var scaled = string.Join(" ", buffer.GetAsArray1D());
+
+        return $"{doubled} | {shifted} | {scaled}";
+    }
+
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        AcceleratorType[] types = [$(ACCELERATOR_TYPES)];
+        foreach (var type in types)
+        {
+            var device = context.Devices.FirstOrDefault(d => d.AcceleratorType == type);
+            if (device is null)
+            {
+                Console.WriteLine($"{type}: no device");
+                continue;
+            }
+
+            using var accelerator = device.CreateAccelerator(context);
+            try
+            {
+                Console.WriteLine($"{type}: {Launch(accelerator)}");
+            }
+            catch (KernelNotCompiledException)
+            {
+                Console.WriteLine($"{type}: KernelNotCompiledException");
+            }
+        }
+    }
+}

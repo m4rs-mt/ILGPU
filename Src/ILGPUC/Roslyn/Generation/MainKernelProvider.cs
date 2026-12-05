@@ -21,7 +21,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -38,13 +37,16 @@ namespace ILGPUC.Roslyn.Generation;
 sealed class MainKernelProvider : ICompiledKernelProvider
 {
     private readonly Dictionary<string, string> _compiledSources;
+    private readonly Dictionary<string, BackendKernelSource[]> _backendSources;
 
     private MainKernelProvider(
         Dictionary<string, string> compiledSources,
+        Dictionary<string, BackendKernelSource[]> backendSources,
         List<BuildDiagnostic> diagnostics,
         List<string> skippedKernels)
     {
         _compiledSources = compiledSources;
+        _backendSources = backendSources;
         Diagnostics = diagnostics;
         SkippedKernels = skippedKernels;
     }
@@ -124,6 +126,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         // come from the debug information of the temp assembly
         compiler.RegisterDebugInformation(tempAssembly, pdbBytes);
         var compiledSources = new Dictionary<string, string>();
+        var backendSources = new Dictionary<string, BackendKernelSource[]>();
         var kernelsToCompile = new List<KernelCompileJob>();
         var diagnostics = new List<BuildDiagnostic>();
 
@@ -181,6 +184,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         void AddResult(
             KernelCompileJob job,
             string? source,
+            BackendKernelSource[] sources,
             Exception? skipReason,
             IReadOnlyList<BuildDiagnostic> warnings)
         {
@@ -195,6 +199,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
             if (source is not null)
             {
                 compiledSources[job.Name] = source;
+                backendSources[job.Name] = sources;
                 return;
             }
             skippedKernels.Add(job.Name);
@@ -213,6 +218,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                 AddResult(
                     kernelsToCompile[i],
                     results[i].Source,
+                    results[i].BackendSources,
                     results[i].Skip,
                     results[i].Warnings);
             }
@@ -221,13 +227,17 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         {
             foreach (var job in kernelsToCompile)
             {
-                var (source, skip, warnings) = await CompileOrSkipAsync(
+                var (source, sources, skip, warnings) = await CompileOrSkipAsync(
                     job, backends, compiler, compilerManager, dump, ct);
-                AddResult(job, source, skip, warnings);
+                AddResult(job, source, sources, skip, warnings);
             }
         }
 
-        return new MainKernelProvider(compiledSources, diagnostics, skippedKernels);
+        return new MainKernelProvider(
+            compiledSources,
+            backendSources,
+            diagnostics,
+            skippedKernels);
     }
 
     /// <summary>
@@ -261,6 +271,16 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     }
 
     /// <summary>
+    /// Returns the compiled kernel classes of the backends of
+    /// <paramref name="kernel"/> when it was compiled for several backends.
+    /// </summary>
+    public IEnumerable<BackendKernelSource> GetBackendKernelSources(
+        KernelDescriptor kernel) =>
+        _backendSources.TryGetValue(kernel.KernelName, out var sources)
+            ? sources
+            : [];
+
+    /// <summary>
     /// Compiles a kernel, or reports that it is skipped: a kernel instantiation
     /// that was only found through a generic wrapper and fails because an
     /// exception is reachable for its type arguments is not compiled. Launching it
@@ -269,6 +289,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     /// </summary>
     private static async Task<(
         string? Source,
+        BackendKernelSource[] BackendSources,
         Exception? Skip,
         IReadOnlyList<BuildDiagnostic> Warnings)> CompileOrSkipAsync(
         KernelCompileJob job,
@@ -280,16 +301,16 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     {
         try
         {
-            var (_, source, warnings) = await CompileAllBackendsAsync(
+            var (source, sources, warnings) = await CompileAllBackendsAsync(
                 job, backends, compiler, compilerManager, dump, ct)
                 .ConfigureAwait(false);
-            return (source, null, warnings);
+            return (source, sources, null, warnings);
         }
         catch (Exception e) when (
             job.Kernel.IsInstantiation &&
             Frontend.ReachableThrowException.IsCausedBy(e))
         {
-            return (null, e, []);
+            return (null, [], e, []);
         }
     }
 
@@ -315,12 +336,15 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     }
 
     /// <summary>
-    /// Compiles a single kernel for all backends and returns the concatenated source
-    /// and the warnings about its code.
+    /// Compiles a single kernel for all backends and returns the source of its
+    /// <c>*_CompiledKernel</c> class and the warnings about its code. For several
+    /// backends, the class of each backend is named after its accelerator type
+    /// and returned separately, and the <c>*_CompiledKernel</c> class dispatches
+    /// launches to them.
     /// </summary>
     private static async Task<(
-        string Name,
         string Source,
+        BackendKernelSource[] BackendSources,
         IReadOnlyList<BuildDiagnostic> Warnings)> CompileAllBackendsAsync(
         KernelCompileJob job,
         Backend[] backends,
@@ -329,12 +353,15 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         IRDumpSettings dump,
         CancellationToken ct)
     {
-        var sb = new StringBuilder();
+        var sources = new List<BackendKernelSource>();
         var warnings = new List<BuildDiagnostic>();
         var launchSite = job.Kernel.LaunchInfo.Invocation.GetLocation();
         foreach (var backend in backends)
         {
             ct.ThrowIfCancellationRequested();
+            var className = backends.Length > 1
+                ? $"{job.Name}_CompiledKernel_{backend.AcceleratorType}"
+                : null;
             KernelCompilationResult result;
             try
             {
@@ -349,6 +376,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                         job.Name,
                         job.Launch,
                         job.Kernel.RuntimeName,
+                        className,
                         ct)
                     .ConfigureAwait(false);
             }
@@ -361,11 +389,19 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                 // Reported as a build error at the offending source location
                 throw new KernelDiagnosticException(diagnostic!, exception);
             }
-            sb.AppendLine(result.SourceCode);
+            sources.Add(new BackendKernelSource(
+                result.AcceleratorType,
+                result.ClassName,
+                result.SourceCode));
             foreach (var warning in result.Warnings)
                 warnings.Add(KernelCompilationErrors.CreateWarning(warning, launchSite));
         }
-        return (job.Name, sb.ToString(), warnings);
+        if (sources.Count == 1)
+            return (sources[0].Source, [], warnings);
+        var dispatch = LauncherStubGenerator.GenerateBackendDispatch(
+            job.Kernel,
+            [.. sources.Select(s => (s.AcceleratorType, s.ClassName))]);
+        return (dispatch, [.. sources], warnings);
     }
 
     /// <summary>

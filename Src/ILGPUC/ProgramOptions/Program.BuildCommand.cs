@@ -546,6 +546,18 @@ sealed partial class Program
                     .CreateBackends(properties, parseResult))
                 .ToArray();
 
+            // A launch selects the compiled kernel by the accelerator type of its
+            // stream, so every accelerator type can have one configuration only
+            if (backends.GroupBy(b => b.AcceleratorType).FirstOrDefault(
+                g => g.Count() > 1) is { } duplicates)
+            {
+                await Console.Error.WriteLineAsync(
+                    $"Error: Kernels can be compiled for one {duplicates.Key} " +
+                    $"configuration only, but the options select " +
+                    $"{duplicates.Count()}.");
+                return 1;
+            }
+
             // Create compiler manager if --compile is set. Walks the full
             // resolution chain (explicit --compiler-service URIs → per-target
             // env vars → global env var → Docker default ports → local
@@ -675,20 +687,28 @@ sealed partial class Program
 
             // Generate registrars from the compiled kernel class names.
             // Dispatch stubs are not part of UniqueKernels: they are pure
-            // static classes, not CompiledKernel subclasses.
+            // static classes, not CompiledKernel subclasses. Kernels compiled
+            // for several backends have a class for each backend.
             var kernelsByAccelType =
                 new Dictionary<AcceleratorType, List<string>>();
+            void AddKernelClass(AcceleratorType acceleratorType, string className)
+            {
+                if (!kernelsByAccelType.TryGetValue(acceleratorType, out var names))
+                    kernelsByAccelType[acceleratorType] = names = [];
+                names.Add(className);
+            }
             foreach (var kernel in analysis.UniqueKernels)
             {
+                var backendSources = provider.GetBackendKernelSources(kernel).ToArray();
+                foreach (var source in backendSources)
+                    AddKernelClass(source.AcceleratorType, source.ClassName);
+                if (backendSources.Length > 0)
+                    continue;
                 foreach (var backend in backends)
                 {
-                    if (!kernelsByAccelType.TryGetValue(
-                        backend.AcceleratorType, out var names))
-                    {
-                        kernelsByAccelType[backend.AcceleratorType] =
-                            names = [];
-                    }
-                    names.Add($"{kernel.KernelName}_CompiledKernel");
+                    AddKernelClass(
+                        backend.AcceleratorType,
+                        $"{kernel.KernelName}_CompiledKernel");
                 }
             }
 

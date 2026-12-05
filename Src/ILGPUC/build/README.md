@@ -26,9 +26,13 @@ ilgpu/
     Program.cs                    # Rewritten source with CompiledKernel.Launch() calls
     Shaders.cs                    # (one file per rewritten original)
   generated/
-    MainKernel_CompiledKernel.cs  # Real compiled kernel classes (per kernel per backend)
+    MainKernel_CompiledKernel.cs  # Real compiled kernel class (one per kernel)
     CPUKernelRegistrar.cs         # Kernel registrar (per backend)
 ```
+
+A build for several backends writes one class per kernel and backend, such as
+`MainKernel_CompiledKernel_CPU.cs` and `MainKernel_CompiledKernel_Metal.cs`, and
+`MainKernel_CompiledKernel.cs` launches the one for the accelerator it runs on.
 
 ## Setup
 
@@ -78,7 +82,7 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `ILGPUBackend` | `CPU` | Target backend(s). Examples: `CPU`, `Metal`, `Cuda`, `CPU Metal` |
+| `ILGPUBackend` | `CPU` | Target backend(s). Examples: `CPU`, `Metal`, `Cuda`, `CPU;Metal`, `CPU Metal` |
 | `ILGPUBackendOptions` | *(empty)* | Extra backend flags passed to `ilgpuc`. Example: `--simd-width 16` |
 | `ILGPUCompilationOptions` | *(empty)* | Compilation flags passed to `ilgpuc`. Example: `-opt O2` |
 | `ILGPUCompilerTool` | `ilgpuc` | Path to the ILGPUC tool. Override for local dev builds. |
@@ -103,11 +107,16 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 
 ```xml
 <PropertyGroup>
-  <ILGPUBackend>CPU Metal</ILGPUBackend>
+  <ILGPUBackend>CPU;Metal</ILGPUBackend>
 </PropertyGroup>
 ```
 
-This generates separate `CompiledKernel` classes and registrars for each backend.
+This generates a `CompiledKernel` class and a registrar for each backend. A launch
+runs the kernel compiled for the accelerator of its stream, so the same program runs
+on a CPU and a Metal accelerator. Launching it on an accelerator of another type
+throws a `KernelNotCompiledException`. On the command line, separate the backends
+with a space or an escaped semicolon: `-p:ILGPUBackend="CPU Metal"` or
+`-p:ILGPUBackend=CPU%3BMetal`.
 
 ### Example: Local development setup
 
@@ -305,6 +314,6 @@ Use `ilgpuc build --help` for all available options.
 - **No kernels found**: If your source files have no `stream.Launch()` calls marked with `[ReplaceWithLauncher]`, the tool writes an empty manifest and exits cleanly. No files are swapped.
 - **Build errors in rewritten code**: Check `obj/.../ilgpu/rewritten/` to see the rewritten source. The `#line` directives map errors back to original source locations.
 - **Response file contents**: Inspect `obj/.../ilgpu/args.rsp` to see exactly what arguments are passed to `ilgpuc`.
-- **Incremental builds**: The `ILGPUKernelCompile` target is skipped when no source file, reference, generator input, project file or ILGPUC binary changed and the response file is unchanged. The response file is rewritten only when its contents change, so changing a property that `ilgpuc` reads, such as `DefineConstants` or `ILGPUBackend`, reruns the tool.
+- **Incremental builds**: The `ILGPUKernelCompile` target is skipped when no source file, reference, generator input, project file or ILGPUC binary changed and the response file is unchanged. The response file is rewritten only when its contents change, so changing a property that `ilgpuc` reads, such as `DefineConstants`, `ILGPUBackend`, `ILGPUBackendOptions` or `ILGPUCompilationOptions`, reruns the tool, also when it is set on the command line with `-p:`.
 - **`ILGPU1007`, the project does not compile**: `ilgpuc` compiles the project itself to find its kernels. The first errors are reported with their locations. If `csc` builds the project without them, `ilgpuc` sees it differently, for example because the project uses language features newer than the C# version `ilgpuc` supports, or because a source generator could not be run (`ILGPU1009`).
 - **Warnings as errors**: ILGPU's warnings, such as `ILGPU1001` or `ILGPU1210`, are build warnings that `ilgpuc` prints. With `TreatWarningsAsErrors=true` they fail the build, since the targets add their IDs to `MSBuildWarningsAsErrors`; the warnings of other tools stay as they are. `NoWarn` and `WarningsNotAsErrors` apply to them like to compiler warnings. Set `MSBuildTreatWarningsAsErrors` to `false` to keep them as warnings. MSBuild reads these settings when it evaluates the project, before the package's targets have seen a `Directory.Build.targets`: set `TreatWarningsAsErrors` in the project file, a `Directory.Build.props` or on the command line.

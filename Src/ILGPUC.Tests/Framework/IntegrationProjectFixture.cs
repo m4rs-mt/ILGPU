@@ -146,6 +146,9 @@ sealed class IntegrationProjectFixture : IDisposable
             // backends (Metal etc.) need preferCPU: false so the runtime
             // resolves a matching accelerator.
             ["$(PREFER_CPU)"] = backend == BackendType.CPU ? "true" : "false",
+            // The setup of the context of the program, which tests that compile the
+            // kernels for another SIMD width replace by a CPU device of that width
+            ["$(CONTEXT_SETUP)"] = "b.Default()",
         };
         if (extraTokens is not null)
         {
