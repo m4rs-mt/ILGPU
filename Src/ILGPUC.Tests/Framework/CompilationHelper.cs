@@ -348,6 +348,46 @@ sealed class CompilationHelper : DisposeBase
     }
 
     /// <summary>
+    /// Stage 2a: generate backend source code and the compiled kernel class
+    /// as the build command generates them for a launch site, with the
+    /// user-facing parameter type names and struct field accessors of the
+    /// launch.
+    /// </summary>
+    public (CodeGenerationResult Compiled, CompiledKernelGenerationResult Kernel)
+        GenerateCompiledKernel(
+            MethodInfo method,
+            BackendType backend,
+            EntryPointLaunch launch,
+            string[] launchParamTypeNames,
+            string[]?[] launchParamFieldAccessors,
+            CompilationProperties? props = null)
+    {
+        var properties = props ?? new CompilationProperties();
+        var rawModule = CompileToModule(
+            method, properties, backend, null, out var failedMethods);
+
+        var optTransformer = properties.OptimizationLevel.CreateTransformer();
+        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+
+        var backendInstance = CreateBackend(backend);
+        var compiled = backendInstance.GenerateCode(
+            properties, _typeManager, optimizedModule, launch);
+
+        using var kernelGen = new CompiledKernelGenerator(
+            backendInstance.CreateCompiledKernelEmitter(),
+            backendInstance.CreateLauncherEmitter(),
+            optimizedModule,
+            compiled,
+            Guid.NewGuid(),
+            kernelName: method.Name,
+            launchParamTypeNames: launchParamTypeNames,
+            launchParamFieldAccessors: launchParamFieldAccessors,
+            launch: launch);
+        return (compiled, kernelGen.Generate());
+    }
+
+    /// <summary>
     /// Stage 2b: compile via native compiler.
     /// </summary>
     public Task<CompilationResult?> CompileToNativeAsync(

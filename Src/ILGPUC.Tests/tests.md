@@ -27,6 +27,7 @@ ILGPUC.Tests/
 │   ├── ExecutionTestBase.cs      # Base for execution tests
 │   ├── ProgramBuilder.cs         # Full pipeline: source → ILGPUC → executable
 │   ├── RoslynCompiler.cs         # In-process Roslyn compilation (.cs → .dll)
+│   ├── CpuSourceCompiler.cs      # Compiles generated CPU C# in backend tests
 │   ├── ProcessRunner.cs          # Runs executable as separate process with timeout
 │   ├── DeviceProgramLimiter.cs   # Limits concurrently running GPU test programs
 │   ├── OutputVerifier.cs         # Compares stdout lines to expected values
@@ -159,8 +160,9 @@ git diff ILGPUC.Tests/Snapshots/
   type arguments (int/long for integer ops, float/double for float ops)
 - `BackendTests.Generated.tt` generates a static class per backend (`CpuBackendTests`,
   `CudaBackendTests`, ...) whose nested classes use `[SkippableTheory] + [MemberData]` to test
-  all kernels: `Debug` and `Release` generate source in both compilation modes, and the GPU
-  backends' `Native0` to `Native7` (`NativeShards` in the template) each compile an equal
+  all kernels: `Debug` and `Release` generate source in both compilation modes, the CPU
+  backend's `O0` at optimization level O0 (the others use O1), and the GPU backends'
+  `Native0` to `Native7` (`NativeShards` in the template) each compile an equal
   share of the kernels (`KernelRegistry.KernelNameShard`) with the native compiler. xUnit runs
   the tests of a class one after another and different classes in parallel, so the shards
   compile in parallel:
@@ -178,7 +180,7 @@ public static class CpuBackendTests
                 KernelRegistry.Resolve(kernelName),
                 required: KernelRegistry.GetRequiredCapabilities(kernelName));
     }
-    // Release, and Native0..Native7 for the GPU backends
+    // Release, O0 for the CPU, and Native0..Native7 for the GPU backends
 }
 ```
 
@@ -187,6 +189,16 @@ public static class CpuBackendTests
 **Assertions:**
 - Source code string is non-empty
 - Entry point name is non-empty
+- CPU only: the generated C# of the kernel and its launcher compiles without warnings
+  (`CpuSourceCompiler`, in-process with the references and options of the test
+  programs, at the highest warning level). The launcher gets the parameter type names
+  and struct field accessors the build command derives from a launch site, so the rows
+  find the C# errors that only the execution tests would otherwise reveal. Warnings
+  fail the rows unless `CpuSourceCompiler` allows them with a reason, as they fail
+  projects built with TreatWarningsAsErrors.
+- CPU only: the kernels whose launchers are rejected by design with ILGPU1200 are
+  listed in `BackendTestBase` (Int128 fields next to views). Their rows assert the
+  rejection, and every other kernel must get a launcher.
 
 **Backends tested:** CPU, Cuda, Metal, ROCm, OpenCL.
 
@@ -607,6 +619,8 @@ In-process C# compilation via `Microsoft.CodeAnalysis.CSharp`:
 - `CompileToExecutable()` — produces a console application DLL
 - References .NET BCL + ILGPU automatically
 - Throws `InvalidOperationException` with diagnostics on failure
+- `ParseOptions` / `CreateOptions()` — the options of all compilations, shared with
+  `CpuSourceCompiler`
 
 ---
 

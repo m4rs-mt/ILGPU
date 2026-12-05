@@ -30,6 +30,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The generated CPU C# of the backend tests uses internal kernel types
+         (CpuSourceCompiler) -->
+    <InternalsVisibleTo Include="ILGPUC.Tests.CpuKernels" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="Snapshots\**\*.il" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="TestPrograms\**\*.cs" />
     <None Include="TestPrograms\**\*.cs" CopyToOutputDirectory="PreserveNewest" />

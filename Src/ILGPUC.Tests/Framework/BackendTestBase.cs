@@ -11,7 +11,10 @@
 
 using ILGPU.Util;
 using ILGPUC.Backends;
+using ILGPUC.Roslyn.Analysis;
+using ILGPUC.Tests.Kernels;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using Xunit;
@@ -41,6 +44,7 @@ public abstract class BackendTestBase : DisposeBase
     /// Assert source generation succeeds (non-empty source, non-empty entry
     /// point). If the kernel requires backend capabilities this backend
     /// doesn't support (Float64 / Float64Atomics / Float16), skips instead.
+    /// The C# of the CPU backend is also compiled together with its launcher.
     /// </summary>
     protected void AssertSourceGenerationSucceeds(
         MethodInfo kernel,
@@ -52,8 +56,10 @@ public abstract class BackendTestBase : DisposeBase
             unsupported != BackendCapability.None,
             $"{Backend} does not support: {unsupported}");
 
-        var result = AssertionRecorder.Run(
-            () => _helper.GenerateBackendCode(kernel, Backend, props));
+        var result = Backend == BackendType.CPU
+            ? AssertCpuCompilationSucceeds(kernel, props)
+            : AssertionRecorder.Run(
+                () => _helper.GenerateBackendCode(kernel, Backend, props));
         _output.WriteLine($"// Entry point: {result.EntryPointName}");
         _output.WriteLine(result.SourceCode);
 
@@ -63,6 +69,71 @@ public abstract class BackendTestBase : DisposeBase
         Assert.False(
             string.IsNullOrWhiteSpace(result.EntryPointName),
             "Entry point name is empty");
+    }
+
+    /// <summary>
+    /// The kernels whose launchers are rejected by design with ILGPU1200
+    /// (<see cref="KernelDiagnostic.UnsupportedConstructId"/>), and why. Their
+    /// CPU rows assert the rejection and generate the kernel source only. Every
+    /// other kernel must get a launcher that compiles.
+    /// </summary>
+    private static readonly Dictionary<MethodInfo, string> s_rejectedLaunchers =
+        new()
+        {
+            [GetKernel(
+                typeof(WideViewHolderKernels),
+                nameof(WideViewHolderKernels.Int128ViewHolderKernel))] =
+                "the halves of an Int128 field next to a view",
+            [GetKernel(
+                typeof(WideViewHolderKernels),
+                nameof(WideViewHolderKernels.UInt128ViewHolderKernel))] =
+                "the halves of a UInt128 field next to a view",
+            [GetKernel(
+                typeof(WideViewHolderKernels),
+                nameof(WideViewHolderKernels.PaddedInt128ViewHolderKernel))] =
+                "the halves of a padded Int128 field next to a view",
+            [GetKernel(
+                typeof(WideViewHolderKernels),
+                nameof(WideViewHolderKernels.NestedInt128ViewHolderKernel))] =
+                "the halves of an Int128 field next to a view in a nested structure",
+        };
+
+    /// <summary>
+    /// Generates the C# of a CPU kernel and its launcher as the build command
+    /// does for a launch site and asserts that it compiles without warnings,
+    /// which only the execution tests would check otherwise.
+    /// </summary>
+    private CodeGenerationResult AssertCpuCompilationSucceeds(
+        MethodInfo kernel,
+        CompilationProperties? props)
+    {
+        var (launch, typeNames, fieldAccessors) = CpuSourceCompiler.GetLaunch(kernel);
+        (CodeGenerationResult, CompiledKernelGenerationResult) Generate() =>
+            AssertionRecorder.Run(
+                () => _helper.GenerateCompiledKernel(
+                    kernel, Backend, launch, typeNames, fieldAccessors, props));
+
+        if (s_rejectedLaunchers.TryGetValue(kernel, out var reason))
+        {
+            // Launchers cannot reach the fields of Int128 values one by one (see
+            // StructParameterLauncherTests)
+            _output.WriteLine($"// No launcher, it cannot reach {reason}");
+            var exception = Assert.Throws<KernelCompilationException>(() => Generate());
+            Assert.Equal(KernelDiagnostic.UnsupportedConstructId, exception.Id);
+            return AssertionRecorder.Run(
+                () => _helper.GenerateBackendCode(kernel, Backend, props));
+        }
+
+        var (compiled, compiledKernel) = Generate();
+        var diagnostics = CpuSourceCompiler.GetDiagnostics(compiledKernel.SourceCode);
+        if (!diagnostics.IsEmpty)
+            _output.WriteLine(compiledKernel.SourceCode);
+        Assert.True(
+            diagnostics.IsEmpty,
+            "The generated C# does not compile without warnings:" +
+            Environment.NewLine +
+            CpuSourceCompiler.Format(diagnostics));
+        return compiled;
     }
 
     /// <summary>

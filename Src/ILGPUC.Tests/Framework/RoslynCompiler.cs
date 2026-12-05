@@ -108,6 +108,25 @@ static class RoslynCompiler
     }
 
     /// <summary>
+    /// The parse options of all compilations.
+    /// </summary>
+    public static CSharpParseOptions ParseOptions { get; } =
+        CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp13);
+
+    /// <summary>
+    /// Creates the options of all compilations: unsafe code and nullable
+    /// annotations enabled.
+    /// </summary>
+    public static CSharpCompilationOptions CreateOptions(
+        OutputKind outputKind,
+        Microsoft.CodeAnalysis.OptimizationLevel optimizationLevel =
+            Microsoft.CodeAnalysis.OptimizationLevel.Release) =>
+        new CSharpCompilationOptions(outputKind)
+            .WithOptimizationLevel(optimizationLevel)
+            .WithAllowUnsafe(true)
+            .WithNullableContextOptions(NullableContextOptions.Enable);
+
+    /// <summary>
     /// Creates a CSharpCompilation from source strings without emitting.
     /// Used by ProgramBuilder for the Roslyn frontend rewriting pipeline.
     /// </summary>
@@ -119,29 +138,21 @@ static class RoslynCompiler
         Microsoft.CodeAnalysis.OptimizationLevel optimizationLevel =
             Microsoft.CodeAnalysis.OptimizationLevel.Release)
     {
-        var parseOptions = CSharpParseOptions.Default
-            .WithLanguageVersion(LanguageVersion.CSharp13);
-
         var syntaxTrees = sources.Select((src, i) =>
             CSharpSyntaxTree.ParseText(
                 src,
-                parseOptions,
+                ParseOptions,
                 path: $"source{i}.cs")).ToArray();
 
         var references = GetDefaultReferences();
         if (additionalReferences is { Length: > 0 })
             references = [.. references, .. additionalReferences];
 
-        var options = new CSharpCompilationOptions(outputKind)
-            .WithOptimizationLevel(optimizationLevel)
-            .WithAllowUnsafe(true)
-            .WithNullableContextOptions(NullableContextOptions.Enable);
-
         return CSharpCompilation.Create(
             assemblyName,
             syntaxTrees,
             references,
-            options);
+            CreateOptions(outputKind, optimizationLevel));
     }
 
     /// <summary>
@@ -172,29 +183,21 @@ static class RoslynCompiler
         OutputKind outputKind,
         MetadataReference[]? additionalReferences)
     {
-        var parseOptions = CSharpParseOptions.Default
-            .WithLanguageVersion(LanguageVersion.CSharp13);
-
         var syntaxTrees = sources.Select((src, i) =>
             CSharpSyntaxTree.ParseText(
                 src,
-                parseOptions,
+                ParseOptions,
                 path: $"source{i}.cs")).ToArray();
 
         var references = GetDefaultReferences();
         if (additionalReferences is { Length: > 0 })
             references = [.. references, .. additionalReferences];
 
-        var options = new CSharpCompilationOptions(outputKind)
-            .WithOptimizationLevel(Microsoft.CodeAnalysis.OptimizationLevel.Release)
-            .WithAllowUnsafe(true)
-            .WithNullableContextOptions(NullableContextOptions.Enable);
-
         var compilation = CSharpCompilation.Create(
             Path.GetFileNameWithoutExtension(outputPath),
             syntaxTrees,
             references,
-            options);
+            CreateOptions(outputKind));
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 

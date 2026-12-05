@@ -208,19 +208,31 @@ record KernelDescriptor(
     /// implicitly grouped launches with 1-3 index dimensions, or grouped
     /// launches whose kernel does or does not take a <c>KernelIndex</c>.
     /// </summary>
-    public EntryPointLaunch GetEntryPointLaunch()
+    public EntryPointLaunch GetEntryPointLaunch() =>
+        // Lifted inline lambdas always take the KernelIndex of the lambda
+        GetEntryPointLaunch(
+            Variant,
+            hasKernelIndex: LiftedKernel is not null
+                || KernelMethod?.Parameters.FirstOrDefault()?.Type.Name
+                    is "KernelIndex");
+
+    /// <summary>
+    /// Returns how a kernel is launched by the given launch variant.
+    /// </summary>
+    /// <param name="variant">The launch variant.</param>
+    /// <param name="hasKernelIndex">
+    /// True if the kernel of an explicitly grouped launch takes a
+    /// <c>KernelIndex</c>.
+    /// </param>
+    public static EntryPointLaunch GetEntryPointLaunch(
+        LaunchVariant variant,
+        bool hasKernelIndex)
     {
-        if (Variant == LaunchVariant.Grouped)
-        {
-            // Lifted inline lambdas always take the KernelIndex of the lambda
-            var firstParam = KernelMethod?.Parameters.FirstOrDefault();
-            return EntryPointLaunch.Grouped(
-                hasKernelIndex: LiftedKernel is not null
-                    || firstParam?.Type.Name is "KernelIndex");
-        }
+        if (variant == LaunchVariant.Grouped)
+            return EntryPointLaunch.Grouped(hasKernelIndex);
 
         return EntryPointLaunch.Implicit(
-            Variant switch
+            variant switch
             {
                 LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
                     or LaunchVariant.Auto2DStride
@@ -230,7 +242,7 @@ record KernelDescriptor(
                     or LaunchVariant.AutoLong3DStride => 3,
                 _ => 1,
             },
-            isLong: Variant is LaunchVariant.AutoLong1D
+            isLong: variant is LaunchVariant.AutoLong1D
                 or LaunchVariant.AutoLong2D or LaunchVariant.AutoLong2DStride
                 or LaunchVariant.AutoLong3D or LaunchVariant.AutoLong3DStride);
     }

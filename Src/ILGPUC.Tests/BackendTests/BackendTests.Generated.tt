@@ -87,6 +87,25 @@ public static class <#= name #>BackendTests
                 new CompilationProperties().WithMode(CompilationMode.Release),
                 required: KernelRegistry.GetRequiredCapabilities(kernelName));
     }
+<#  if (compiler == null) { #>
+
+    /// <summary>
+    /// O0 keeps the phis, blocks and calls that O1 removes, as in the build of
+    /// a kernel to debug. Only the C# of the CPU backend is compiled here, and
+    /// this class runs in parallel to the other classes.
+    /// </summary>
+    public sealed class O0(ITestOutputHelper output)
+        : BackendTestBase(output, BackendType.<#= backend #>)
+    {
+        [SkippableTheory]
+        [MemberData(nameof(KernelRegistry.AllKernelNames), MemberType = typeof(KernelRegistry))]
+        public void SourceGeneration_O0(string kernelName) =>
+            AssertSourceGenerationSucceeds(
+                KernelRegistry.Resolve(kernelName),
+                new CompilationProperties(OptimizationLevel: OptimizationLevel.O0),
+                required: KernelRegistry.GetRequiredCapabilities(kernelName));
+    }
+<#  } #>
 <#  if (compiler != null) { #>
 <#      for (int shard = 0; shard < NativeShards; ++shard) { #>
 

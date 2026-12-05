@@ -108,7 +108,7 @@ Four main test layers in `ILGPUC.Tests/`:
 
 1. **IR Snapshot Tests** (`IRTests/`) — Compare IR text at pipeline stages (`AfterFrontend`, `AfterGlobalOpt`, `AfterBackendTransforms/`) against `.il` files in `Snapshots/` submodule. Set `ILGPU_UPDATE_IR=1` to regenerate.
 
-2. **Backend Tests** (`BackendTests/`) — Verify every kernel produces non-empty source on all 5 backends. `KernelRegistry` auto-discovers kernels from `Kernels/` classes ending with `Kernels`.
+2. **Backend Tests** (`BackendTests/`) — Verify every kernel produces non-empty source on all 5 backends; the CPU rows also compile the generated C# kernel and launcher in-process with Roslyn (`CpuSourceCompiler`), at O1 and (class `O0`) O0, and fail on warnings. Kernels whose launchers are rejected by design are listed in `BackendTestBase`. `KernelRegistry` auto-discovers kernels from `Kernels/` classes ending with `Kernels`.
 
 3. **Execution Tests** (`ExecutionTests/`) — Build standalone programs from `TestPrograms/`, run as subprocess with 30s timeout, verify stdout line-by-line. At most four programs run at once per GPU backend (`DeviceProgramLimiter`; set `ILGPU_TEST_DEVICE_PROGRAMS=<n>`, `0` = unlimited) so the per-program device contexts fit into limited GPU memory; CPU programs are not limited.
 
