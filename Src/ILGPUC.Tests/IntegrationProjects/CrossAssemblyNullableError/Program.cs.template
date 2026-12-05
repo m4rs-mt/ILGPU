@@ -1,7 +1,7 @@
 // CrossAssemblyNullableError: calls a library's public generic method that
-// launches a kernel with its T value, with int?. Launchers cannot pass
+// launches a kernel with its T value, with int?. The CPU launcher cannot pass
 // Nullable<T>, so the application's build, which compiles that instantiation,
-// must reject the call with an ILGPU1103 error, and the build must fail.
+// must reject the call with an ILGPU1200 error, and the build must fail.
 
 using ILGPU;
 using ILGPU.Runtime;

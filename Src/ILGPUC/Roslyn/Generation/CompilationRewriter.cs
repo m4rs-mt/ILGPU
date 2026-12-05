@@ -691,12 +691,12 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
     /// with closed type arguments, that launchers cannot pass, as errors at its
     /// arguments or captures in <paramref name="launchSite"/>, or at the launch.
     /// These are the types that the extractor rejects at launch sites that show
-    /// them: <see cref="Nullable{T}"/> values, reference types (for inline
-    /// kernels also buffers, which are only passed as their views if the launch
-    /// site shows their type) and structs with nullable, delegate or
-    /// reference-type fields, and for inline kernels also delegates and ref
-    /// structs. Delegates passed to a kernel method, which a launch site showing
-    /// them lifts into an inline kernel, are rejected as well.
+    /// them: reference types (for inline kernels also buffers, which are only
+    /// passed as their views if the launch site shows their type) and structs
+    /// with delegate or reference-type fields, and for inline kernels also
+    /// delegates and ref structs. Delegates passed to a kernel method, which a
+    /// launch site showing them lifts into an inline kernel, are rejected as
+    /// well.
     /// </summary>
     private static void ReportUnsupportedParameters(
         KernelDescriptor kernel,
@@ -760,14 +760,6 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             yield return $"Kernel parameter '{parameter.Name}' of '{kernel}'" +
                 $"{instantiation} has the delegate type '{type}', which cannot be " +
                 $"passed to a kernel. Pass " + KernelExtractor.DelegateAdvice;
-        }
-        if (KernelExtractor.FindNullableParameter(
-            kernel,
-            parameter.Name,
-            type,
-            instantiation) is { } nullable)
-        {
-            yield return nullable;
         }
     }
 
