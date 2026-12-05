@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
 using RoslynLocation = Microsoft.CodeAnalysis.Location;
 
@@ -366,6 +367,37 @@ public sealed class StructParameterLauncherTests
             Assert.Contains("kernel parameter 'holder'", diagnostic.Message);
             Assert.Contains(typeName, diagnostic.Message);
         }
+    }
+
+    /// <summary>
+    /// Structure parameters whose fields the launcher cannot pair are rejected
+    /// before the kernel is compiled to a binary, which takes seconds with the
+    /// compilers of CUDA and ROCm, and not only once the launcher is generated
+    /// after this compilation.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public async Task UnpairedFields_AreRejectedBeforeNativeCompilation(
+        BackendType backend)
+    {
+        var kernel = typeof(UnpairedKernels)
+            .GetMethod(nameof(UnpairedKernels.KvpViewKernel))!;
+        var accessors = new string[]?[kernel.GetParameters().Length - 1];
+        accessors[0] = ExtractAccessors("KvpViewHolder");
+        var manager = new RecordingCompilerManager();
+
+        var exception = await Assert.ThrowsAsync<KernelCompilationException>(
+            () => new KernelCompiler().CompileKernelAsync(
+                kernel,
+                CompilationHelper.CreateBackend(backend),
+                manager,
+                launchParamFieldAccessors: accessors));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains("kernel parameter 'holder'", exception.Message);
+        Assert.Null(manager.Request);
     }
 
     /// <summary>

@@ -53,18 +53,18 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>The kernel's compile-time GUID.</summary>
     private readonly Guid _kernelGuid;
     /// <summary>Optional pre-compiled binary data.</summary>
-    private readonly byte[]? _compiledBinary;
+    private byte[]? _compiledBinary;
     /// <summary>
     /// Optional pre-compiled binary data of the single-warp variant.
     /// </summary>
-    private readonly byte[]? _singleWarpBinary;
+    private byte[]? _singleWarpBinary;
     /// <summary>
     /// Optional pre-compiled binary data of the fallback variant.
     /// </summary>
-    private readonly byte[]? _fallbackBinary;
+    private byte[]? _fallbackBinary;
     /// <summary>
     /// The effective embed mode after considering binary availability</summary>
-    private readonly KernelEmbedMode _effectiveEmbedMode;
+    private KernelEmbedMode _effectiveEmbedMode;
     /// <summary>
     /// True if the generated classes embed the kernel source next to a
     /// pre-compiled binary as well.
@@ -91,6 +91,8 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// rewriter (which both derive dimensions from <c>LaunchVariant</c>).
     /// </summary>
     private readonly EntryPointLaunch _launch;
+    /// <summary>The analyzed kernel parameters.</summary>
+    private readonly List<ParameterInfo> _parameters;
     /// <summary>The string builder accumulating the generated source code.</summary>
     private readonly StringBuilder _builder;
     /// <summary>The text writer wrapping the string builder.</summary>
@@ -114,7 +116,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// The code generation result containing source code and entry point name.
     /// </param>
     /// <param name="kernelGuid">The kernel's compile-time GUID.</param>
-    /// <param name="compiledBinary">Optional pre-compiled binary data.</param>
+    /// <param name="compiledBinary">
+    /// Optional pre-compiled binary data, which <see cref="Generate"/> can give
+    /// instead.
+    /// </param>
     /// <param name="kernelClassName">The kernel class name (for CPU backend).</param>
     /// <param name="simdWidth">The SIMD width (for CPU backend).</param>
     /// <param name="kernelName">
@@ -195,14 +200,19 @@ sealed class CompiledKernelGenerator : DisposeBase
         _kernelName = kernelName;
         _displayName = displayName;
         _className = className;
+        _embedSource = embedSource;
         _launchParamTypeNames = launchParamTypeNames;
         _launchParamFieldAccessors = launchParamFieldAccessors;
         _launch = EntryPointLaunch.Resolve(module, launch);
         _builder = new StringBuilder(16 * 1024);
         _writer = new StringWriter(_builder);
 
-        // Compute effective embed mode: Binary requires actual binary data
-        _effectiveEmbedMode = GetEffectiveEmbedMode(compiledBinary);
+        // Analyze parameters (skip index param for auto-sized launches) before
+        // native compilation, so that parameters the launcher cannot marshal
+        // are reported without compiling the kernel first
+        var entryPoint = _module.EntryPoint
+            ?? throw new InvalidOperationException("Module has no entry point.");
+        _parameters = AnalyzeParameters(entryPoint);
     }
 
     /// <summary>
@@ -245,16 +255,32 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>
     /// Generates the complete compiled kernel class.
     /// </summary>
-    public CompiledKernelGenerationResult Generate()
+    /// <param name="compiledBinary">
+    /// Optional pre-compiled binary data, which replaces the one given to the
+    /// constructor.
+    /// </param>
+    /// <param name="singleWarpBinary">
+    /// Optional pre-compiled binary data of the single-warp variant, which
+    /// replaces the one given to the constructor.
+    /// </param>
+    /// <param name="fallbackBinary">
+    /// Optional pre-compiled binary data of the fallback variant, which replaces
+    /// the one given to the constructor.
+    /// </param>
+    public CompiledKernelGenerationResult Generate(
+        byte[]? compiledBinary = null,
+        byte[]? singleWarpBinary = null,
+        byte[]? fallbackBinary = null)
     {
-        var entryPoint = _module.EntryPoint;
-        if (entryPoint is null)
-            throw new InvalidOperationException("Module has no entry point.");
+        _compiledBinary = compiledBinary ?? _compiledBinary;
+        _singleWarpBinary = singleWarpBinary ?? _singleWarpBinary;
+        _fallbackBinary = fallbackBinary ?? _fallbackBinary;
+
+        // Compute effective embed mode: Binary requires actual binary data
+        _effectiveEmbedMode = GetEffectiveEmbedMode(_compiledBinary);
 
         var className = ClassName;
-
-        // Analyze parameters (skip index param for auto-sized launches)
-        var parameters = AnalyzeParameters(entryPoint);
+        var parameters = _parameters;
 
         // Emit file header
         EmitHeader();
@@ -648,7 +674,7 @@ sealed class CompiledKernelGenerator : DisposeBase
                 ? launchType
                 : GetMarshaledTypeName(param.Type, kind);
 
-            result.Add(new ParameterInfo
+            var info = new ParameterInfo
             {
                 Index = i,
                 Name = $"param_{param.Name}",
@@ -657,11 +683,24 @@ sealed class CompiledKernelGenerator : DisposeBase
                 CSharpTypeName = csharpType,
                 MarshaledTypeName = marshaledType,
                 EntryPointTypeName = entryPointType,
-                DeclaredFieldAccessors = fieldAccessors,
                 ManagedParameter = managedParameter,
-                Location = param.Location,
                 LaunchTypeName = launchType,
-            });
+            };
+
+            // Pair the user fields of struct parameters that the launcher
+            // marshals field by field with the fields of their structure types
+            if (param.Type is StructureType structureType &&
+                _launcherEmitter.MarshalsFieldByField(info))
+            {
+                info.UserFieldAccessors = fieldAccessors is null
+                    ? UserFieldAccessors.GetFieldNames(structureType)
+                    : UserFieldAccessors.Map(
+                        structureType,
+                        fieldAccessors,
+                        managedParameter,
+                        param.Location);
+            }
+            result.Add(info);
         }
 
         return result;

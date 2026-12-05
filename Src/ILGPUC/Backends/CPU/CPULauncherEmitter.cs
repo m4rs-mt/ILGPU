@@ -28,6 +28,24 @@ sealed class CPULauncherEmitter : LauncherEmitter
 
     public override bool NeedsKernelArgsStruct => false;
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The CPU launcher marshals all structures field by field, except for
+    /// Int128, UInt128 and decimal values, which have the layout of their kernel
+    /// structures, whose fields are not accessible to the launcher.
+    /// </remarks>
+    public override bool MarshalsFieldByField(ParameterInfo param) =>
+        param.Kind is ParameterKind.StructWithViews or ParameterKind.StructPlain &&
+        !HasKernelLayout(param);
+
+    /// <summary>
+    /// Returns true if the given struct parameter is an Int128, UInt128 or
+    /// decimal value, which has the layout of its kernel structure.
+    /// </summary>
+    private static bool HasKernelLayout(ParameterInfo param) =>
+        param.LaunchTypeName is "System.Int128" or "System.UInt128" or
+            "decimal" or "System.Decimal";
+
     public override void EmitLaunchBody(
         LauncherEmissionContext ctx,
         List<ParameterInfo> parameters)
@@ -323,7 +341,7 @@ sealed class CPULauncherEmitter : LauncherEmitter
 
         // Int128, UInt128 and decimal values have the layout of their kernel
         // structures, whose fields are not accessible to the launcher
-        if (param.IsWideValue)
+        if (HasKernelLayout(param))
         {
             return $"Unsafe.BitCast<{param.LaunchTypeName}, {entryTypeName}>" +
                 $"({param.Name})";

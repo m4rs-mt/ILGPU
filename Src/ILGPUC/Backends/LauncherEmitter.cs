@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends.CPU;
-using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using System;
 using System.Collections.Generic;
@@ -100,53 +99,19 @@ sealed class ParameterInfo
     public string? LaunchTypeName { get; set; }
 
     /// <summary>
-    /// True if the parameter is launched as an <see cref="System.Int128"/>,
-    /// <see cref="System.UInt128"/> or <see cref="decimal"/> value. The IR
-    /// represents these values by structures that other structures cannot be
-    /// told from, so they are recognized by their launch type.
-    /// </summary>
-    public bool IsWideValue =>
-        LaunchTypeName is "System.Int128" or "System.UInt128" or
-            "decimal" or "System.Decimal";
-
-    /// <summary>
-    /// User-facing property/field names of the leaf fields of struct parameters
-    /// in declaration order, as the Roslyn frontend extracts them (if known).
-    /// </summary>
-    public string[]? DeclaredFieldAccessors { get; init; }
-
-    /// <summary>
-    /// The managed parameter (if known), whose type pairs the declared field
-    /// accessors with the fields of the IR struct type.
+    /// The managed parameter (if known).
     /// </summary>
     public System.Reflection.ParameterInfo? ManagedParameter { get; init; }
 
     /// <summary>
-    /// The location of the parameter, at which errors are reported.
+    /// User-facing property/field names for struct parameters that the launcher
+    /// marshals field by field, one per field of the IR struct type (see
+    /// <see cref="Backends.UserFieldAccessors"/>), and <see langword="null"/>
+    /// for fields without a user value, such as padding fields. Set by the
+    /// parameter analysis, which reports an error if the declared accessors
+    /// cannot be paired with the fields. Null for other params.
     /// </summary>
-    public Location Location { get; init; } = Location.Unknown;
-
-    private string?[]? _userFieldAccessors;
-
-    /// <summary>
-    /// User-facing property/field names for struct parameters, one per field of
-    /// the IR struct type (see <see cref="Backends.UserFieldAccessors"/>), and
-    /// <see langword="null"/> for fields without a user value, such as padding
-    /// fields. Used by the launchers that marshal struct parameters field by
-    /// field from user types to IR struct types, which report an error if the
-    /// declared accessors cannot be paired with the fields. Null for non-struct
-    /// params.
-    /// </summary>
-    public string?[]? UserFieldAccessors =>
-        Type is not StructureType structureType
-            ? null
-            : _userFieldAccessors ??= DeclaredFieldAccessors is null
-                ? Backends.UserFieldAccessors.GetFieldNames(structureType)
-                : Backends.UserFieldAccessors.Map(
-                    structureType,
-                    DeclaredFieldAccessors,
-                    ManagedParameter,
-                    Location);
+    public string?[]? UserFieldAccessors { get; set; }
 
     /// <summary>
     /// Returns the expression of the basic <c>ArrayView&lt;T&gt;</c> of a view
@@ -385,6 +350,18 @@ abstract class LauncherEmitter
     /// backend's language configuration.
     /// </summary>
     public virtual bool GuardsUnchunkedLaunches => true;
+
+    /// <summary>
+    /// Returns true if the launch body marshals the given struct parameter field
+    /// by field, reading every user field through its accessor in
+    /// <see cref="ParameterInfo.UserFieldAccessors"/>. The launchers of the GPU
+    /// backends marshal the structures holding views field by field and pass
+    /// the bytes of all other structures.
+    /// </summary>
+    /// <param name="param">The struct parameter.</param>
+    /// <returns>True if the parameter is marshaled field by field.</returns>
+    public virtual bool MarshalsFieldByField(ParameterInfo param) =>
+        param.Kind == ParameterKind.StructWithViews;
 
     /// <summary>
     /// Emits the platform-specific launch body inside the Launch method.

@@ -259,7 +259,6 @@ public sealed class CompileBenchFacts(ITestOutputHelper output)
             optimized,
             compiled,
             Guid.NewGuid(),
-            compiledBinary: null,
             kernelClassName: null,
             simdWidth: simdWidth,
             kernelName: null,

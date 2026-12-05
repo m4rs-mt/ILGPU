@@ -336,11 +336,10 @@ sealed class CompilationHelper : DisposeBase
             Guid.NewGuid(),
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
-            compiledBinary: compiledBinary,
             launch: launch,
             displayName: displayName,
             embedSource: properties.EmbedKernelSource);
-        return (compiled, kernelGen.Generate().SourceCode);
+        return (compiled, kernelGen.Generate(compiledBinary).SourceCode);
     }
 
     /// <summary>
