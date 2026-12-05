@@ -149,4 +149,21 @@ public abstract class BasicPhiExecutionTests : ExecutionTestBase
             NestedConditionalBoolArmOutput,
             new CompilationProperties { OptimizationLevel = level });
     }
+
+    /// <summary>
+    /// Phis that merge a value from a block that a <c>static readonly</c>
+    /// condition removes in the frontend: a do-while loop whose back edge is
+    /// folded and a switch on a folded constant. The frontend folds them at
+    /// every optimization level, and at O0 no later pass removes what it leaves.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task FoldedBranchPhi_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicPhi/FoldedBranchPhi.cs",
+            ["Kernels.DoWhileKernel", "Kernels.SwitchKernel"],
+            ["2", "3", "4", "5", "7", "8", "9", "10"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }
