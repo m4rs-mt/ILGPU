@@ -44,7 +44,10 @@ name: CI
 #  - the ILGPUC.Tests jobs select their tests by xUnit traits: tests with a
 #    `Backend` trait of a GPU backend run in that backend's compile-only job,
 #    or in its execution job if they also have the `Category=Execution`
-#    trait, and test-cpu runs every other test, so each test runs exactly once
+#    trait, and test-cpu runs every other test, so each test is selected by
+#    exactly one job (checked by CheckTestSelection.py in test-cpu); a test
+#    that needs a GPU but lacks its trait fails in test-cpu instead of
+#    skipping (ILGPU_TEST_NO_GPU_SKIPS)
 #  - the four `*-execution` jobs run the `Metal_*`/`Cuda_*`/`ROCm_*`/`OpenCL_*`
 #    execution test classes; Metal is required and adds a hard preflight that
 #    asserts a Metal device is enumerable, the three Linux execution jobs are
@@ -360,6 +363,12 @@ jobs:
   #   - test-<backend>-compile:   Backend=<backend>&Category!=Execution
   #   - test-<backend>-execution: Backend=<backend>&Category=Execution
   #   - test-cpu:                 Backend!=<every GPU backend>
+  #
+  # CheckTestSelection.py lists the tests that the filter of every job selects
+  # and fails if a test is selected by no job or by several jobs. A selected
+  # test can still skip: ILGPU_TEST_NO_GPU_SKIPS=1 makes every test that asks
+  # for the native compiler or a device of a GPU backend fail here, as it
+  # lacks the trait that runs it in the job of that backend.
 
   test-cpu:
     name: CPU tests (IR + NonKernel + CPU backend + integration)
@@ -400,6 +409,9 @@ jobs:
           dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj
           dotnet restore Src/ILGPUC.CompilerService.Tests/ILGPUC.CompilerService.Tests.csproj
 
+      - name: Check the test selection of the CI jobs
+        run: python3 .github/workflows/Scripts/CheckTestSelection.py
+
       # The OpenCL compiler for AMD (ClangOpenCLCompiler) compiles with
       # /usr/bin/clang, translates with llvm-spirv and links the module with
       # spirv-link of the SPIR-V tools, which the runner does not have. The clang
@@ -420,6 +432,8 @@ jobs:
             -o /dev/null /dev/null
 
       - name: Run ILGPUC.Tests (CPU + IR + source + integration)
+        env:
+          ILGPU_TEST_NO_GPU_SKIPS: 1
         run: |
           dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
             --no-build --no-restore \

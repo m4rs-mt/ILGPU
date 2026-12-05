@@ -30,6 +30,20 @@ namespace ILGPUC.Tests.Framework;
 /// </summary>
 static class Availability
 {
+    /// <summary>
+    /// The environment variable that the CI job of the tests without a GPU
+    /// <c>Backend</c> trait (test-cpu) sets to <c>1</c>. A test that asks for the
+    /// native compiler or a device of a GPU backend then fails instead of
+    /// skipping: it lacks the trait that runs it in the job of the backend.
+    /// </summary>
+    public const string NoGpuSkipsVariable = "ILGPU_TEST_NO_GPU_SKIPS";
+
+    /// <summary>
+    /// True if <see cref="NoGpuSkipsVariable"/> is set.
+    /// </summary>
+    private static readonly bool s_noGpuSkips =
+        Environment.GetEnvironmentVariable(NoGpuSkipsVariable) == "1";
+
     private static readonly ConcurrentDictionary<BackendType, Lazy<Task<bool>>>
         s_availability = new();
 
@@ -42,10 +56,14 @@ static class Availability
     /// Uses <see cref="CompilerManagerFactory"/> to resolve local or remote
     /// compiler managers per backend.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown for a GPU backend if <see cref="NoGpuSkipsVariable"/> is set.
+    /// </exception>
     public static async Task<bool> IsCompilerAvailableAsync(BackendType backend)
     {
         if (backend == BackendType.CPU)
             return true;
+        ThrowIfNoGpuSkips(backend, "native compiler");
 
         var target = MapToTarget(backend);
         if (target is null)
@@ -106,7 +124,26 @@ static class Availability
     /// platform yields an empty list rather than throwing. Result is cached
     /// per backend per process.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown for a GPU backend if <see cref="NoGpuSkipsVariable"/> is set. Tests
+    /// that adapt to a missing device instead of skipping use
+    /// <see cref="HasRuntimeDevice"/>.
+    /// </exception>
     public static bool IsRuntimeAvailable(BackendType backend)
+    {
+        if (backend != BackendType.CPU)
+            ThrowIfNoGpuSkips(backend, "device");
+        return HasRuntimeDevice(backend);
+    }
+
+    /// <summary>
+    /// Returns true if a usable runtime device exists for the given backend, like
+    /// <see cref="IsRuntimeAvailable"/>, for tests that adapt to a missing device
+    /// instead of skipping, such as builds that run their programs only where a
+    /// device exists. Unlike <see cref="IsRuntimeAvailable"/>, it does not fail if
+    /// <see cref="NoGpuSkipsVariable"/> is set.
+    /// </summary>
+    public static bool HasRuntimeDevice(BackendType backend)
     {
         if (backend == BackendType.CPU)
             return true;
@@ -114,6 +151,25 @@ static class Availability
         var lazy = s_runtimeAvailability.GetOrAdd(backend, static bt =>
             new Lazy<bool>(() => ProbeRuntime(bt)));
         return lazy.Value;
+    }
+
+    /// <summary>
+    /// Throws if <see cref="NoGpuSkipsVariable"/> is set: the calling test needs
+    /// the <paramref name="requirement"/> of a GPU backend, which the job of the
+    /// tests without a GPU trait does not have, so it would skip there and run
+    /// nowhere.
+    /// </summary>
+    private static void ThrowIfNoGpuSkips(BackendType backend, string requirement)
+    {
+        if (!s_noGpuSkips)
+            return;
+        throw new InvalidOperationException(
+            $"The test needs the {requirement} of {backend} but has no GPU trait, " +
+            "so it runs in the job of the tests without one " +
+            $"({NoGpuSkipsVariable}=1), where it would skip. Add " +
+            $"[Trait(\"Backend\", \"{backend}\")], and " +
+            "[Trait(\"Category\", \"Execution\")] if it needs a device, to run " +
+            "it in the CI job of the backend (see tests.md).");
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(

@@ -96,6 +96,7 @@ public static class <#= name #>BackendTests
     /// a kernel to debug. Only the C# of the CPU backend is compiled here, and
     /// this class runs in parallel to the other classes.
     /// </summary>
+    [Trait("Backend", "<#= backend #>")]
     public sealed class O0(ITestOutputHelper output)
         : BackendTestBase(output, BackendType.<#= backend #>)
     {

@@ -369,7 +369,7 @@ dotnet test --filter "FullyQualifiedName~IntegrationTests"
 ## CI Jobs and Test Traits
 
 `.github/workflows/ci.yml` selects the tests of its jobs by xUnit traits, so that every test
-runs in exactly one job:
+is selected by exactly one job:
 
 | Traits | Job |
 |--------|-----|
@@ -382,11 +382,25 @@ native compiler of a GPU backend gets `[Trait("Backend", "<backend>")]`, and one
 needs a device `[Trait("Category", "Execution")]` in addition. Traits apply to methods or
 classes, not to theory rows, so tests of several GPU backends are split into one method or
 nested class per backend (see `FixedArrayBackendTests`). Tests without a trait run in
-`test-cpu`, where native GPU compilers and devices are unavailable and such tests skip.
+`test-cpu`, where native GPU compilers and devices are unavailable. That job sets
+`ILGPU_TEST_NO_GPU_SKIPS=1`, with which `Availability.IsCompilerAvailableAsync` and
+`Availability.IsRuntimeAvailable` throw for every GPU backend, so a test that asks for them
+without the trait fails instead of skipping. Tests that adapt to a missing device instead of
+skipping, such as builds that only run their programs where a device exists, use
+`Availability.HasRuntimeDevice`. Before the tests, `test-cpu` runs
+`.github/workflows/Scripts/CheckTestSelection.py`, which lists the tests that the filter of
+every job selects and fails if a test is selected by no job or by several jobs. Run both
+locally after building the tests:
 
 ```bash
 dotnet test --filter "Backend=Metal&Category!=Execution"
+python3 .github/workflows/Scripts/CheckTestSelection.py
+ILGPU_TEST_NO_GPU_SKIPS=1 dotnet test \
+    --filter "Backend!=Metal&Backend!=Cuda&Backend!=ROCm&Backend!=OpenCL"
 ```
+
+The Cuda, ROCm and OpenCL jobs do not run for pull requests from forks, and their execution
+jobs skip their tests on hosted runners without GPUs.
 
 ---
 

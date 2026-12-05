@@ -1854,7 +1854,7 @@ public static class MsBuildIntegrationTests
             await RequireBackendAsync(BackendType.CPU);
             if (backend == BackendType.Metal)
                 await RequireBackendAsync(backend);
-            var hasDevice = Availability.IsRuntimeAvailable(backend);
+            var hasDevice = Availability.HasRuntimeDevice(backend);
             var compile = backend == BackendType.Cuda && hasDevice;
             if (compile)
             {
@@ -2230,7 +2230,7 @@ public static class MsBuildIntegrationTests
             var types = backends.Split(';');
             var compile = types.Any(t =>
                 t is "Cuda" or "ROCm" &&
-                Availability.IsRuntimeAvailable(Enum.Parse<BackendType>(t)));
+                Availability.HasRuntimeDevice(Enum.Parse<BackendType>(t)));
             if (compile)
             {
                 foreach (var type in types.Where(t => t != "CPU"))
@@ -2280,7 +2280,7 @@ public static class MsBuildIntegrationTests
                     expected:
                     [
                         .. types.Select(t =>
-                            Availability.IsRuntimeAvailable(Enum.Parse<BackendType>(t))
+                            Availability.HasRuntimeDevice(Enum.Parse<BackendType>(t))
                                 ? $"{t}: {Results}"
                                 : $"{t}: no device"),
                     ]);
