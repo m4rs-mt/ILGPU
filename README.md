@@ -3,17 +3,21 @@
 [![](https://img.shields.io/nuget/v/ilgpu?style=flat&label=release)](https://www.nuget.org/packages/ilgpu/latest)
 [![](https://img.shields.io/nuget/vpre/ilgpu?style=flat&label=pre-release)](https://www.nuget.org/packages/ilgpu/absoluteLatest)
 
-ILGPU is a JIT (just-in-time) compiler for high-performance GPU programs written in .Net-based languages.
-ILGPU is entirely written in C# without any native dependencies.
+ILGPU is an ahead-of-time compiler for high-performance GPU programs written in .Net-based languages: it compiles the
+kernels of a project when the project is built.
+ILGPU is entirely written in C#.
 It offers the flexibility and the convenience of C++ AMP on the one hand and the high performance of Cuda programs on the other hand.
 Functions in the scope of kernels do not have to be annotated (default C# functions) and are allowed to work on value types.
 All kernels (including all hardware features like shared memory and atomics) can be executed and debugged on the CPU using the integrated multi-threaded CPU accelerator.
 
-# ILGPU.Algorithms
+# Algorithms
 
 Real-world applications typically require a standard library and a set of standard algorithms that "simply work".
-The ILGPU Algorithms library meets these requirements by offering a set of auxiliary functions and high-level algorithms (e.g. sorting or prefix sum).
-All algorithms can be run on all supported accelerator types.
+ILGPU meets these requirements by offering a set of auxiliary functions and algorithms for kernels, such as reductions,
+prefix sums and radix sorts within groups and warps (`Group.Reduce`, `Group.InclusiveScan`, `Group.RadixSort`,
+`Warp.Reduce`, ...).
+The host-side algorithms of ILGPU that launch kernels of their own, such as `stream.Initialize`, are not compiled by
+ILGPUC yet: they throw a `KernelNotCompiledException`.
 The CPU accelerator support is especially useful for kernel debugging.
 
 # Community
@@ -32,9 +36,9 @@ The sample projects demonstrate the basic usage of ILGPU to help you get started
 
 # Build Instructions
 
-ILGPU requires Visual Studio 2022 (or higher) and/or a .NET 6.0 SDK toolchain.
+ILGPU requires a .NET 10.0 SDK toolchain.
 
-Use the provided Visual Studio solution to build the ILGPU libs
+Use the provided solution (`Src/ILGPU.sln`) to build the ILGPU libs and the `ilgpuc` compiler
 in the desired configurations (Debug/Release).
 
 # Tests
@@ -43,8 +47,8 @@ Sometimes the XUnit test runner stops execution when all tests are run in parall
 This is not a problem related to the internal tests, but a known XUnit/Visual Studio problem.
 If the tests stop unexpectedly, you can simply run the remaining tests again to continue working.
 
-Note: You can unload ILGPU.Tests.Cuda (for example) if you do not have a Cuda-capable device to
-execute the Cuda test cases.
+Note: The tests in `Src/ILGPUC.Tests` skip the test cases of backends whose native compilers or devices are not
+available, such as the Cuda test cases without a Cuda-capable device.
 
 # Related Information
 * ILGPU Homepage (www.ilgpu.net)
@@ -65,7 +69,7 @@ ILGPU also provides Source Link support for a better debugging experience. Make 
 # General Contribution Guidelines
 
 * Make sure that you agree with the general coding style (in terms of braces, whitespaces etc.).
-* Make sure that ILGPU compiles without warnings in all build modes (Debug, DebugVerification and Release).
+* Make sure that ILGPU compiles without warnings in all build modes (Debug and Release).
 
 # References
 
@@ -97,14 +101,15 @@ Originally developed by Marcel Koester.
 
 Different parts of ILGPU require different third-party libraries.
 * ILGPU Dependencies
-    - System.Collections.Immutable
-    (https://www.nuget.org/packages/System.Collections.Immutable)
-    - System.Memory
-    (https://www.nuget.org/packages/System.Memory)
-    - System.Reflection.Metadata
-    (https://www.nuget.org/packages/System.Reflection.Metadata)
-    - System.Runtime.CompilerServices.Unsafe
-    (https://www.nuget.org/packages/system.runtime.CompilerServices.Unsafe/)
+    - System.Numerics.Tensors
+    (https://www.nuget.org/packages/System.Numerics.Tensors)
+* ILGPUC Dependencies
+    - Microsoft.CodeAnalysis.CSharp
+    (https://www.nuget.org/packages/Microsoft.CodeAnalysis.CSharp)
+    - Microsoft.CodeAnalysis.CSharp.Workspaces
+    (https://www.nuget.org/packages/Microsoft.CodeAnalysis.CSharp.Workspaces)
+    - System.CommandLine
+    (https://www.nuget.org/packages/System.CommandLine)
 
 Detailed copyright and license information of these dependencies can be found in
 LICENSE-3RD-PARTY.txt.

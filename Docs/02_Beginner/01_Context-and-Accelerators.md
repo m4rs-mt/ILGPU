@@ -6,8 +6,8 @@ objects.
 ## Context
 
 All ILGPU classes and functions rely on an instance of ILGPU.Context.
-The context's job is mainly to act as an interface for the ILGPU compiler.
-I believe it also stores some global state.
+The context's job is mainly to hold the devices ILGPU found and some global settings.
+The kernels themselves are compiled by the ILGPU compiler (`ilgpuc`) when you build your project.
 
 * requires: using ILGPU;
 * basic constructing: Context context = Context.CreateDefault();
@@ -61,7 +61,7 @@ public static class Program
 
 In ILGPU the accelerator represents a hardware or software GPU.
 Every ILGPU program will require at least 1 Accelerator.
-Currently there are 3 Accelerator types: CPU, Cuda, and OpenCL,
+Currently there are 5 Accelerator types: CPU, Cuda, ROCm, OpenCL, and Metal,
 as well as an abstract Accelerator.
 
 ### Device Info Example [See Also Device Info Sample](https://github.com/m4rs-mt/ILGPU/tree/master/Samples/DeviceInfo)
@@ -108,7 +108,7 @@ public static class Program
         }
 
         // Prints all CPU accelerators.
-        foreach (CPUDevice d in context.GetCPUDevices())
+        foreach (CPUDevice d in context.GetDevices<CPUDevice>())
         {
             using CPUAccelerator accelerator = (CPUAccelerator)d.CreateAccelerator(context);
             Console.WriteLine(accelerator);
@@ -144,46 +144,62 @@ public static class Program
 ##### CPUAccelerator
 
 * requires no special hardware... well no more than C# does.
-* requires: using ILGPU.CPU; and using ILGPU.Runtime;
-* basic constructing: Accelerator accelerator = context.CreateCPUAccelerator(0);
+* requires: using ILGPU.Runtime.CPU; and using ILGPU.Runtime;
+* basic constructing: Accelerator accelerator = context.GetDevice\<CPUDevice\>(0).CreateAccelerator(context);
 
-The parameter of CreateCPUAccelerator denotes which cpu will be used if the context is constructed with multiple debug
-cpu acclerators.
+The parameter of GetDevice denotes which cpu device will be used if the context is constructed with multiple
+cpu devices.
 
 In general the CPUAccelerator is best for debugging and as a fallback. While the
-CPUAccelerator is slow it is the only way to use much of the debugging features built
-into C#. It is a good idea to write your program in such a way that you are able to switch to a CPUAcclerator to aid
-debugging.
+CPUAccelerator is slow its kernels are compiled to C# code, so it is the only way to use much of the debugging
+features built into C#. It is a good idea to write your program in such a way that you are able to switch to a
+CPUAcclerator to aid debugging.
 
 ##### CudaAccelerator
 
 * requires a supported CUDA capable gpu
-* imports: using ILGPU.Cuda; using ILGPU.Runtime;
+* imports: using ILGPU.Runtime.Cuda; using ILGPU.Runtime;
 * basic constructing: Accelerator accelerator = context.CreateCudaAccelerator(0);
 
 The parameter of CreateCudaAccelerator denotes which gpu will be used in the case of a multi-gpu system.
 
 If you have one or more Nvida GPUs that are supported, this is the accelerator for
-you. What is supported is a complex question, but in general anything GTX 680 or
-newer should work. Some features require newer cards. Feature support should<sup>0</sup> match CUDA.
+you. Which GPUs are supported depends on the CUDA architecture the kernels are compiled for: the default is `SM_80`,
+and kernels compiled for a newer architecture than the one of a GPU are not loaded on it. Pass `--cuda-arch` in the
+`ILGPUBackendOptions` property of your project to compile them for older GPUs. Feature support should<sup>0</sup> match
+CUDA.
 
 ##### CLAccelerator
 
-* requires an OpenCL 2.0+ capable gpu
-* imports: using ILGPU.OpenCL, using ILGPU.Runtime;
+* requires an OpenCL capable gpu; kernels are compiled to OpenCL C 2.0 by default (`--opencl-version`)
+* imports: using ILGPU.Runtime.OpenCL, using ILGPU.Runtime;
 * basic constructing: Accelerator accelerator = context.CreateCLAccelerator(0);
 
 The parameter of CreateCLAccelerator denotes which gpu will be used in the case of a multi-gpu system.
 NOTE: This is the *1st* OpenCL device usable by ILGPU and *not* the 1st OpenCL device of your machine.
 
 If you have one or more AMD or Intel GPUs that are supported this is
-the accelerator for you. Technically Nvidia GPUs support OpenCL but
-they are limited to OpenCL 1.2 which is essentially useless.
-Because of this, these tutorials need a bit of a disclaimer: I do not
-have an OpenCL 2.0 compatible GPU so most of the OpenCL stuff is untested.
-Please let me know if there are any issues.
+the accelerator for you. For devices that only support older versions of OpenCL C, such as 1.2, pass
+`--opencl-version` in the `ILGPUBackendOptions` property of your project.
 
-NOTE: OpenCL 3.0 makes this far more complex but still doesn't fix the issue that Nvidia GPUs are unsupported.
+##### ROCmAccelerator
+
+* requires a supported AMD GPU with the ROCm (HIP) runtime
+* imports: using ILGPU.Runtime.ROCm; using ILGPU.Runtime;
+* basic constructing: Accelerator accelerator = context.CreateROCmAccelerator(0);
+
+##### MetalAccelerator
+
+* requires a Metal capable GPU on an Apple device
+* imports: using ILGPU.Runtime.Metal; using ILGPU.Runtime;
+* basic constructing: Accelerator accelerator = context.CreateMetalAccelerator(0);
+
+NOTE: An accelerator can only run the kernels that were compiled for its type, so select its backend with the
+`ILGPUBackend` property of your project (e.g. `<ILGPUBackend>Metal</ILGPUBackend>`, the default is `CPU`).
+Cuda and ROCm kernels must be compiled to binaries when you build: also set `<ILGPUCompile>true</ILGPUCompile>`,
+which needs nvcc or hipcc (or an ILGPUC compiler service, `ILGPUCompilerServices`). Without it, the build embeds only
+the source of these kernels, which the Cuda and ROCm runtimes cannot load: creating the accelerator fails with a
+`NotSupportedException`.
 
 ##### Accelerator
 

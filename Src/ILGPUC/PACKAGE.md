@@ -12,10 +12,10 @@ ILGPU's AOT compiler toolchain. Compiles GPU kernels at MSBuild time and emits r
 
 ILGPUC declares `ILGPU` (the runtime library) as a transitive dependency, so a single `<PackageReference>` gives the consumer both:
 
-- a runtime reference to `ILGPU.dll` (for `ArrayView<T>`, `Index1D`, `Stream.Launch`, ...)
+- a runtime reference to `ILGPU.dll` (for `ArrayView<T>`, `Index1D`, `AcceleratorStream.Launch`, ...)
 - the build-time AOT toolchain (`build/` + `tools/` auto-imported by NuGet)
 
-For runtime-only consumption (no AOT, kernels JITted by the GPU runtime at first use), reference `ILGPU` directly:
+For runtime-only consumption, such as a library that launches no kernels of its own, reference `ILGPU` directly. Kernels are only compiled by ILGPUC: without it, `stream.Launch(...)` throws a `KernelNotCompiledException`.
 
 ```xml
 <PackageReference Include="ILGPU" Version="2.0.0-beta1" />
@@ -36,12 +36,15 @@ Set in any `<PropertyGroup>` in the consumer's csproj. All optional.
 
 | Property                  | Default | Description                                                                                  |
 |---------------------------|---------|----------------------------------------------------------------------------------------------|
-| `ILGPUBackend`            | `CPU`   | Target backend(s). Examples: `CPU`, `Metal`, `Cuda`, `CPU Metal`                             |
+| `ILGPUBackend`            | `CPU`   | Target backend(s). Examples: `CPU`, `Metal`, `CPU Metal`, `OpenCL` and `Cuda` (the last two need `ILGPUCompile`) |
 | `ILGPUBackendOptions`     | *(empty)* | Extra flags. Example: `--simd-width 16`                                                    |
 | `ILGPUCompilationOptions` | *(empty)* | Compiler flags. Example: `-opt O2`                                                         |
 | `ILGPUCompile`            | `false` | When `true`, ILGPUC invokes the native toolchain (nvcc/hipcc/ocloc/xcrun) and embeds binaries |
+| `ILGPUEmbedSource`        | `false` | When `true`, kernels compiled to binaries also embed their source                           |
 | `ILGPUCompilerServices`   | *(empty)* | Semicolon-delimited list of remote `ILGPUC.CompilerService` URLs                           |
 | `ILGPUCompilerTool`       | *(auto)* | Override the resolved tool path. Auto-resolves to a per-RID R2R native exe or a JIT fallback |
+
+See the kernel build integration (`build/README.md`) for all properties, such as the limits of generic instantiations.
 
 ## OpenCL Targets
 

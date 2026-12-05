@@ -114,7 +114,6 @@ Running the same program as a kernel is **very** similar:
 ```c#
 using ILGPU;
 using ILGPU.Runtime;
-using ILGPU.Runtime.CPU;
 
 public static class Program
 {
@@ -122,25 +121,27 @@ public static class Program
     {
         // Initialize ILGPU.
         Context context = Context.CreateDefault();
-        Accelerator accelerator = context.CreateCPUAccelerator(0);
+        Accelerator accelerator = context.GetPreferredDevice(preferCPU: true)
+                                  .CreateAccelerator(context);
+        AcceleratorStream stream = accelerator.DefaultStream;
 
         // Load the data.
-        var deviceData = accelerator.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
-        var deviceOutput = accelerator.Allocate1D<int>(10_000);
+        var deviceData = stream.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+        var deviceOutput = stream.Allocate1D<int>(10_000);
+        ArrayView<int> data = deviceData.View;
+        ArrayView<int> output = deviceOutput.View;
 
-        // load / compile the kernel
-        var loadedKernel = accelerator.LoadAutoGroupedStreamKernel(
-        (Index1D i, ArrayView<int> data, ArrayView<int> output) =>
+        // tell the accelerator to start computing the kernel
+        // (the kernel was compiled when the project was built)
+        stream.Launch((int)deviceOutput.Length,
+        (Index1D i) =>
         {
             output[i] = data[i % data.Length];
         });
 
-        // tell the accelerator to start computing the kernel
-        loadedKernel((int)deviceOutput.Length, deviceData.View, deviceOutput.View);
-
         // wait for the accelerator to be finished with whatever it's doing
         // in this case it just waits for the kernel to finish.
-        accelerator.Synchronize();
+        stream.Synchronize();
 
         accelerator.Dispose();
         context.Dispose();

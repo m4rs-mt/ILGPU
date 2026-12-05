@@ -5,12 +5,12 @@
 This series introduces how a GPU works and what ILGPU does. If you have programmed with CUDA or OpenCL
 before you can probably skip 01 and 02.
 
-00 [Setting up ILGPU](01_Primers/01_Setting-Up-ILGPU.md) (ILGPU version 1.0.0)
+00 [Setting up ILGPU](01_Primers/01_Setting-Up-ILGPU.md)
 
-01 [A GPU is not a CPU](01_Primers/01_Setting-Up-ILGPU.md) (ILGPU version 1.0.0)
+01 [A GPU is not a CPU](01_Primers/02_A-GPU-Is-Not-A-CPU.md)
 > This page will provide a quick rundown the basics of how kernels (think GPU programs) run.
 
-02 [Memory and bandwidth and threads. Oh my!](01_Primers/02_A-GPU-Is-Not-A-CPU.md)
+02 [Memory and bandwidth and threads. Oh my!](01_Primers/03_Memory-and-Bandwidth-Threads.md)
 > This will hopefully give you a better understanding of how memory works in hardware and the performance
 > implications.
 
