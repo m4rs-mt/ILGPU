@@ -21,6 +21,15 @@
 #       without an Intel GPU — ocloc compiles to SPIR-V / device IR without
 #       touching the device.
 #
+# AMD:  the OpenCL target for AMD compiles with clang at /usr/bin/clang
+#       (ILGPUC.Compilers/ClangOpenCLCompiler.cs), which translates the module
+#       with llvm-spirv and links it with spirv-link. Ubuntu's clang, llvm-spirv-18
+#       and spirv-tools provide all three, so the service compiles for both
+#       targets, as CompilerManagerFactory sends both to ILGPU_OPENCL_SERVICE_URL.
+#       clang 18 runs the translator as llvm-spirv, which the package installs as
+#       llvm-spirv-18, so the image links it under that name and compiles and
+#       links an empty file, failing the build if any of the three is missing.
+#
 # Architectures supported by the base: linux/amd64 only. Intel does not
 #       publish ARM64 builds of ocloc.
 #
@@ -84,15 +93,18 @@ FROM ubuntu:24.04 AS runtime
 # OCI labels — auto-link the published GHCR package back to the source repo
 # (so it appears under the repo's Packages tab) and tag it with the compound
 # license set that actually applies: ILGPU code is NCSA; Intel ocloc and
-# Intel Graphics Compiler (libigc2, libigdfcl2) are both MIT-licensed.
+# Intel Graphics Compiler (libigc2, libigdfcl2) are both MIT-licensed; clang
+# and LLVM are Apache-2.0 with LLVM exceptions, llvm-spirv is NCSA and
+# SPIRV-Tools is Apache-2.0.
 LABEL org.opencontainers.image.source="https://github.com/m4rs-mt/ILGPU"
-LABEL org.opencontainers.image.licenses="NCSA AND MIT"
-LABEL org.opencontainers.image.description="ILGPUC CompilerService bundled with the Intel ocloc OpenCL offline compiler. Used as a remote compile-only service AND as a CI test runner: `docker run image dotnet test ...` overrides the default CMD to run tests inside the container with the .NET 10 SDK preinstalled."
+LABEL org.opencontainers.image.licenses="NCSA AND MIT AND Apache-2.0"
+LABEL org.opencontainers.image.description="ILGPUC CompilerService bundled with the Intel ocloc OpenCL offline compiler and clang with the SPIR-V tools for AMD. Used as a remote compile-only service AND as a CI test runner: `docker run image dotnet test ...` overrides the default CMD to run tests inside the container with the .NET 10 SDK preinstalled."
 
 # Bundle ILGPU's own license texts. Third-party licenses are already present
-# in the image: intel-ocloc, libigc2, libigdfcl2, and every Ubuntu base
-# package ship their copyright / license text at /usr/share/doc/<package>/
-# copyright per Debian convention — no further bundling needed for those.
+# in the image: intel-ocloc, libigc2, libigdfcl2, clang, llvm-spirv-18,
+# spirv-tools and every Ubuntu base package ship their copyright / license
+# text at /usr/share/doc/<package>/copyright per Debian convention — no
+# further bundling needed for those.
 COPY LICENSE.txt LICENSE-3RD-PARTY.txt /usr/share/doc/ilgpuc/
 
 # Index pointing at every license text already present in the image
@@ -108,6 +120,15 @@ RUN printf '%s\n' \
     'Upstream copies:' \
     '  https://github.com/intel/compute-runtime/blob/master/LICENSE.md' \
     '  https://github.com/intel/intel-graphics-compiler/blob/master/LICENSE.md' \
+    '' \
+    'It also bundles clang and LLVM (Apache License 2.0 with LLVM exceptions),' \
+    'the SPIR-V LLVM translator llvm-spirv (University of Illinois/NCSA Open' \
+    'Source License) and SPIRV-Tools (Apache License 2.0) for the OpenCL target' \
+    'for AMD. Per-package license texts are in the image at:' \
+    '  /usr/share/doc/clang-18/copyright' \
+    '  /usr/share/doc/llvm-18/copyright' \
+    '  /usr/share/doc/llvm-spirv-18/copyright' \
+    '  /usr/share/doc/spirv-tools/copyright' \
     '' \
     'ILGPU source code is licensed under the University of Illinois/NCSA' \
     'Open Source License. The full text is present in the image at:' \
@@ -125,7 +146,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ASPNETCORE_ENVIRONMENT=Production \
     PATH=/usr/share/dotnet:$PATH
 
-# Install Intel ocloc (Intel Graphics Compute Runtime offline compiler) +
+# Install Intel ocloc (Intel Graphics Compute Runtime offline compiler),
+# clang with the SPIR-V tools for the OpenCL target for AMD +
 # ASP.NET Core 10 runtime in a single layer.
 #
 # `intel-ocloc` is published by Intel via the compute-runtime apt repo at
@@ -148,6 +170,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         ca-certificates curl gnupg2 libicu74 libssl3 libstdc++6 zlib1g tzdata \
+        clang llvm-spirv-18 spirv-tools \
+ && ln -s "$(command -v llvm-spirv-18)" /usr/local/bin/llvm-spirv \
+ && clang -target spirv64-unknown-unknown -cl-std=CL2.0 -x cl \
+        -o /dev/null /dev/null \
  && curl -fsSL https://repositories.intel.com/gpu/intel-graphics.key \
       | gpg --dearmor -o /usr/share/keyrings/intel-graphics.gpg \
  && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/intel-graphics.gpg] " \
