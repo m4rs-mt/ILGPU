@@ -560,6 +560,7 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
     [InlineData(nameof(FallbackKernels.ExclusiveScanAddFloat))]
     [InlineData(nameof(FallbackKernels.RadixSortInt))]
     [InlineData(nameof(FallbackKernels.AllReduceAddScalar))]
+    [Trait("Backend", "OpenCL")]
     public async Task FallbackVariant_CompilesNatively(string kernelName)
     {
         Skip.IfNot(

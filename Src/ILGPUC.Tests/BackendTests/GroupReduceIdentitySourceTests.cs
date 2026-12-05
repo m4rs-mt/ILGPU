@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Regex = System.Text.RegularExpressions.Regex;
 using System.Threading.Tasks;
@@ -102,9 +103,7 @@ public sealed class GroupReduceIdentitySourceTests
     /// <summary>
     /// Every form compiles with the native compiler of its backend.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(NativeCases))]
-    public async Task Forms_CompileNatively(BackendType backend, string kernel)
+    private async Task Forms_CompileNatively(BackendType backend, string kernel)
     {
         Skip.IfNot(
             await Availability.IsCompilerAvailableAsync(backend),
@@ -116,6 +115,33 @@ public sealed class GroupReduceIdentitySourceTests
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeCasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_Forms_CompileNatively(BackendType backend, string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeCasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_Forms_CompileNatively(BackendType backend, string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeCasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_Forms_CompileNatively(BackendType backend, string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeCasesOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_Forms_CompileNatively(BackendType backend, string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    public static IEnumerable<object?[]> NativeCasesOf(BackendType backend) =>
+        BackendRows.Select(NativeCases(), backend);
 
     /// <summary>
     /// Every kernel of <see cref="IdentityKernels"/> on every GPU backend that

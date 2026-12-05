@@ -97,6 +97,8 @@ public sealed class CLWorkItemLimitTests
     /// work-group fits into in X.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
     public void OpenCL_ReportsWorkItemLimits()
     {
         Skip.IfNot(

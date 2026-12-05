@@ -732,6 +732,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// </summary>
     [SkippableTheory]
     [MemberData(nameof(ShuffleKernelNames))]
+    [Trait("Backend", "OpenCL")]
     public async Task GenericTarget_KhronosShufflesCompileWithOcloc(string kernelName)
     {
         Skip.IfNot(

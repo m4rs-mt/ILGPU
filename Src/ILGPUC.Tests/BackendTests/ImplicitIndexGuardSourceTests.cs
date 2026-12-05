@@ -205,9 +205,7 @@ public sealed class ImplicitIndexGuardSourceTests
     /// <summary>
     /// The kernels compile with the native compilers.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(KernelCases))]
-    public async Task Kernels_CompileNatively(BackendType backend, string kernelName)
+    private async Task Kernels_CompileNatively(BackendType backend, string kernelName)
     {
         Skip.IfNot(
             await Availability.IsCompilerAvailableAsync(backend),
@@ -219,6 +217,27 @@ public sealed class ImplicitIndexGuardSourceTests
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_Kernels_CompileNatively(BackendType backend, string kernelName) =>
+        Kernels_CompileNatively(backend, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_Kernels_CompileNatively(BackendType backend, string kernelName) =>
+        Kernels_CompileNatively(backend, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_Kernels_CompileNatively(BackendType backend, string kernelName) =>
+        Kernels_CompileNatively(backend, kernelName);
+
+    public static IEnumerable<object?[]> KernelCasesOf(BackendType backend) =>
+        BackendRows.Select(KernelCases(), backend);
 
     #endregion
 

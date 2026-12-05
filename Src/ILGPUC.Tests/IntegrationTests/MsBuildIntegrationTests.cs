@@ -1245,7 +1245,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_NoWarn_CompilesKernelsThatUseExperimentalApis(
             BackendType backend)
         {
@@ -1276,6 +1275,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_NoWarn_CompilesKernelsThatUseExperimentalApis() =>
+            Build_NoWarn_CompilesKernelsThatUseExperimentalApis(BackendType.Metal);
 
         /// <summary>
         /// WarningsAsErrors=nullable fails the build only on warnings that csc
@@ -1741,7 +1746,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LateKernelRegistration_LoadsKernelAtFirstLaunch(
             BackendType backend)
         {
@@ -1775,6 +1779,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LateKernelRegistration_LoadsKernelAtFirstLaunch() =>
+            Build_LateKernelRegistration_LoadsKernelAtFirstLaunch(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------

@@ -15,6 +15,8 @@ using ILGPUC.Backends;
 using ILGPUC.IR;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading.Tasks;
@@ -246,9 +248,7 @@ public sealed class ObjectLocalBackendTests
         return data;
     }
 
-    [SkippableTheory]
-    [MemberData(nameof(KernelCases))]
-    public async Task ObjectLocals_CompileNatively(
+    private async Task ObjectLocals_CompileNatively(
         BackendType backend,
         OptimizationLevel level,
         string kernelName)
@@ -268,4 +268,43 @@ public sealed class ObjectLocalBackendTests
             result!.Success,
             $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_ObjectLocals_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        ObjectLocals_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_ObjectLocals_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        ObjectLocals_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_ObjectLocals_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        ObjectLocals_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_ObjectLocals_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        ObjectLocals_CompileNatively(backend, level, kernelName);
+
+    public static IEnumerable<object?[]> KernelCasesOf(BackendType backend) =>
+        BackendRows.Select(KernelCases(), backend);
 }

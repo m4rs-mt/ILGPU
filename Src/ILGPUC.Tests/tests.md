@@ -381,7 +381,9 @@ The generated per-backend classes carry these traits. A hand-written test that n
 native compiler of a GPU backend gets `[Trait("Backend", "<backend>")]`, and one that also
 needs a device `[Trait("Category", "Execution")]` in addition. Traits apply to methods or
 classes, not to theory rows, so tests of several GPU backends are split into one method or
-nested class per backend (see `FixedArrayBackendTests`). Tests without a trait run in
+nested class per backend (see `FixedArrayBackendTests`); methods per backend take the rows of
+their backend from shared theory data with `BackendRows.Select` (see
+`GroupReduceIdentitySourceTests`). Tests without a trait run in
 `test-cpu`, where native GPU compilers and devices are unavailable. That job sets
 `ILGPU_TEST_NO_GPU_SKIPS=1`, with which `Availability.IsCompilerAvailableAsync` and
 `Availability.IsRuntimeAvailable` throw for every GPU backend, so a test that asks for them

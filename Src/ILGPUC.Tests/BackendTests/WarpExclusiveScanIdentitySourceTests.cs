@@ -408,26 +408,7 @@ public sealed class WarpExclusiveScanIdentitySourceTests
     /// <summary>
     /// Every form compiles with the native compiler of its backend.
     /// </summary>
-    [SkippableTheory]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddFiveInt))]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddPositiveZeroFloat))]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.MulFiveInt))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddFiveInt))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddNegativeZeroFloat))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MinFiveInt))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxMinValueShort))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxNegativeInfinityFloat))]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddHalfFloat))]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddRuntimeIdentityInt))]
-    [InlineData(BackendType.Metal, nameof(IdentityKernels.MaxThreeHalfFloat))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxZeroInt))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddRuntimeIdentityInt))]
-    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxThreeHalfFloat))]
-    [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddFiveInt))]
-    [InlineData(BackendType.Cuda, nameof(IdentityKernels.XorNinetyInt))]
-    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddFiveInt))]
-    [InlineData(BackendType.ROCm, nameof(IdentityKernels.XorNinetyInt))]
-    public async System.Threading.Tasks.Task Forms_CompileNatively(
+    private async System.Threading.Tasks.Task Forms_CompileNatively(
         BackendType backend,
         string kernel)
     {
@@ -441,6 +422,52 @@ public sealed class WarpExclusiveScanIdentitySourceTests
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.Cuda, nameof(IdentityKernels.XorNinetyInt))]
+    [Trait("Backend", "Cuda")]
+    public System.Threading.Tasks.Task Cuda_Forms_CompileNatively(
+        BackendType backend,
+        string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.ROCm, nameof(IdentityKernels.XorNinetyInt))]
+    [Trait("Backend", "ROCm")]
+    public System.Threading.Tasks.Task ROCm_Forms_CompileNatively(
+        BackendType backend,
+        string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddNegativeZeroFloat))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MinFiveInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxMinValueShort))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxNegativeInfinityFloat))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxZeroInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.AddRuntimeIdentityInt))]
+    [InlineData(BackendType.OpenCL, nameof(IdentityKernels.MaxThreeHalfFloat))]
+    [Trait("Backend", "OpenCL")]
+    public System.Threading.Tasks.Task OpenCL_Forms_CompileNatively(
+        BackendType backend,
+        string kernel) =>
+        Forms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddFiveInt))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddPositiveZeroFloat))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.MulFiveInt))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddHalfFloat))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.AddRuntimeIdentityInt))]
+    [InlineData(BackendType.Metal, nameof(IdentityKernels.MaxThreeHalfFloat))]
+    [Trait("Backend", "Metal")]
+    public System.Threading.Tasks.Task Metal_Forms_CompileNatively(
+        BackendType backend,
+        string kernel) =>
+        Forms_CompileNatively(backend, kernel);
 
     /// <summary>
     /// Returns a kernel of <see cref="IdentityKernels"/>.

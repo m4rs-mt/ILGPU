@@ -482,9 +482,7 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
     /// <summary>
     /// The variants compile with the native compiler of their backend.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(VariantCases))]
-    public async Task SingleWarpVariant_CompilesNatively(
+    private async Task SingleWarpVariant_CompilesNatively(
         BackendType backend,
         string kernelName,
         int warpSize)
@@ -506,6 +504,45 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             result!.Success,
             $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(VariantCasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_SingleWarpVariant_CompilesNatively(
+        BackendType backend,
+        string kernelName,
+        int warpSize) =>
+        SingleWarpVariant_CompilesNatively(backend, kernelName, warpSize);
+
+    [SkippableTheory]
+    [MemberData(nameof(VariantCasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_SingleWarpVariant_CompilesNatively(
+        BackendType backend,
+        string kernelName,
+        int warpSize) =>
+        SingleWarpVariant_CompilesNatively(backend, kernelName, warpSize);
+
+    [SkippableTheory]
+    [MemberData(nameof(VariantCasesOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_SingleWarpVariant_CompilesNatively(
+        BackendType backend,
+        string kernelName,
+        int warpSize) =>
+        SingleWarpVariant_CompilesNatively(backend, kernelName, warpSize);
+
+    [SkippableTheory]
+    [MemberData(nameof(VariantCasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_SingleWarpVariant_CompilesNatively(
+        BackendType backend,
+        string kernelName,
+        int warpSize) =>
+        SingleWarpVariant_CompilesNatively(backend, kernelName, warpSize);
+
+    public static IEnumerable<object?[]> VariantCasesOf(BackendType backend) =>
+        BackendRows.Select(VariantCases(), backend);
 
     [GeneratedRegex(
         @"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
@@ -861,6 +898,7 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
     /// </summary>
     [SkippableTheory]
     [MemberData(nameof(VariantKernelCases))]
+    [Trait("Backend", "OpenCL")]
     public async Task AmdSingleWarpVariant_CompilesNatively(string kernelName)
     {
         var (compiled, _) = GenerateOpenCL("amd", kernelName);

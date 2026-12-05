@@ -189,6 +189,7 @@ public sealed class CompilationHelperAssertionTests
     }
 
     [SkippableFact]
+    [Trait("Backend", "Metal")]
     public async Task CompileToNativeAsync_ReportsAssertions()
     {
         // The native compiler of any backend that has one on this machine

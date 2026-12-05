@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -404,9 +405,7 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
     /// implicitly grouped kernels, with group functions, shared memory and long
     /// indices.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(NativeKernels))]
-    public async Task ImplicitKernel_CompilesNatively(
+    private async Task ImplicitKernel_CompilesNatively(
         BackendType backend,
         string kernelName)
     {
@@ -421,6 +420,41 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeKernelsOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_ImplicitKernel_CompilesNatively(
+        BackendType backend,
+        string kernelName) =>
+        ImplicitKernel_CompilesNatively(backend, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeKernelsOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_ImplicitKernel_CompilesNatively(
+        BackendType backend,
+        string kernelName) =>
+        ImplicitKernel_CompilesNatively(backend, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeKernelsOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_ImplicitKernel_CompilesNatively(
+        BackendType backend,
+        string kernelName) =>
+        ImplicitKernel_CompilesNatively(backend, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(NativeKernelsOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_ImplicitKernel_CompilesNatively(
+        BackendType backend,
+        string kernelName) =>
+        ImplicitKernel_CompilesNatively(backend, kernelName);
+
+    public static IEnumerable<object?[]> NativeKernelsOf(BackendType backend) =>
+        BackendRows.Select(NativeKernels(), backend);
 
     /// <summary>
     /// The magic numbers of the 32-bit rebuild divide every 32-bit thread id by

@@ -224,6 +224,7 @@ public sealed class OpenCLSourceTests
     /// where clang does not parse a trivial kernel in time.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "OpenCL")]
     public async Task HalfKernel_ParsesWithClang()
     {
         var clang = new CompilerOptions().ClangPath;

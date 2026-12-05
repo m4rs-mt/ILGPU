@@ -12,6 +12,8 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
+using ILGPUC.Backends;
+using ILGPUC.Tests.Framework;
 using System;
 using Xunit;
 
@@ -107,11 +109,14 @@ public sealed class OpenCLKernelRequirementTests
     /// Every OpenCL device offers the OpenCL C version it builds kernels with.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
     public void Devices_OfferTheVersionTheyBuildKernelsWith()
     {
-        Skip.IfNot(CLAPI.CurrentAPI.IsSupported, "No OpenCL runtime is installed");
+        Skip.IfNot(
+            Availability.IsRuntimeAvailable(BackendType.OpenCL),
+            "No OpenCL runtime or device is available on this machine");
         var devices = CLDevice.GetDevices(_ => true);
-        Skip.If(devices.Length < 1, "No OpenCL device is available on this machine");
 
         foreach (CLDevice device in devices)
             Assert.Equal(device.CLStdVersion, device.Capabilities.CVersion);

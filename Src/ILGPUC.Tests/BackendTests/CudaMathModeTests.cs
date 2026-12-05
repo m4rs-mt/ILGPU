@@ -220,6 +220,7 @@ public sealed class CudaMathModeTests
     [InlineData(MathMode.Fast, FusedMultiplyAddMode.Off, false)]
     [InlineData(MathMode.Fast32BitOnly, FusedMultiplyAddMode.Fast, false)]
     [InlineData(MathMode.Fast32BitOnly, FusedMultiplyAddMode.Off, true)]
+    [Trait("Backend", "Cuda")]
     public async Task MathMode_NativeCompilation(
         MathMode mathMode,
         FusedMultiplyAddMode fusedMultiplyAdd,

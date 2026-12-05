@@ -162,6 +162,7 @@ public sealed class WarpBallotRankLaneMaskTests
     [InlineData(nameof(BallotRankKernels.Ranks1D))]
     [InlineData(nameof(BallotRankKernels.Ranks2D))]
     [InlineData(nameof(BallotRankKernels.Ranks3D))]
+    [Trait("Backend", "Cuda")]
     public async Task Cuda_Ptx_ReadsLaneMaskRegister(string kernel)
     {
         var ptx = await CompileToPtxAsync(GetKernel(kernel));
@@ -177,6 +178,7 @@ public sealed class WarpBallotRankLaneMaskTests
     [InlineData(nameof(BallotRankKernels.Ranks2D))]
     [InlineData(nameof(BallotRankKernels.Ranks3D))]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel))]
+    [Trait("Backend", "Cuda")]
     public async Task Cuda_CompilesNatively(string kernel)
     {
         await SkipWithoutCompilerAsync();
