@@ -103,7 +103,7 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// An int? parameter called with an int literal, which Metal passed as
+    /// An int? parameter called with an int literal, which Metal used to pass as
     /// an int (the kernel read no value), and with an int? value.
     /// </summary>
     [SkippableTheory]

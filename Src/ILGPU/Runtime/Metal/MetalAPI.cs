@@ -888,15 +888,20 @@ public static unsafe partial class MetalAPI
     /// <typeparam name="T">The underlying value type.</typeparam>
     /// <param name="encoder">The compute command encoder handle.</param>
     /// <param name="value">The value to set.</param>
-    /// <param name="length">The size in bytes.</param>
+    /// <param name="length">
+    /// The size in bytes, which is ignored: the size of the nullable value
+    /// decides how many bytes are copied.
+    /// </param>
     /// <param name="index">The argument index.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void SetBytes<T>(
         IntPtr encoder,
         T? value,
         int length,
-        int index) where T : unmanaged =>
-        SetBytes(encoder, &value, (ulong)length, (ulong)index);
+        int index) where T : unmanaged
+    {
+        SetBytes(encoder, &value, (ulong)Unsafe.SizeOf<T?>(), (ulong)index);
+    }
 
     /// <summary>
     /// Sets a buffer (pointer argument) on the compute command encoder.

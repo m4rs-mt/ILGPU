@@ -1148,7 +1148,7 @@ sealed class KernelExtractor(
     /// <summary>
     /// Validates a single captured variable of an inline kernel: it must not
     /// be assigned inside the kernel and its type must be passable as a kernel
-    /// argument (a value type that neither is nor has a field of type
+    /// argument (a value type, also one that is or has a field of type
     /// <see cref="Nullable{T}"/>, or a buffer that is lowered to its view), or it
     /// must be a delegate parameter of the launching method that is bound to
     /// the targets its callers pass.
