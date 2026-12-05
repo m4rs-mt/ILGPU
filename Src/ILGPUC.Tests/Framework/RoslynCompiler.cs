@@ -81,6 +81,7 @@ static class RoslynCompiler
             "System.Console.dll",
             "System.Collections.dll",
             "System.Collections.Immutable.dll",
+            "System.Diagnostics.TraceSource.dll",
             "System.Linq.dll",
             "System.Threading.dll",
             "System.Threading.Thread.dll",

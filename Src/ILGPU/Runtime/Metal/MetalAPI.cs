@@ -327,6 +327,7 @@ public static unsafe partial class MetalAPI
     private static readonly IntPtr SelLocalizedDescription =
         SelRegisterName("localizedDescription");
     private static readonly IntPtr SelCode = SelRegisterName("code");
+    private static readonly IntPtr SelDomain = SelRegisterName("domain");
 
     // Device properties
     private static readonly IntPtr SelName = SelRegisterName("name");
@@ -446,6 +447,17 @@ public static unsafe partial class MetalAPI
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long GetNSErrorCode(IntPtr nsError) =>
         (long)ObjcMsgSendUlong(nsError, SelCode);
+
+    /// <summary>
+    /// Gets the error domain of an NSError object.
+    /// </summary>
+    /// <param name="nsError">The NSError handle.</param>
+    /// <returns>The error domain, or null.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? GetNSErrorDomain(IntPtr nsError) =>
+        nsError == IntPtr.Zero
+            ? null
+            : GetNSString(ObjcMsgSend(nsError, SelDomain));
 
     #endregion
 

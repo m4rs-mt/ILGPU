@@ -89,6 +89,14 @@ public class MetalCompiledKernel(
     /// </summary>
     public bool NullSafeLocals { get; } = nullSafeLocals;
 
+    /// <summary>
+    /// Returns true if the GPU compiler failed with an internal compiler error
+    /// on the pipeline of the optimized kernel once and created it without
+    /// optimizations, so that later loads of the process, also on other
+    /// accelerators, compile it without optimizations right away.
+    /// </summary>
+    internal bool LoadsUnoptimized { get; set; }
+
     /// <inheritdoc/>
     public override AcceleratorCapabilities RequiredCapabilities =>
         MetalAcceleratorCapabilities.FromGPUFamily(GPUFamily);

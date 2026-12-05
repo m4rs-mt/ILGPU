@@ -182,12 +182,23 @@ or with `EnableMetalNullSafeLocals = false` in the `CompilationProperties` passe
 The Metal runtime then writes a warning to `System.Diagnostics.Trace` when it loads such a kernel on the Apple
 Paravirtual device; the other backends do not warn.
 
-Known issue on Metal: Apple's GPU compiler can fail to create the pipeline of a kernel with thousands of straight-line
-stores into a local array, such as a large array initializer (`int[] table = [...]`) or a long run of stores at constant
+Known issue on Metal: Apple's GPU compiler fails to create the pipeline of some valid kernels, such as kernels storing
+many constants into a local array, from a large array initializer (`int[] table = [...]`) or a run of stores at constant
 indices.
-The device reports "AGXMetalG16X ... Internal compiler error", and ILGPU reports that the kernel is not loaded on Metal.
-The failure does not follow a strict size; it has been seen from about 2,500 stores.
-Fill large tables in a loop instead, or pass them to the kernel in an `ArrayView`.
+The failure depends on the version of macOS and on the exact constants, not on a size; it has been seen from 132 stores.
+When the device reports such an error ("AGXMetalG16X ... Internal compiler error"), the Metal runtime compiles the
+kernel once more from its embedded source with `[[clang::optnone]]` on its kernel function, and writes a message to
+`System.Diagnostics.Trace`.
+After an internal compiler error, later loads of the kernel in the same process, also on other accelerators, compile it
+without optimizations right away, and fall back to the optimized kernel if that fails.
+A crash of the compiler service (`XPC_ERROR_CONNECTION_INTERRUPTED`), which can also come from memory pressure, is first
+retried with optimizations, and it does not affect later loads.
+Kernels built without native compilation always embed their source.
+Kernels compiled to a binary (`ILGPUCompile`, or `--compile` of `ilgpuc`) embed it only with the opt-in
+`<ILGPUEmbedSource>true</ILGPUEmbedSource>` (`--embed-source`), which applies to all backends with binaries; without it,
+ILGPU reports that the kernel is not loaded, and the error written to the trace names the opt-in.
+A kernel compiled again runs without the optimizations of the GPU compiler, about 60% slower in the measured cases.
+To keep the optimized kernel, fill large tables in a loop, or pass them to the kernel in an `ArrayView`.
 
 Kernel code can convert pointers to integers and native integers (`nint`, `nuint`, `IntPtr` or `UIntPtr`), such as
 `(long)p` or `(nint)Unsafe.AsPointer(ref view[i])`, for example to test the alignment of an address with
