@@ -263,6 +263,49 @@ public sealed class StructParameterLauncherTests
     }
 
     /// <summary>
+    /// The Metal and OpenCL launchers pass the fields of structure parameters
+    /// holding views as arguments of their own, but not their padding fields,
+    /// which hold no values and occupied argument slots, of which Metal has 31
+    /// buffers. The kernel takes the tuple parameter, the nine user fields of the
+    /// structure, the further parts of its view and the launch values, which are
+    /// exactly the arguments the launcher sets.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        BackendType.Metal,
+        @"MetalAPI\.Set(?:Bytes|Buffer)\(encoder, .*, (\d+)\);",
+        12)]
+    [InlineData(
+        BackendType.OpenCL,
+        @"SetKernelArgument\(clKernel\.KernelPtr, (\d+), ",
+        16)]
+    public void PaddingFields_AreNoArguments(
+        BackendType backend,
+        string argumentPattern,
+        int numArguments)
+    {
+        var kernel = typeof(ValueTupleKernels)
+            .GetMethod(nameof(ValueTupleKernels.TupleParameterKernel))!;
+        using var helper = new CompilationHelper();
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            kernel,
+            backend,
+            launchParamFieldAccessors: FieldAccessors);
+
+        int kernelArguments = backend == BackendType.Metal
+            ? Regex.Matches(compiled.SourceCode, @"\[\[buffer\(\d+\)\]\]").Count
+            : Regex.Match(compiled.SourceCode, @"__kernel void \w+\(([^)]*)\)")
+                .Groups[1].Value.Split(',').Length;
+        Assert.Equal(numArguments, kernelArguments);
+
+        var indices = Regex.Matches(wrapper, argumentPattern)
+            .Select(match => int.Parse(match.Groups[1].Value))
+            .Distinct()
+            .Order();
+        Assert.Equal(Enumerable.Range(0, numArguments), indices);
+    }
+
+    /// <summary>
     /// Launchers that pass a structure parameter field by field cannot reach
     /// the halves of Int128 values, the elements of inline arrays, private fields
     /// such as those of KeyValuePair, and the parameters of primary constructors,

@@ -240,4 +240,30 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// A structure parameter holding a view next to tuples with 35 bytes of
+    /// padding is passed on Metal, which has 31 buffers for arguments. Metal and
+    /// OpenCL passed every padding byte of these structures as an argument of its
+    /// own, and the kernel did not compile on Metal. The expected values are
+    /// those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task PaddedViewHolders_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/PaddedViewHolders.cs",
+            ["Kernels.PaddedKernel"],
+            ["300647710845 300647710846"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

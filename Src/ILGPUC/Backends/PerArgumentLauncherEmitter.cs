@@ -206,9 +206,14 @@ abstract class PerArgumentLauncherEmitter : LauncherEmitter
                         ctx, nested, fieldAccess, argIndex);
                     break;
 
+                case PaddingType:
+                    // Padding fields are not kernel arguments (SplitViewLowering)
+                    break;
+
                 default:
-                    // Fields without a user value, such as padding fields, are
-                    // still kernel arguments and pass their default values
+                    // Fields without a user value, such as the fields of empty
+                    // structures, are still kernel arguments and pass their
+                    // default values
                     var typeName = ctx.GetPrimitiveTypeName(fieldType);
                     EmitPrimitiveArg(
                         ctx,

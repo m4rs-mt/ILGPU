@@ -30,7 +30,8 @@ namespace ILGPUC.IR.Transformations.KernelTransform;
 /// every such entry-point parameter with two flat parameters (one per field) and
 /// rewrites all <c>GetField</c> uses so that they constant-fold to the appropriate flat
 /// parameter.  The codegen layer then sees only primitive/pointer params and emits the
-/// correct per-slot declarations without any special casing.<br/>
+/// correct per-slot declarations without any special casing. Padding fields are not
+/// passed: they would occupy argument slots, of which Metal has 31 buffers.<br/>
 /// </remarks>
 sealed class SplitViewLowering(TransformationArgs args) : Transformation(args)
 {
@@ -93,14 +94,19 @@ sealed class SplitViewLowering(TransformationArgs args) : Transformation(args)
             transform.ModuleTransform.ReplaceDirect(preDefinedCopy, null);
         }
 
-        // Create one flat parameter per struct field.
+        // Create one flat parameter per struct field. Padding fields hold no
+        // values and take no parameters, which would occupy argument slots.
         var rewrittenType = transform.Rewrite(structType).AsNotNullCast<StructureType>();
         var instance = transform.CreateStructure(param.Location, rewrittenType);
         for (int i = 0; i < rewrittenType.NumFields; i++)
         {
-            instance.Add(transform.CreateParameter(
-                rewrittenType[i],
-                $"p{param.Index}_f{i}"));
+            var fieldType = rewrittenType[i];
+            instance.Add(fieldType is PaddingType
+                ? transform.CreatePrimitiveValue(
+                    param.Location,
+                    fieldType.BasicValueType,
+                    0)
+                : transform.CreateParameter(fieldType, $"p{param.Index}_f{i}"));
         }
 
         // Return a StructureValue of the parameter type wrapping the flat params,
