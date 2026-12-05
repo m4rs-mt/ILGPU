@@ -36,12 +36,10 @@ and methods marked with `[MethodImpl(MethodImplOptions.AggressiveInlining)]`.
 
 ## Named Kernels
 
-PR [#401](https://github.com/m4rs-mt/ILGPU/pull/401) added support for using either the .Net function name or a custom
-name as the entry point for each Cuda/OpenCL kernel. This simplifies profiling and debugging because multiple kernels
-then have different names.
-
-*Note that custom kernel names have to consist of ASCII characters only. Other characters will be automatically mapped
-to '_' in the assembly code.*
+ILGPUC names the entry point of each generated kernel after the .NET method of the kernel: `method_<name>_<id>`, where
+`<id>` makes the name unique among the methods of the generated source. Characters that are not valid in identifiers of
+the target language are replaced by `_`. Multiple kernels therefore have different names, which simplifies profiling and
+debugging; ILGPUC has no option to set a custom name.
 
 ## PrintF-Like Debugging
 

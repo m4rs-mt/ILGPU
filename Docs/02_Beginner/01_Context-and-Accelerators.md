@@ -151,9 +151,9 @@ The parameter of GetDevice denotes which cpu device will be used if the context 
 cpu devices.
 
 In general the CPUAccelerator is best for debugging and as a fallback. While the
-CPUAccelerator is slow its kernels are compiled to C# code, so it is the only way to use much of the debugging
+CPUAccelerator is slow, its kernels are compiled to C# code, so it is the only way to use much of the debugging
 features built into C#. It is a good idea to write your program in such a way that you are able to switch to a
-CPUAcclerator to aid debugging.
+CPUAccelerator to aid debugging.
 
 ##### CudaAccelerator
 
