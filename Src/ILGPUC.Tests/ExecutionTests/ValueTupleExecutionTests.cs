@@ -275,6 +275,8 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             "Kernels.BufferKernel",
             "Kernels.LocalKernel",
             "Kernels.ArrayKernel",
+            "Kernels.WideKernel",
+            "Kernels.NestedBufferKernel",
             "Kernels.LayoutKernel",
         ];
 
@@ -315,9 +317,15 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
                 "1 0 -2 0 -4 43 -39 -60 68719476736 16",
                 "2 -1 1 8589934592 377957122049 43 -39 -60 68719476736 16",
                 "3 20 2 17179869184 -2 43 -39 -60 68719476736 16",
-                "1 4 5 4 17179869184 6",
-                "-1 6 -2 9 -3 6",
-                "3 7 8 14 240518168576 6",
+                "1 4 5 4 17179869184 6 11 -9",
+                "-1 6 -2 9 -3 6 11 -8",
+                "3 7 8 14 240518168576 6 11 -7",
+                "11 12 111669149696",
+                "12 null null",
+                "21 -1 -2",
+                "22 1 1099511627776",
+                "31 32 283467841536",
+                "32 null null",
                 "11 1 14 1 21 221360928884514619405 " +
                     "19014759003423441022450548080630 7083549724304467820551",
                 "12 19014759003423441022450548080630 14 221360928884514619405 116",

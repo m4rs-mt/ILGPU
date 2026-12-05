@@ -20,7 +20,9 @@
 // A last kernel computes the sizes and field offsets of these types.
 // Expected output: per element, the fields the kernel read, then the values the
 // host reads back, then per launch index the values of the locals and of the
-// static readonly fields, then per element the Int128? values the kernel read and
+// static readonly fields (also of a nullable tuple), then per element the
+// values of a nullable nested tuple the kernel read and the host reads back,
+// then per element the Int128? values the kernel read and
 // those the host reads back, then the sizes and field offsets the host and the
 // kernel compute.
 
@@ -47,6 +49,10 @@ static class Kernels
     static readonly WithNullable Holder = new WithNullable { A = 7, B = 8L << 33, C = 9 };
 
     static readonly (byte, Int128?) WideTable = (5, ((Int128)6 << 70) + 7);
+
+    static readonly (byte, (int, long)?) NestedTable = (5, (6, 7L << 33));
+
+    static readonly (int, long)? Absent = null;
 
     static readonly ImmutableArray<int?> Numbers = [1, null, 3];
 
@@ -114,13 +120,28 @@ static class Kernels
     public static void ArrayKernel(Index1D index, ArrayView<long> output)
     {
         int i = index;
-        int o = i * 6;
+        int o = i * 8;
         output[o] = Numbers[i] ?? -1;
         output[o + 1] = TupleArray[i].Item1;
         output[o + 2] = TupleArray[i].Item2 ?? -2;
         output[o + 3] = HolderArray[i].A + HolderArray[i].C;
         output[o + 4] = HolderArray[i].B ?? -3;
         output[o + 5] = Numbers.Length + TupleArray.Length;
+        output[o + 6] = NestedTable.Item1 + (NestedTable.Item2?.Item1 ?? -1);
+        output[o + 7] = (Absent?.Item2 ?? -9) + i;
+    }
+
+    public static void NestedBufferKernel(
+        Index1D index,
+        ArrayView<(byte, (int, long)?)> nested,
+        ArrayView<long> output)
+    {
+        var t = nested[index];
+        int o = index * 3;
+        output[o] = t.Item1;
+        output[o + 1] = t.Item2?.Item1 ?? -1;
+        output[o + 2] = t.Item2?.Item2 ?? -2;
+        nested[index] = ((byte)(t.Item1 + 1), t.Item2.HasValue ? null : (index, 1L << 40));
     }
 
     public static void WideKernel(
@@ -193,11 +214,13 @@ static class Program
         var structs = new WithNullable[Count];
         var wideTuples = new (byte, Int128?)[Count];
         var wideStructs = new WithWide[Count];
+        var nested = new (byte, (int, long)?)[Count];
         for (int i = 0; i < Count; i++)
         {
             int b = (i + 1) * 10;
             wideTuples[i] = ((byte)(b + 1), i == 1 ? null : ((Int128)(b + 2) << 64) + b + 3);
             wideStructs[i] = new WithWide { A = (byte)(b + 4), W = i == 2 ? null : ((Int128)(b + 5) << 100) - b, C = (short)(b + 6) };
+            nested[i] = ((byte)(b + 1), i == 1 ? null : (b + 2, (long)(b + 3) << 33));
             small[i] = ((byte)(b + 1), i == 1 ? null : b + 2);
             wide[i] = ((short)(b + 3), i == 0 ? null : (long)(b + 4) << 33);
             pairs[i] = ((byte)(b + 5), i == 2 ? null : new Pair { A = b + 6, B = (long)(b + 7) << 35 });
@@ -214,7 +237,9 @@ static class Program
         using var wideStructBuffer = stream.Allocate1D<WithWide>(Count);
         using var wideValues = stream.Allocate1D<Int128>(Count * 3);
         using var wideOutput = stream.Allocate1D<long>(Count * 5);
-        using var arrayOutput = stream.Allocate1D<long>(Count * 6);
+        using var arrayOutput = stream.Allocate1D<long>(Count * 8);
+        using var nestedBuffer = stream.Allocate1D<(byte, (int, long)?)>(Count);
+        using var nestedOutput = stream.Allocate1D<long>(Count * 3);
         using var layoutOutput = stream.Allocate1D<int>(17);
         smallBuffer.View.CopyFromCPU(stream, small);
         wideBuffer.View.CopyFromCPU(stream, wide);
@@ -222,6 +247,7 @@ static class Program
         structBuffer.View.CopyFromCPU(stream, structs);
         wideTupleBuffer.View.CopyFromCPU(stream, wideTuples);
         wideStructBuffer.View.CopyFromCPU(stream, wideStructs);
+        nestedBuffer.View.CopyFromCPU(stream, nested);
 
         stream.Launch((Index1D)Count, index => Kernels.BufferKernel(
             index, smallBuffer.View, wideBuffer.View, pairBuffer.View, structBuffer.View, bufferOutput.View));
@@ -229,6 +255,8 @@ static class Program
         stream.Launch((Index1D)Count, index => Kernels.WideKernel(
             index, wideTupleBuffer.View, wideStructBuffer.View, wideValues.View, wideOutput.View));
         stream.Launch((Index1D)Count, index => Kernels.ArrayKernel(index, arrayOutput.View));
+        stream.Launch((Index1D)Count, index => Kernels.NestedBufferKernel(
+            index, nestedBuffer.View, nestedOutput.View));
         stream.Launch((Index1D)1, index => Kernels.LayoutKernel(index, layoutOutput.View));
         stream.Synchronize();
 
@@ -251,7 +279,16 @@ static class Program
 
         var arrays = arrayOutput.GetAsArray1D();
         for (int i = 0; i < Count; i++)
-            Console.WriteLine(string.Join(" ", arrays.AsSpan(i * 6, 6).ToArray()));
+            Console.WriteLine(string.Join(" ", arrays.AsSpan(i * 8, 8).ToArray()));
+
+        var nestedRead = nestedOutput.GetAsArray1D();
+        nested = nestedBuffer.GetAsArray1D();
+        for (int i = 0; i < Count; i++)
+        {
+            Console.WriteLine(string.Join(" ", nestedRead.AsSpan(i * 3, 3).ToArray()));
+            Console.WriteLine(
+                $"{nested[i].Item1} {Show(nested[i].Item2?.Item1)} {Show(nested[i].Item2?.Item2)}");
+        }
 
         var wideRead = wideOutput.GetAsArray1D();
         var wideKernelValues = wideValues.GetAsArray1D();

@@ -26,9 +26,10 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// Tuples that hold a static array and are passed to or returned by methods that are
 /// not inlined: a tuple with the table and the output view that a helper reads
 /// compiles, a store through the table of a returned tuple is rejected with
-/// ILGPU1200 at the store, on every backend. The frontend of the units before this
-/// one does not support tuples as parameters and results of such methods, so the
-/// rows start here.
+/// ILGPU1200 at the store, on every backend (the probes with the outcome
+/// "compile" must build, those with the outcome "store" are rejected). The
+/// frontend of the units before this one does not support tuples as parameters
+/// and results of such methods, so the rows start here.
 /// </summary>
 public sealed class StaticArrayTupleProbeTests
 {
@@ -94,7 +95,7 @@ public sealed class StaticArrayTupleProbeTests
 
     [Theory]
     [MemberData(nameof(Rows))]
-    public void Probe_IsRejectedAtTheUse(
+    public void Probe_CompilesOrIsRejectedAtTheStore(
         string kernelName,
         string outcome,
         string source,
