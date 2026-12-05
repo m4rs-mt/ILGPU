@@ -552,9 +552,9 @@ public sealed class StructureLayoutIRTests
             new TypeInformationManager());
 
     /// <summary>
-    /// Value tuples holding fields whose kernel types are aligned differently than
-    /// their runtime types, below as Vector128 or the same as Int128, are laid
-    /// out at the size and alignment of the runtime.
+    /// Value tuples holding fields whose kernel types are aligned below their
+    /// runtime types (Vector128) or like them (Int128) are laid out at the size
+    /// and alignment of the runtime.
     /// </summary>
     [Theory]
     [InlineData(typeof((byte, Int128)))]

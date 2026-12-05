@@ -116,10 +116,6 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// The code generation result containing source code and entry point name.
     /// </param>
     /// <param name="kernelGuid">The kernel's compile-time GUID.</param>
-    /// <param name="compiledBinary">
-    /// Optional pre-compiled binary data, which <see cref="Generate"/> can give
-    /// instead.
-    /// </param>
     /// <param name="kernelClassName">The kernel class name (for CPU backend).</param>
     /// <param name="simdWidth">The SIMD width (for CPU backend).</param>
     /// <param name="kernelName">
@@ -156,14 +152,6 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// of the runtime launchers (Type.Method, with the position of an inline
     /// lambda). When null, the kernel name or the entry point name is reported.
     /// </param>
-    /// <param name="singleWarpBinary">
-    /// Optional pre-compiled binary data of the single-warp variant of the
-    /// kernel (see <see cref="CodeGenerationResult.SingleWarpVariant"/>).
-    /// </param>
-    /// <param name="fallbackBinary">
-    /// Optional pre-compiled binary data of the fallback variant of the kernel
-    /// (see <see cref="CodeGenerationResult.FallbackVariant"/>).
-    /// </param>
     /// <param name="embedSource">
     /// True to embed the kernel source next to a pre-compiled binary as well.
     /// </param>
@@ -173,7 +161,6 @@ sealed class CompiledKernelGenerator : DisposeBase
         Module module,
         CodeGenerationResult compiled,
         Guid kernelGuid,
-        byte[]? compiledBinary = null,
         string? kernelClassName = null,
         int simdWidth = 8,
         string? kernelName = null,
@@ -181,8 +168,6 @@ sealed class CompiledKernelGenerator : DisposeBase
         string[]?[]? launchParamFieldAccessors = null,
         EntryPointLaunch? launch = null,
         string? displayName = null,
-        byte[]? singleWarpBinary = null,
-        byte[]? fallbackBinary = null,
         bool embedSource = false,
         string? className = null)
     {
@@ -191,16 +176,12 @@ sealed class CompiledKernelGenerator : DisposeBase
         _module = module;
         _compiled = compiled;
         _kernelGuid = kernelGuid;
-        _compiledBinary = compiledBinary;
-        _singleWarpBinary = singleWarpBinary;
-        _fallbackBinary = fallbackBinary;
         _embedSource = embedSource;
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
         _displayName = displayName;
         _className = className;
-        _embedSource = embedSource;
         _launchParamTypeNames = launchParamTypeNames;
         _launchParamFieldAccessors = launchParamFieldAccessors;
         _launch = EntryPointLaunch.Resolve(module, launch);
@@ -256,25 +237,23 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// Generates the complete compiled kernel class.
     /// </summary>
     /// <param name="compiledBinary">
-    /// Optional pre-compiled binary data, which replaces the one given to the
-    /// constructor.
+    /// Optional pre-compiled binary data.
     /// </param>
     /// <param name="singleWarpBinary">
-    /// Optional pre-compiled binary data of the single-warp variant, which
-    /// replaces the one given to the constructor.
+    /// Optional pre-compiled binary data of the single-warp variant.
     /// </param>
     /// <param name="fallbackBinary">
-    /// Optional pre-compiled binary data of the fallback variant, which replaces
-    /// the one given to the constructor.
+    /// Optional pre-compiled binary data of the fallback variant of the kernel
+    /// (see <see cref="CodeGenerationResult.FallbackVariant"/>).
     /// </param>
     public CompiledKernelGenerationResult Generate(
         byte[]? compiledBinary = null,
         byte[]? singleWarpBinary = null,
         byte[]? fallbackBinary = null)
     {
-        _compiledBinary = compiledBinary ?? _compiledBinary;
-        _singleWarpBinary = singleWarpBinary ?? _singleWarpBinary;
-        _fallbackBinary = fallbackBinary ?? _fallbackBinary;
+        _compiledBinary = compiledBinary;
+        _singleWarpBinary = singleWarpBinary;
+        _fallbackBinary = fallbackBinary;
 
         // Compute effective embed mode: Binary requires actual binary data
         _effectiveEmbedMode = GetEffectiveEmbedMode(_compiledBinary);
