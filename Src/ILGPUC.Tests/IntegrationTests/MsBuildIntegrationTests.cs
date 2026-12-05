@@ -2084,6 +2084,55 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        /// <summary>
+        /// A word in single quotes after an equals sign is put in double quotes
+        /// as well.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_QuotedWordAfterEquals_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(CONTEXT_SETUP)"] =
+                        "ILGPU.Runtime.CPU.CPUContextExtensions.CPU(b, 4)"
+                });
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["ILGPUCompilationOptions"] = "--optimization-level='O1'",
+                        ["ILGPUBackendOptions"] = "--simd-width='4'",
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var rsp = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains(
+                    "\n--simd-width=\"4\"\n--optimization-level=\"O1\"\n",
+                    rsp,
+                    StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
     }
 
     // -----------------------------------------------------------------------
