@@ -90,7 +90,7 @@ static class Program
         {
             bytes[i] = (byte)(250 + i);
             ushorts[i] = (ushort)(65530 + i);
-            uints[i] = 4000000000U + (uint)i;
+            uints[i] = 4000000000U + (uint)i * 256U;
             ints[i] = i - 3;
             floats[i] = 3000000000.0f + i * 1024.0f;
             sbytes[i] = (sbyte)(i * 13 - 120);

@@ -615,7 +615,7 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
         {
             var b = (byte)(250 + i);
             var us = (ushort)(65530 + i);
-            var ui = 4000000000U + (uint)i;
+            var ui = 4000000000U + (uint)i * 256U;
             var f = 3000000000.0f + i * 1024.0f;
             var sb = (sbyte)(i * 13 - 120);
             return $"{i}: {b + 1L} {us + 1} {ui + 1L} {(short)(b + 1)} " +
