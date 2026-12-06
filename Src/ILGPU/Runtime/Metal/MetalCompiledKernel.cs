@@ -52,7 +52,8 @@ public class MetalCompiledKernel(
     MetalGPUFamily gpuFamily,
     string? source = null,
     bool fastMath = false,
-    bool nullSafeLocals = true) :
+    bool nullSafeLocals = true,
+    bool enableLogging = false) :
     CompiledKernel(guid, kernelName, kernelType, sharedMemoryMode),
     ICompiledKernelKind
 {
@@ -96,6 +97,12 @@ public class MetalCompiledKernel(
     /// accelerators, compile it without optimizations right away.
     /// </summary>
     internal bool LoadsUnoptimized { get; set; }
+
+    /// <summary>
+    /// Returns true if source compiled at runtime writes device output, which
+    /// requires logging to be enabled.
+    /// </summary>
+    public bool EnableLogging { get; } = enableLogging;
 
     /// <inheritdoc/>
     public override AcceleratorCapabilities RequiredCapabilities =>

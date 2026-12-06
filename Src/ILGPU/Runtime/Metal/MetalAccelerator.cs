@@ -24,6 +24,11 @@ public sealed class MetalAccelerator : Accelerator
     private IntPtr _commandQueue;
 
     /// <summary>
+    /// The log state that writes the device output of all command queues.
+    /// </summary>
+    private IntPtr _logState;
+
+    /// <summary>
     /// Creates a new Metal accelerator from a device descriptor.
     /// </summary>
     /// <param name="context">The ILGPU context.</param>
@@ -37,8 +42,10 @@ public sealed class MetalAccelerator : Accelerator
         MetalAPI.Retain(DeviceHandle);
         NativePtr = DeviceHandle;
 
-        // Create the default command queue.
-        _commandQueue = MetalAPI.NewCommandQueue(DeviceHandle);
+        // Create the default command queue, which writes the device output of
+        // kernels to the console.
+        _logState = MetalAPI.NewLogState(DeviceHandle);
+        _commandQueue = MetalAPI.NewCommandQueue(DeviceHandle, _logState);
         MetalException.ThrowIfNull(
             _commandQueue,
             IntPtr.Zero,
@@ -61,6 +68,12 @@ public sealed class MetalAccelerator : Accelerator
     /// Returns the native Metal device handle.
     /// </summary>
     internal IntPtr DeviceHandle { get; private set; }
+
+    /// <summary>
+    /// Returns the log state of the command queues, or <see cref="IntPtr.Zero"/>
+    /// if the device does not support log states.
+    /// </summary>
+    internal IntPtr LogState => _logState;
 
     /// <inheritdoc/>
     protected override AcceleratorStream CreateStreamInternal(
@@ -163,10 +176,19 @@ public sealed class MetalAccelerator : Accelerator
     /// <inheritdoc/>
     protected override void DisposeAccelerator_Locked(bool disposing)
     {
+        // Releases the objects Metal autoreleases while deallocating the log
+        // state, which autoreleases its device
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         if (_commandQueue != IntPtr.Zero)
         {
             MetalAPI.Release(_commandQueue);
             _commandQueue = IntPtr.Zero;
+        }
+
+        if (_logState != IntPtr.Zero)
+        {
+            MetalAPI.Release(_logState);
+            _logState = IntPtr.Zero;
         }
 
         if (DeviceHandle != IntPtr.Zero)

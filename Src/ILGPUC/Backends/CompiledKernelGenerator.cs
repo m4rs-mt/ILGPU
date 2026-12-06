@@ -1450,6 +1450,7 @@ sealed class CompiledKernelGenerator : DisposeBase
             FlushToZero = _module.EnableMathFlushToZero,
             NullSafeLocals = _module.EnableMetalNullSafeLocals,
             RequiredFeatures = compiled.RequiredFeatures,
+            UsesDeviceOutput = compiled.UsesDeviceOutput,
             WarpUsage = compiled.WarpUsage,
             UsesNativeGroupCollectives = compiled.UsesNativeGroupCollectives,
             SingleWarpVariantInstance = _compiled.SingleWarpVariant is not null

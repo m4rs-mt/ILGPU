@@ -246,6 +246,7 @@ public sealed class MetalKernel : Kernel
         LibraryPtr = CompileLibrary(
             unoptimizedSource,
             compiledKernel.FastMath,
+            compiledKernel.EnableLogging,
             deviceHandle);
         FunctionPtr = GetFunction(LibraryPtr, compiledKernel.KernelName);
         return NewPipelineState(deviceHandle, FunctionPtr);
@@ -446,6 +447,7 @@ public sealed class MetalKernel : Kernel
         return CompileLibrary(
             compiledKernel.GetSourceAsString(),
             compiledKernel.FastMath,
+            compiledKernel.EnableLogging,
             deviceHandle);
     }
 
@@ -455,13 +457,14 @@ public sealed class MetalKernel : Kernel
     private static IntPtr CompileLibrary(
         string source,
         bool fastMath,
+        bool enableLogging,
         IntPtr deviceHandle)
     {
         var nsSource = MetalAPI.CreateNSString(source);
         try
         {
             // Metal enables fast math by default; strict kernels opt out
-            var options = MetalAPI.CreateCompileOptions(fastMath);
+            var options = MetalAPI.CreateCompileOptions(fastMath, enableLogging);
             IntPtr library;
             IntPtr libraryError;
             try

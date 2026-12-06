@@ -161,8 +161,8 @@ public sealed class DeviceOutputSourceTests
 
     /// <summary>
     /// Metal writes the output through <c>os_log</c> and needs the logging
-    /// header and the logging compiler flag. Kernels without output need none
-    /// of it.
+    /// header, the logging compiler flag and, for source compiled at runtime,
+    /// logging in the compile options. Kernels without output need none of it.
     /// </summary>
     [Fact]
     public void WriteLine_EnablesLoggingOnMetal()
@@ -170,15 +170,17 @@ public sealed class DeviceOutputSourceTests
         using var helper = new CompilationHelper(BackendType.Metal);
         var output = typeof(InteropKernels).GetMethod(
             nameof(InteropKernels.WriteLineKernel))!;
-        var (compiled, _) = helper.GenerateLauncher(output, BackendType.Metal);
+        var (compiled, wrapper) = helper.GenerateLauncher(output, BackendType.Metal);
         Assert.True(compiled.UsesDeviceOutput);
         Assert.Contains("#include <metal_logging>", compiled.SourceCode);
+        Assert.Contains("enableLogging: true", wrapper);
 
         var noOutput = typeof(ArrayViewKernels).GetMethod(
             nameof(ArrayViewKernels.LengthKernel))!;
-        (compiled, _) = helper.GenerateLauncher(noOutput, BackendType.Metal);
+        (compiled, wrapper) = helper.GenerateLauncher(noOutput, BackendType.Metal);
         Assert.False(compiled.UsesDeviceOutput);
         Assert.DoesNotContain("metal_logging", compiled.SourceCode);
+        Assert.DoesNotContain("enableLogging", wrapper);
     }
 
     /// <summary>
