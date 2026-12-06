@@ -1325,7 +1325,8 @@ public sealed class KernelDiagnosticTests
             """,
             "ILGPU1200",
             "Inline PTX assembly 'add.s32 %0, %1, %1;' is only supported by the " +
-            "Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit",
+            "Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit or " +
+            "CudaAsm.EmitRef",
             backend: backend);
 
     /// <summary>

@@ -595,6 +595,15 @@ public static unsafe partial class MetalAPI
     }
 
     /// <summary>
+    /// Creates <c>MTLCompileOptions</c> with fast math enabled or disabled and
+    /// without device output. The caller releases the returned object.
+    /// </summary>
+    /// <param name="fastMath">True to enable fast math.</param>
+    /// <returns>Handle to the compile options.</returns>
+    public static IntPtr CreateCompileOptions(bool fastMath) =>
+        CreateCompileOptions(fastMath, false);
+
+    /// <summary>
     /// Creates <c>MTLCompileOptions</c> with fast math enabled or disabled.
     /// The caller releases the returned object.
     /// </summary>
@@ -603,7 +612,7 @@ public static unsafe partial class MetalAPI
     /// True to enable the device output of the source (requires macOS 15).
     /// </param>
     /// <returns>Handle to the compile options.</returns>
-    public static IntPtr CreateCompileOptions(bool fastMath, bool enableLogging = false)
+    public static IntPtr CreateCompileOptions(bool fastMath, bool enableLogging)
     {
         var options = ObjcMsgSend(
             ObjcMsgSend(ObjcGetClass("MTLCompileOptions"), SelAlloc),

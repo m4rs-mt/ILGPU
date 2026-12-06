@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -39,30 +41,43 @@ public abstract class InteropExecutionTests : ExecutionTestBase
     /// <summary>
     /// The kernels write integers of every type with their signedness, escaped
     /// text, arguments out of order, the output of divergent lanes, the output
-    /// of a loop in the order of its iterations, an enum value as the number of
-    /// its underlying type (where .NET writes the name) and empty text.
+    /// of a loop, an enum value as the number of its underlying type (where .NET
+    /// writes the name) and empty text.
     /// </summary>
     [SkippableFact]
     public async Task WriteLine_WritesDeviceOutput()
     {
         RequireDeviceOutput();
-        await VerifyProgramOutputAsync(
-            "TestPrograms/Interop/WriteLine.cs",
-            WriteLineKernels,
+        var result = await RunProgramAsync(
+            "TestPrograms/Interop/WriteLine.cs", WriteLineKernels);
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+
+        // The kernels of a launch write in the order of their lanes, which the
+        // devices do not define: the lines of each launch only match as a set.
+        // The launches are synchronized, so their groups follow each other.
+        string[][] groups =
+        [
+            ["-1 255 -1 65535 -1 4294967295 -3 18446744073709551615"],
+            ["100% \"quoted\" {braces} 3-1-3"],
+            ["lane 1 has 6", "lane 2 has 8", "lane 3 has 10"],
             [
-                "-1 255 -1 65535 -1 4294967295 -3 18446744073709551615",
-                "100% \"quoted\" {braces} 3-1-3",
-                "lane 1 has 6",
-                "lane 2 has 8",
-                "lane 3 has 10",
-                "loop 0 0",
-                "loop 1 0",
-                "loop 0 1",
-                "loop 1 1",
-                "loop 1 2",
+                "loop 0 0", "loop 1 0", "loop 0 1", "loop 1 1", "loop 1 2",
                 "level 200",
-                .. Data,
-            ]);
+            ],
+            Data,
+        ];
+        int offset = 0;
+        foreach (var group in groups)
+        {
+            var actual = result.StdOutLines
+                .Skip(offset)
+                .Take(group.Length)
+                .Order(StringComparer.Ordinal);
+            Assert.Equal(group.Order(StringComparer.Ordinal), actual);
+            offset += group.Length;
+        }
+        Assert.Equal(offset, result.StdOutLines.Length);
     }
 
     /// <summary>
