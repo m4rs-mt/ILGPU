@@ -119,6 +119,26 @@ public abstract class InteropExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Inline PTX with Input, Output and Ref arguments writes the outputs and
+    /// Ref arguments back, refers to the arguments in any order with the %n
+    /// references renumbered to the operand numbers, including operands of two
+    /// digits, and zero-extends unsigned bytes.
+    /// </summary>
+    [SkippableFact]
+    public async Task InlinePtxRef_WritesBackOperands()
+    {
+        RequireCapability(Backend, BackendCapability.InlinePTX);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Interop/InlinePtxRef.cs",
+            [
+                "Kernels.OperandsKernel",
+                "Kernels.TypesKernel",
+                "Kernels.ManyOperandsKernel",
+            ],
+            ["operands ok", "types ok", "many ok"]);
+    }
+
+    /// <summary>
     /// Release builds disable IO operations, which removes the device output.
     /// </summary>
     [SkippableFact]

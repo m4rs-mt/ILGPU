@@ -36,6 +36,15 @@ public sealed class FormatArgumentTypeTests
         public float B;
     }
 
+    /// <summary>
+    /// An inline PTX parameter that is neither an input, an output nor a
+    /// reference.
+    /// </summary>
+    public struct Operand : ICudaAsmEmitParameter
+    {
+        public int Value;
+    }
+
     // Kernels defined here (not in Kernels/) to avoid auto-discovery by
     // KernelRegistry
     private static class Kernels
@@ -52,6 +61,24 @@ public sealed class FormatArgumentTypeTests
             ArrayView1D<Pair, Stride1D.Dense> data)
         {
             CudaAsm.Emit("mov.b32 %0, %0;", data[index]);
+        }
+
+        public static void EmitRefOperandKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            var operand = new Operand { Value = data[index] };
+            CudaAsm.EmitRef("mov.b32 %0, %0;", ref operand);
+            data[index] = operand.Value;
+        }
+
+        public static void EmitRefStructureKernel(
+            Index1D index,
+            ArrayView1D<Pair, Stride1D.Dense> data)
+        {
+            Ref<Pair> pair = data[index];
+            CudaAsm.EmitRef("mov.b32 %0, %0;", ref pair);
+            data[index] = pair.Value;
         }
     }
 
@@ -96,6 +123,26 @@ public sealed class FormatArgumentTypeTests
             "'mov.b32 %0, %0;'",
             GetCompileErrorMessages(
                 nameof(Kernels.EmitStructureKernel),
+                BackendType.Cuda),
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void EmitRefOperand_NamesTheType() =>
+        Assert.Contains(
+            "Not supported inline PTX format argument type 'Operand' in " +
+            "'mov.b32 %0, %0;'",
+            GetCompileErrorMessages(
+                nameof(Kernels.EmitRefOperandKernel),
+                BackendType.Cuda),
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void EmitRefStructure_NamesTheType() =>
+        Assert.Contains(
+            "Not supported inline PTX format argument type 'Pair' in " +
+            "'mov.b32 %0, %0;'",
+            GetCompileErrorMessages(
+                nameof(Kernels.EmitRefStructureKernel),
                 BackendType.Cuda),
             StringComparison.Ordinal);
 }

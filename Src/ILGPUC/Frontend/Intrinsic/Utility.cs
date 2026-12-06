@@ -13,6 +13,7 @@ using ILGPU.Resources;
 using ILGPU.Runtime.Cuda;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
 using System;
@@ -49,8 +50,17 @@ partial class Intrinsics
     /// <param name="context">The current invocation context.</param>
     /// <returns>The resulting value.</returns>
     private static Value? CudaAsm_Emit(ref InvocationContext context) =>
-        // TODO: validate whether we want to support an intrinsic with ref params
         CreateLanguageEmitPTX(ref context, usingRefParams: false);
+
+    /// <summary>
+    /// Handles <see cref="CudaAsm"/> emit operations whose arguments are passed by
+    /// reference in <see cref="Input{T}"/>, <see cref="Output{T}"/> and
+    /// <see cref="Ref{T}"/> wrappers.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <returns>The resulting value.</returns>
+    private static Value? CudaAsm_EmitRef(ref InvocationContext context) =>
+        CreateLanguageEmitPTX(ref context, usingRefParams: true);
 
     /// <summary>
     /// Creates a new inline PTX instruction to the standard output stream.
@@ -130,7 +140,9 @@ partial class Intrinsics
             if (usingRefParams)
             {
                 var genericArg = genericArgs[i - 1];
-                var genericArgType = genericArg.GetGenericTypeDefinition();
+                var genericArgType = genericArg.IsGenericType
+                    ? genericArg.GetGenericTypeDefinition()
+                    : genericArg;
 
                 if (typeof(Input<>).IsAssignableFrom(genericArgType))
                 {
@@ -150,6 +162,15 @@ partial class Intrinsics
                         ErrorMessages.NotSupportedInlinePTXFormatArgumentType,
                         ptxExpression,
                         TypeDisplay.Format(genericArg));
+                }
+
+                // The wrapped values are passed in registers
+                if (argument.Type is not PointerType { ElementType: PrimitiveType })
+                {
+                    throw location.GetNotSupportedException(
+                        ErrorMessages.NotSupportedInlinePTXFormatArgumentType,
+                        ptxExpression,
+                        TypeDisplay.Format(genericArg.GetGenericArguments()[0]));
                 }
             }
             else

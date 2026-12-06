@@ -18,6 +18,7 @@
     <Type Name="ILGPU.Runtime.Cuda.CudaAsm">
         <Generators Target="Frontend.Intrinsic.Intrinsics">
             <Generator Name="Emit" Target="CudaAsm_Emit" />
+            <Generator Name="EmitRef" Target="CudaAsm_EmitRef" />
         </Generators>
     </Type>
 </Intrinsics>

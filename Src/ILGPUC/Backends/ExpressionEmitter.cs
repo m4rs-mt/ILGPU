@@ -2723,9 +2723,10 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
 
     /// <summary>
     /// Emits an inline PTX statement as an <c>asm volatile</c> statement whose
-    /// operands are the arguments in their order. Outputs are written to
-    /// temporaries of their register types and stored to their targets
-    /// afterwards.
+    /// operands are the arguments. Outputs are written to temporaries of their
+    /// register types and stored to their targets afterwards. Arguments passed
+    /// by reference are the addresses of their values, which inputs load and
+    /// arguments that are both inputs and outputs load into their temporaries.
     /// </summary>
     private string EmitLanguageEmit(LanguageEmitValue emit)
     {
@@ -2736,14 +2737,19 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 GetInlinePTXString(emit));
         }
 
-        // Asm statements number their outputs before their inputs. Only the
-        // first argument of CudaAsm.Emit can be an output, so the operand
-        // numbers are the argument numbers that the PTX code refers to.
-        for (int i = 1; i < emit.Count; ++i)
+        // Asm statements number their outputs before their inputs, while the
+        // arguments of CudaAsm.EmitRef can be outputs in any order
+        var operands = new int[emit.Count];
+        int numOutputs = 0;
+        for (int i = 0; i < emit.Count; ++i)
         {
-            emit.Assert(
-                !IsInlinePTXOutput(emit, i) || IsInlinePTXOutput(emit, i - 1),
-                "Inline PTX outputs must precede the inputs");
+            if (IsInlinePTXOutput(emit, i))
+                operands[i] = numOutputs++;
+        }
+        for (int i = 0, operand = numOutputs; i < emit.Count; ++i)
+        {
+            if (!IsInlinePTXOutput(emit, i))
+                operands[i] = operand++;
         }
 
         var declarations = new StringBuilder();
@@ -2754,27 +2760,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         {
             var argument = emit.GetValue<Value>(i);
             var text = EmitIOArgument(argument);
-            if (!IsInlinePTXOutput(emit, i))
+            if (!emit.UsingRefParams && !IsInlinePTXOutput(emit, i))
             {
                 var inputType = argument.Type is PointerType
                     ? BasicValueType.Int64
                     : argument.BasicValueType;
                 var (constraint, registerType) =
                     GetInlinePTXRegister(emit, i, inputType);
-                // The 8-bit integers of the backend are signed, so unsigned ones
-                // are zero-extended explicitly
-                var input = argument.Type is PointerType ||
-                    inputType == BasicValueType.Int1
+                var input = argument.Type is PointerType
                     ? $"({registerType}){text}"
-                    : inputType switch
-                    {
-                        BasicValueType.Int8 when emit.ArgumentTypes[i] ==
-                            ArithmeticBasicValueType.UInt8 =>
-                            $"(unsigned short)(unsigned char){text}",
-                        BasicValueType.Int8 => $"(short){text}",
-                        BasicValueType.Float16 => $"__half_as_ushort({text})",
-                        _ => text,
-                    };
+                    : GetInlinePTXInput(
+                        text,
+                        inputType,
+                        emit.ArgumentTypes[i],
+                        registerType);
                 inputs.Append(inputs.Length > 0 ? ", " : " ");
                 inputs.Append($"\"{constraint}\"({input})");
                 continue;
@@ -2787,8 +2786,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                     GetInlinePTXString(emit),
                     emit.ArgumentTypeNames[i]);
             }
-            var (outputConstraint, outputType) =
+            var (targetConstraint, targetType) =
                 GetInlinePTXRegister(emit, i, target.BasicValueType);
+            var targetValue = GetInlinePTXInput(
+                $"*{text}",
+                target.BasicValueType,
+                emit.ArgumentTypes[i],
+                targetType);
+            if (!IsInlinePTXOutput(emit, i))
+            {
+                inputs.Append(inputs.Length > 0 ? ", " : " ");
+                inputs.Append($"\"{targetConstraint}\"({targetValue})");
+                continue;
+            }
+
             var temporary = $"_ptx{i.ToString(CultureInfo.InvariantCulture)}";
             var value = target.BasicValueType switch
             {
@@ -2796,20 +2807,44 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 BasicValueType.Float16 => $"__ushort_as_half({temporary})",
                 _ => $"({typeEmitter.GetTypeName(target)}){temporary}",
             };
-            declarations.Append($"{outputType} {temporary}; ");
+            bool isInput = emit.Directions[i].HasFlag(EmitParameterDirection.In);
+            declarations.Append(isInput
+                ? $"{targetType} {temporary} = {targetValue}; "
+                : $"{targetType} {temporary}; ");
             outputs.Append(outputs.Length > 0 ? ", " : " ");
-            outputs.Append($"\"={outputConstraint}\"({temporary})");
+            outputs.Append(
+                $"\"{(isInput ? '+' : '=')}{targetConstraint}\"({temporary})");
             stores.Append($" *{text} = {value};");
         }
 
         // The memory clobber keeps memory operations in program order
-        var code = GetInlinePTXString(emit);
+        var code = GetInlinePTXString(emit, operands);
         var statement = $"asm volatile({FormatStringLiteral(code)} :" +
             $"{outputs} :{inputs} : \"memory\");";
         return declarations.Length > 0
             ? $"{{ {declarations}{statement}{stores} }}"
             : statement;
     }
+
+    /// <summary>
+    /// Returns the given input of an inline PTX statement converted to the type
+    /// of the register it is passed in. The 8-bit integers of the backend are
+    /// signed, so unsigned ones are zero-extended explicitly.
+    /// </summary>
+    private static string GetInlinePTXInput(
+        string text,
+        BasicValueType type,
+        ArithmeticBasicValueType managedType,
+        string registerType) =>
+        type switch
+        {
+            BasicValueType.Int1 => $"({registerType}){text}",
+            BasicValueType.Int8 => managedType == ArithmeticBasicValueType.UInt8
+                ? $"(unsigned short)(unsigned char){text}"
+                : $"(short){text}",
+            BasicValueType.Float16 => $"__half_as_ushort({text})",
+            _ => text,
+        };
 
     /// <summary>
     /// Returns true if the given argument of an inline PTX statement is an
@@ -2844,9 +2879,13 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// <summary>
     /// Returns the PTX code of an inline PTX statement as written in the
     /// kernel, with <c>%n</c> referring to the n-th argument and <c>%%</c>
-    /// standing for <c>%</c>, which is also the syntax of asm statements.
+    /// standing for <c>%</c>, which is also the syntax of asm statements. If
+    /// operand numbers are given, <c>%n</c> refers to the operand of the n-th
+    /// argument instead.
     /// </summary>
-    private static string GetInlinePTXString(LanguageEmitValue emit)
+    private static string GetInlinePTXString(
+        LanguageEmitValue emit,
+        int[]? operands = null)
     {
         var result = new StringBuilder();
         foreach (var expression in emit.Expressions)
@@ -2854,8 +2893,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             if (expression.HasArgument)
             {
                 result.Append('%');
-                result.Append(
-                    expression.Argument.ToString(CultureInfo.InvariantCulture));
+                var operand = operands?[expression.Argument] ?? expression.Argument;
+                result.Append(operand.ToString(CultureInfo.InvariantCulture));
             }
             else
             {
