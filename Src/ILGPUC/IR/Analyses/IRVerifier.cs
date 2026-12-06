@@ -16,6 +16,7 @@ using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace ILGPUC.IR.Analyses;
@@ -55,6 +56,9 @@ sealed class VerificationContext
 
     /// <summary>The expected IR generation for all values in this pass.</summary>
     private readonly Generation _gen;
+
+    /// <summary>Returns the expected IR generation.</summary>
+    public Generation Generation => _gen;
 
     /// <summary>
     /// Name of the transformation that produced the IR being verified, or
@@ -183,7 +187,7 @@ sealed class VerificationContext
     /// <param name="method">The method whose internals to verify.</param>
     private void VerifyMethodInternal(Method method)
     {
-        var methodRef = method.ToReferenceString();
+        var methodRef = new LazyReference(method);
 
         // Verify return type
         if (method.Type is not null)
@@ -240,7 +244,7 @@ sealed class VerificationContext
     /// <param name="method">The method that owns the block.</param>
     private void VerifyPhiChain(BasicBlock block, Method method)
     {
-        var blockRef = block.ToReferenceString();
+        var blockRef = new LazyReference(block);
 
         foreach (var phi in block.PhiValues)
         {
@@ -296,8 +300,8 @@ sealed class VerificationContext
     /// <param name="method">The method that owns the block.</param>
     private void VerifyValueChain(BasicBlock block, Method method)
     {
-        var blockRef = block.ToReferenceString();
-        var methodRef = method.ToReferenceString();
+        var blockRef = new LazyReference(block);
+        var methodRef = new LazyReference(method);
         BasicBlockValue? prev = null;
         var visited = new HashSet<ValueId>();
 
@@ -369,7 +373,7 @@ sealed class VerificationContext
     /// </summary>
     /// <param name="call">The call to verify.</param>
     /// <param name="blockRef">The reference string of the call's block.</param>
-    private void VerifyMethodCall(MethodCall call, string blockRef)
+    private void VerifyMethodCall(MethodCall call, LazyReference blockRef)
     {
         var target = call.Target;
         if (target.HasImplementation &&
@@ -590,7 +594,7 @@ sealed class VerificationContext
     /// <param name="method">The method that owns the block.</param>
     private void VerifyTermination(BasicBlock block, Method method)
     {
-        var blockRef = block.ToReferenceString();
+        var blockRef = new LazyReference(block);
 
         if (block.TerminationValue is { } termValue)
         {
@@ -659,7 +663,7 @@ sealed class VerificationContext
     /// <param name="block">The block whose pred/succ symmetry to verify.</param>
     private void VerifyPredSuccSymmetry(BasicBlock block)
     {
-        var blockRef = block.ToReferenceString();
+        var blockRef = new LazyReference(block);
 
         foreach (var succ in block.Successors)
         {
@@ -709,7 +713,7 @@ sealed class VerificationContext
     /// <param name="method">The method that owns the value.</param>
     private void VerifyOperands(Value value, Method method)
     {
-        var valueRef = value.ToReferenceString();
+        var valueRef = new LazyReference(value);
         foreach (var operand in value.Values)
         {
             VerifyGeneration(operand, $"operand of {valueRef}");
@@ -742,13 +746,13 @@ sealed class VerificationContext
     private void VerifyPureValueTree(
         PureValue pureValue,
         Method method,
-        string parentRef)
+        LazyReference parentRef)
     {
         if (!_visitedPureValues.Add(pureValue.Id))
             return;
         StackGuard.EnsureSufficientStack(pureValue, method);
 
-        var pureRef = pureValue.ToReferenceString();
+        var pureRef = new LazyReference(pureValue);
 
         if (pureValue.Type is not null)
             VerifyGeneration(pureValue.Type, $"pure value {pureRef} type");
@@ -795,11 +799,80 @@ sealed class VerificationContext
         }
     }
 
+    /// <summary>
+    /// Verifies the generation of a value, building the context of an error
+    /// message only if the generation does not match.
+    /// </summary>
+    /// <param name="value">The value to check.</param>
+    /// <param name="context">The lazily built context of an error message.</param>
+    private void VerifyGeneration(
+        Value value,
+        [InterpolatedStringHandlerArgument("", nameof(value))]
+        ref GenerationContextHandler context)
+    {
+        if (context.IsEnabled)
+            VerifyGeneration(value, context.ToStringAndClear());
+    }
+
     /// <summary>Appends an error message to the collection for this pass.</summary>
     /// <param name="message">The error message to record.</param>
     private void AddError(string message) => _errors.Add(message);
 
     #endregion
+}
+
+/// <summary>
+/// The reference string of a value, which is only built when it is formatted
+/// into an error message.
+/// </summary>
+/// <param name="value">The value to reference.</param>
+readonly struct LazyReference(Value value)
+{
+    /// <summary>
+    /// Returns the reference string of the value.
+    /// </summary>
+    public override string ToString() => value.ToReferenceString();
+}
+
+/// <summary>
+/// An interpolated string handler that formats the context of a generation
+/// check only if the generation of the value does not match, as a check that
+/// passes is by far the most common case.
+/// </summary>
+[InterpolatedStringHandler]
+ref struct GenerationContextHandler
+{
+    private DefaultInterpolatedStringHandler _handler;
+
+    /// <summary>
+    /// Creates a handler that formats only if the generation does not match.
+    /// </summary>
+    public GenerationContextHandler(
+        int literalLength,
+        int formattedCount,
+        VerificationContext context,
+        Value value,
+        out bool isEnabled)
+    {
+        IsEnabled = isEnabled = value.Generation != context.Generation;
+        _handler = isEnabled
+            ? new DefaultInterpolatedStringHandler(literalLength, formattedCount)
+            : default;
+    }
+
+    /// <summary>
+    /// Returns true if the context is formatted.
+    /// </summary>
+    public bool IsEnabled { get; }
+
+    /// <summary>Appends a literal.</summary>
+    public void AppendLiteral(string value) => _handler.AppendLiteral(value);
+
+    /// <summary>Appends a formatted value.</summary>
+    public void AppendFormatted<T>(T value) => _handler.AppendFormatted(value);
+
+    /// <summary>Returns the context and clears the handler.</summary>
+    public string ToStringAndClear() => _handler.ToStringAndClear();
 }
 
 /// <summary>
