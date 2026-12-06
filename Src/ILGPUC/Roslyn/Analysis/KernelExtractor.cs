@@ -19,6 +19,7 @@ using Microsoft.CodeAnalysis.Operations;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -1271,7 +1272,10 @@ sealed class KernelExtractor(
     /// (usings, helpers and nested types of the enclosing type), while the
     /// parameters shadow the captured variables they replace. The function is
     /// declared <see langword="static"/> unless it calls (non-capturing) local
-    /// functions of the enclosing scopes that are not static themselves.
+    /// functions of the enclosing scopes that are not static themselves. The
+    /// body keeps the layout of the lambda and is mapped back to it (see
+    /// <see cref="MapToLambdaBody"/>), so that errors and debug information
+    /// of the lifted kernel point at the user's source.
     /// </summary>
     private static LocalFunctionStatementSyntax LiftInlineKernel(
         LambdaExpressionSyntax lambda,
@@ -1300,13 +1304,15 @@ sealed class KernelExtractor(
             function = function.WithModifiers(SyntaxFactory.TokenList(
                 SyntaxFactory.Token(SyntaxKind.StaticKeyword)));
         }
+        function = function.NormalizeWhitespace();
 
         var body = lambda.Body.ReplaceNodes(
             bufferViewAccesses.Keys,
-            (original, _) => SyntaxFactory.IdentifierName(
-                    CreateIdentifier(bufferViewAccesses[original]))
-                .WithTriviaFrom(original));
-        function = body switch
+            (original, _) => ReplaceViewAccess(
+                original,
+                bufferViewAccesses[original]));
+        body = MapToLambdaBody(body, lambda.Body);
+        return body switch
         {
             BlockSyntax block => function.WithBody(block),
             ExpressionSyntax expression => function
@@ -1315,7 +1321,72 @@ sealed class KernelExtractor(
             _ => throw new InvalidOperationException(
                 $"Unsupported inline kernel body: {body.Kind()}"),
         };
-        return function.NormalizeWhitespace();
+    }
+
+    /// <summary>
+    /// Replaces a <c>buffer.View</c> access of a captured buffer by the name of
+    /// the view parameter that replaces the buffer. The replacement keeps the
+    /// layout of the access, so that the lines and columns of the code after it
+    /// stay: spaces pad the name to the length of an access on a single line,
+    /// while the line breaks of an access spanning several lines move behind the
+    /// name, followed by spaces up to the column where the access ended.
+    /// </summary>
+    private static IdentifierNameSyntax ReplaceViewAccess(
+        SyntaxNode access,
+        string name)
+    {
+        var identifier = SyntaxFactory.IdentifierName(CreateIdentifier(name))
+            .WithTriviaFrom(access);
+        var text = access.ToString();
+
+        var layout = new List<SyntaxTrivia>();
+        int lineStart = 0;
+        for (int i = 0; i < text.Length; ++i)
+        {
+            if (text[i] != '\r' && text[i] != '\n')
+                continue;
+            int length = text[i] == '\r' && i + 1 < text.Length &&
+                text[i + 1] == '\n' ? 2 : 1;
+            layout.Add(SyntaxFactory.EndOfLine(text.Substring(i, length)));
+            i += length - 1;
+            lineStart = i + 1;
+        }
+
+        int padding = layout.Count > 0
+            ? text.Length - lineStart
+            : access.Span.Length - identifier.Span.Length;
+        if (padding > 0)
+            layout.Add(SyntaxFactory.Whitespace(new string(' ', padding)));
+        if (layout.Count < 1)
+            return identifier;
+        return identifier.WithTrailingTrivia(
+            layout.Concat(identifier.GetTrailingTrivia()));
+    }
+
+    /// <summary>
+    /// Maps the body of a lifted inline kernel back to the body of its lambda.
+    /// A <c>#line</c> span directive in front of the body maps its first line,
+    /// which starts with the body, to the line and column of the lambda body.
+    /// The lifted body keeps the line breaks and indentation of the lambda, so
+    /// that its other lines map to their original lines and columns. Code after
+    /// the body has to restore the mapping of its own lines.
+    /// </summary>
+    /// <param name="body">The body of the lifted kernel.</param>
+    /// <param name="lambdaBody">The body of the lambda in its syntax tree.</param>
+    /// <returns>The body with the directive.</returns>
+    private static TNode MapToLambdaBody<TNode>(TNode body, SyntaxNode lambdaBody)
+        where TNode : SyntaxNode
+    {
+        var span = lambdaBody.GetLocation().GetLineSpan();
+        if (!span.IsValid || !LineDirectivePaths.CanName(span.Path))
+            return body.WithoutLeadingTrivia();
+
+        var (start, end) = (span.StartLinePosition, span.EndLinePosition);
+        var directive = SyntaxFactory.ParseLeadingTrivia(string.Create(
+            CultureInfo.InvariantCulture,
+            $"\n#line ({start.Line + 1}, {start.Character + 1}) - " +
+            $"({end.Line + 1}, {end.Character + 1}) \"{span.Path}\"\n"));
+        return body.WithLeadingTrivia(directive);
     }
 
     /// <summary>

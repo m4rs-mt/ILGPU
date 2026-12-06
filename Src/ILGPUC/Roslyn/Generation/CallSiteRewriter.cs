@@ -45,7 +45,9 @@ namespace ILGPUC.Roslyn.Generation;
 /// values as arguments. When lifting is enabled, the launch is additionally
 /// wrapped in a block that declares the lambda body as a static local
 /// function, which makes the kernel resolvable from the emitted assembly,
-/// followed by the lifted kernels binding its captured delegates.
+/// followed by the lifted kernels binding its captured delegates. The lifted
+/// bodies map back to their lambdas with <c>#line</c> directives, and the
+/// code after each of them maps back to the line of the launch.
 ///
 /// Delegates passed to delegate parameters captured by inline kernels are
 /// registered under the keys of their targets at their call sites:
@@ -144,7 +146,8 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
             {
                 suffix = (++_spliceCount).ToString();
             }
-            var launch = RewriteLaunchCall(node, kernel, statements, suffix);
+            var launch = RewriteLaunchCall(
+                node, kernel, statements, suffix, _emitLineDirectives);
             if (_emitLineDirectives)
                 launch = PrependLineDirective(launch, node);
             return launch;
@@ -266,13 +269,16 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// are preceded by the locals of their stream and extent, and are returned in
     /// a block together with the given statements, if any. A non-empty suffix
     /// is appended to the names of the locals and marks the block to be spliced
-    /// into the enclosing block.
+    /// into the enclosing block. If <paramref name="mapLiftedKernels"/> is set,
+    /// the code after the lifted kernels among these statements maps back to the
+    /// line of the launch.
     /// </summary>
     private static StatementSyntax RewriteLaunchCall(
         ExpressionStatementSyntax originalStmt,
         KernelDescriptor kernel,
         List<StatementSyntax> statements,
-        string suffix)
+        string suffix,
+        bool mapLiftedKernels)
     {
         var launchInfo = kernel.LaunchInfo;
         string streamLocal = StreamLocal + suffix;
@@ -385,8 +391,22 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         // keep their own lines.
         var space = SyntaxFactory.TriviaList(SyntaxFactory.Space);
         statements.Add(launch.WithoutTrivia());
-        for (int i = statements.Count - localCount - 1; i < statements.Count; ++i)
+        int liftedCount = statements.Count - localCount - 1;
+        for (int i = liftedCount; i < statements.Count; ++i)
             statements[i] = statements[i].WithLeadingTrivia(space);
+
+        // The lifted bodies map to their lambdas, so the statements after them
+        // map back to the line of the launch
+        if (liftedCount > 0
+            && mapLiftedKernels
+            && BuildLaunchLineDirective(originalStmt) is { } directive)
+        {
+            for (int i = 1; i <= liftedCount; ++i)
+            {
+                statements[i] = statements[i].WithLeadingTrivia(
+                    directive.AddRange(statements[i].GetLeadingTrivia()));
+            }
+        }
         var block = SyntaxFactory.Block(
                 SyntaxFactory.Token(SyntaxKind.OpenBraceToken),
                 SyntaxFactory.List(statements),
@@ -418,6 +438,30 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     }
 
     /// <summary>
+    /// Builds the trivia of a <c>#line</c> directive, on a line of its own,
+    /// that maps the next line to the line of the given launch statement.
+    /// </summary>
+    /// <returns>
+    /// The trivia, or null if the launch is not in a file that a directive can
+    /// name.
+    /// </returns>
+    private static SyntaxTriviaList? BuildLaunchLineDirective(
+        ExpressionStatementSyntax originalStmt)
+    {
+        var span = originalStmt.SyntaxTree.GetLineSpan(originalStmt.Span);
+        if (!span.IsValid || !LineDirectivePaths.CanName(span.Path))
+            return null;
+
+        var eol = SyntaxFactory.EndOfLine("\n");
+        return SyntaxFactory.TriviaList(
+            eol,
+            SyntaxFactory.Trivia(BuildLineDirective(
+                span.StartLinePosition.Line + 1,
+                span.Path)),
+            eol);
+    }
+
+    /// <summary>
     /// Surrounds a rewritten statement with #line directives that map it, and
     /// the code following it, back to their original source locations. The
     /// rewritten statement may span fewer lines than the original, so the
@@ -425,9 +469,10 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// their own, so line breaks are inserted where the statement shares its
     /// lines with other code.
     /// </summary>
-    private static StatementSyntax PrependLineDirective(
-        StatementSyntax rewritten,
+    private static TNode PrependLineDirective<TNode>(
+        TNode rewritten,
         ExpressionStatementSyntax originalStmt)
+        where TNode : StatementSyntax
     {
         var tree = originalStmt.SyntaxTree;
         var fullSpan = originalStmt.FullSpan;
@@ -437,7 +482,7 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
             return rewritten;
 
         var originalFile = startSpan.Path;
-        if (string.IsNullOrEmpty(originalFile))
+        if (!LineDirectivePaths.CanName(originalFile))
             return rewritten;
 
         // The leading trivia starts the line it is on (1-based) unless the
@@ -474,14 +519,15 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
     /// <summary>
     /// Adds a #line 1 "originalPath" directive at the top of a syntax tree
-    /// so the entire rewritten file maps back to the original source.
+    /// so the entire rewritten file maps back to the original source, unless
+    /// no directive can name the path.
     /// </summary>
     public static SyntaxTree AddTopOfFileLineDirective(
         SyntaxTree tree, string originalFilePath)
     {
         var root = tree.GetRoot();
         var firstToken = root.GetFirstToken();
-        if (firstToken == default)
+        if (firstToken == default || !LineDirectivePaths.CanName(originalFilePath))
             return tree;
 
         var directive = BuildLineDirective(1, originalFilePath);

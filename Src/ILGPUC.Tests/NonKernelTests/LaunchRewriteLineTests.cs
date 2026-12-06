@@ -124,4 +124,136 @@ public sealed class LaunchRewriteLineTests : IDisposable
         Assert.Equal(13, GetMappedLine(tree, "sameLine"));
         Assert.Equal(14, GetMappedLine(tree, "afterSecond"));
     }
+
+    /// <summary>
+    /// The bodies of lifted inline kernels map back to the lines and columns
+    /// of their lambdas, including the code after a captured buffer's view
+    /// access, and the code after the launch maps back to its own line.
+    /// </summary>
+    [Fact]
+    public void LiftedInlineKernel_MapsToLambdaLinesAndColumns()
+    {
+        var compilation = RoslynCompiler.CreateCompilation(["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static void Run(
+                    AcceleratorStream stream,
+                    MemoryBuffer1D<int, Stride1D.Dense> buffer)
+                {
+                    int value = 3;
+                    stream.Launch(buffer.View.IntExtent, i =>
+                    {
+                        int inside = value;
+                        buffer.View[i] = inside + value;
+                    });
+                    int after = value;
+                }
+
+                static void Main() { }
+            }
+            """], "LineTest");
+        var original = compilation.SyntaxTrees.Single();
+        var rewritten = new CompilationRewriter().Rewrite(
+            compilation,
+            CompilationRewriter.Analyze(compilation),
+            liftInlineKernels: true);
+        var errors = rewritten.Compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        var tree = rewritten.Compilation.SyntaxTrees
+            .Single(t => t.FilePath == original.FilePath);
+        var lifted = tree.GetRoot().DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
+        var lambda = original.GetRoot().DescendantNodes()
+            .OfType<LambdaExpressionSyntax>()
+            .Single();
+
+        // Every use in the lifted body maps to the same use in the lambda
+        foreach (var name in new[] { "inside", "buffer" })
+        {
+            var expected = lambda.Body.DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Where(n => n.Identifier.ValueText == name)
+                .Select(n => n.GetLocation().GetLineSpan())
+                .ToList();
+            var actual = lifted.Body!.DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Where(n => n.Identifier.ValueText == name)
+                .Select(n => n.GetLocation().GetMappedLineSpan())
+                .ToList();
+            Assert.NotEmpty(actual);
+            Assert.Equal(
+                expected.Select(s => (s.Path, s.StartLinePosition)),
+                actual.Select(s => (s.Path, s.StartLinePosition)));
+        }
+        Assert.Equal(16, GetMappedLine(tree, "after"));
+    }
+
+    /// <summary>
+    /// A buffer's view access spanning several lines keeps its line breaks in
+    /// the lifted body, so that the code after it maps to its own line and
+    /// column.
+    /// </summary>
+    [Fact]
+    public void LiftedInlineKernel_MultiLineViewAccess_KeepsLines()
+    {
+        var compilation = RoslynCompiler.CreateCompilation(["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            static class Program
+            {
+                static void Run(
+                    AcceleratorStream stream,
+                    MemoryBuffer1D<int, Stride1D.Dense> buffer)
+                {
+                    stream.Launch(buffer.View.IntExtent, i =>
+                    {
+                        buffer
+                            .View[i] = 1; int sameLine = 2;
+                        int next = sameLine;
+                    });
+                }
+
+                static void Main() { }
+            }
+            """], "LineTest");
+        var original = compilation.SyntaxTrees.Single();
+        var rewritten = new CompilationRewriter().Rewrite(
+            compilation,
+            CompilationRewriter.Analyze(compilation),
+            liftInlineKernels: true);
+        var errors = rewritten.Compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        var tree = rewritten.Compilation.SyntaxTrees
+            .Single(t => t.FilePath == original.FilePath);
+        var lifted = tree.GetRoot().DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
+        var lambda = original.GetRoot().DescendantNodes()
+            .OfType<LambdaExpressionSyntax>()
+            .Single();
+
+        foreach (var name in new[] { "sameLine", "next" })
+        {
+            var expected = lambda.Body.DescendantNodes()
+                .OfType<VariableDeclaratorSyntax>()
+                .Single(d => d.Identifier.ValueText == name)
+                .GetLocation().GetLineSpan().StartLinePosition;
+            var actual = lifted.Body!.DescendantNodes()
+                .OfType<VariableDeclaratorSyntax>()
+                .Single(d => d.Identifier.ValueText == name)
+                .GetLocation().GetMappedLineSpan().StartLinePosition;
+            Assert.Equal(expected, actual);
+        }
+    }
 }

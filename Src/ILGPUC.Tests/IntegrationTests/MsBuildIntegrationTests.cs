@@ -2334,6 +2334,55 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 32: KernelErrorLocations — kernel compile errors point at their
+    // source locations, although the kernels are compiled from a rewritten
+    // copy of the file: in a kernel method below a multi-line launch, inside
+    // a single-line lambda and inside a block lambda.
+    // -----------------------------------------------------------------------
+
+    public sealed class KernelErrorLocations(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData("METHOD_KERNEL", "Program.cs(61,14)")]
+        [InlineData("SINGLE_LINE_LAMBDA", "Program.cs(34,68)")]
+        [InlineData("BLOCK_LAMBDA", "Program.cs(39,18)")]
+        public async Task Build_KernelErrorLocations_ReportsSourceLocation(
+            string errorCase,
+            string expectedLocation)
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "KernelErrorLocations",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ERROR_CASE)"] = errorCase,
+                });
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the closure allocated in a " +
+                    "loop, but it succeeded.");
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                var expected = $"{expectedLocation}: error ILGPU1208";
+                Assert.True(
+                    combined.Contains(expected, StringComparison.Ordinal),
+                    $"Expected an ILGPU1208 error at {expectedLocation}, " +
+                    $"got:\n{combined}");
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
