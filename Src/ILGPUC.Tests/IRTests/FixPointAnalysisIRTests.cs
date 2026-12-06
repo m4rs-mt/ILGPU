@@ -143,13 +143,16 @@ public sealed class FixPointAnalysisIRTests
             if (value is PhiValue)
             {
                 // The loop-carried values change over several sweeps
-                Assert.True(count >= 3, $"{value}: {count} analyses");
+                if (count < 3)
+                    Assert.Fail(
+                        $"{value}: {count} analyses, expected at least 3");
                 ++numPhis;
             }
             else if (value is PureValue pureValue && IsLoopInvariantOperands(pureValue))
             {
                 // Nothing the value depends on changes: once is enough
-                Assert.True(count == 1, $"{value}: {count} analyses");
+                if (count != 1)
+                    Assert.Fail($"{value}: {count} analyses, expected 1");
                 ++numInvariant;
             }
             else if (value is PureValue)

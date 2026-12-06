@@ -345,10 +345,10 @@ public sealed class WarpCollectiveLoopIRTests
             {
                 if (expected[lane] is long value)
                 {
-                    Assert.True(
-                        value == actual[lane],
-                        $"{lanes} lanes, warp dimension {dimension}: lane {lane} " +
-                        $"computes {actual[lane]}, expected {value}");
+                    if (value != actual[lane])
+                        Assert.Fail(
+                            $"{lanes} lanes, warp dimension {dimension}: lane {lane} " +
+                            $"computes {actual[lane]}, expected {value}");
                 }
             }
         }
@@ -369,11 +369,12 @@ public sealed class WarpCollectiveLoopIRTests
         {
             foreach (var value in block.Values)
             {
-                Assert.False(
-                    value is WarpReduce reduce &&
+                if (value is WarpReduce reduce &&
                         reduce.IntrinsicOp != BinaryArithmeticKind.Add ||
-                    value is WarpScan,
-                    $"{value} is left");
+                    value is WarpScan)
+                {
+                    Assert.Fail($"{value} is left");
+                }
             }
             foreach (var successor in block.Successors)
                 hasLoop |= successor == block;
@@ -516,11 +517,15 @@ public sealed class WarpCollectiveLoopIRTests
         {
             foreach (var value in block.Values)
             {
-                Assert.False(value is WarpRadixSort, $"{value} is left");
-                Assert.False(
-                    value is WarpReduce { IntrinsicOp: not BinaryArithmeticKind.Add } ||
-                    value is WarpScan { IntrinsicOp: not BinaryArithmeticKind.Add },
-                    $"{value} is not native");
+                if (value is WarpRadixSort)
+                    Assert.Fail($"{value} is left");
+                if (value is WarpReduce
+                        { IntrinsicOp: not BinaryArithmeticKind.Add } ||
+                    value is WarpScan
+                        { IntrinsicOp: not BinaryArithmeticKind.Add })
+                {
+                    Assert.Fail($"{value} is not native");
+                }
                 hasScan |= value is WarpScan;
             }
             foreach (var successor in block.Successors)
@@ -566,7 +571,8 @@ public sealed class WarpCollectiveLoopIRTests
 
                 foreach (var (value, _) in block.BasicBlockValues)
                 {
-                    Assert.False(value is PhiValue, $"cannot simulate phi {value}");
+                    if (value is PhiValue)
+                        Assert.Fail($"cannot simulate phi {value}");
                     RunOperation(value);
                 }
 
@@ -717,9 +723,8 @@ public sealed class WarpCollectiveLoopIRTests
             var results = _results[lane];
             if (results.TryGetValue(value, out long result))
                 return result;
-            Assert.False(
-                value is BasicBlockValue,
-                $"lane {lane} uses {value} before it runs");
+            if (value is BasicBlockValue)
+                Assert.Fail($"lane {lane} uses {value} before it runs");
             result = value switch
             {
                 PrimitiveValue primitive =>

@@ -542,11 +542,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                 {
                     if (expected[thread] is not long value)
                         continue;
-                    Assert.True(
-                        value == actual[thread],
-                        $"group of {groupSize} threads in warps of " +
-                        $"{target.DeviceWarpSize}: thread {thread} computed " +
-                        $"{actual[thread]} instead of {value}");
+                    if (value != actual[thread])
+                        Assert.Fail(
+                            $"group of {groupSize} threads in warps of " +
+                            $"{target.DeviceWarpSize}: thread {thread} computed " +
+                            $"{actual[thread]} instead of {value}");
                 }
             }
         }
@@ -661,11 +661,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                     {
                         if (expected[call][thread] is not long value)
                             continue;
-                        Assert.True(
-                            value == actual[call][thread],
-                            $"call {call} of {Calls}, group of {groupSize} threads " +
-                            $"in warps of {target.DeviceWarpSize}: thread {thread} " +
-                            $"computed {actual[call][thread]} instead of {value}");
+                        if (value != actual[call][thread])
+                            Assert.Fail(
+                                $"call {call} of {Calls}, group of {groupSize} threads " +
+                                $"in warps of {target.DeviceWarpSize}: thread {thread} " +
+                                $"computed {actual[call][thread]} instead of {value}");
                     }
                 }
             }
@@ -802,10 +802,10 @@ public sealed class GroupCollectiveSlotCountIRTests
                 var actual = simulator.Run((_, _) => key);
                 for (int thread = 0; thread < groupSize; ++thread)
                 {
-                    Assert.True(
-                        actual[thread] == key,
-                        $"group of {groupSize} threads of key {key}: thread " +
-                        $"{thread} computed {actual[thread]}");
+                    if (actual[thread] != key)
+                        Assert.Fail(
+                            $"group of {groupSize} threads of key {key}: thread " +
+                            $"{thread} computed {actual[thread]} instead of {key}");
                 }
             }
         }
@@ -845,15 +845,16 @@ public sealed class GroupCollectiveSlotCountIRTests
                 reverseWarps: false);
             simulator.Run((thread, _) => GetInput(thread));
             var counts = simulator.WarpCollectives;
-            Assert.True(
-                counts[0] > WarpCollectivesPerWarp,
-                $"the first warp ran {counts[0]} warp collectives");
+            if (counts[0] <= WarpCollectivesPerWarp)
+                Assert.Fail(
+                    $"the first warp ran {counts[0]} warp collectives, more " +
+                    $"than {WarpCollectivesPerWarp} expected");
             for (int warp = 1; warp < counts.Length; ++warp)
             {
-                Assert.True(
-                    counts[warp] == WarpCollectivesPerWarp,
-                    $"warp {warp} of {counts.Length} ran {counts[warp]} warp " +
-                    $"collectives instead of {WarpCollectivesPerWarp}");
+                if (counts[warp] != WarpCollectivesPerWarp)
+                    Assert.Fail(
+                        $"warp {warp} of {counts.Length} ran {counts[warp]} warp " +
+                        $"collectives instead of {WarpCollectivesPerWarp}");
             }
         }
     }
@@ -1183,10 +1184,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             var lanes = GetLanes(warp).ToArray();
             for (int count = 0; ; ++count)
             {
-                Assert.True(
-                    count < MaxOperationsPerPhase,
-                    $"warp {warp} runs more than {MaxOperationsPerPhase} " +
-                    "operations between two barriers");
+                if (count >= MaxOperationsPerPhase)
+                    Assert.Fail(
+                        $"warp {warp} runs more than {MaxOperationsPerPhase} " +
+                        "operations between two barriers");
                 var operations = GetOperations(block);
                 if (index < operations.Count)
                 {
@@ -1240,9 +1241,10 @@ public sealed class GroupCollectiveSlotCountIRTests
                                 AsLong(Evaluate(block.TerminationValue!, thread)) != 0)
                             .Distinct()
                             .ToArray();
-                        Assert.True(
-                            conditions.Length == 1,
-                            $"the lanes of warp {warp} take different branches");
+                        if (conditions.Length != 1)
+                            Assert.Fail(
+                                $"the lanes of warp {warp} take different " +
+                                "branches");
                         block = block.Successors[conditions[0] ? 0 : 1];
                         break;
                     default:
@@ -1373,14 +1375,14 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             var cell = GetCell(address);
             int agent = GetAgent(warp, thread);
-            Assert.False(
-                cell.Writer >= 0 && cell.Writer != agent,
-                $"thread {thread} of warp {warp} reads element {address.Index} " +
-                $"that {GetAgentName(cell.Writer)} writes between the same barriers");
-            Assert.False(
-                cell.HasConflictingWrites,
-                $"thread {thread} reads element {address.Index}, to which " +
-                "threads stored different values between the same barriers");
+            if (cell.Writer >= 0 && cell.Writer != agent)
+                Assert.Fail(
+                    $"thread {thread} of warp {warp} reads element {address.Index} " +
+                    $"that {GetAgentName(cell.Writer)} writes between the same barriers");
+            if (cell.HasConflictingWrites)
+                Assert.Fail(
+                    $"thread {thread} reads element {address.Index}, to which " +
+                    "threads stored different values between the same barriers");
             cell.Readers.Add(agent);
             return cell.Value;
         }
@@ -1396,10 +1398,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             int agent = GetAgent(warp, thread);
             foreach (int reader in cell.Readers)
             {
-                Assert.False(
-                    reader != agent,
-                    $"{GetAgentName(agent)} writes element {address.Index} that " +
-                    $"{GetAgentName(reader)} reads between the same barriers");
+                if (reader != agent)
+                    Assert.Fail(
+                        $"{GetAgentName(agent)} writes element {address.Index} that " +
+                        $"{GetAgentName(reader)} reads between the same barriers");
             }
             bool concurrent = cell.Writer >= 0 &&
                 (cell.Writer != agent || cell.WriteOperation == operation);
@@ -1487,9 +1489,8 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
                 case Shuffle shuffle:
                 {
-                    Assert.True(
-                        shuffle.Kind is ShuffleKind.Generic or ShuffleKind.Up,
-                        $"Unexpected shuffle kind {shuffle.Kind}");
+                    if (shuffle.Kind is not (ShuffleKind.Generic or ShuffleKind.Up))
+                        Assert.Fail($"Unexpected shuffle kind {shuffle.Kind}");
                     var data = lanes.ToDictionary(
                         thread => thread - lanes[0],
                         thread => AsLong(Evaluate(shuffle.Variable, thread)));
@@ -1546,9 +1547,8 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             if (value is BasicBlockValue)
             {
-                Assert.True(
-                    _results[thread].TryGetValue(value, out var basicBlockResult),
-                    $"thread {thread} uses {value} before it runs");
+                if (!_results[thread].TryGetValue(value, out var basicBlockResult))
+                    Assert.Fail($"thread {thread} uses {value} before it runs");
                 return basicBlockResult;
             }
 
@@ -1614,10 +1614,10 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             Assert.Equal(MemoryAddressSpace.Shared, view.Global.AddressSpace);
             long length = GetMemory(view.Global).Length;
-            Assert.True(
-                index >= 0 && index < view.Length && index < length,
-                $"thread {thread} accesses element {index} of shared memory " +
-                $"with {Math.Min(view.Length, length)} elements");
+            if (!(index >= 0 && index < view.Length && index < length))
+                Assert.Fail(
+                    $"thread {thread} accesses element {index} of shared memory " +
+                    $"with {Math.Min(view.Length, length)} elements");
             return new Address(view.Global, index);
         }
 
