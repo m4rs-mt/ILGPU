@@ -429,7 +429,7 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
         output.WriteLine(wrapper);
         Assert.NotNull(compiled.FallbackVariant);
         Assert.Contains(
-            "public override CompiledKernel? FallbackVariant => Fallback.Instance;",
+            "public override CompiledKernel FallbackVariant => Fallback.Instance;",
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(

@@ -46,6 +46,16 @@ public sealed class GeneratedKernelWarningTests
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = index.X * 2;
+
+        /// <summary>
+        /// A group collective, for which the backends whose warp size is known
+        /// at compile time generate a single-warp variant.
+        /// </summary>
+        public static void GroupSumKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.AllReduce(
+                data[Grid.GlobalThreadIndex],
+                0,
+                (a, b) => a + b);
     }
 
     [Theory]
@@ -61,7 +71,37 @@ public sealed class GeneratedKernelWarningTests
     [InlineData(BackendType.ROCm, CompilationMode.Release)]
     public void GeneratedClasses_CompileWithoutWarnings(
         BackendType backend,
-        CompilationMode mode)
+        CompilationMode mode) =>
+        AssertNoWarnings(backend, mode, nameof(WarningKernels.DoubleKernel), null);
+
+    /// <summary>
+    /// The generated class of a kernel with a group collective on the GPU
+    /// backends, including the property that returns its single-warp variant
+    /// (CS8669 for a nullable annotation in the disabled nullable context of
+    /// generated code).
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.ROCm)]
+    public void GeneratedGroupCollectiveClasses_CompileWithoutWarnings(
+        BackendType backend) =>
+        AssertNoWarnings(
+            backend,
+            CompilationMode.Debug,
+            nameof(WarningKernels.GroupSumKernel),
+            EntryPointLaunch.Grouped(false));
+
+    /// <summary>
+    /// Asserts that the compiled kernel class and the registrar generated for the
+    /// given kernel of <see cref="WarningKernels"/> compile without warnings.
+    /// </summary>
+    private static void AssertNoWarnings(
+        BackendType backend,
+        CompilationMode mode,
+        string kernelName,
+        EntryPointLaunch? launch)
     {
         // The build command names the parameters and their fields as Roslyn
         // sees them
@@ -75,12 +115,12 @@ public sealed class GeneratedKernelWarningTests
                 references.GetSpecialType(SpecialType.System_Int32),
                 references.GetTypeByMetadataName(typeof(Stride1D.Dense).FullName!)!);
 
-        using var helper = new CompilationHelper();
-        var kernel = typeof(WarningKernels).GetMethod(
-            nameof(WarningKernels.DoubleKernel))!;
+        using var helper = new CompilationHelper(backend);
+        var kernel = typeof(WarningKernels).GetMethod(kernelName)!;
         var (compiled, wrapper) = helper.GenerateLauncher(
             kernel,
             backend,
+            launch,
             props: new CompilationProperties().WithMode(mode),
             launchParamTypeNames:
                 [LauncherStubGenerator.FormatTypeNamePublic(viewType)],
@@ -94,12 +134,18 @@ public sealed class GeneratedKernelWarningTests
             acceleratorType,
             [className]);
 
+        if (launch is not null)
+            Assert.Contains("SingleWarpVariant =>", wrapper, StringComparison.Ordinal);
+
         var compilation = RoslynCompiler.CreateCompilation(
             [wrapper, registrar],
             "GeneratedKernelWarnings",
             OutputKind.DynamicallyLinkedLibrary);
+        // As in a project with Nullable enabled
         compilation = compilation.WithOptions(
-            compilation.Options.WithWarningLevel(9999));
+            compilation.Options
+                .WithWarningLevel(9999)
+                .WithNullableContextOptions(NullableContextOptions.Enable));
         var diagnostics = compilation.GetDiagnostics()
             .Where(d => d.Severity >= DiagnosticSeverity.Warning)
             .ToArray();

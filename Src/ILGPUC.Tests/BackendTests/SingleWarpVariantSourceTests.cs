@@ -586,7 +586,7 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
-            "public override CompiledKernel? SingleWarpVariant => SingleWarp.Instance;",
+            "public override CompiledKernel SingleWarpVariant => SingleWarp.Instance;",
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(

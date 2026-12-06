@@ -343,8 +343,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// </summary>
     private void EmitSingleWarpVariant(SingleWarpVariant variant)
     {
+        // Without a nullable annotation: the generated file has a disabled
+        // nullable context, in which an annotation is warning CS8669
         WriteLine(
-            "public override CompiledKernel? SingleWarpVariant => " +
+            "public override CompiledKernel SingleWarpVariant => " +
             $"{SingleWarpClassName}.Instance;");
         WriteLine();
 
@@ -392,8 +394,9 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// </summary>
     private void EmitFallbackVariant(FallbackVariant variant)
     {
+        // Without a nullable annotation, as the single-warp variant
         WriteLine(
-            "public override CompiledKernel? FallbackVariant => " +
+            "public override CompiledKernel FallbackVariant => " +
             $"{FallbackClassName}.Instance;");
         WriteLine();
 
