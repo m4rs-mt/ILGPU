@@ -295,7 +295,8 @@ public static partial class Interop
     /// </summary>
     /// <param name="expression">The expression to write.</param>
     /// <remarks>
-    /// Note that the expression must be a compile-time constant.
+    /// Note that the expression must be a compile-time constant. Kernels only
+    /// write device output if they are compiled with IO operations enabled.
     /// </remarks>
     [InteropIntrinsic]
     public static void Write(string expression) =>
@@ -306,7 +307,8 @@ public static partial class Interop
     /// </summary>
     /// <param name="expression">The expression to write.</param>
     /// <remarks>
-    /// Note that the expression must be a compile-time constant.
+    /// Note that the expression must be a compile-time constant. Kernels only
+    /// write device output if they are compiled with IO operations enabled.
     /// </remarks>
     [InteropIntrinsic]
     public static void WriteLine(string expression) =>

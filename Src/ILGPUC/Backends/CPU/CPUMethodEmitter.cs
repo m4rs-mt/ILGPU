@@ -1246,6 +1246,10 @@ sealed partial class CPUMethodEmitter(
                 expressionEmitter.EmitAtomicCAS(cas);
                 break;
 
+            case WriteToOutput:
+                // The CPU backend does not write device output yet
+                break;
+
             case ConvertValue convert:
                 expressionEmitter.EmitConvert(convert);
                 break;

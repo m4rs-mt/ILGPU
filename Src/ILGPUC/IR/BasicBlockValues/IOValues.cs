@@ -19,6 +19,8 @@ using System.Collections.Immutable;
 using System.Text;
 using FormatArray = System.Collections.Immutable.ImmutableArray<
     ILGPUC.Util.FormatString.FormatExpression>;
+using TypeArray = System.Collections.Immutable.ImmutableArray<
+    ILGPUC.ArithmeticBasicValueType>;
 
 namespace ILGPUC.IR.BasicBlockValues;
 
@@ -50,11 +52,6 @@ sealed partial class WriteToOutput : IOValue
             "%u", "%u", "%u", "%llu");
 
     /// <summary>
-    /// The native PrintF pointer format.
-    /// </summary>
-    private const string PrintFPointerFormat = "%p";
-
-    /// <summary>
     /// The native PrintF percent format.
     /// </summary>
     private const string PrintFPercentFormat = "%%";
@@ -76,14 +73,22 @@ sealed partial class WriteToOutput : IOValue
     /// </summary>
     /// <param name="initializer">The value initializer.</param>
     /// <param name="expressions">The list of all format expressions.</param>
+    /// <param name="argumentTypes">
+    /// The arithmetic types of the managed arguments, which tell whether
+    /// integers are signed.
+    /// </param>
     /// <param name="arguments">The arguments to format.</param>
     public WriteToOutput(
         in BasicBlockValueInitializer initializer,
         FormatArray expressions,
+        TypeArray argumentTypes,
         ref ValueBuilderList arguments)
         : base(initializer, initializer.ModuleBuilder.VoidType)
     {
 #if DEBUG
+        this.Assert(
+            argumentTypes.Length == arguments.Count,
+            "WriteToOutput requires the type of every argument");
         foreach (var argument in arguments)
         {
             this.Assert(
@@ -101,6 +106,7 @@ sealed partial class WriteToOutput : IOValue
 #endif
 
         Expressions = expressions;
+        ArgumentTypes = argumentTypes;
         Seal(ref arguments);
     }
 
@@ -108,6 +114,11 @@ sealed partial class WriteToOutput : IOValue
     /// Returns the underlying native format expressions.
     /// </summary>
     public FormatArray Expressions { get; }
+
+    /// <summary>
+    /// Returns the arithmetic types of the managed arguments.
+    /// </summary>
+    public TypeArray ArgumentTypes { get; }
 
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter)
@@ -118,6 +129,7 @@ sealed partial class WriteToOutput : IOValue
         return rewriter.Builder.CreateWriteToOutput(
             Location,
             Expressions,
+            ArgumentTypes,
             ref arguments);
     }
 
@@ -132,14 +144,7 @@ sealed partial class WriteToOutput : IOValue
         {
             if (expression.HasArgument)
             {
-                // TODO: extend this functionality in the future to support
-                // typed signed/unsigned outputs
-                var argument = GetValue<Value>(expression.Argument);
-                string argumentFormat = argument.Type is PointerType
-                    ? PrintFPointerFormat
-                    : GetPrintFFormat(
-                        argument.BasicValueType.GetArithmeticBasicValueType(false));
-                result.Append(argumentFormat);
+                result.Append(GetPrintFFormat(ArgumentTypes[expression.Argument]));
             }
             else
             {

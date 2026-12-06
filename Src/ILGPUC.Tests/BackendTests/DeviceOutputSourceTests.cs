@@ -1,0 +1,217 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: DeviceOutputSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPUC.Backends;
+using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks the code of <c>Interop.Write</c> and <c>Interop.WriteLine</c>, which
+/// every backend dropped from the generated code.
+/// </summary>
+public sealed class DeviceOutputSourceTests
+{
+    /// <summary>
+    /// The output of the types kernel on each backend: a bool, the signed and
+    /// unsigned integers of each size, a float and native integers.
+    /// </summary>
+    public static TheoryData<BackendType, string> TypesOutput => new()
+    {
+        {
+            BackendType.Cuda,
+            "printf(\"%d %d %u %d %u %d %u %lld %llu %f %lld %llu\\n\", (int)(bool)"
+        },
+        {
+            BackendType.ROCm,
+            "printf(\"%d %d %u %d %u %d %u %lld %llu %f %lld %llu\\n\", (int)(bool)"
+        },
+        {
+            BackendType.OpenCL,
+            "printf(\"%d %d %u %d %u %d %u %ld %lu %f %ld %lu\\n\", (int)(bool)"
+        },
+        {
+            BackendType.Metal,
+            "os_log_default.log(\"%d %d %u %d %u %d %u %ld %lu %f %ld %lu\\n\", " +
+            "(int)(bool)"
+        },
+    };
+
+    /// <summary>
+    /// Every backend writes the output with the printf conversion of the
+    /// managed type of each argument.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(TypesOutput))]
+    public void WriteLine_EmitsOutputOfManagedTypes(BackendType backend, string output)
+    {
+        var source = GenerateSource(backend, nameof(InteropKernels.WriteLineTypesKernel));
+        Assert.Contains(output, source);
+    }
+
+    /// <summary>
+    /// The 64-bit integer types that native integers are written as on each
+    /// backend, and the cast that passes a native integer kept in a variable.
+    /// </summary>
+    public static TheoryData<BackendType, string, string, string> NativeIntegerTypes =>
+        new()
+        {
+            { BackendType.Cuda, "long long", "unsigned long long", "(void*)" },
+            { BackendType.ROCm, "long long", "unsigned long long", "(void*)" },
+            { BackendType.OpenCL, "long", "ulong", "(global void*)" },
+            { BackendType.Metal, "long", "ulong", "(device void*)" },
+        };
+
+    /// <summary>
+    /// Native integers made from integers are untyped pointers in the IR. The
+    /// GPU backends write them as the signed or unsigned 64-bit integers they
+    /// were made from, and declare variables of them as pointers.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NativeIntegerTypes))]
+    public void WriteLine_WritesNativeIntegersAsIntegers(
+        BackendType backend,
+        string signedType,
+        string unsignedType,
+        string pointerCast)
+    {
+        var source = GenerateSource(
+            backend,
+            nameof(InteropKernels.WriteLineNativeIntegersKernel));
+        var signedCast = Regex.Escape($"({signedType})");
+        var unsignedCast = Regex.Escape($"({unsignedType})");
+        Assert.Matches(
+            $@"""%l+d %l+u %l+d\\n"", {signedCast}{signedCast}(tmp_\d+), " +
+            $@"{unsignedCast}{signedCast}\1, {signedCast}{signedCast}\1\);",
+            source);
+        Assert.Matches(
+            $@"tmp_\d+ = {Regex.Escape(pointerCast)}{signedCast}tmp_\d+;",
+            source);
+        Assert.DoesNotContain("nint", source);
+    }
+
+    /// <summary>
+    /// Native integers that are not made from integers in the kernel, such as
+    /// elements of views, parameters, fields and addresses, are untyped pointers
+    /// in the IR. The GPU backends write them as the signed or unsigned 64-bit
+    /// integers of their bits, as the CPU does, not as addresses.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, "long long", "unsigned long long", "(void*)")]
+    [InlineData(BackendType.ROCm, "long long", "unsigned long long", "(void*)")]
+    [InlineData(BackendType.OpenCL, "long", "ulong", "(private void*)")]
+    [InlineData(BackendType.Metal, "long", "ulong", "(thread void*)")]
+    public void WriteLine_WritesNativeIntegerValuesAsIntegers(
+        BackendType backend,
+        string signedType,
+        string unsignedType,
+        string addressCast)
+    {
+        var signedCast = Regex.Escape($"({signedType})");
+        var bitsCast = Regex.Escape($"({unsignedType})");
+        var source = GenerateSource(
+            backend,
+            nameof(InteropKernels.WriteLineNativeIntegerValuesKernel));
+        Assert.Matches(
+            $@"""%l+d %l+d %l+u\\n"", {signedCast}{bitsCast}\w+, " +
+            $@"{signedCast}{bitsCast}\w+, {bitsCast}{bitsCast}\w+\);",
+            source);
+        Assert.DoesNotContain("%p", source);
+
+        source = GenerateSource(
+            backend,
+            nameof(InteropKernels.WriteLineLocalAddressKernel));
+        Assert.Matches(
+            $@"""%l+d\\n"", {signedCast}{bitsCast}" +
+            $@"{Regex.Escape(addressCast)}tmp_\d+\);",
+            source);
+    }
+
+    /// <summary>
+    /// Text is escaped for C string literals and printf formats, and arguments
+    /// are passed in the order of the format.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    public void Write_EscapesTextAndOrdersArguments(BackendType backend)
+    {
+        var source = GenerateSource(backend, nameof(InteropKernels.WriteEscapedKernel));
+        Assert.Contains(
+            "printf(\"100%% \\\"quoted\\\" \\\\ {braces} ?\\?/ tab\\t\");",
+            source);
+        // "{1} {0} {1}" refers to the element, the index and the element
+        Assert.Matches(
+            @"printf\(""%d %d %d\\n"", \(int\)(tmp_\d+), \(int\)param_0_index, " +
+            @"\(int\)\1\);",
+            source);
+    }
+
+    /// <summary>
+    /// Metal writes the output through <c>os_log</c> and needs the logging
+    /// header and the logging compiler flag. Kernels without output need none
+    /// of it.
+    /// </summary>
+    [Fact]
+    public void WriteLine_EnablesLoggingOnMetal()
+    {
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var output = typeof(InteropKernels).GetMethod(
+            nameof(InteropKernels.WriteLineKernel))!;
+        var (compiled, _) = helper.GenerateLauncher(output, BackendType.Metal);
+        Assert.True(compiled.UsesDeviceOutput);
+        Assert.Contains("#include <metal_logging>", compiled.SourceCode);
+
+        var noOutput = typeof(ArrayViewKernels).GetMethod(
+            nameof(ArrayViewKernels.LengthKernel))!;
+        (compiled, _) = helper.GenerateLauncher(noOutput, BackendType.Metal);
+        Assert.False(compiled.UsesDeviceOutput);
+        Assert.DoesNotContain("metal_logging", compiled.SourceCode);
+    }
+
+    /// <summary>
+    /// Release builds disable IO operations, which removes the output.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void WriteLine_Release_EmitsNoOutput(BackendType backend)
+    {
+        var source = GenerateSource(
+            backend,
+            nameof(InteropKernels.WriteLineKernel),
+            new CompilationProperties().WithMode(CompilationMode.Release));
+        Assert.DoesNotContain("printf", source);
+        Assert.DoesNotContain("os_log", source);
+        Assert.DoesNotContain("metal_logging", source);
+        Assert.DoesNotContain("Console.Write", source);
+    }
+
+    /// <summary>
+    /// Generates the source of a kernel of <see cref="InteropKernels"/>.
+    /// </summary>
+    private static string GenerateSource(
+        BackendType backend,
+        string kernelName,
+        CompilationProperties? properties = null)
+    {
+        var kernel = typeof(InteropKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(backend);
+        return helper.GenerateBackendCode(kernel, backend, properties).SourceCode;
+    }
+}

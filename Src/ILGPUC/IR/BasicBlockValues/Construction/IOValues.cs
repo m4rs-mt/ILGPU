@@ -15,6 +15,8 @@ using DirectionList =
         ILGPUC.IR.BasicBlockValues.EmitParameterDirection>;
 using FormatArray = System.Collections.Immutable.ImmutableArray<
     ILGPUC.Util.FormatString.FormatExpression>;
+using TypeArray = System.Collections.Immutable.ImmutableArray<
+    ILGPUC.ArithmeticBasicValueType>;
 
 namespace ILGPUC.IR.BasicBlockValues.Construction;
 
@@ -57,13 +59,21 @@ partial class BasicBlockBuilder
     /// </summary>
     /// <param name="location">The current location.</param>
     /// <param name="expressions">The list of all format expressions.</param>
+    /// <param name="argumentTypes">
+    /// The arithmetic types of the managed arguments.
+    /// </param>
     /// <param name="arguments">The arguments to format.</param>
     /// <returns>A node that represents the output operation.</returns>
     public Value CreateWriteToOutput(
         Location location,
         FormatArray expressions,
+        TypeArray argumentTypes,
         ref ValueBuilderList arguments) =>
-        Append(new WriteToOutput(GetInitializer(location), expressions, ref arguments));
+        Append(new WriteToOutput(
+            GetInitializer(location),
+            expressions,
+            argumentTypes,
+            ref arguments));
 
     /// <summary>
     /// Creates an inline language output operation using typed expression formats.

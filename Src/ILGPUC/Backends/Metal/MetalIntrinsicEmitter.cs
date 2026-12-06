@@ -652,6 +652,22 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
 
     #endregion
 
+    #region Device Output
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Metal 3.2 writes formatted output through the default log of
+    /// <c>metal_logging</c>, which the runtime prints after a command buffer
+    /// completed.
+    /// </remarks>
+    public override string PrintFFunction => "os_log_default.log";
+
+    /// <inheritdoc/>
+    /// <remarks>Metal's <c>long</c> is a 64-bit integer.</remarks>
+    protected override string PrintFInt64Modifier => "l";
+
+    #endregion
+
     #region Constant Emission
 
     /// <inheritdoc/>

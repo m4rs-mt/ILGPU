@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
@@ -144,6 +145,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             // when their return value (the old value) is unused.
             GenericAtomic atomic => $"{EmitAtomicOperation(atomic).Text};",
             AtomicCAS cas => $"{EmitAtomicCAS(cas).Text};",
+            WriteToOutput write => EmitWriteToOutput(write),
             _ => string.Empty
         };
     }
@@ -2662,7 +2664,109 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
 
     #endregion
 
-    #region Statement Helpers
+    #region Device Output
+
+    /// <summary>
+    /// Emits a device output statement that passes the format and the
+    /// arguments it refers to, in the order of the format, to the printf
+    /// function of the backend.
+    /// </summary>
+    private string EmitWriteToOutput(WriteToOutput write)
+    {
+        var format = new StringBuilder();
+        var arguments = new StringBuilder();
+        foreach (var expression in write.Expressions)
+        {
+            if (!expression.HasArgument)
+            {
+                format.Append(expression.String.AsNotNull().Replace(
+                    "%",
+                    "%%",
+                    StringComparison.Ordinal));
+                continue;
+            }
+
+            // Integers are cast to their managed types, which tell whether
+            // they are signed. Other native integers, such as elements of
+            // views, are untyped pointers in the IR and are converted to the
+            // unsigned 64-bit integers of their bits first.
+            var argument = write.GetValue<Value>(expression.Argument);
+            var text = EmitIOArgument(argument);
+            if (argument.Type is PointerType && argument is not IntAsPointerCast)
+            {
+                var bits = context.LanguageConfig.GetPrimitiveTypeName(
+                    ArithmeticBasicValueType.UInt64);
+                text = $"({bits}){text}";
+            }
+            var type = write.ArgumentTypes[expression.Argument];
+            var (specifier, passed) = IntrinsicEmitter.GetPrintFArgument(
+                $"({context.LanguageConfig.GetPrimitiveTypeName(type)}){text}",
+                type);
+            format.Append(specifier);
+            arguments.Append(", ").Append(passed);
+        }
+        return $"{IntrinsicEmitter.PrintFFunction}(" +
+            $"{FormatStringLiteral(format.ToString())}{arguments});";
+    }
+
+    /// <summary>
+    /// Emits an argument of a device output statement. Native
+    /// integers made from integers, such as <c>(nint)i</c>, are untyped pointers
+    /// in the IR and are passed as the integers they were made from.
+    /// </summary>
+    private string EmitIOArgument(Value argument) =>
+        Parenthesize(
+            Emit(argument is IntAsPointerCast cast ? cast.Source : argument),
+            Prec.Unary);
+
+    /// <summary>
+    /// Formats the given text as a C string literal. New lines of the
+    /// compiling platform are written as <c>\n</c>.
+    /// </summary>
+    private static string FormatStringLiteral(string text)
+    {
+        var result = new StringBuilder(text.Length + 2);
+        result.Append('"');
+        char previous = '\0';
+        foreach (char c in text.Replace(
+            Environment.NewLine,
+            "\n",
+            StringComparison.Ordinal))
+        {
+            switch (c)
+            {
+                case '"':
+                    result.Append("\\\"");
+                    break;
+                case '\\':
+                    result.Append("\\\\");
+                    break;
+                case '\n':
+                    result.Append("\\n");
+                    break;
+                case '\r':
+                    result.Append("\\r");
+                    break;
+                case '\t':
+                    result.Append("\\t");
+                    break;
+                case '?' when previous == '?':
+                    // Prevents trigraphs such as ??/ in C dialects
+                    result.Append("\\?");
+                    break;
+                case < ' ' or '\x7f':
+                    result.Append('\\');
+                    result.Append(Convert.ToString(c, 8).PadLeft(3, '0'));
+                    break;
+                default:
+                    result.Append(c);
+                    break;
+            }
+            previous = c;
+        }
+        result.Append('"');
+        return result.ToString();
+    }
 
     #endregion
 }

@@ -157,6 +157,11 @@ abstract class LanguageConfiguration
     public abstract IEnumerable<string> GetHeaderIncludes();
 
     /// <summary>
+    /// Gets the header includes of kernels that write device output.
+    /// </summary>
+    public virtual IEnumerable<string> GetDeviceOutputIncludes() => [];
+
+    /// <summary>
     /// Gets language-specific pragmas or attributes.
     /// </summary>
     /// <param name="module">

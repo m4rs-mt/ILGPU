@@ -15,6 +15,8 @@ using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
+using System;
+using System.Collections.Immutable;
 using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
@@ -150,11 +152,47 @@ partial class Intrinsics
                 TypeDisplay.Format(parameters[argumentIndex].ParameterType));
         }
 
+        // The managed argument types tell whether integers are signed
+        var genericArguments = context.Method.IsGenericMethod
+            ? context.Method.GetGenericArguments()
+            : Type.EmptyTypes;
+        var argumentTypes = ImmutableArray.CreateBuilder<ArithmeticBasicValueType>(
+            arguments.Count);
+        for (int i = 0; i < arguments.Count; ++i)
+        {
+            argumentTypes.Add(GetWriteArgumentType(
+                i < genericArguments.Length ? genericArguments[i] : null,
+                arguments.Get<Value>(i)));
+        }
+
         // Create the output writer
         return context.Builder.CreateWriteToOutput(
             location,
             expressions,
+            argumentTypes.MoveToImmutable(),
             ref arguments);
+    }
+
+    /// <summary>
+    /// Returns the arithmetic type to write an argument of the given managed type
+    /// as. Characters are written as unsigned 16-bit numbers, and native
+    /// integers, which are pointers of the 64-bit basic value type, as 64-bit
+    /// integers.
+    /// </summary>
+    /// <param name="type">The managed argument type, if known.</param>
+    /// <param name="argument">The argument.</param>
+    private static ArithmeticBasicValueType GetWriteArgumentType(
+        Type? type,
+        Value argument)
+    {
+        if (type is not null && type.GetBasicValueType() == argument.BasicValueType)
+        {
+            var arithmeticType = type.GetArithmeticBasicValueType();
+            if (arithmeticType != ArithmeticBasicValueType.None)
+                return arithmeticType;
+        }
+        bool isUnsigned = type == typeof(nuint);
+        return argument.BasicValueType.GetArithmeticBasicValueType(isUnsigned);
     }
 
     /// <summary>

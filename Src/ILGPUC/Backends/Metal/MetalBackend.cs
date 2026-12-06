@@ -97,11 +97,13 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             OptimizationLevel = GetNativeOptLevel(properties.OptimizationLevel),
             // The Metal compiler enables fast math by default, which assumes
             // no NaNs, infinities or signed zeros (folding e.g. x != x to
-            // false). Only the fast math modes opt into it.
+            // false). Only the fast math modes opt into it. Without logging,
+            // the compiler drops all device output.
             ExtraFlags = (properties.MathMode == MathMode.Default
                 ? "-fno-fast-math"
                 : "-ffast-math") +
-                GetFusionFlag(properties, " -ffp-contract=off"),
+                GetFusionFlag(properties, " -ffp-contract=off") +
+                (source.UsesDeviceOutput ? " -fmetal-enable-logging" : string.Empty),
         }, ct).ConfigureAwait(false);
     }
 }

@@ -13,6 +13,7 @@
 using ILGPU.Util;
 using ILGPUC.Backends.CPU;
 using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using System;
 using System.Collections.Generic;
@@ -84,6 +85,10 @@ readonly record struct LauncherGenerationResult(
 /// <param name="Warnings">
 /// The warnings about the kernel found by the backend, if any.
 /// </param>
+/// <param name="UsesDeviceOutput">
+/// True if the generated code writes device output, which the Metal compiler
+/// and runtime only support with logging enabled.
+/// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
     string EntryPointName,
@@ -99,7 +104,8 @@ readonly record struct CodeGenerationResult(
     int? LargeParameterBytes = null,
     SingleWarpVariant? SingleWarpVariant = null,
     FallbackVariant? FallbackVariant = null,
-    IReadOnlyList<KernelCompilationWarning>? Warnings = null);
+    IReadOnlyList<KernelCompilationWarning>? Warnings = null,
+    bool UsesDeviceOutput = false);
 
 /// <summary>
 /// Describes the hardware warp operations that generated code uses.
@@ -175,9 +181,10 @@ sealed class CodeGenerator(
         using var writer = new StringWriter(builder);
         var context = new GenerationContext(module, languageConfig, writer, launch);
         var typeEmitter = new TypeEmitter(context);
+        bool usesDeviceOutput = UsesDeviceOutput(module);
 
         // Generate code in the proper order
-        GenerateHeader(context);
+        GenerateHeader(context, usesDeviceOutput);
         int helperFunctionsPosition = builder.Length;
         GenerateTypeDeclarations(context);
         GenerateGlobalDeclarations(context);
@@ -193,13 +200,33 @@ sealed class CodeGenerator(
             writer.ToString(),
             GetEntryPointName(module.EntryPoint),
             RequiredFeatures: languageConfig.GetRequiredTypeFeatures(module)
-                | context.IntrinsicEmitter.RequiredFeatures);
+                | context.IntrinsicEmitter.RequiredFeatures,
+            UsesDeviceOutput: usesDeviceOutput);
+    }
+
+    /// <summary>
+    /// Returns true if a method of the given module writes device output.
+    /// </summary>
+    private static bool UsesDeviceOutput(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var (value, _) in block.BasicBlockValues)
+                {
+                    if (value is WriteToOutput)
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>
     /// Generates the file header (includes, pragmas, etc).
     /// </summary>
-    private void GenerateHeader(GenerationContext context)
+    private void GenerateHeader(GenerationContext context, bool usesDeviceOutput)
     {
         // Emit header comment
         context.WriteLine("// ---------------------------------------------------");
@@ -210,6 +237,11 @@ sealed class CodeGenerator(
         // Emit includes/imports
         foreach (var include in languageConfig.GetHeaderIncludes())
             context.WriteLine(include);
+        if (usesDeviceOutput)
+        {
+            foreach (var include in languageConfig.GetDeviceOutputIncludes())
+                context.WriteLine(include);
+        }
         context.WriteLine();
 
         // Emit pragmas

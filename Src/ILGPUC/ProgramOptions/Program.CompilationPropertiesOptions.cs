@@ -54,7 +54,8 @@ sealed partial class Program
         /// <summary>Enables or disables I/O operations (e.g., printf) in the generated kernel.</summary>
         readonly Option<bool> _ioOperationsOption = new("-io", "--io-operations")
         {
-            Description = "Enables or disables I/O operations (Interop.Write)",
+            Description =
+                "Enables or disables IO operations (Interop.Write and Interop.WriteLine)",
             DefaultValueFactory = static _ => false
         };
 

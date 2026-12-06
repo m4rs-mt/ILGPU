@@ -193,6 +193,21 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             yield return "#pragma STDC FP_CONTRACT OFF";
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Device output is written through <c>os_log</c>, which requires Metal
+    /// 3.2; older language versions fail with an error naming the requirement.
+    /// </remarks>
+    public override IEnumerable<string> GetDeviceOutputIncludes()
+    {
+        yield return "#if __METAL_VERSION__ >= 320";
+        yield return "#include <metal_logging>";
+        yield return "#else";
+        yield return "#error \"Interop.Write and Interop.WriteLine require Metal 3.2 " +
+            "(os_log)\"";
+        yield return "#endif";
+    }
+
     /// <summary>
     /// Creates the compile-time error for 64-bit floats, which Metal does not
     /// support.
