@@ -1763,12 +1763,23 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// Emits a view length access. After view lowering, the view is a struct
     /// where <c>Field1</c> is the length (a <c>long</c>).
     /// </summary>
+    /// <remarks>
+    /// The <c>IntLength</c> view intrinsics produce 32-bit lengths. The C-like
+    /// languages narrow the 64-bit field implicitly, but C# does not, so the
+    /// access is narrowed explicitly to the type of the IR value.
+    /// </remarks>
     private Emitted EmitGetViewLength(GetViewLength viewLen)
     {
         var source = Emit(viewLen.Source);
         var inner = Parenthesize(source, Prec.Atom);
         var fieldName = context.LanguageConfig.ViewLengthFieldName;
-        return new Emitted($"{inner}.{fieldName}", Prec.Atom);
+        var access = $"{inner}.{fieldName}";
+        if (viewLen.LengthType == BasicValueType.Int64)
+            return new Emitted(access, Prec.Atom);
+
+        var targetType = context.LanguageConfig.GetPrimitiveTypeName(
+            viewLen.LengthType);
+        return new Emitted($"({targetType}){access}", Prec.Unary);
     }
 
     /// <summary>
