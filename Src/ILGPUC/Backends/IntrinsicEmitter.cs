@@ -638,7 +638,7 @@ abstract class IntrinsicEmitter
 
     #endregion
 
-    #region Device Output
+    #region Device Output and Inline Assembly
 
     /// <summary>
     /// Returns the function that writes formatted output on the device, which
@@ -678,6 +678,11 @@ abstract class IntrinsicEmitter
     /// Returns the printf length modifier of 64-bit integers.
     /// </summary>
     protected virtual string PrintFInt64Modifier => "ll";
+
+    /// <summary>
+    /// Returns true if the backend supports inline PTX assembly.
+    /// </summary>
+    public virtual bool SupportsInlinePTX => false;
 
     #endregion
 

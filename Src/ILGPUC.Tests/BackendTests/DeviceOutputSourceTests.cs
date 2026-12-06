@@ -18,8 +18,8 @@ using Xunit;
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks the code of <c>Interop.Write</c> and <c>Interop.WriteLine</c>, which
-/// every backend dropped from the generated code.
+/// Checks the code of <c>Interop.Write</c>, <c>Interop.WriteLine</c> and
+/// <c>CudaAsm.Emit</c>, which every backend dropped from the generated code.
 /// </summary>
 public sealed class DeviceOutputSourceTests
 {
@@ -231,8 +231,8 @@ public sealed class DeviceOutputSourceTests
         Assert.Contains("#include <metal_logging>", compiled.SourceCode);
         Assert.Contains("enableLogging: true", wrapper);
 
-        var noOutput = typeof(ArrayViewKernels).GetMethod(
-            nameof(ArrayViewKernels.LengthKernel))!;
+        var noOutput = typeof(InteropKernels).GetMethod(
+            nameof(InteropKernels.InlinePtxGuardedKernel))!;
         (compiled, wrapper) = helper.GenerateLauncher(noOutput, BackendType.Metal);
         Assert.False(compiled.UsesDeviceOutput);
         Assert.DoesNotContain("metal_logging", compiled.SourceCode);
@@ -258,6 +258,107 @@ public sealed class DeviceOutputSourceTests
         Assert.DoesNotContain("os_log", source);
         Assert.DoesNotContain("metal_logging", source);
         Assert.DoesNotContain("Console.Write", source);
+    }
+
+    /// <summary>
+    /// Cuda passes outputs and inputs of inline PTX as operands of an
+    /// <c>asm volatile</c> statement and stores the outputs afterwards.
+    /// </summary>
+    [Fact]
+    public void InlinePtx_EmitsAsmOnCuda()
+    {
+        var source = GenerateSource(
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxOperandsKernel));
+        Assert.Matches(
+            @"\{ unsigned int _ptx0; asm volatile\(""add\.s32 %0, %1, %2;"" : " +
+            @"""=r""\(_ptx0\) : ""r""\(tmp_\d+\), ""r""\(param_0_index\) : " +
+            @"""memory""\); " +
+            @"\*\w+ = \(int\)_ptx0; \}",
+            source);
+        Assert.Contains(
+            "asm volatile(\"mov.u32 %0, %%laneid;\" : \"=r\"(_ptx0) : : \"memory\");",
+            source);
+    }
+
+    /// <summary>
+    /// Native integers made from integers are passed to inline PTX as the
+    /// 64-bit integers they were made from.
+    /// </summary>
+    [Fact]
+    public void InlinePtx_PassesNativeIntegersAsIntegers()
+    {
+        var source = GenerateSource(
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxNativeIntegersKernel));
+        Assert.Matches(
+            @"asm volatile\(""add\.s64 %0, %1, %2;"" : ""=l""\(_ptx0\) : " +
+            @"""l""\(\(unsigned long long\)\(long long\)(tmp_\d+)\), " +
+            @"""l""\(\(unsigned long long\)\(long long\)\1\) : ""memory""\);",
+            source);
+        Assert.DoesNotContain("nint", source);
+    }
+
+    /// <summary>
+    /// 8-bit integers are passed to inline PTX in 16-bit registers, which hold
+    /// the zero-extended values of unsigned bytes and the sign-extended values of
+    /// signed ones.
+    /// </summary>
+    [Fact]
+    public void InlinePtx_ExtendsBytesByTheirSignedness()
+    {
+        var source = GenerateSource(
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxByteInputsKernel));
+        Assert.Matches(
+            @"asm volatile\(""cvt\.rn\.f32\.u16 %0, %1;"" : ""=f""\(_ptx0\) : " +
+            @"""h""\(\(unsigned short\)\(unsigned char\)tmp_\d+\) : ""memory""\);",
+            source);
+        Assert.Matches(
+            @"asm volatile\(""cvt\.rn\.f32\.s16 %0, %1;"" : ""=f""\(_ptx0\) : " +
+            @"""h""\(\(short\)tmp_\d+\) : ""memory""\);",
+            source);
+    }
+
+    /// <summary>
+    /// Inline PTX guarded by <c>CudaAsm.IsSupported</c> only remains on Cuda.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void InlinePtx_Guarded_OnlyRemainsOnCuda(BackendType backend)
+    {
+        var source = GenerateSource(
+            backend,
+            nameof(InteropKernels.InlinePtxGuardedKernel));
+        Assert.Equal(backend == BackendType.Cuda, source.Contains("asm volatile"));
+    }
+
+    /// <summary>
+    /// Backends other than Cuda reject inline PTX at the call instead of
+    /// dropping it.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void InlinePtx_ReportsErrorOnOtherBackends(BackendType backend)
+    {
+        var kernel = typeof(InteropKernels).GetMethod(
+            nameof(InteropKernels.InlinePtxOperandsKernel))!;
+        using var helper = new CompilationHelper(backend);
+        var exception = Assert.Throws<InternalCompilerException>(
+            () => helper.GenerateBackendCode(kernel, backend));
+        Assert.IsType<System.NotSupportedException>(exception.InnerException);
+        Assert.Contains(
+            "Inline PTX assembly 'add.s32 %0, %1, %2;' is only supported by the " +
+            "Cuda backend",
+            exception.InnerException!.Message);
+        Assert.Contains("InteropKernels.cs", exception.Message);
     }
 
     /// <summary>

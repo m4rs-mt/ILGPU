@@ -17,6 +17,7 @@ using FormatArray = System.Collections.Immutable.ImmutableArray<
     ILGPUC.Util.FormatString.FormatExpression>;
 using TypeArray = System.Collections.Immutable.ImmutableArray<
     ILGPUC.ArithmeticBasicValueType>;
+using TypeNameArray = System.Collections.Immutable.ImmutableArray<string>;
 
 namespace ILGPUC.IR.BasicBlockValues.Construction;
 
@@ -83,6 +84,12 @@ partial class BasicBlockBuilder
     /// <param name="usingRefParams">True, if passing parameters by reference.</param>
     /// <param name="expressions">The list of all format expressions.</param>
     /// <param name="directions">Indicates the direction of the arguments.</param>
+    /// <param name="argumentTypes">
+    /// The arithmetic types of the managed argument values.
+    /// </param>
+    /// <param name="argumentTypeNames">
+    /// The display names of the managed argument types.
+    /// </param>
     /// <param name="arguments">The arguments to format.</param>
     /// <returns>A node that represents the language emit operation.</returns>
     public LanguageEmitValue CreateLanguageEmit(
@@ -91,6 +98,8 @@ partial class BasicBlockBuilder
         bool usingRefParams,
         FormatArray expressions,
         DirectionList directions,
+        TypeArray argumentTypes,
+        TypeNameArray argumentTypeNames,
         ref ValueBuilderList arguments) =>
         Append(new LanguageEmitValue(
             GetInitializer(location),
@@ -98,5 +107,7 @@ partial class BasicBlockBuilder
             usingRefParams,
             expressions,
             directions,
+            argumentTypes,
+            argumentTypeNames,
             ref arguments));
 }

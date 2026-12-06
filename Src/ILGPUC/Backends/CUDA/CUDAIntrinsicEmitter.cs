@@ -647,6 +647,13 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
 
     #endregion
 
+    #region Inline Assembly
+
+    /// <inheritdoc/>
+    public override bool SupportsInlinePTX => true;
+
+    #endregion
+
     #region Constant Emission
 
     /// <inheritdoc/>

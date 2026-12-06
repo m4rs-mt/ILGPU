@@ -15,6 +15,9 @@ using DirectionList = System.Collections.Immutable.ImmutableArray<
     ILGPUC.IR.BasicBlockValues.EmitParameterDirection>;
 using FormatArray = System.Collections.Immutable.ImmutableArray<
     ILGPUC.Util.FormatString.FormatExpression>;
+using TypeArray = System.Collections.Immutable.ImmutableArray<
+    ILGPUC.ArithmeticBasicValueType>;
+using TypeNameArray = System.Collections.Immutable.ImmutableArray<string>;
 
 namespace ILGPUC.IR.BasicBlockValues;
 
@@ -58,6 +61,14 @@ sealed partial class LanguageEmitValue : MemoryValue
     /// <param name="usingRefParams">True, if passing parameters by reference.</param>
     /// <param name="expressions">The list of all format expressions.</param>
     /// <param name="directions">Indicates the direction of the arguments.</param>
+    /// <param name="argumentTypes">
+    /// The arithmetic types of the managed argument values, which tell whether
+    /// integers are signed.
+    /// </param>
+    /// <param name="argumentTypeNames">
+    /// The display names of the managed argument types, which diagnostics use
+    /// instead of the IR types.
+    /// </param>
     /// <param name="arguments">The arguments to format.</param>
     public LanguageEmitValue(
         in BasicBlockValueInitializer initializer,
@@ -65,10 +76,18 @@ sealed partial class LanguageEmitValue : MemoryValue
         bool usingRefParams,
         FormatArray expressions,
         DirectionList directions,
+        TypeArray argumentTypes,
+        TypeNameArray argumentTypeNames,
         ref ValueBuilderList arguments)
         : base(initializer, initializer.ModuleBuilder.VoidType)
     {
 #if DEBUG
+        this.Assert(
+            argumentTypes.Length == arguments.Count,
+            "LanguageOperation requires the type of every argument");
+        this.Assert(
+            argumentTypeNames.Length == arguments.Count,
+            "LanguageOperation requires the type name of every argument");
         foreach (var argument in arguments)
             this.Assert(
                 argument.BasicValueType != BasicValueType.None,
@@ -86,6 +105,8 @@ sealed partial class LanguageEmitValue : MemoryValue
         Kind = languageKind;
         UsingRefParams = usingRefParams;
         Directions = directions;
+        ArgumentTypes = argumentTypes;
+        ArgumentTypeNames = argumentTypeNames;
         Expressions = expressions;
         Seal(ref arguments);
     }
@@ -94,6 +115,19 @@ sealed partial class LanguageEmitValue : MemoryValue
     /// Returns true if the first argument is an output argument.
     /// </summary>
     public DirectionList Directions { get; }
+
+    /// <summary>
+    /// Returns the arithmetic types of the managed argument values, or
+    /// <see cref="ArithmeticBasicValueType.None"/> for values without one, such
+    /// as native integers.
+    /// </summary>
+    public TypeArray ArgumentTypes { get; }
+
+    /// <summary>
+    /// Returns the display names of the managed argument types, such as
+    /// <c>nint</c>, which diagnostics use instead of the IR types.
+    /// </summary>
+    public TypeNameArray ArgumentTypeNames { get; }
 
     /// <summary>
     /// Returns the underlying native format expressions.
@@ -117,6 +151,8 @@ sealed partial class LanguageEmitValue : MemoryValue
             UsingRefParams,
             Expressions,
             Directions,
+            ArgumentTypes,
+            ArgumentTypeNames,
             ref arguments);
     }
 

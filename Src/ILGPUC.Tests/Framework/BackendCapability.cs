@@ -62,6 +62,12 @@ public enum BackendCapability
     /// address space.
     /// </summary>
     GenericAddressSpace = 1 << 6,
+
+    /// <summary>
+    /// Inline PTX assembly (<c>CudaAsm.Emit</c>), which only the Cuda backend
+    /// supports.
+    /// </summary>
+    InlinePTX = 1 << 7,
 }
 
 /// <summary>
@@ -102,7 +108,8 @@ public static class BackendCapabilities
             | BackendCapability.Int64AtomicMinMax
             | BackendCapability.Int64Atomics
             | BackendCapability.PredicateBarriers
-            | BackendCapability.GenericAddressSpace,
+            | BackendCapability.GenericAddressSpace
+            | BackendCapability.InlinePTX,
         [BackendType.ROCm] = BackendCapability.Float64
             | BackendCapability.Float16
             | BackendCapability.Float64Atomics

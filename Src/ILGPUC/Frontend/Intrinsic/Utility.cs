@@ -14,6 +14,7 @@ using ILGPU.Runtime.Cuda;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Util;
 using System;
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
@@ -107,6 +108,9 @@ partial class Intrinsics
         var arguments = ValueBuilderList.Create(context.Builder.Generation, capacity);
         var directions = ImmutableArray.CreateBuilder<EmitParameterDirection>(
             capacity);
+        var argumentTypes = ImmutableArray.CreateBuilder<ArithmeticBasicValueType>(
+            capacity);
+        var argumentTypeNames = ImmutableArray.CreateBuilder<string>(capacity);
         var methodParams = context.Method.GetParameters();
         var genericArgs = context.Method.GetGenericArguments();
 
@@ -114,6 +118,13 @@ partial class Intrinsics
         {
             var argument = context[i];
             arguments.Add(argument);
+
+            // The managed types of the values tell whether integers are signed
+            var valueType = genericArgs[i - 1];
+            if (usingRefParams && valueType.IsGenericType)
+                valueType = valueType.GetGenericArguments()[0];
+            argumentTypes.Add(valueType.GetArithmeticBasicValueType());
+            argumentTypeNames.Add(TypeDisplay.Format(valueType));
 
             EmitParameterDirection direction;
             if (usingRefParams)
@@ -174,6 +185,8 @@ partial class Intrinsics
             usingRefParams,
             expressions,
             directions.ToImmutable(),
+            argumentTypes.MoveToImmutable(),
+            argumentTypeNames.MoveToImmutable(),
             ref arguments);
     }
 
