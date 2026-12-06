@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU;
 using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
 using ILGPU.Runtime.OpenCL;
@@ -49,6 +50,9 @@ static class Availability
 
     private static readonly ConcurrentDictionary<BackendType, Lazy<bool>>
         s_runtimeAvailability = new();
+
+    private static readonly Lazy<bool> s_metalDeviceOutput =
+        new(ProbeMetalDeviceOutput);
 
     /// <summary>
     /// Returns true if a native compiler is available for the given backend.
@@ -151,6 +155,45 @@ static class Availability
         var lazy = s_runtimeAvailability.GetOrAdd(backend, static bt =>
             new Lazy<bool>(() => ProbeRuntime(bt)));
         return lazy.Value;
+    }
+
+    /// <summary>
+    /// Returns true if the device output of kernels (<c>Interop.Write</c>) reaches
+    /// the console of the given backend. Only Metal can lack it: virtual devices,
+    /// such as the Apple Paravirtual device of GitHub's macOS runners, cannot
+    /// create the log state that carries it (see
+    /// <see cref="MetalAccelerator.SupportsDeviceOutput"/>). Tests that assert the
+    /// output skip if this returns false.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown for a GPU backend if <see cref="NoGpuSkipsVariable"/> is set.
+    /// </exception>
+    public static bool IsDeviceOutputAvailable(BackendType backend)
+    {
+        if (backend == BackendType.CPU)
+            return true;
+        ThrowIfNoGpuSkips(backend, "device");
+        return backend != BackendType.Metal ||
+            (HasRuntimeDevice(backend) && s_metalDeviceOutput.Value);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "The probe must never throw — any failure means the "
+            + "device output is unavailable on this machine.")]
+    private static bool ProbeMetalDeviceOutput()
+    {
+        try
+        {
+            using var context = Context.Create(b => b.Metal());
+            using var accelerator = context.CreateMetalAccelerator(0);
+            return accelerator.SupportsDeviceOutput;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>

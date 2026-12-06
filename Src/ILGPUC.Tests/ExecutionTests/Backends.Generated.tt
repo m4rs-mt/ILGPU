@@ -90,6 +90,7 @@ var testClasses = new[]
     "KernelLoadingExecutionTests",
     "MetalAutoreleasePoolExecutionTests",
     "ViewChecksExecutionTests",
+    "InteropExecutionTests",
 };
 
 var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };

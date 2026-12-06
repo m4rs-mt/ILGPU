@@ -10,6 +10,8 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Diagnostics;
+using System.Threading;
 
 namespace ILGPU.Runtime.Metal;
 
@@ -29,6 +31,11 @@ public sealed class MetalAccelerator : Accelerator
     private IntPtr _logState;
 
     /// <summary>
+    /// Set to 1 once a warning about missing device output has been traced.
+    /// </summary>
+    private static int s_deviceOutputWarned;
+
+    /// <summary>
     /// Creates a new Metal accelerator from a device descriptor.
     /// </summary>
     /// <param name="context">The ILGPU context.</param>
@@ -45,6 +52,15 @@ public sealed class MetalAccelerator : Accelerator
         // Create the default command queue, which writes the device output of
         // kernels to the console.
         _logState = MetalAPI.NewLogState(DeviceHandle);
+        if (_logState == IntPtr.Zero &&
+            Interlocked.Exchange(ref s_deviceOutputWarned, 1) == 0)
+        {
+            Trace.WriteLine(
+                $"The Metal device '{Name}' cannot create a log state, so the " +
+                "device output of kernels (Interop.Write and Interop.WriteLine) " +
+                "is lost. Metal virtual devices, such as the Apple Paravirtual " +
+                "device of macOS virtual machines, do not support it.");
+        }
         _commandQueue = MetalAPI.NewCommandQueue(DeviceHandle, _logState);
         MetalException.ThrowIfNull(
             _commandQueue,
@@ -63,6 +79,14 @@ public sealed class MetalAccelerator : Accelerator
     /// </summary>
     public new MetalDevice Device =>
         (MetalDevice)base.Device;
+
+    /// <summary>
+    /// Returns true if the device output of kernels (<c>Interop.Write</c> and
+    /// <c>Interop.WriteLine</c>) reaches the console. It does not on devices that
+    /// cannot create a log state, such as the Apple Paravirtual device of macOS
+    /// virtual machines, where kernels run but their output is lost.
+    /// </summary>
+    public bool SupportsDeviceOutput => _logState != IntPtr.Zero;
 
     /// <summary>
     /// Returns the native Metal device handle.

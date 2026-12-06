@@ -46,6 +46,12 @@ public sealed class DeviceOutputSourceTests
             "os_log_default.log(\"%d %d %u %d %u %d %u %ld %lu %f %ld %lu\\n\", " +
             "(int)(bool)"
         },
+        {
+            BackendType.CPU,
+            "global::System.Globalization.CultureInfo.InvariantCulture, " +
+            "\"{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11}\\n\", " +
+            "(object)(bool)"
+        },
     };
 
     /// <summary>
@@ -76,7 +82,8 @@ public sealed class DeviceOutputSourceTests
     /// <summary>
     /// Native integers made from integers are untyped pointers in the IR. The
     /// GPU backends write them as the signed or unsigned 64-bit integers they
-    /// were made from, and declare variables of them as pointers.
+    /// were made from, as the CPU does, and declare variables of them as
+    /// pointers.
     /// </summary>
     [Theory]
     [MemberData(nameof(NativeIntegerTypes))]
@@ -99,6 +106,22 @@ public sealed class DeviceOutputSourceTests
             $@"tmp_\d+ = {Regex.Escape(pointerCast)}{signedCast}tmp_\d+;",
             source);
         Assert.DoesNotContain("nint", source);
+    }
+
+    /// <summary>
+    /// The CPU writes native integers as signed or unsigned 64-bit integers.
+    /// </summary>
+    [Fact]
+    public void WriteLine_WritesNativeIntegersAsIntegersOnCpu()
+    {
+        var source = GenerateSource(
+            BackendType.CPU,
+            nameof(InteropKernels.WriteLineNativeIntegersKernel));
+        Assert.Matches(
+            @"""\{0\} \{1\} \{2\}\\n"", \(object\)\(long\)_write_ptrs_\d+_0\[_si\], " +
+            @"\(object\)\(ulong\)_write_ptrs_\d+_1\[_si\], " +
+            @"\(object\)\(long\)_write_ptrs_\d+_2\[_si\]\)",
+            source);
     }
 
     /// <summary>
@@ -139,6 +162,21 @@ public sealed class DeviceOutputSourceTests
     }
 
     /// <summary>
+    /// The CPU writes the output of every active lane.
+    /// </summary>
+    [Fact]
+    public void WriteLine_WritesActiveLanesOnCpu()
+    {
+        var source = GenerateSource(
+            BackendType.CPU,
+            nameof(InteropKernels.WriteLineDivergentKernel));
+        Assert.Matches(
+            @"for \(int _si = 0; _si < SIMDWidth; _si\+\+\)\s+if \(activeMask\[_si\]\)" +
+            @"\s+global::System\.Console\.Write\(",
+            source);
+    }
+
+    /// <summary>
     /// Text is escaped for C string literals and printf formats, and arguments
     /// are passed in the order of the format.
     /// </summary>
@@ -156,6 +194,24 @@ public sealed class DeviceOutputSourceTests
         Assert.Matches(
             @"printf\(""%d %d %d\\n"", \(int\)(tmp_\d+), \(int\)param_0_index, " +
             @"\(int\)\1\);",
+            source);
+    }
+
+    /// <summary>
+    /// The CPU escapes text for C# string literals and composite formats.
+    /// </summary>
+    [Fact]
+    public void Write_EscapesTextOnCpu()
+    {
+        var source = GenerateSource(
+            BackendType.CPU,
+            nameof(InteropKernels.WriteEscapedKernel));
+        Assert.Contains(
+            "\"100% \\\"quoted\\\" \\\\ {{braces}} ??/ tab\\t\")",
+            source);
+        Assert.Matches(
+            @"""\{0\} \{1\} \{2\}\\n"", \(object\)\(int\)(pool\.\w+\[_si\]), " +
+            @"\(object\)\(int\)laneIdx\[_si\], \(object\)\(int\)\1\)",
             source);
     }
 

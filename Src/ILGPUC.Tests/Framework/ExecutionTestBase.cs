@@ -80,6 +80,17 @@ public abstract class ExecutionTestBase : DisposeBase
     }
 
     /// <summary>
+    /// Skips the current test if the device output of kernels does not reach the
+    /// console on this machine, for example on the Apple Paravirtual device of
+    /// macOS virtual machines, which cannot create a Metal log state.
+    /// </summary>
+    protected void RequireDeviceOutput() =>
+        Skip.IfNot(
+            Availability.IsDeviceOutputAvailable(Backend),
+            $"The {Backend} device of this machine cannot write device output " +
+            "(Interop.Write), for example the Apple Paravirtual device");
+
+    /// <summary>
     /// Build and run a test program, returning the process result.
     /// </summary>
     protected Task<ProcessResult> RunProgramAsync(
