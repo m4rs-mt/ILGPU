@@ -108,7 +108,7 @@ sealed partial class LanguageEmitValue : MemoryValue
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter)
     {
-        var arguments = ValueBuilderList.Create(Generation, Count);
+        var arguments = ValueBuilderList.Create(rewriter.Builder.Generation, Count);
         foreach (Value argument in Values)
             arguments.Add(rewriter.Rewrite(argument));
         return rewriter.Builder.CreateLanguageEmit(
