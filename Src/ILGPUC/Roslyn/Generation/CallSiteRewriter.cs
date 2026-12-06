@@ -396,11 +396,14 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
             statements[i] = statements[i].WithLeadingTrivia(space);
 
         // The lifted bodies map to their lambdas, so the statements after them
-        // map back to the line of the launch
-        if (liftedCount > 0
-            && mapLiftedKernels
-            && BuildLaunchLineDirective(originalStmt) is { } directive)
+        // map back to the line of the launch, or, if the file of the launch has
+        // a path that a directive cannot name, to their own lines of the
+        // rewritten file: the lambda of a kernel may be in another file than
+        // the launch
+        if (liftedCount > 0 && mapLiftedKernels)
         {
+            var directive = BuildLaunchLineDirective(originalStmt)
+                ?? SyntaxFactory.ParseLeadingTrivia("\n#line default\n");
             for (int i = 1; i <= liftedCount; ++i)
             {
                 statements[i] = statements[i].WithLeadingTrivia(

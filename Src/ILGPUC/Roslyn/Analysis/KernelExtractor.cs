@@ -1343,7 +1343,8 @@ sealed class KernelExtractor(
         int lineStart = 0;
         for (int i = 0; i < text.Length; ++i)
         {
-            if (text[i] != '\r' && text[i] != '\n')
+            // The line breaks of C#, which the line directives count as well
+            if (!SyntaxFacts.IsNewLine(text[i]))
                 continue;
             int length = text[i] == '\r' && i + 1 < text.Length &&
                 text[i + 1] == '\n' ? 2 : 1;
