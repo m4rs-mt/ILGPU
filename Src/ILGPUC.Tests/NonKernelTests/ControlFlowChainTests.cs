@@ -192,71 +192,119 @@ public sealed class ControlFlowChainTests
     /// </summary>
     private const string AllBackends = "CPU Cuda Metal OpenCL ROCm";
 
-    [Theory]
-    [InlineData("Loops", AllBackends)]
-    [InlineData("Branches", nameof(BackendType.OpenCL))]
-    [InlineData("EarlyExits", nameof(BackendType.Cuda))]
-    [InlineData("NestedBranches", AllBackends)]
-    public async Task LongChain_CompilesOnSmallStack(string shape, string backends)
+    /// <summary>
+    /// The number of compiler processes that run at the same time. The shards run
+    /// in parallel, but the compile time of a kernel grows with the load of the
+    /// machine, so that all of them at once could get close to
+    /// <see cref="Timeout"/> on a loaded runner. A process starts its timeout when
+    /// it starts, not when it waits for a slot.
+    /// </summary>
+    private static readonly SemaphoreSlim s_processSlots = new(2, 2);
+
+    /// <summary>
+    /// The long chain tests. xUnit runs the cases of a class one after another, so
+    /// the cases are split among shards that run in parallel.
+    /// </summary>
+    public abstract class ChainTests
     {
-        var directory = Directory.CreateTempSubdirectory("ILGPUC").FullName;
-        try
+        /// <summary>
+        /// The kernel shapes and the backends that compile them.
+        /// </summary>
+        public static TheoryData<string, string> Chains => new()
         {
-            var programPath = WriteProgram(directory, GenerateKernelSource(shape));
-            var outputDir = Path.Combine(directory, "output");
-            Directory.CreateDirectory(outputDir);
+            { "Loops", AllBackends },
+            { "Branches", nameof(BackendType.OpenCL) },
+            { "EarlyExits", nameof(BackendType.Cuda) },
+            { "NestedBranches", AllBackends },
+        };
 
-            var startInfo = new ProcessStartInfo("dotnet")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            foreach (var argument in new[]
-            {
-                programPath,
-                IntegrationProjectFixture.IlgpucDllPath,
-                StackSize.ToString(CultureInfo.InvariantCulture),
-                "compile",
-                "-i", programPath,
-                "-k", KernelType + "." + shape,
-                "-o", outputDir,
-                "-b",
-            })
-            {
-                startInfo.ArgumentList.Add(argument);
-            }
-            var backendNames = backends.Split(' ');
-            foreach (var backend in backendNames)
-                startInfo.ArgumentList.Add(backend);
-
-            using var process = Process.Start(startInfo)!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
-            using var timeout = new CancellationTokenSource(Timeout);
+        /// <summary>
+        /// The compiler compiles a kernel of the given shape on a small stack.
+        /// </summary>
+        [Theory]
+        [ShardedMemberData(nameof(Chains))]
+        public async Task LongChain_CompilesOnSmallStack(string shape, string backends)
+        {
+            await s_processSlots.WaitAsync();
+            var directory = Directory.CreateTempSubdirectory("ILGPUC").FullName;
             try
             {
-                await process.WaitForExitAsync(timeout.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill(entireProcessTree: true);
-                Assert.Fail($"ilgpuc did not exit within {Timeout}.");
-            }
+                var programPath = WriteProgram(directory, GenerateKernelSource(shape));
+                var outputDir = Path.Combine(directory, "output");
+                Directory.CreateDirectory(outputDir);
 
-            // A stack overflow prints every frame: the first ones suffice
-            var errorText = await error;
-            if (errorText.Length > 4096)
-                errorText = errorText[..4096];
-            Assert.True(
-                process.ExitCode == 0,
-                $"ilgpuc exited with {process.ExitCode}:\n{await output}\n{errorText}");
-            Assert.Equal(
-                backendNames.Length,
-                Directory.GetFiles(outputDir, "*KernelRegistrar.cs").Length);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
+                var startInfo = new ProcessStartInfo("dotnet")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                foreach (var argument in new[]
+                {
+                    programPath,
+                    IntegrationProjectFixture.IlgpucDllPath,
+                    StackSize.ToString(CultureInfo.InvariantCulture),
+                    "compile",
+                    "-i", programPath,
+                    "-k", KernelType + "." + shape,
+                    "-o", outputDir,
+                    "-b",
+                })
+                {
+                    startInfo.ArgumentList.Add(argument);
+                }
+                var backendNames = backends.Split(' ');
+                foreach (var backend in backendNames)
+                    startInfo.ArgumentList.Add(backend);
+
+                using var process = Process.Start(startInfo)!;
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                using var timeout = new CancellationTokenSource(Timeout);
+                try
+                {
+                    await process.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    process.Kill(entireProcessTree: true);
+                    Assert.Fail($"ilgpuc did not exit within {Timeout}.");
+                }
+
+                // A stack overflow prints every frame: the first ones suffice
+                var errorText = await error;
+                if (errorText.Length > 4096)
+                    errorText = errorText[..4096];
+                Assert.True(
+                    process.ExitCode == 0,
+                    $"ilgpuc exited with {process.ExitCode}:" +
+                    $"\n{await output}\n{errorText}");
+                Assert.Equal(
+                    backendNames.Length,
+                    Directory.GetFiles(outputDir, "*KernelRegistrar.cs").Length);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+                s_processSlots.Release();
+            }
         }
     }
+
+    private const int NumShards = 4;
+
+    /// <summary>Shard 0 of the kernel shapes.</summary>
+    [TestShard(0, NumShards)]
+    public sealed class Shard0 : ChainTests { }
+
+    /// <summary>Shard 1 of the kernel shapes.</summary>
+    [TestShard(1, NumShards)]
+    public sealed class Shard1 : ChainTests { }
+
+    /// <summary>Shard 2 of the kernel shapes.</summary>
+    [TestShard(2, NumShards)]
+    public sealed class Shard2 : ChainTests { }
+
+    /// <summary>Shard 3 of the kernel shapes.</summary>
+    [TestShard(3, NumShards)]
+    public sealed class Shard3 : ChainTests { }
 }
