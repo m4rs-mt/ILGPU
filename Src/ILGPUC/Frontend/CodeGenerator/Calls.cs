@@ -117,8 +117,9 @@ partial class CodeGenerator
 
         if (IsUnsupported(method.DeclaringType))
             return method.DeclaringType;
-        // The element accessors of multidimensional arrays are provided by the
-        // runtime without metadata, and only load and store their elements
+        // The constructors and element accessors of multidimensional arrays are
+        // provided by the runtime without metadata, and only store and copy
+        // their elements
         if (method.Module.Assembly != typeof(object).Assembly ||
             method.DeclaringType is { IsArray: true })
         {
