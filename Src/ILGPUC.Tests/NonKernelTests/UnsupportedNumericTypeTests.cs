@@ -119,6 +119,21 @@ static class UnsupportedNumericTypeKernels
         unsignedValues[index] = unsignedValues[(index + 1) % 4];
     }
 
+    private static readonly decimal[,] Amounts = { { 1.5m, 2.5m }, { 3.5m, 4.5m } };
+
+    /// <summary>
+    /// Copies decimal values from a static multidimensional array, whose element
+    /// accessors the runtime provides without metadata.
+    /// </summary>
+    public static void StaticMultidimensionalArrayKernel(
+        Index1D index,
+        ArrayView1D<Wide, Stride1D.Dense> wides)
+    {
+        var wide = wides[index];
+        wide.Amount = Amounts[index / 2 % 2, index % 2];
+        wides[index] = wide;
+    }
+
     /// <summary>
     /// Uses 64-bit integers, generic math and the generic conversions of the
     /// integer types, whose library implementations call Int128 and decimal
@@ -252,6 +267,20 @@ public sealed class UnsupportedNumericTypeTests
     {
         using var helper = new CompilationHelper(backend);
         var code = helper.GenerateBackendCode(GetKernel(kernelName), backend);
+        Assert.False(string.IsNullOrEmpty(code.SourceCode));
+    }
+
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Metal)]
+    public void StaticMultidimensionalArrayElements_AreSupported(BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var code = helper.GenerateBackendCode(
+            GetKernel(
+                nameof(UnsupportedNumericTypeKernels.StaticMultidimensionalArrayKernel)),
+            backend,
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
         Assert.False(string.IsNullOrEmpty(code.SourceCode));
     }
 }

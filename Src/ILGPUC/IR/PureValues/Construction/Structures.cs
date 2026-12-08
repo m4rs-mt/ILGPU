@@ -52,7 +52,12 @@ partial class PureValueBuilder
                     rawValue)).AsNotNull();
         }
         if (managedType.IsArray || managedType.IsImmutableArray(out _))
-            throw location.GetArgumentException(nameof(instance));
+        {
+            // Arrays inside other values would have to be copied on every load
+            throw location.GetNotSupportedException(
+                ErrorMessages.NotSupportedNestedStaticArray,
+                managedType);
+        }
 
         // Reject class types for now
         if (managedType.IsClass)
