@@ -49,6 +49,17 @@ partial class PureValueBuilder
                 else
                     trueValue = CreateNull(location, falsePointerType);
             }
+            else if (trueValue.Type is PointerType { ElementType: AddressSpaceType } &&
+                falseValue.Type is PointerType { ElementType: AddressSpaceType })
+            {
+                // Pointers to pointers or views whose pointees differ in address
+                // spaces are selected as pointers to generic pointees, like the
+                // pointers held in structures: casting the false arm to the pointee
+                // of the true arm would read its pointers in the wrong space
+                var type = GetGenericType(trueValue.Type, falseValue.Type);
+                trueValue = CreateAddressSpaceCoercion(location, trueValue, type);
+                falseValue = CreateAddressSpaceCoercion(location, falseValue, type);
+            }
             else if (trueValue.Type is PointerType truePointer &&
                 falseValue.Type is PointerType)
             {
@@ -67,13 +78,15 @@ partial class PureValueBuilder
                     truePointer.ElementType).AsNotNull();
             }
             else if (trueValue.Type is StructureType trueStructure &&
-                falseValue.Type is StructureType falseStructure)
+                falseValue.Type is StructureType falseStructure &&
+                trueStructure.NumFields == falseStructure.NumFields)
             {
                 // Structures holding pointers into different address spaces
-                // are selected as structures holding generic pointers
-                var type = GetGenericStructureType(trueStructure, falseStructure);
-                trueValue = CreateStructureCast(location, trueValue, type);
-                falseValue = CreateStructureCast(location, falseValue, type);
+                // (also nested in the element types of pointers and views) are
+                // selected as structures holding generic pointers
+                var type = GetGenericType(trueStructure, falseStructure);
+                trueValue = CreateAddressSpaceCoercion(location, trueValue, type);
+                falseValue = CreateAddressSpaceCoercion(location, falseValue, type);
             }
             else
             {
@@ -146,52 +159,50 @@ partial class PureValueBuilder
     }
 
     /// <summary>
-    /// Returns the type of the given structure types that differ in the address
-    /// spaces of their pointers and views only, whose differing fields are
-    /// generic.
+    /// Returns the common type of the given types that differ in address spaces
+    /// only: every pointer and view whose address space differs is generic, and
+    /// the element types of pointers and views and the fields of structures
+    /// are unified the same way. Returns the first type if the types cannot be
+    /// unified.
     /// </summary>
-    private StructureType GetGenericStructureType(
-        StructureType first,
-        StructureType second)
+    private TypeValue GetGenericType(TypeValue first, TypeValue second)
     {
-        var builder = ModuleBuilder.CreateStructureType(first.NumFields);
-        for (int i = 0; i < first.NumFields; ++i)
-        {
-            builder.Add(
-                first[i].Equals(second[i]) || first[i] is not AddressSpaceType field
-                    ? first[i]
-                    : ModuleBuilder.SpecializeAddressSpaceType(
-                        field,
-                        MemoryAddressSpace.Generic));
-        }
-        return builder.Seal().As<StructureType>();
-    }
+        if (first.Equals(second))
+            return first;
 
-    /// <summary>
-    /// Casts the pointers and views of the given structure value into the
-    /// address spaces of the given structure type.
-    /// </summary>
-    private Value CreateStructureCast(
-        Location location,
-        Value value,
-        StructureType type)
-    {
-        if (value.Type.Equals(type))
-            return value;
-
-        var instance = CreateStructure(location, type);
-        for (int i = 0; i < type.NumFields; ++i)
+        switch (first)
         {
-            var field = CreateGetField(location, value, new FieldSpan(i)).AsNotNull();
-            if (type[i] is AddressSpaceType fieldType && !field.Type.Equals(fieldType))
-            {
-                field = CreateAddressSpaceCast(
-                    location,
-                    field,
-                    fieldType.AddressSpace).AsNotNull();
-            }
-            instance.Add(field);
+            case AddressSpaceType firstSpace
+                when second is AddressSpaceType secondSpace &&
+                first.GetType() == second.GetType():
+                {
+                    var elementType = GetGenericType(
+                        firstSpace.ElementType,
+                        secondSpace.ElementType);
+                    var addressSpace = firstSpace.AddressSpace ==
+                        secondSpace.AddressSpace
+                        ? firstSpace.AddressSpace
+                        : MemoryAddressSpace.Generic;
+                    return first is PointerType
+                        ? ModuleBuilder.CreatePointerType(elementType, addressSpace)
+                        : ModuleBuilder.CreateViewType(elementType, addressSpace);
+                }
+            case StructureType firstStructure
+                when second is StructureType secondStructure &&
+                firstStructure.NumFields == secondStructure.NumFields:
+                {
+                    var builder = ModuleBuilder.CreateStructureType(
+                        firstStructure.NumFields);
+                    for (int i = 0; i < firstStructure.NumFields; ++i)
+                    {
+                        builder.Add(GetGenericType(
+                            firstStructure[i],
+                            secondStructure[i]));
+                    }
+                    return builder.Seal();
+                }
+            default:
+                return first;
         }
-        return instance.Seal();
     }
 }

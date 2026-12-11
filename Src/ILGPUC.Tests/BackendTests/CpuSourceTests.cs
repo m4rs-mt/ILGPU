@@ -253,4 +253,50 @@ public sealed class CpuSourceTests
         Assert.DoesNotContain("chunksPerGroup", launcher);
         Assert.DoesNotContain("_offset", launcher);
     }
+
+    /// <summary>
+    /// Differences of pointers are computed on the integer values of their
+    /// addresses, which are parenthesized: addresses such as view + 3 bind more
+    /// loosely than the casts to integers.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void PointerDifferences_ParenthesizeTheirAddresses(OptimizationLevel opt)
+    {
+        var kernel = typeof(ConvertIntKernels).GetMethod(
+            nameof(ConvertIntKernels.PointerDifferencesKernel))!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+        Assert.Matches(@"\(long\)\(nint\)\(\w+\.Field0 \+ \d+\)", source);
+        Assert.DoesNotMatch(@"\(nint\)\w", source);
+    }
+
+    /// <summary>
+    /// The pointer fields of structures hold typed pointers, whereas the lanes of
+    /// a per-lane pointer hold addresses: the fields that are read are converted
+    /// to <c>nint</c> and the fields that are written are cast back to typed
+    /// pointers, lane by lane.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void PointerFields_AreConvertedPerLane(OptimizationLevel opt)
+    {
+        var kernel = typeof(PointerFieldKernels).GetMethod(
+            nameof(PointerFieldKernels.SelectHolderKernel))!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+
+        Assert.Matches(@"= \(nint\)\w+\[_si\]\.Field0;", source);
+        Assert.Matches(@"Field0 = \(int\*\)[\w.]+\[_si\]", source);
+    }
 }

@@ -2604,7 +2604,102 @@ public sealed class KernelDiagnosticTests
             """,
             "ILGPU1200",
             "Method 'K.Sum' calls itself, directly or through other methods, and " +
-            "accesses an array that it allocates after such a call",
+            "passes an array that it allocates to such a call or accesses the " +
+            "array after such a call",
+            optimizationLevel);
+
+    /// <summary>
+    /// An array passed to a call of the method that allocated it, directly or
+    /// through another method of its call cycle, is the buffer of the callee's own
+    /// array: the callee cleared the array it read and the kernel computed 3
+    /// instead of 4.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        """
+        static int F(int n, int[] prev)
+        {
+            var a = new int[2]; // error
+            a[0] = prev != null ? prev[0] + 1 : 0;
+            return n > 0 ? F(n - 1, a) + 1 : a[0];
+        }
+        """,
+        "F")]
+    [InlineData(
+        """
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int G(int n, int[] prev) =>
+            n > 0 ? F(n - 1, prev) + 1 : prev[0];
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int F(int n, int[] prev)
+        {
+            var a = new int[2]; // error
+            a[0] = prev != null ? prev[0] + 1 : 0;
+            return n > 0 ? G(n - 1, a) + 1 : a[0];
+        }
+        """,
+        "F")]
+    public async Task ArrayPassedToRecursiveCall_FailsBuild(
+        string helpers,
+        string methodName)
+    {
+        foreach (var optimizationLevel in new[]
+        {
+            RoslynOptimizationLevel.Debug,
+            RoslynOptimizationLevel.Release,
+        })
+        {
+            await AssertBuildErrorAsync(
+                $$"""
+                using System.Runtime.CompilerServices;
+                static class K
+                {
+                {{helpers}}
+                    public static void Kern(
+                        Index1D i,
+                        ArrayView1D<int, Stride1D.Dense> d) =>
+                        d[i] = F(2, null);
+                }
+                """,
+                "ILGPU1200",
+                $"Method 'K.{methodName}' calls itself, directly or through other " +
+                "methods, and passes an array that it allocates to such a call or " +
+                "accesses the array after such a call",
+                optimizationLevel);
+        }
+    }
+
+    /// <summary>
+    /// A method calling itself that accesses its array after calling another
+    /// recursive method, which never calls it back: the call of the other cycle
+    /// does not use the buffer of the array.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArrayAccessedAfterUnrelatedRecursiveCall_Build(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            """
+            using System.Runtime.CompilerServices;
+            static class K
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int Count(int n) => n > 0 ? Count(n - 1) + 1 : 0;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int Sum(int n, int x)
+                {
+                    if (n > 0)
+                        return Sum(n - 1, x) + 1;
+                    var a = new int[4];
+                    a[x & 3] = x;
+                    int r = Count(x);
+                    return a[x & 3] + r;
+                }
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d) =>
+                    d[i] = Sum(i, 10);
+            }
+            """,
             optimizationLevel);
 
     /// <summary>
@@ -2934,6 +3029,81 @@ public sealed class KernelDiagnosticTests
                 }
             }
             """,
+            optimizationLevel);
+
+    /// <summary>
+    /// Arrays that a kernel allocates before a loop and swaps in it through a
+    /// select (double buffering) build if the kernel references each of them
+    /// before the loop. Kernels do not clear arrays outside of loops, so the build
+    /// takes the allocation of an array that no block dominating the loop
+    /// references for an allocation in the loop (see the documentation).
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArraysDoubleBufferedInLoop_Build(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var a = new int[2];
+                    var b = new int[2];
+                    a[0] = i;
+                    b[0] = 0;
+                    var current = a;
+                    int s = 0;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        var next = k % 2 == 0 ? b : a;
+                        next[0] = current[0] + k;
+                        current = next;
+                        s += current[0];
+                    }
+                    d[i] = s;
+                }
+            }
+            """,
+            optimizationLevel);
+
+    /// <summary>
+    /// A double buffer whose second array is referenced only in the loop is
+    /// rejected like an array allocated in the loop, as the documentation says:
+    /// no block that dominates the loop references the array.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArraysDoubleBufferedInLoopWithoutReference_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    var a = new int[2];
+                    var b = new int[2]; // error
+                    a[0] = i;
+                    var current = a;
+                    int s = 0;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        var next = k % 2 == 0 ? b : a;
+                        next[0] = current[0] + k;
+                        current = next;
+                        s += current[0];
+                    }
+                    d[i] = s;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Method 'K.Kern' allocates an array in a loop, directly or through a " +
+            "method it calls, and uses the array of an iteration after the " +
+            "allocation runs again",
             optimizationLevel);
 
     #endregion

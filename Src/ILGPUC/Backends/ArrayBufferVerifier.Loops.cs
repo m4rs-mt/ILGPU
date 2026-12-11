@@ -166,6 +166,7 @@ static partial class ArrayBufferVerifier
         private readonly Dictionary<Value, Position> _positions = [];
         private readonly Dictionary<BasicBlock, int> _ends = [];
         private readonly Dictionary<Value, HashSet<Value>> _leaves = [];
+        private Dominators<Forwards>? _dominators;
 
         public LoopAnalysis(Context context, Method method)
         {
@@ -327,7 +328,7 @@ static partial class ArrayBufferVerifier
             if (uses.Count < 1)
                 return;
 
-            var dominators = _method.Blocks.CreateDominators();
+            var dominators = _dominators ??= _method.Blocks.CreateDominators();
             var dominator = dominators.GetImmediateCommonDominator([.. uses.Keys]);
             int end = uses.TryGetValue(dominator, out int first)
                 ? first

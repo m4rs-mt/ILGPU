@@ -39,11 +39,20 @@ A loop that uses the array of an iteration after its allocation has run again, s
 structure or memory for the next iteration, or compared with the array of a later iteration, is rejected with error
 `ILGPU1200` at the allocation, also for the arrays that a helper method called in the loop returns or stores.
 Arrays used in their iteration and the array of the last iteration used after the loop are supported.
+Arrays allocated in a loop with a size that is only known at runtime or with more than 1024 elements are reused without
+being cleared, and the build does not diagnose it.
+Kernels do not clear the arrays they allocate outside of loops, so the build cannot see where such an array is
+allocated: it assumes that the allocation can run anywhere in the blocks that dominate all uses of the array, up to its
+first use, which includes the loop header if only the loop uses the array.
+An array that a kernel allocates before a loop and passes between iterations, such as the second array of a double
+buffer that only the loop references through a select, is therefore rejected like an array allocated in the loop.
+Using the array before the loop, for example by initializing an element there, makes the build accept it.
 Every inlined copy of a helper method has buffers of its own, so a helper method that is inlined returns a new array
 from every call.
 A helper method that is not inlined, such as one marked with `[MethodImpl(MethodImplOptions.NoInlining)]`, uses the same
 buffers in every call: it is rejected with error `ILGPU1200` at the allocation if it returns or stores an array that it
-allocates and can be called more than once per thread, or if it calls itself and accesses such an array after the call.
+allocates and can be called more than once per thread, or if it calls itself, directly or through other methods, and
+passes such an array to the call or accesses it after the call.
 `Array.Empty<T>()` returns the same array for the same `T` and different arrays for different types, also for `int` and
 `uint`, as in .NET.
 Unlike in .NET, the `Length` of a `null` array is 0, and accessing an element of a `null` array is undefined behavior on
@@ -131,6 +140,8 @@ Pointers can be compared with each other, for example to move a pointer up to an
 `for (int* p = first; p < end; ++p)`, and stored in structure fields and in pointer locals.
 On Metal and OpenCL, comparing pointers into different address spaces, such as the address of a local variable with the
 address of a view element, is rejected with error `ILGPU1216`.
+The comparison of addresses that were converted to integers first, such as `(nint)&local == (nint)&element`, is not
+diagnosed.
 Pointers to shared or local memory stored in the elements of local arrays are rejected there as well, since the
 elements hold pointers to global memory.
 The same holds for pointers stored through element addresses relative to a structure field, such as `f[-1] = &value`
@@ -200,7 +211,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 | `ILGPU1213` | Calls of methods whose type arguments are nested more than 32 levels deep or hold more than 4096 fields in generic structures, such as a generic method `F<T>` calling `F<Wrap<T>>` or `F<Pair<T>>`, which would create new instantiations without end |
 | `ILGPU1214` | Views, pointers and structures or arrays containing them loaded from static fields, including `static readonly` fields, whose values are read at compile time and do not refer to device memory; pass the view as a kernel parameter or capture it instead. Static fields of strings, classes and interfaces, and structures in static fields that hold arrays, strings or class instances, such as `struct H { public int V; public int[] A; }`, are rejected the same way, even if they hold null; pass the data in an `ArrayView` instead. A helper method that loads such a field is only an error if a call to it remains after optimization, such as a call on a path that constant arguments rule out |
 | `ILGPU1215` | On Metal and OpenCL, integers holding the address of shared or local memory converted to pointers that are used as addresses, also after loops, conditionals, fields of structures or calls of helper methods that pass them on or return them, such as `*(int*)(address & ~(nint)3)` with `nint address = c ? (nint)&x : (nint)&y` |
-| `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element |
+| `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element; comparisons of addresses converted to integers are not diagnosed |
 | `ILGPU1217` | Shared memory per thread or per warp of the group (`Group.GetSharedMemoryPerThread`, `Group.GetSharedMemoryPerWarp`, and the per-thread buffers of `Group.RadixSort` and the sorts of warps, which grow with the size of the sorted element) whose size for the largest group of 1024 threads exceeds the static shared memory of the target (48 KB on Cuda, 32 KB on Metal, 64 KB on ROCm), or whose number of elements exceeds `int.MaxValue`, such as `Group.GetSharedMemoryPerThread<long>(8)` on Cuda; also all static shared memory of a kernel together, the fixed allocations and the buffers of collectives included, above the same limit; allocate fewer or smaller elements per thread |
 | `ILGPU1222` | On Metal and OpenCL, pointers and references that can point into several address spaces, or into shared or local memory while they are passed to or returned from a helper method or stored to memory, such as a reference selected from shared and global memory |
 

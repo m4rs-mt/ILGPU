@@ -674,7 +674,7 @@
     <comment/>
   </data>
   <data name="KernelDiagnosticArrayInRecursion" xml:space="preserve">
-    <value>Method '{0}' calls itself, directly or through other methods, and accesses an array that it allocates after such a call: all calls share the buffer of the array, so the call would overwrite the array of its caller. Allocate the array outside of the recursion and pass it to the method, or use local variables instead.</value>
+    <value>Method '{0}' calls itself, directly or through other methods, and passes an array that it allocates to such a call or accesses the array after such a call: all calls share the buffer of the array, so the call would overwrite the array of its caller. Allocate the array outside of the recursion and pass it to the method, or use local variables instead.</value>
     <comment/>
   </data>
   <data name="KernelDiagnosticArrayReusedInLoop" xml:space="preserve">
