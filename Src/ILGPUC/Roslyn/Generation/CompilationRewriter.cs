@@ -587,12 +587,15 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 ? $" with type arguments <{string.Join(", ",
                     arguments.Select(a => a.ToDisplayString()))}>"
                 : "";
+            var accessibility = inaccessible.IsFileLocal
+                ? "file-local"
+                : SyntaxFacts.GetText(inaccessible.DeclaredAccessibility);
             diagnostics.Add(BuildDiagnostic.Error(
                 BuildDiagnosticCodes.InaccessibleKernelType,
                 launchSite.LaunchInfo.Invocation.GetLocation(),
                 $"The launch of kernel '{kernel.KernelMethod?.Name ?? "lambda"}'" +
                 $"{instantiation} uses '{inaccessible.ToDisplayString()}', which is " +
-                $"{SyntaxFacts.GetText(inaccessible.DeclaredAccessibility)}. The " +
+                $"{accessibility}. The " +
                 $"generated kernel launcher cannot access it; make it internal or " +
                 $"public."));
             return;
@@ -615,7 +618,8 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 for (var current = named; current is not null;
                      current = current.ContainingType)
                 {
-                    if (current.DeclaredAccessibility is
+                    // A file-local type is not accessible from the generated sources
+                    if (current.IsFileLocal || current.DeclaredAccessibility is
                         Accessibility.Private or
                         Accessibility.Protected or
                         Accessibility.ProtectedAndInternal)
@@ -690,8 +694,27 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             ", ",
             kernel.Parameters.Select(p => p.Type.ToDisplayString(
                 GenericContext.KeyFormat)));
-        return $"{method.ToDisplayString(GenericContext.KeyFormat)}|" +
-            $"{kernel.Variant}|{parameterTypes}";
+        return $"{GetMethodKey(method)}|{kernel.Variant}|{parameterTypes}";
+    }
+
+    /// <summary>
+    /// Returns the key of a kernel method. A local function is identified by the
+    /// chain of the methods it is declared in as well, since local functions of
+    /// the same name and signature in different methods share their display
+    /// string.
+    /// </summary>
+    private static string GetMethodKey(IMethodSymbol method)
+    {
+        var key = method.ToDisplayString(GenericContext.KeyFormat);
+        for (var host = method.ContainingSymbol as IMethodSymbol;
+             method.MethodKind == MethodKind.LocalFunction && host is not null;
+             host = host.ContainingSymbol as IMethodSymbol)
+        {
+            key = $"{host.ToDisplayString(GenericContext.KeyFormat)}/{key}";
+            if (host.MethodKind != MethodKind.LocalFunction)
+                break;
+        }
+        return key;
     }
 
     /// <summary>
@@ -717,7 +740,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
     {
         // Every inline lambda is a kernel definition of its own
         var definition = kernel.KernelMethod is { } method
-            ? method.OriginalDefinition.ToDisplayString(GenericContext.KeyFormat)
+            ? GetMethodKey(method.OriginalDefinition)
             : GetClosedKey(kernel);
         return $"dispatch|{definition}|{kernel.Variant}|{skippedParameters}";
     }
@@ -939,7 +962,9 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             analysis.UniqueKernels.Count == 0 &&
             analysis.Summaries is not { Count: > 0 })
         {
-            // No launch sites — write empty manifest
+            // No launch sites — remove the output of earlier builds and write an
+            // empty manifest
+            ManifestWriter.Clean(outputDir);
             Directory.CreateDirectory(outputDir);
             File.WriteAllText(Path.Combine(outputDir, "manifest.txt"), "");
             return 0;

@@ -27,6 +27,27 @@ sealed class ManifestWriter(string outputDir)
     private readonly string _generatedDir = Path.Combine(outputDir, "generated");
 
     /// <summary>
+    /// Removes the rewritten and generated sources and the manifest of a
+    /// previous build from <paramref name="outputDir"/>. The build targets
+    /// compile everything in these directories, so files of launches that no
+    /// longer exist would define their types twice. Files of other tools in
+    /// the directory (e.g. IR dumps) are kept.
+    /// </summary>
+    /// <param name="outputDir">The output directory of the build command.</param>
+    public static void Clean(string outputDir)
+    {
+        foreach (var name in new[] { "rewritten", "generated" })
+        {
+            var directory = Path.Combine(outputDir, name);
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+        var manifest = Path.Combine(outputDir, "manifest.txt");
+        if (File.Exists(manifest))
+            File.Delete(manifest);
+    }
+
+    /// <summary>
     /// Writes all output files and the manifest.
     /// </summary>
     /// <param name="rewrittenFiles">
@@ -46,18 +67,12 @@ sealed class ManifestWriter(string outputDir)
         List<(string FileName, string Source)> generatedSources,
         string? projectDir = null)
     {
-        Directory.CreateDirectory(outputDir);
-        Directory.CreateDirectory(_rewrittenDir);
-        Directory.CreateDirectory(_generatedDir);
-
         // Kernel class names depend on the whole program (a second instantiation
         // or launch shape renames a kernel), and the targets compile everything
-        // in generated/, so remove the classes of the previous build
-        foreach (var stale in Directory.GetFiles(_generatedDir, "*_CompiledKernel.cs")
-            .Concat(Directory.GetFiles(_generatedDir, "ILGPUKernelDispatch*.cs")))
-        {
-            File.Delete(stale);
-        }
+        // in rewritten/ and generated/, so remove the files of the previous build
+        Clean(outputDir);
+        Directory.CreateDirectory(_rewrittenDir);
+        Directory.CreateDirectory(_generatedDir);
 
         var manifestLines = new List<string>();
 

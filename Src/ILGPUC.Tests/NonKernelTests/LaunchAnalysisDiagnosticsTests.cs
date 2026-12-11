@@ -176,6 +176,28 @@ public sealed class LaunchAnalysisDiagnosticsTests
     }
 
     [Fact]
+    public void DispatchStub_NamesTheKernelAndTypeArgumentsInTheRuntimeError()
+    {
+        var analysis = CompilationRewriter.Analyze(Compile("""
+            public static class Program
+            {
+                public static void Entry(ILGPU.Runtime.AcceleratorStream stream) =>
+                    Launcher.Run<int>(stream);
+            }
+            """));
+
+        var stub = Assert.Single(analysis.DispatchStubs);
+        var source = DispatchStubGenerator.GenerateDispatchStub(stub);
+
+        // Only the name of the kernel method, without its type parameters and
+        // parameter list, followed by the type arguments
+        Assert.Contains("$\"Kernel2<{typeof(T)}>\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Index1D, ", source[source.IndexOf(
+            "CreateKernelNotSpecializedException",
+            StringComparison.Ordinal)..], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LaunchesInGeneratedCode_AreWarnings()
     {
         var compilation = Compile("""
@@ -287,6 +309,29 @@ public sealed class LaunchAnalysisDiagnosticsTests
             Assert.Equal(BuildDiagnosticCodes.InaccessibleKernelType, d.Code);
             Assert.Contains("Program.Secret", d.Message, StringComparison.Ordinal);
         });
+    }
+
+    /// <summary>
+    /// A file-local type cannot be named by the generated sources either.
+    /// </summary>
+    [Fact]
+    public void FileLocalTypes_AreErrors()
+    {
+        var analysis = CompilationRewriter.Analyze(Compile("""
+            file struct Hidden { public int Value; }
+
+            public class Program
+            {
+                public static void Run(ILGPU.Runtime.AcceleratorStream stream) =>
+                    Launcher.Run<Hidden>(stream);
+            }
+            """));
+
+        Assert.True(analysis.HasErrors);
+        var diagnostic = Assert.Single(analysis.Diagnostics);
+        Assert.Equal(BuildDiagnosticCodes.InaccessibleKernelType, diagnostic.Code);
+        Assert.Contains("Hidden", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("file-local", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]

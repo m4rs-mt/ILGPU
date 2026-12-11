@@ -204,6 +204,34 @@ public sealed class LauncherFieldAccessorFlatteningTests
     }
 
     [Fact]
+    public void LongTuple_AccessesItemsBeyondSevenThroughRest()
+    {
+        // A value tuple has the fields Item1..Item7 and Rest (a tuple of the
+        // following elements), Item8 and above do not exist
+        var accessors = ExtractAccessorsFor(
+            "public static (int, int, int, int, int, int, int, int, int) Short;",
+            "public static (int, int, int, int, int, int, int, int, int, int, " +
+            "int, int, int, int, int, int) Long;");
+
+        Assert.Equal(
+            new[]
+            {
+                "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7",
+                "Rest.Item1", "Rest.Item2",
+            },
+            accessors[0]);
+        Assert.Equal(
+            new[]
+            {
+                "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7",
+                "Rest.Item1", "Rest.Item2", "Rest.Item3", "Rest.Item4",
+                "Rest.Item5", "Rest.Item6", "Rest.Item7",
+                "Rest.Rest.Item1", "Rest.Rest.Item2",
+            },
+            accessors[1]);
+    }
+
+    [Fact]
     public void NonStructType_ReturnsNullSentinel()
     {
         // Reference types are rejected at the call site (ParameterKind would

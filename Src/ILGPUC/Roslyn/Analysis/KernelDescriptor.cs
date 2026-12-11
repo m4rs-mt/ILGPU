@@ -113,6 +113,13 @@ record KernelDescriptor(
             : KernelMethod.MethodKind == MethodKind.LocalFunction;
 
     /// <summary>
+    /// Returns <see langword="true"/> if the kernel is a concrete instantiation of
+    /// a generic kernel. An instantiation that throws for its type arguments is
+    /// left out of the build instead of failing it.
+    /// </summary>
+    public bool IsInstantiation => ConcreteTypeArgs is not null;
+
+    /// <summary>
     /// Returns a readable name of the kernel for diagnostics.
     /// </summary>
     public string DisplayName =>

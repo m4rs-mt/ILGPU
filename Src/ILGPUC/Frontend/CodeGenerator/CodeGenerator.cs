@@ -49,6 +49,14 @@ sealed partial class CodeGenerator
 
     private readonly Block.CFGBuilder _cfgBuilder;
     private readonly HashSet<VariableRef> _variables = [];
+
+    /// <summary>
+    /// Locals whose types are not supported in kernels, with the reason. They are
+    /// reported at their first use, so that locals that only exist for the message
+    /// of a throw, such as the handler of an interpolated string, do not fail
+    /// methods whose only problem are throws.
+    /// </summary>
+    private readonly Dictionary<int, NotSupportedException> _unsupportedLocals = [];
     private readonly Dictionary<VariableRef, (TypeValue Type, ConvertFlags Flags)>
         _variableTypes = [];
 
@@ -356,6 +364,14 @@ sealed partial class CodeGenerator
                 Location = FindLocalVariableLocation(i) ?? Location;
                 throw GetDelegateStorageException(exception);
             }
+            catch (NotSupportedException exception) when (
+                variable.LocalType.IsValueType && IsOnlyUsedInThrows(i))
+            {
+                // Report variables of unsupported structure types that only exist
+                // for the message of a throw at their first use
+                _unsupportedLocals.Add(i, exception);
+                continue;
+            }
             var localRef = new VariableRef(i, VariableRefType.Local);
             Value initValue = builder.CreateNull(
                 Location,
@@ -385,6 +401,40 @@ sealed partial class CodeGenerator
                 variableType,
                 variable.LocalType.ToTargetUnsignedFlags());
         }
+    }
+
+    /// <summary>
+    /// Returns true if the local variable with the given index is used, and all of
+    /// its uses are in blocks that end in a throw, such as the handler of an
+    /// interpolated string that builds the message of an exception.
+    /// </summary>
+    /// <param name="index">The index of the local variable.</param>
+    private bool IsOnlyUsedInThrows(int index)
+    {
+        bool isUsed = false;
+        foreach (var basicBlock in _cfgBuilder.Blocks)
+        {
+            var block = _cfgBuilder[basicBlock];
+            int end = block.InstructionOffset + block.InstructionCount;
+            bool endsInThrow = block.InstructionCount > 0 &&
+                DisassembledMethod[end - 1].InstructionType == ILInstructionType.Throw;
+            for (int i = block.InstructionOffset; i < end; ++i)
+            {
+                var instruction = DisassembledMethod[i];
+                if (instruction.InstructionType is not (
+                    ILInstructionType.Ldloc or
+                    ILInstructionType.Ldloca or
+                    ILInstructionType.Stloc) ||
+                    instruction.GetArgumentAs<int>() != index)
+                {
+                    continue;
+                }
+                if (!endsInThrow)
+                    return false;
+                isUsed = true;
+            }
+        }
+        return isUsed;
     }
 
     /// <summary>
@@ -601,7 +651,6 @@ sealed partial class CodeGenerator
             GenerateCodeForBlock();
         }
 
-
         // Close any remaining back edges (no-op if the RPO walk already
         // sealed every block); Release builds would otherwise silently keep
         // incomplete phis, as AssertAllSealed is DEBUG-only.
@@ -713,6 +762,183 @@ sealed partial class CodeGenerator
     }
 
     /// <summary>
+    /// The state of a value of the evaluation stack while the message of a throw
+    /// is analyzed; see <see cref="TryDeferThrowMessageError"/>.
+    /// </summary>
+    /// <param name="IsFromError">
+    /// Whether the value depends on the failed instruction.
+    /// </param>
+    /// <param name="Local">
+    /// The local variable if the value is the address of a local.
+    /// </param>
+    private readonly record struct MessageValue(bool IsFromError, int? Local);
+
+    /// <summary>
+    /// Handles an error that is raised while the exception of a throw statement is
+    /// built in the same block, such as <c>throw new X(typeof(T).Name)</c> or an
+    /// interpolated message that reads reflection members, builds strings or uses
+    /// an interpolated string handler. The message of an exception is never
+    /// evaluated by a kernel, so the error belongs to the throw: the throw is
+    /// recorded as reachable, like any other throw, so that an instantiation whose
+    /// only problem are throws can be skipped. Generation resumes at the
+    /// <c>throw</c> instruction.
+    /// </summary>
+    /// <remarks>
+    /// The block is interpreted on an abstract evaluation stack to find out where
+    /// the result of the failed instruction goes: through stack values, locals and
+    /// the addresses of locals that calls fill in. The error belongs to the throw if
+    /// the block ends in the throw of an exception that depends on it, and nothing
+    /// that depends on it leaves the block, for example by being stored to a view.
+    /// </remarks>
+    /// <param name="exception">The error of the current instruction.</param>
+    /// <param name="index">
+    /// The index of the failed instruction. Set to the instruction before the
+    /// <c>throw</c> if the error was deferred.
+    /// </param>
+    /// <param name="endOffset">The end of the current block.</param>
+    /// <returns>
+    /// <see langword="true"/> if the error was recorded as a reachable throw.
+    /// </returns>
+    private bool TryDeferThrowMessageError(
+        InternalCompilerException exception,
+        ref int index,
+        int endOffset)
+    {
+        // Only unsupported constructs are part of a message; diagnostics with
+        // identifiers and internal errors are reported as usual
+        if (exception.InnerException is not NotSupportedException)
+            return false;
+
+        var stack = new List<MessageValue>();
+        var errorLocals = new HashSet<int>(_unsupportedLocals.Keys);
+        var exceptions = new List<(Type Type, Location Location)>();
+
+        for (int i = Block.InstructionOffset; i < endOffset; ++i)
+        {
+            var instruction = DisassembledMethod[i];
+            var instructionType = instruction.InstructionType;
+            var (popCount, pushCount) = instruction.GetPushPopBehavior();
+
+            // Values below the start of the block are not known
+            var popped = new MessageValue[popCount];
+            for (int j = popCount - 1; j >= 0; --j)
+            {
+                if (stack.Count < 1)
+                    continue;
+                popped[j] = stack[^1];
+                stack.RemoveAt(stack.Count - 1);
+            }
+
+            int local = instructionType is ILInstructionType.Ldloc or
+                ILInstructionType.Ldloca or ILInstructionType.Stloc
+                ? instruction.GetArgumentAs<int>()
+                : -1;
+            bool isFromError = i == index;
+            foreach (var value in popped)
+                isFromError |= value.IsFromError;
+            if (instructionType is ILInstructionType.Ldloc or
+                ILInstructionType.Ldloca &&
+                errorLocals.Contains(local))
+            {
+                isFromError = true;
+            }
+
+            // Values are consumed by the throw of the exception
+            if (instructionType == ILInstructionType.Throw)
+            {
+                if (i > index &&
+                    popped.Length > 0 &&
+                    popped[0].IsFromError &&
+                    exceptions.Count > 0)
+                {
+                    var (exceptionType, exceptionLocation) = exceptions[^1];
+                    Location = exceptionLocation;
+                    DeferThrow(GetReachableThrowException(
+                        FrontendDisplay.Format(exceptionType)));
+                    Block.Push(Builder.UndefinedValue);
+                    index = i - 1;
+                    return true;
+                }
+                return false;
+            }
+
+            // The last exception that is built from the failed value is thrown
+            if (isFromError &&
+                instructionType == ILInstructionType.Newobj &&
+                instruction.GetArgumentAs<MethodBase>().DeclaringType is { } type &&
+                typeof(Exception).IsAssignableFrom(type))
+            {
+                exceptions.Add((type, instruction.Location));
+            }
+
+            var result = new MessageValue(isFromError, null);
+            switch (instructionType)
+            {
+                case ILInstructionType.Ldloca:
+                    result = new MessageValue(isFromError, local);
+                    break;
+                case ILInstructionType.Ldflda:
+                    result = new MessageValue(isFromError, popped[0].Local);
+                    break;
+                case ILInstructionType.Stloc:
+                    if (isFromError)
+                        errorLocals.Add(local);
+                    break;
+                case ILInstructionType.Dup:
+                    stack.Add(popped[0]);
+                    stack.Add(popped[0]);
+                    continue;
+                case ILInstructionType.Stfld:
+                case ILInstructionType.Stobj:
+                case ILInstructionType.Stind:
+                    // Stores to locals stay in the message, stores to anything else
+                    // leave it
+                    if (popped[0].Local is { } target)
+                    {
+                        if (isFromError)
+                            errorLocals.Add(target);
+                    }
+                    else if (isFromError)
+                    {
+                        return false;
+                    }
+                    break;
+                case ILInstructionType.Call:
+                case ILInstructionType.Callvirt:
+                case ILInstructionType.Newobj:
+                    // Calls fill in the locals they receive the address of, such as
+                    // the handler of an interpolated string; a call that returns
+                    // nothing and fills in no local has an effect elsewhere
+                    bool hasLocal = false;
+                    foreach (var value in popped)
+                    {
+                        if (value.Local is not { } address)
+                            continue;
+                        hasLocal = true;
+                        if (isFromError)
+                            errorLocals.Add(address);
+                    }
+                    if (isFromError && pushCount == 0 && !hasLocal)
+                        return false;
+                    break;
+                default:
+                    // Any other store has an effect elsewhere
+                    if (isFromError && pushCount == 0 &&
+                        instructionType is not (
+                            ILInstructionType.Nop or
+                            ILInstructionType.Pop))
+                    {
+                        return false;
+                    }
+                    break;
+            }
+            for (int j = 0; j < pushCount; ++j)
+                stack.Add(result);
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Generates code for the given block.
     /// </summary>
     private void GenerateCodeForBlock()
@@ -754,10 +980,14 @@ sealed partial class CodeGenerator
             {
                 throw GetDelegateStorageException(fieldException);
             }
-            catch (InternalCompilerException)
+            catch (InternalCompilerException exception)
             {
-                // If we already have an internal compiler exception, re-throw it.
-                throw;
+                // An error in the message of a throw belongs to the throw; it was
+                // recorded as a reachable throw and generation resumes there.
+                // Any other internal compiler exception is re-thrown.
+                if (!TryDeferThrowMessageError(exception, ref i, endOffset))
+                    throw;
+                continue;
             }
             catch (DelegateFieldException exception)
             {

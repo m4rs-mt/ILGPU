@@ -80,7 +80,7 @@ partial class CodeGenerator
         if (Nullable.GetUnderlyingType(type) is not null)
         {
             throw Location.GetNotSupportedException(
-                ErrorMessages.NotSupportedIsInstance,
+                ErrorMessages.NotSupportedUnboxNullable,
                 FrontendDisplay.Format(type));
         }
 

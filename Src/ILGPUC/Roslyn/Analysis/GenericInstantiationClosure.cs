@@ -785,10 +785,15 @@ sealed class GenericInstantiationClosure
 
     /// <summary>
     /// Returns the most derived method of <paramref name="type"/> or its base
-    /// types that overrides <paramref name="slot"/> (or is the slot itself).
+    /// types that overrides <paramref name="slot"/> (or is the slot itself). A
+    /// type deriving from another instantiation of the slot's generic class
+    /// (e.g. <c>Derived : Base&lt;float&gt;</c> for the slot of
+    /// <c>Base&lt;int&gt;.M</c>) does not run the slot.
     /// </summary>
     private static IMethodSymbol? FindOverride(INamedTypeSymbol type, IMethodSymbol slot)
     {
+        if (!DerivesFromSlotType(type, slot.ContainingType))
+            return null;
         for (var current = type; current is not null; current = current.BaseType)
         {
             foreach (var member in current.GetMembers(slot.Name))
@@ -807,6 +812,35 @@ sealed class GenericInstantiationClosure
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Returns false if <paramref name="type"/> derives from a different closed
+    /// instantiation of the generic class <paramref name="slotType"/> than the
+    /// one declaring the slot. Open instantiations are not compared, as their
+    /// type parameters are matched by the substitution of the caller.
+    /// </summary>
+    private static bool DerivesFromSlotType(
+        INamedTypeSymbol type,
+        INamedTypeSymbol slotType)
+    {
+        if (!slotType.IsGenericType ||
+            GenericContext.ContainsTypeParameter(slotType))
+        {
+            return true;
+        }
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(
+                current.OriginalDefinition,
+                slotType.OriginalDefinition))
+            {
+                continue;
+            }
+            return GenericContext.ContainsTypeParameter(current) ||
+                SymbolEqualityComparer.Default.Equals(current, slotType);
+        }
+        return true;
     }
 
     /// <summary>

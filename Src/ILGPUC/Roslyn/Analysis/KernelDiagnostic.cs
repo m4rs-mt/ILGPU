@@ -208,6 +208,13 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string GenericPointerId = "ILGPU1222";
 
     /// <summary>
+    /// The call of a kernel in a launch lambda passes an argument that cannot
+    /// be bound to a kernel parameter, such as the elements of a
+    /// <c>params</c> array.
+    /// </summary>
+    public const string UnsupportedKernelCallId = "ILGPU1114";
+
+    /// <summary>
     /// Formats this diagnostic in the canonical
     /// <c>file(line,column): error ID: message</c> form that MSBuild and IDEs
     /// pick up from tool output.

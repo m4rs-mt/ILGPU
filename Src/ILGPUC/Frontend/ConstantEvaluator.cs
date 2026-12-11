@@ -15,6 +15,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -186,7 +187,19 @@ sealed class ConstantEvaluator
         /// opposed to nesting calls too deeply.
         /// </summary>
         public bool IsOutOfInstructions { get; init; }
+
+        /// <summary>
+        /// The message with a placeholder for the instruction budget, or
+        /// <see langword="null"/> if it does not name the budget. It is stored
+        /// with a memoized failure, which evaluators with another budget replay.
+        /// </summary>
+        public string? MessageTemplate { get; init; }
     }
+
+    /// <summary>
+    /// The placeholder of the instruction budget in a message template.
+    /// </summary>
+    private const string BudgetPlaceholder = "{budget}";
 
     #endregion
 
@@ -351,7 +364,16 @@ sealed class ConstantEvaluator
         {
             ++MemoHitCount;
             if (cached.IsBudgetExceeded)
-                throw OutOfInstructions(cached.Reason!);
+            {
+                // The memoized message names the budget of the evaluator that
+                // stored it: name the budget of this evaluator
+                throw OutOfInstructions(
+                    cached.Reason!.Replace(
+                        BudgetPlaceholder,
+                        Budget.ToString(CultureInfo.InvariantCulture),
+                        StringComparison.Ordinal),
+                    cached.Reason);
+            }
             if (!cached.IsConstant)
                 throw new NotConstantException(cached.Reason!);
             _remainingBudget -= cached.Cost;
@@ -392,7 +414,7 @@ sealed class ConstantEvaluator
             var failure = new ConstantEvaluationResult(
                 false,
                 null,
-                e.Message,
+                e.MessageTemplate ?? e.Message,
                 IsBudgetExceeded: true,
                 Cost: budgetBefore);
             _memo.AddOrUpdate(
@@ -420,17 +442,34 @@ sealed class ConstantEvaluator
     /// Creates the exception for an evaluation that ran out of its budget in
     /// <paramref name="method"/>.
     /// </summary>
-    private NotConstantException BudgetExceeded(MethodBase method) =>
-        OutOfInstructions(
-            $"the evaluation exceeded its budget of {Budget} instructions " +
-            $"in '{FrontendDisplay.Format(method)}'");
+    private NotConstantException BudgetExceeded(MethodBase method)
+    {
+        var template =
+            $"the evaluation exceeded its budget of {BudgetPlaceholder} " +
+            $"instructions in '{FrontendDisplay.Format(method)}'";
+        return OutOfInstructions(
+            template.Replace(
+                BudgetPlaceholder,
+                Budget.ToString(CultureInfo.InvariantCulture),
+                StringComparison.Ordinal),
+            template);
+    }
 
     /// <summary>
     /// Creates the exception for an evaluation that ran out of its budget.
     /// </summary>
     /// <param name="message">Why evaluation stopped.</param>
-    private static NotConstantException OutOfInstructions(string message) =>
-        new(message, isBudgetExceeded: true) { IsOutOfInstructions = true };
+    /// <param name="template">
+    /// The message with a placeholder for the budget, or null if it names none.
+    /// </param>
+    private static NotConstantException OutOfInstructions(
+        string message,
+        string? template = null) =>
+        new(message, isBudgetExceeded: true)
+        {
+            IsOutOfInstructions = true,
+            MessageTemplate = template,
+        };
 
     /// <summary>
     /// Returns a memo key for a list of argument constants.
@@ -476,6 +515,8 @@ sealed class ConstantEvaluator
             offsets[instructions[i].Offset] = i;
 
         var locals = CreateLocals(method);
+        Type[]? parameterTypes = null;
+        Type[]? localTypes = null;
         var args = (object?[])arguments.Clone();
         var stack = new Stack<object?>(body.MaxStackSize + 1);
 
@@ -502,11 +543,11 @@ sealed class ConstantEvaluator
                         int index = instruction.GetArgumentAs<int>();
                         int offset = method.IsStatic ? 0 : 1;
                         var value = stack.Pop();
+                        parameterTypes ??= [.. method.GetParameters()
+                            .Select(p => p.ParameterType)];
                         args[index] = index < offset
                             ? value
-                            : Narrow(
-                                value,
-                                method.GetParameters()[index - offset].ParameterType);
+                            : Narrow(value, parameterTypes[index - offset]);
                     }
                     break;
                 case ILInstructionType.Ldarga:
@@ -518,9 +559,8 @@ sealed class ConstantEvaluator
                 case ILInstructionType.Stloc:
                     {
                         int index = instruction.GetArgumentAs<int>();
-                        locals[index] = Narrow(
-                            stack.Pop(),
-                            GetLocalType(method, index));
+                        localTypes ??= GetLocalTypes(method);
+                        locals[index] = Narrow(stack.Pop(), localTypes[index]);
                     }
                     break;
                 case ILInstructionType.Ldloca:
@@ -711,6 +751,16 @@ sealed class ConstantEvaluator
                 case ILInstructionType.Isinst:
                     {
                         var type = instruction.GetArgumentAs<Type>();
+                        // A boxed U is an instance of Nullable<U> as well, which
+                        // IsAssignableFrom does not report; the code generator
+                        // rejects such tests, so leave them to it
+                        if (Nullable.GetUnderlyingType(type) is not null)
+                        {
+                            throw NotConstant(
+                                method,
+                                instruction,
+                                "tests for a nullable type");
+                        }
                         stack.Push(stack.Pop() switch
                         {
                             null => null,
@@ -948,10 +998,10 @@ sealed class ConstantEvaluator
     }
 
     /// <summary>
-    /// Returns the type of a local.
+    /// Returns the types of the locals.
     /// </summary>
-    private static Type GetLocalType(MethodBase method, int index) =>
-        method.GetMethodBody().AsNotNull().LocalVariables[index].LocalType;
+    private static Type[] GetLocalTypes(MethodBase method) =>
+        [.. method.GetMethodBody().AsNotNull().LocalVariables.Select(v => v.LocalType)];
 
     /// <summary>
     /// Returns the default stack value of a type.

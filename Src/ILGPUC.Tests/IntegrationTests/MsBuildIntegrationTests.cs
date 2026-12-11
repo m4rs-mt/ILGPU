@@ -786,6 +786,54 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Removing the launches of a project: the rewritten and generated sources
+    // of the previous build must not be compiled next to the original code.
+    // -----------------------------------------------------------------------
+
+    public sealed class RemovedLaunches(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_AfterRemovingLaunches_DropsStaleSources()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output);
+            try
+            {
+                var firstBuild = await project.BuildAsync();
+                Assert.True(firstBuild.Succeeded);
+                Assert.NotEmpty(project.ListRewritten());
+                Assert.NotEmpty(project.ListGenerated());
+
+                // Replace the program by one without launches
+                var programCs = Path.Combine(project.WorkingDir, "Program.cs");
+                File.WriteAllText(programCs, """
+                    System.Console.WriteLine("no launches");
+                    """);
+                File.SetLastWriteTimeUtc(programCs, DateTime.UtcNow.AddSeconds(5));
+
+                var secondBuild = await project.BuildAsync();
+                Assert.True(secondBuild.Succeeded,
+                    $"dotnet build failed (exit {secondBuild.ExitCode}). " +
+                    $"Stderr: {secondBuild.StdErr}");
+                Assert.True(string.IsNullOrWhiteSpace(project.ReadManifest()));
+                Assert.Empty(project.ListRewritten());
+                Assert.Empty(project.ListGenerated());
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(run.StdOutLines, expected: ["no launches"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Test 16: TypeSpecialization — the type-specialized helper pattern from
     // issue #1427, built in Debug through the targets. The int instantiation
     // reached through a generic wrapper throws, so it is skipped with warning

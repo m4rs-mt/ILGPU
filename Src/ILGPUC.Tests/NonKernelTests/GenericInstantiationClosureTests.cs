@@ -849,6 +849,51 @@ public sealed class GenericInstantiationClosureTests
     }
 
     [Fact]
+    public void VirtualCall_DoesNotResolveOverridesOfOtherBaseInstantiations()
+    {
+        // Other<long> derives from Base<float>, so it never runs the slot
+        // Base<int>.Run called below and its launch must not be compiled
+        var analysis = Analyze("""
+            public abstract class Base<T> where T : unmanaged
+            {
+                public abstract void Run(AcceleratorStream stream);
+            }
+
+            public sealed class Exact<U> : Base<int> where U : unmanaged
+            {
+                public override void Run(AcceleratorStream stream)
+                {
+                    using var buffer = stream.Allocate1D<U>(4);
+                    var view = buffer.View;
+                    stream.Launch((Index1D)4, i => Kernels.Kernel2(i, view));
+                }
+            }
+
+            public sealed class Other<U> : Base<float> where U : unmanaged
+            {
+                public override void Run(AcceleratorStream stream)
+                {
+                    using var buffer = stream.Allocate1D<U>(4);
+                    var view = buffer.View;
+                    stream.Launch((Index1D)4, i => Kernels.Kernel2(i, view));
+                }
+            }
+
+            public static class Program
+            {
+                public static void Entry(AcceleratorStream stream)
+                {
+                    GC.KeepAlive(new Other<long>());
+                    Base<int> a = new Exact<short>();
+                    a.Run(stream);
+                }
+            }
+            """);
+
+        Assert.Equal(["short"], GetInstantiations(analysis, "Kernel2"));
+    }
+
+    [Fact]
     public void ConstrainedAndStaticAbstractCalls_AreResolvedOnTheTypeArgument()
     {
         var analysis = Analyze($$"""

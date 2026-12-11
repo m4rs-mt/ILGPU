@@ -26,6 +26,11 @@ namespace ILGPUC.Roslyn.Generation;
 static class LauncherStubGenerator
 {
     /// <summary>
+    /// The number of items of a value tuple before its Rest field.
+    /// </summary>
+    private const int MaxTupleItems = 7;
+
+    /// <summary>
     /// Generates a stub C# source string for a <c>*_CompiledKernel</c> class.
     /// The generated class exposes a <c>Launch</c> static method with the correct
     /// parameter types; the method body throws a <c>KernelNotCompiledException</c>
@@ -264,11 +269,19 @@ static class LauncherStubGenerator
         GetAccessorFields(ITypeSymbol type)
     {
         // Element names of tuples are not members of the value tuple the
-        // launcher receives, so access its ItemN fields instead
+        // launcher receives, so access its ItemN fields instead. A value tuple
+        // has seven items, the following ones are the items of its Rest field
+        // (a tuple itself), so the eighth element is Rest.Item1
         if (type is INamedTypeSymbol { IsTupleType: true } tuple)
         {
             for (int i = 0; i < tuple.TupleElements.Length; ++i)
-                yield return ($"Item{i + 1}", tuple.TupleElements[i].Type);
+            {
+                var rest = string.Concat(
+                    Enumerable.Repeat("Rest.", i / MaxTupleItems));
+                yield return (
+                    $"{rest}Item{i % MaxTupleItems + 1}",
+                    tuple.TupleElements[i].Type);
+            }
             yield break;
         }
 

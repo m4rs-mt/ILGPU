@@ -835,6 +835,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Unboxing to &apos;{0}&apos; is not supported in kernels; unbox to the underlying type or compare types with typeof(T) == typeof({0}) instead.
+        /// </summary>
+        internal static string NotSupportedUnboxNullable {
+            get {
+                return ResourceManager.GetString("NotSupportedUnboxNullable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The view intrinsic &apos;{0}&apos; is not supported.
         /// </summary>
         internal static string NotSupportedViewIntrinsic {
