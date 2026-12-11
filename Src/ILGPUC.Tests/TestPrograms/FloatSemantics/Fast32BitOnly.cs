@@ -12,9 +12,11 @@
 
 // disable: max_line_length
 // Test program: Fast32BitOnly
-// Double arithmetic compiled with MathMode.Fast32BitOnly runs in float.
-// Inputs: 2, 4, 6, 8 -> x * 0.5 + 1.0
-// Expected output: 2 3 4 5
+// Double arithmetic compiled with MathMode.Fast32BitOnly runs in float. The inputs
+// 2^24, 1 and 1 sum to 2^24 + 2 in double, which a float holds exactly, while float
+// arithmetic rounds each partial sum 2^24 + 1 back to 2^24 (halfway cases round to
+// even), so only the demoted sum differs from the double sum.
+// Expected output: 16777216 16777216 16777216 16777216
 
 using System;
 using ILGPU;
@@ -27,8 +29,10 @@ static class Kernels
         ArrayView1D<float, Stride1D.Dense> data,
         ArrayView1D<float, Stride1D.Dense> output)
     {
-        float x = data[index];
-        output[index] = (float)((double)x * 0.5 + 1.0);
+        double a = data[0];
+        double b = data[1];
+        double c = data[2];
+        output[index] = (float)((a + b) + c);
     }
 }
 
@@ -41,7 +45,7 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        using var data = stream.Allocate1D(new float[] { 2.0f, 4.0f, 6.0f, 8.0f });
+        using var data = stream.Allocate1D(new float[] { 16777216.0f, 1.0f, 1.0f });
         using var output = stream.Allocate1D<float>(4);
         stream.Launch(
             (Index1D)4,

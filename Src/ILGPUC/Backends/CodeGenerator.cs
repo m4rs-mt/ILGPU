@@ -50,6 +50,9 @@ readonly record struct LauncherGenerationResult(
 /// launches that expose a GridIndex/GroupIndex struct). <see langword="null"/>
 /// when the entry point receives a scalar index or no index at all.
 /// </param>
+/// <param name="RequiredFeatures">
+/// The optional device features the generated code uses.
+/// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
     string EntryPointName,
@@ -57,7 +60,8 @@ readonly record struct CodeGenerationResult(
     BufferPoolMetadata? BufferPool = null,
     string? KernelClassName = null,
     string[]? EntryPointParamTypeNames = null,
-    string? EntryPointIndexTypeName = null);
+    string? EntryPointIndexTypeName = null,
+    KernelFeatures RequiredFeatures = KernelFeatures.None);
 
 /// <summary>
 /// Abstract base class for generating source code from ILGPU IR.
@@ -96,7 +100,9 @@ sealed class CodeGenerator(
 
         return new CodeGenerationResult(
             writer.ToString(),
-            GetEntryPointName(module.EntryPoint));
+            GetEntryPointName(module.EntryPoint),
+            RequiredFeatures: languageConfig.GetRequiredTypeFeatures(module)
+                | context.IntrinsicEmitter.RequiredFeatures);
     }
 
     /// <summary>

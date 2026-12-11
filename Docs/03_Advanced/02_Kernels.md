@@ -68,11 +68,16 @@ Arrays created in kernels, such as `new int[4]`, can be pinned with `fixed` stat
 `fixed (int* p = array)`; the pointer of an empty array is `null`, as in .NET.
 Leaving such a `fixed` statement through `break`, `continue` or `goto` is not supported.
 
-Some Metal devices, such as the Apple Paravirtual device of macOS virtual machines, place the first thread-private
-object of a kernel at address 0, where an array created in the kernel or the address of a local would compare equal
-to `null`.
-Metal kernels therefore start such arrays and locals one element into a longer array by default.
-To save this element, turn it off with `--metal-null-safe-locals false`, for instance in the project file:
+The first thread-private object of a kernel can be placed at address 0, where an array created in the kernel or the
+address of a local would compare equal to `null`.
+This happens on Cuda, where nvcc infers the local address space of a pointer to the first thread-local object, on
+some Metal devices, such as the Apple Paravirtual device of macOS virtual machines, and, as a precaution, on OpenCL,
+where private memory can start at 0.
+Cuda, ROCm, OpenCL and Metal kernels therefore start such arrays and locals one element into a longer array by default.
+To save this element, turn it off with `--metal-null-safe-locals false`.
+Despite its name, the option applies to all four backends, and turning it off can make a comparison of such an array or
+local with `null` true on any of them, for instance on Cuda.
+For example, in the project file:
 
 ```xml
 <PropertyGroup>
@@ -82,7 +87,7 @@ To save this element, turn it off with `--metal-null-safe-locals false`, for ins
 
 or with `EnableMetalNullSafeLocals = false` in the `CompilationProperties` passed to the compiler.
 The Metal runtime then writes a warning to `System.Diagnostics.Trace` when it loads such a kernel on the Apple
-Paravirtual device.
+Paravirtual device; the other backends do not warn.
 
 Kernel code can convert pointers to integers and native integers (`nint`, `nuint`, `IntPtr` or `UIntPtr`), such as
 `(long)p` or `(nint)Unsafe.AsPointer(ref view[i])`, for example to test the alignment of an address with
@@ -179,6 +184,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 | `ILGPU1214` | Views, pointers and structures or arrays containing them loaded from static fields, including `static readonly` fields, whose values are read at compile time and do not refer to device memory; pass the view as a kernel parameter or capture it instead. Static fields of strings, classes and interfaces, and structures in static fields that hold arrays, strings or class instances, such as `struct H { public int V; public int[] A; }`, are rejected the same way, even if they hold null; pass the data in an `ArrayView` instead. A helper method that loads such a field is only an error if a call to it remains after optimization, such as a call on a path that constant arguments rule out |
 | `ILGPU1215` | On Metal and OpenCL, integers holding the address of shared or local memory converted to pointers that are used as addresses, also after loops, conditionals, fields of structures or calls of helper methods that pass them on or return them, such as `*(int*)(address & ~(nint)3)` with `nint address = c ? (nint)&x : (nint)&y` |
 | `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element |
+| `ILGPU1222` | On Metal and OpenCL, pointers and references that can point into several address spaces, or into shared or local memory while they are passed to or returned from a helper method or stored to memory, such as a reference selected from shared and global memory |
 
 Invoking a delegate variable that is still `null` on some path, without a null test, is undefined behavior in kernels.
 To call an optional operation, pass a separate flag instead of testing the delegate for null.

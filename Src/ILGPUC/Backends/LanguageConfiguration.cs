@@ -139,6 +139,14 @@ abstract class LanguageConfiguration
     public virtual IEnumerable<string> GetPragmas(Module module) => [];
 
     /// <summary>
+    /// Returns the optional device features that the types of the module
+    /// require, such as 64-bit floating point values.
+    /// </summary>
+    /// <param name="module">The module to generate code for.</param>
+    public virtual KernelFeatures GetRequiredTypeFeatures(Module module) =>
+        KernelFeatures.None;
+
+    /// <summary>
     /// Formats a constant in the target language, or returns null to use the
     /// default C-style literal syntax.
     /// </summary>
@@ -154,7 +162,9 @@ abstract class LanguageConfiguration
     /// Returns true if thread-local arrays and allocations must not start at
     /// address 0, as on Metal devices that place the first thread-private
     /// object of a kernel at address 0, where it compares equal to the null
-    /// pointer. They then start one element into a longer array, unless
+    /// pointer, and as in CUDA, where nvcc infers the local address space of a
+    /// pointer to the first thread-local object and the address is then 0 in
+    /// that space. They then start one element into a longer array, unless
     /// <see cref="CompilationProperties.EnableMetalNullSafeLocals"/> is turned
     /// off.
     /// </summary>

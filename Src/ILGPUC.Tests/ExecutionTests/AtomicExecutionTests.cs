@@ -157,4 +157,40 @@ public abstract class AtomicExecutionTests : ExecutionTestBase
             ["5", "5", "5"],
             new CompilationProperties { OptimizationLevel = level });
     }
+
+    /// <summary>
+    /// Atomics on the elements of a thread-local array, which only their thread can
+    /// access: Metal has no atomics in the thread address space, so they run as plain
+    /// accesses of the thread-private memory.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task AtomicLocal_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicLocal.cs",
+            ["Kernels.AtomicLocalKernel"],
+            ["5 2 8 9 7 6 1 6 9", "5 2 8 9 7 6 1 6 9"],
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// A compare-exchange on a float in thread-local memory compares bits like the
+    /// one on global memory: a NaN matches itself and -0.0 does not match +0.0.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task AtomicLocalFloat_ComparesBits(OptimizationLevel level)
+    {
+        const string line = "2147483647 -2147483648 0 1065353216 -2147483648 1077936128";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Atomics/AtomicLocalFloat.cs",
+            ["Kernels.AtomicLocalFloatKernel"],
+            [line, line],
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }

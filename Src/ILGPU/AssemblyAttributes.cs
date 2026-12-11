@@ -5,4 +5,5 @@ using System.Runtime.CompilerServices;
 // https://github.com/dotnet/roslyn/issues/71039
 
 [assembly: InternalsVisibleTo("ILGPUC")]
+[assembly: InternalsVisibleTo("ILGPUC.Tests")]
 [assembly: KernelLibrary]

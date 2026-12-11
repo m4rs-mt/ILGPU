@@ -1060,7 +1060,7 @@ sealed class CompiledKernelGenerator : DisposeBase
             ActiveEmbedMode = _effectiveEmbedMode,
             MathMode = _module.MathMode,
             NullSafeLocals = _module.EnableMetalNullSafeLocals,
-            KernelSourceCode = _compiled.SourceCode,
+            RequiredFeatures = _compiled.RequiredFeatures,
         };
 
     #endregion

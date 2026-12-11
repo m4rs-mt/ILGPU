@@ -238,4 +238,85 @@ public abstract class ShortCircuitExecutionTests : ExecutionTestBase
                 "197", "170", "21", "213", "85", "170", "85", "85", "85"
             ]);
     }
+
+    /// <summary>
+    /// Host reference of the LogicSimplification kernel.
+    /// </summary>
+    private static int GetLogicReference(int t)
+    {
+        bool x = (t & 1) != 0;
+        bool y = (t & 2) != 0;
+        int result = 0;
+        if ((x & y) | !x) result |= 1 << 0;
+        if ((x | y) & !x) result |= 1 << 1;
+        if ((x & y) | x) result |= 1 << 2;
+        if ((x | y) & x) result |= 1 << 3;
+        if ((x & y) & !x) result |= 1 << 4;
+        if ((x | y) | !x) result |= 1 << 5;
+        if ((x & y) | (x & !y)) result |= 1 << 6;
+        if ((x | y) & (x | !y)) result |= 1 << 7;
+        if ((x & y) | !x | !y) result |= 1 << 8;
+        if ((x | y) & !x & !y) result |= 1 << 9;
+        if ((x & y) | (!x & !y)) result |= 1 << 10;
+        if (x != y & (x | y)) result |= 1 << 11;
+        return result;
+    }
+
+    /// <summary>
+    /// Host reference of the FloatLogicSimplification kernel.
+    /// </summary>
+    private static int GetFloatLogicReference(float a, float b)
+    {
+        bool p = a < b;
+        bool c = a > 0.0f;
+        int result = 0;
+        if (p || !p) result |= 1 << 0;
+        if (p && !p) result |= 1 << 1;
+        if (a < b || a >= b) result |= 1 << 2;
+        if (!(a < b) && !(a >= b)) result |= 1 << 3;
+        if (a < b || b <= a) result |= 1 << 4;
+        if (a < b || !(b <= a)) result |= 1 << 5;
+        if (a == b || a != b) result |= 1 << 6;
+        if (a == b && a != b) result |= 1 << 7;
+        if ((p & c) | !p) result |= 1 << 8;
+        if ((p | c) & !p) result |= 1 << 9;
+        if ((p | c) & (a >= b)) result |= 1 << 10;
+        if ((p & c) | (a >= b)) result |= 1 << 11;
+        if (a < b && a >= b) result |= 1 << 12;
+        return result;
+    }
+
+    /// <summary>
+    /// Logical combinations of equivalent and complementary operands that the
+    /// IR builder simplifies must keep their truth tables.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogicSimplification_ProducesCorrectOutput()
+    {
+        var expected = new string[4];
+        for (int i = 0; i < expected.Length; ++i)
+            expected[i] = GetLogicReference(i).ToString();
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ShortCircuit/LogicSimplification.cs",
+            ["Kernels.LogicKernel"],
+            expected);
+    }
+
+    /// <summary>
+    /// Logical combinations of float comparisons must keep their IEEE
+    /// semantics for NaN operands: a &lt; b and a &gt;= b are not complementary.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatLogicSimplification_ProducesCorrectOutput()
+    {
+        float[] first = [1.0f, 2.0f, 1.0f, float.NaN, 1.0f, float.NaN, -1.0f];
+        float[] second = [2.0f, 1.0f, 1.0f, 1.0f, float.NaN, float.NaN, 0.5f];
+        var expected = new string[first.Length];
+        for (int i = 0; i < expected.Length; ++i)
+            expected[i] = GetFloatLogicReference(first[i], second[i]).ToString();
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ShortCircuit/FloatLogicSimplification.cs",
+            ["Kernels.FloatLogicKernel"],
+            expected);
+    }
 }

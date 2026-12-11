@@ -12,6 +12,7 @@
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace ILGPUC.Tests.BackendTests;
@@ -41,5 +42,74 @@ public sealed class CudaSourceTests
         Assert.DoesNotContain("(__shared__", source);
         Assert.DoesNotContain("__shared__ float*", source);
         Assert.DoesNotContain("__shared__ int*", source);
+    }
+
+    /// <summary>
+    /// Warp-level shuffles pass a participation mask derived from the block
+    /// size, never <c>__activemask()</c>: it reports the lanes that happen to be
+    /// converged, which independent thread scheduling does not guarantee to be
+    /// the lanes of the warp.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        typeof(WarpReduceKernels),
+        nameof(WarpReduceKernels.WarpAllReduceAddKernel))]
+    [InlineData(
+        typeof(WarpReduceKernels),
+        nameof(WarpReduceKernels.WarpInclusiveScanAddKernel))]
+    public void WarpShuffles_UseTheBlockWarpMask(System.Type type, string name)
+    {
+        var source = GenerateSource(type, name);
+
+        var shuffles = Regex.Matches(source, @"__shfl\w*_sync\(([^,]*),");
+        Assert.NotEmpty(shuffles);
+        foreach (Match shuffle in shuffles)
+            Assert.Equal("ilgpu_warp_mask()", shuffle.Groups[1].Value);
+        Assert.DoesNotContain("__activemask", source);
+    }
+
+    /// <summary>
+    /// Warp-level predicate barriers (ballot, all, any) use the same mask.
+    /// </summary>
+    [Fact]
+    public void WarpPredicateBarriers_UseTheBlockWarpMask()
+    {
+        var source = GenerateSource(
+            typeof(GroupKernels),
+            nameof(GroupKernels.PredicateBarrierKernel));
+
+        Assert.Contains("__ballot_sync(ilgpu_warp_mask(),", source);
+        Assert.Contains("__all_sync(ilgpu_warp_mask(),", source);
+        Assert.Contains("__any_sync(ilgpu_warp_mask(),", source);
+        Assert.DoesNotContain("__activemask", source);
+    }
+
+    /// <summary>
+    /// The warp mask follows from the launched block size: all lanes of full
+    /// warps and the leading lanes of a partial last warp.
+    /// </summary>
+    [Fact]
+    public void WarpMask_IsDerivedFromTheBlockSize()
+    {
+        var source = GenerateSource(
+            typeof(WarpReduceKernels),
+            nameof(WarpReduceKernels.WarpAllReduceAddKernel));
+
+        var function = Regex.Match(
+            source,
+            @"static __device__ __forceinline__ unsigned int ilgpu_warp_mask\(\)\s*" +
+            @"\{(?<body>[^}]*)\}");
+        Assert.True(function.Success, "Warp mask function not found in:\n" + source);
+        var body = function.Groups["body"].Value;
+        Assert.Contains("blockDim.x * blockDim.y * blockDim.z", body);
+        Assert.Contains("0xffffffffu", body);
+        Assert.Contains("0xffffffffu >> (32u - lanes)", body);
+    }
+
+    private static string GenerateSource(System.Type type, string name)
+    {
+        var kernel = type.GetMethod(name)!;
+        using var helper = new CompilationHelper(BackendType.Cuda);
+        return helper.GenerateBackendCode(kernel, BackendType.Cuda).SourceCode;
     }
 }

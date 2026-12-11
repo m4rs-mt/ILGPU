@@ -63,7 +63,10 @@ public sealed class OpenCLSourceTests
         Assert.DoesNotMatch(
             @"\b(global|local|private|constant)\s+(global|local|private|constant)\b",
             source);
-        Assert.Matches(@"global int\* private \w+_storage\[1\];", source);
+        Assert.Matches(@"global int\* private \w+_storage_base\[2\] = \{\};", source);
+        Assert.Matches(
+            @"global int\* private\* \w+_storage = \w+_storage_base \+ 1;",
+            source);
         Assert.Matches(@"global int\* private\* \w+ = \w+_storage;", source);
         Assert.Matches(@"\(global void\* private\*\)", source);
     }
@@ -84,7 +87,10 @@ public sealed class OpenCLSourceTests
         Assert.DoesNotMatch(
             @"\b(global|local|private|constant)\s+(global|local|private|constant)\b",
             source);
-        Assert.Matches(@"global void\* private \w+\[2\] = \{0\}", source);
+        Assert.Matches(@"global void\* private \w+_storage\[3\] = \{0\}", source);
+        Assert.Matches(
+            @"global void\* private\* \w+ = \w+_storage \+ 1;",
+            source);
         Assert.Matches(
             @"\(global int\* \w+, int \w+, global void\* private\* \w+\)",
             source);
