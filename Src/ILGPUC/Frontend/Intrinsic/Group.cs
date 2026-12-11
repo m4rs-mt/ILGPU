@@ -10,13 +10,16 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using System;
+using System.Globalization;
 using System.Linq;
 
 namespace ILGPUC.Frontend.Intrinsic;
@@ -145,6 +148,18 @@ partial class Intrinsics
             context.GetMethodGenericArguments().First());
         var length = context.Pull();
 
+        // A constant length of zero or below is reported with its value
+        if (length is PrimitiveValue { Int32Value: <= 0 } constantLength)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticLocalMemoryPerThreadLengthNotPositive,
+                    constantLength.Int32Value),
+                location);
+        }
+
         // A length that is not a constant yet, like the length computed from
         // the extent of a 2D or 3D allocation, becomes one after inlining:
         // allocate on the stack until LowerArrayAllocas turns the allocation
@@ -209,7 +224,7 @@ partial class Intrinsics
             throw context.Location.GetNotSupportedException(
                 "Group.GetSharedMemory<T>(int) requires a compile-time "
                 + "constant extent. Expressions involving kernel parameters "
-                + "or other runtime values are not supported — declare the "
+                + "or other runtime values are not supported: declare the "
                 + "extent as a `const int` or a literal.");
         }
 
@@ -267,7 +282,7 @@ partial class Intrinsics
                 "Group.GetSharedMemory2D<T, TStride>(Index2D) requires a "
                 + "compile-time constant extent. Expressions involving "
                 + "kernel parameters or other runtime values are not "
-                + "supported — pass a `new Index2D(N, M)` literal with "
+                + "supported: pass a `new Index2D(N, M)` literal with "
                 + "const N and M.");
         }
 
@@ -496,7 +511,7 @@ partial class Intrinsics
                 "Group.GetSharedMemoryPerThread<T>(int) requires a positive "
                 + "compile-time constant multiplier. Expressions involving "
                 + "kernel parameters or other runtime values are not "
-                + "supported — declare the multiplier as a `const int` or a "
+                + "supported: declare the multiplier as a `const int` or a "
                 + "literal.");
         }
 

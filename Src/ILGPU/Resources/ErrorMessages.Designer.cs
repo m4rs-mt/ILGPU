@@ -1312,24 +1312,6 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to {0} does not support values of type &apos;{1}&apos;. Only primitive types and structures of primitive types can be broadcast, shuffled, reduced or scanned..
-        /// </summary>
-        internal static string KernelDiagnosticUnsupportedCollectiveType {
-            get {
-                return ResourceManager.GetString("KernelDiagnosticUnsupportedCollectiveType", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
-        /// </summary>
-        internal static string KernelDiagnosticUnsupportedNumericOperation {
-            get {
-                return ResourceManager.GetString("KernelDiagnosticUnsupportedNumericOperation", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; returns the address of one of its local variables, of a field of one, or of a parameter it receives by value, which no longer exists once the method returns. Return the value instead, or an address of memory that the caller provides, such as a parameter passed by reference or an element of a view..
         /// </summary>
         internal static string KernelDiagnosticReturnedLocalAddress {
@@ -1375,11 +1357,74 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Shared memory per thread or per warp of the group allocates {0} elements of {1} bytes, which is {2} bytes for the largest group of {3} threads, but {4} supports at most {5} bytes of static shared memory. Shared memory per thread is sized for the largest group, whatever group size is launched, and so are the buffers that Group.RadixSort and the sorts of warps allocate per thread for their elements. Allocate fewer or smaller elements per thread (sort smaller elements), or allocate shared memory with a fixed size and share it between the threads..
+        /// </summary>
+        internal static string KernelDiagnosticSharedMemoryLimit {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticSharedMemoryLimit", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The static shared memory of the kernel allocates {0} bytes in total, with shared memory per thread or per warp sized for the largest group of {1} threads, but {2} supports at most {3} bytes of static shared memory. The buffers of group collectives and sorts count as well. Allocate fewer or smaller elements, or allocate less shared memory with a fixed size..
+        /// </summary>
+        internal static string KernelDiagnosticSharedMemoryTotal {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticSharedMemoryTotal", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Shared memory per thread or per warp of the group allocates {0} elements for each of the {1} threads or warps of the largest group, which is more than the {2} elements that an allocation can hold. Allocate fewer elements per thread..
+        /// </summary>
+        internal static string KernelDiagnosticSharedMemoryOverflow {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticSharedMemoryOverflow", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; allocates an array in a loop, directly or through a method it calls, and uses the array of an iteration after the allocation runs again: every iteration reuses the buffer of the array, so the arrays of different iterations would be the same array. Allocate the array before the loop, or copy its elements to an array allocated before the loop..
         /// </summary>
         internal static string KernelDiagnosticArrayReusedInLoop {
             get {
                 return ResourceManager.GetString("KernelDiagnosticArrayReusedInLoop", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The length of the local memory per thread must be a compile-time constant. Expressions that involve kernel parameters or other runtime values are not supported: declare the length or the extent with constants..
+        /// </summary>
+        internal static string KernelDiagnosticLocalMemoryPerThreadLength {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticLocalMemoryPerThreadLength", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} does not support values of type &apos;{1}&apos;. Only primitive types and structures of primitive types can be broadcast, shuffled, reduced or scanned..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedCollectiveType {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedCollectiveType", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedNumericOperation {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedNumericOperation", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The length of the local memory per thread must be positive, but it is {0}..
+        /// </summary>
+        internal static string KernelDiagnosticLocalMemoryPerThreadLengthNotPositive {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticLocalMemoryPerThreadLengthNotPositive", resourceCulture);
             }
         }
 

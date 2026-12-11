@@ -104,6 +104,16 @@ partial class CodeGenerator
             targetType is PointerType { ElementType: VoidType } &&
             value.Type is PrimitiveType)
         {
+            // Floating-point values convert through the integer of the native
+            // size: conv.i truncates them to a signed and conv.u to an unsigned
+            // integer, like conv.i8 and conv.u8
+            if (value.BasicValueType.IsFloat())
+            {
+                if ((flags & ConvertFlags.SourceUnsigned) != ConvertFlags.None)
+                    flags |= ConvertFlags.TargetUnsigned;
+                return Builder.CreateConvert(Location, value, targetType, flags);
+            }
+
             // Integer casts to pointers extend integers with their signs, while
             // conv.u extends them with zeros, which differs for negative values
             if ((flags & ConvertFlags.SourceUnsigned) != ConvertFlags.None &&

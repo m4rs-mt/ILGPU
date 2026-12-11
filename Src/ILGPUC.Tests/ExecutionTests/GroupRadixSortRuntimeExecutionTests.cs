@@ -52,7 +52,8 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Float keys sort negative values by magnitude before positive ones.
+    /// Float keys sort negative values by magnitude before positive ones, including
+    /// keys that differ only in their lowest bit and -0 before +0.
     /// </summary>
     [SkippableFact]
     public async Task GroupRadixSortFloat_Runtime_ProducesCorrectOutput()
@@ -60,6 +61,24 @@ public abstract class GroupRadixSortRuntimeExecutionTests : ExecutionTestBase
         await VerifyProgramOutputAsync(
             "TestPrograms/GroupRadixSortRuntime/GroupRadixSortFloatRuntime.cs",
             ["Kernels.GroupRadixSortFloatRuntimeKernel"],
-            ["-100.25", "-2", "-1", "-0.5", "-0", "2", "3.5", "7"]);
+            [
+                "-100.25", "-1.0000001", "-1", "-0", "0", "1", "1.0000001", "3.5"
+            ]);
+    }
+
+    /// <summary>
+    /// Float keys sorted in descending order: the largest key comes first, so +0
+    /// comes before -0 and the keys that differ only in their lowest bit are
+    /// ordered by magnitude, the opposite of the ascending sort.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupRadixSortDescendingFloat_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupRadixSortRuntime/GroupRadixSortDescendingFloatRuntime.cs",
+            ["Kernels.GroupRadixSortDescendingFloatRuntimeKernel"],
+            [
+                "3.5", "1.0000001", "1", "0", "-0", "-1", "-1.0000001", "-100.25"
+            ]);
     }
 }

@@ -14,8 +14,9 @@
 // Test program: PackedStructLayout
 // Kernels read and write every field of structures with packing and explicit sizes
 // that keep all fields at their natural alignments, in views and as by-value
-// parameters. The host compares the bytes written by the device with the bytes of the
-// same values computed on the host.
+// parameters. The host compares the fields written by the device with the fields of
+// the same values computed on the host. The padding between the fields is not
+// compared: it is undefined in the values that the host computes.
 // Expected output: the host sizes, then one "<name> ok" line per kernel.
 
 using System;
@@ -94,6 +95,27 @@ static class Ops
         new WithSized { Tag = (byte)(v.Tag + 1), Inner = new Sized { A = v.Inner.A * 3, B = (short)(v.Inner.B + 1) }, S = (short)(v.S * 2) };
 }
 
+static class Fields
+{
+    public static bool Equal(Pack4Natural a, Pack4Natural b) =>
+        a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D;
+
+    public static bool Equal(Pack1Bytes a, Pack1Bytes b) =>
+        a.A == b.A && a.B == b.B && a.C == b.C;
+
+    public static bool Equal(Pack8 a, Pack8 b) =>
+        a.A == b.A && a.B == b.B && a.C == b.C;
+
+    public static bool Equal(WithPack1Ints a, WithPack1Ints b) =>
+        a.Tag == b.Tag && a.Inner.A == b.Inner.A && a.Inner.B == b.Inner.B;
+
+    public static bool Equal(WithSized a, WithSized b) =>
+        a.Tag == b.Tag && a.Inner.A == b.Inner.A && a.Inner.B == b.Inner.B &&
+        a.S == b.S;
+
+    public static bool Equal(long a, long b) => a == b;
+}
+
 static class Kernels
 {
     public static void Pack4NaturalKernel(
@@ -151,12 +173,19 @@ static class Kernels
 
 static class Program
 {
-    static void Check<T>(string name, T[] expected, T[] actual)
+    static void Check<T>(
+        string name,
+        T[] expected,
+        T[] actual,
+        Func<T, T, bool> equal)
         where T : unmanaged
     {
+        bool same = expected.Length == actual.Length;
+        for (int i = 0; same && i < expected.Length; i++)
+            same = equal(expected[i], actual[i]);
         var e = MemoryMarshal.AsBytes(expected.AsSpan());
         var a = MemoryMarshal.AsBytes(actual.AsSpan());
-        Console.WriteLine(e.SequenceEqual(a)
+        Console.WriteLine(same
             ? $"{name} ok"
             : $"{name} {Convert.ToHexString(e)} {Convert.ToHexString(a)}");
     }
@@ -166,6 +195,7 @@ static class Program
         string name,
         T[] values,
         Func<T, T> next,
+        Func<T, T, bool> equal,
         Action<ArrayView1D<T, Stride1D.Dense>, ArrayView1D<T, Stride1D.Dense>> launch)
         where T : unmanaged
     {
@@ -175,7 +205,11 @@ static class Program
         output.View.CopyFromCPU(stream, values);
         launch(input.View, output.View);
         stream.Synchronize();
-        Check(name, Array.ConvertAll(values, x => next(x)), output.GetAsArray1D());
+        Check(
+            name,
+            Array.ConvertAll(values, x => next(x)),
+            output.GetAsArray1D(),
+            equal);
     }
 
     static void Main()
@@ -204,23 +238,23 @@ static class Program
             withSized[i] = new WithSized { Tag = (byte)(0xE0 + i), Inner = new Sized { A = 0x10203040 + i, B = (short)(0x5060 + i) }, S = (short)(0x1234 + i) };
         }
 
-        Run(stream, "Pack4NaturalKernel", pack4, Ops.Next, (i, o) =>
+        Run(stream, "Pack4NaturalKernel", pack4, Ops.Next, Fields.Equal, (i, o) =>
         {
             stream.Launch((Index1D)N, index => Kernels.Pack4NaturalKernel(index, i, o));
         });
-        Run(stream, "Pack1BytesKernel", pack1, Ops.Next, (i, o) =>
+        Run(stream, "Pack1BytesKernel", pack1, Ops.Next, Fields.Equal, (i, o) =>
         {
             stream.Launch((Index1D)N, index => Kernels.Pack1BytesKernel(index, i, o));
         });
-        Run(stream, "Pack8Kernel", pack8, Ops.Next, (i, o) =>
+        Run(stream, "Pack8Kernel", pack8, Ops.Next, Fields.Equal, (i, o) =>
         {
             stream.Launch((Index1D)N, index => Kernels.Pack8Kernel(index, i, o));
         });
-        Run(stream, "WithPack1IntsKernel", withInts, Ops.Next, (i, o) =>
+        Run(stream, "WithPack1IntsKernel", withInts, Ops.Next, Fields.Equal, (i, o) =>
         {
             stream.Launch((Index1D)N, index => Kernels.WithPack1IntsKernel(index, i, o));
         });
-        Run(stream, "WithSizedKernel", withSized, Ops.Next, (i, o) =>
+        Run(stream, "WithSizedKernel", withSized, Ops.Next, Fields.Equal, (i, o) =>
         {
             stream.Launch((Index1D)N, index => Kernels.WithSizedKernel(index, i, o));
         });
@@ -230,7 +264,11 @@ static class Program
             data.View.CopyFromCPU(stream, pack4);
             stream.Launch((Index1D)N, index => Kernels.FieldAddressKernel(index, data.View));
             stream.Synchronize();
-            Check("FieldAddressKernel", Array.ConvertAll(pack4, Ops.Next), data.GetAsArray1D());
+            Check(
+                "FieldAddressKernel",
+                Array.ConvertAll(pack4, Ops.Next),
+                data.GetAsArray1D(),
+                Fields.Equal);
         }
 
         using (var data = stream.Allocate1D<long>(N))
@@ -246,7 +284,7 @@ static class Program
                 expected[i] = i + bytes.A + bytes.B + bytes.C + wide.A + wide.B + wide.C +
                     sized.Tag + sized.Inner.A + sized.Inner.B + sized.S;
             }
-            Check("ByValueKernel", expected, data.GetAsArray1D());
+            Check("ByValueKernel", expected, data.GetAsArray1D(), Fields.Equal);
         }
     }
 }

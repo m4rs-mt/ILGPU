@@ -115,7 +115,7 @@ static class Program
                 if (values[offset] != next || values[offset + 1] != groupSize)
                     ++perThread;
                 if (values[offset + 2] != group * 1000 + (warp + 1) % numWarps ||
-                    values[offset + 3] < numWarps)
+                    values[offset + 3] != numWarps)
                 {
                     ++perWarp;
                 }

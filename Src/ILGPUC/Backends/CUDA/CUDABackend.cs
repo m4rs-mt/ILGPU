@@ -58,7 +58,9 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             CurrentWarpSize,
             arch,
             SupportsViews: false,
-            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup);
+            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
+            // CUDA allows 48 KB of static shared memory in a group
+            MaxStaticSharedMemoryBytes: 48 * 1024);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

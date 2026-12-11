@@ -12,7 +12,10 @@
 // Test program: WarpRadixSortHalfRuntime
 // Warp radix sorts of Half values order negative values by magnitude before
 // positive ones, in ascending and descending order. The 8 real values are
-// padded to the warp size with values that sort to the end.
+// padded to the warp size with values that sort to the end. The values
+// include keys that differ only in their lowest mantissa bit, in both signs,
+// and +0 next to -0 (-0 sorts before +0 in ascending and after it in
+// descending order, because the sort orders by key bits).
 // Expected output: the ascending, then the descending order of the inputs.
 
 using System;
@@ -47,8 +50,9 @@ static class Program
 {
     static readonly Half[] Values =
     [
-        (Half)3.5f, (Half)(-1.0f), Half.NegativeZero, (Half)(-100.25f),
-        (Half)2.0f, (Half)(-2.0f), (Half)(-0.5f), (Half)7.0f,
+        (Half)3.5f, BitConverter.UInt16BitsToHalf(0x3C01), (Half)(-1.0f),
+        Half.Zero, BitConverter.UInt16BitsToHalf(0xBC01), (Half)1.0f,
+        Half.NegativeZero, (Half)(-100.25f),
     ];
 
     static Half[] Pad(Half padding, int ws)

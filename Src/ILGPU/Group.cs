@@ -303,6 +303,10 @@ public static partial class Group
     /// thread and kernel, also in a helper that a kernel calls or inlines more than
     /// once: every call of the helper returns the same buffer. An extent that
     /// becomes a constant only after inlining yields one buffer per inlined call.
+    /// If one extent in a kernel is not a constant yet when the allocations are
+    /// lowered, the compiler inlines every inlinable helper of the whole kernel,
+    /// also at the optimization level O0, not only the calls on the path to that
+    /// allocation. An extent of zero or below is reported with its value.
     /// </remarks>
     [GroupIntrinsic]
     public static ArrayView<T> GetLocalMemoryPerThread<T>(int extent)

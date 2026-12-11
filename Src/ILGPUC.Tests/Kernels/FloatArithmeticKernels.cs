@@ -65,4 +65,56 @@ static class FloatArithmeticKernels
         result[index] = System.Half.IsNaN(data[index]) ? 1 : 0;
         data[index] = System.Half.Abs(data[index]);
     }
+
+    // Float simplifications with constants (see FloatSimplificationIRTests)
+
+    public static void FloatAddPositiveZeroKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = data[index] + 0.0f;
+
+    public static void FloatAddNegativeZeroKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = data[index] + -0.0f;
+
+    public static void FloatSubPositiveZeroFromKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = 0.0f - data[index];
+
+    public static void FloatSubNegativeZeroFromKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = -0.0f - data[index];
+
+    public static void FloatSubPositiveZeroKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = data[index] - 0.0f;
+
+    public static void FloatSubNegativeZeroKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = data[index] - -0.0f;
+
+    public static void FloatNestedAddKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = (data[index] + 1e8f) + 3.0f;
+
+    public static void FloatNestedSubKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = (data[index] - 1e8f) - 3.0f;
+
+    public static void FloatNestedMulKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = (data[index] * 3.0f) * 0.1f;
+
+    public static void IntNestedAddKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = (data[index] + 5) + 7;
 }

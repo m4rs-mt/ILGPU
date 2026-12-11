@@ -338,7 +338,9 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     /// <summary>
     /// Conversions between Half and char, the checked conversions and the generic
     /// conversions match the host, and the generic conversions to integers
-    /// saturate.
+    /// saturate. Conversions to and from Int128 and UInt128 are rejected (see
+    /// HalfMemberTests), and nint and nuint are covered by
+    /// <see cref="HalfNativeIntConversions_ProducesCorrectOutput"/>.
     /// </summary>
     [SkippableFact]
     public async Task HalfIntegerConversions_ProducesCorrectOutput()
@@ -377,6 +379,67 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
                 "-300", "300", "-150", "300", "300", "-300", "300", "31680", "0", "0",
                 "31680", "31744", "59394", "-300", "-300", "0", "0", "-300", "59394",
                 "60930", "31680", "31744", "0", "300"
+            ]);
+    }
+
+    /// <summary>
+    /// Conversions between Half and nint and nuint, the checked conversions and the
+    /// generic conversions match the host. nuint.CreateSaturating and
+    /// Half.ConvertToInteger saturate NaN and the infinities; nint.CreateSaturating
+    /// is checked on finite values only (see HalfNativeIntNonFinite).
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfNativeIntConversions_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfNativeIntConversions.cs",
+            ["Kernels.HalfNativeIntConversionsKernel"],
+            [
+                "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "0", "0", "1",
+                "-2", "-2", "2", "2", "-2", "0", "-2", "2", "15360", "15360", "15360",
+                "15360", "16896", "-2", "65504", "65504", "65504", "65504", "65504",
+                "65504", "65504", "65504", "48128", "31744", "48128", "31744", "49664",
+                "65504", "-65504", "-65504", "65504", "65504", "-65504", "0", "-65504",
+                "65504", "31743", "31743", "31743", "31743", "31744", "-65504", "0", "0",
+                "0", "0", "0", "0", "0", "0", "31744", "31744", "31744", "31744", "31744",
+                "0", "0", "0", "0", "0", "0", "-1", "0", "0", "64512", "31744", "64512",
+                "31744", "64512", "9223372036854775807", "0", "0", "0", "0", "0", "0",
+                "0", "0", "26624", "26624", "26624", "26624", "28161",
+                "-9223372036854775808", "0", "0", "0", "0", "0", "0", "0", "0", "31744",
+                "31744", "31744", "31744", "31744", "0", "1001", "1001", "1001", "1001",
+                "1001", "1001", "1001", "1001", "64512", "31744", "64512", "31744",
+                "64512", "1001", "0", "0", "0", "0", "0", "0", "0", "0", "23544", "23544",
+                "23544", "23544", "25082", "0", "300", "300", "300", "300", "300", "300",
+                "300", "300", "29191", "29191", "29191", "29191", "30853", "300", "-300",
+                "-300", "300", "300", "-300", "0", "-300", "300", "59394", "31744",
+                "59394", "31744", "60930", "-300"
+            ]);
+    }
+
+    /// <summary>
+    /// Known limitation: nint.CreateSaturating(Half) compiles the framework
+    /// conversion of Half to nint, which saturates NaN and the infinities only if
+    /// the device conversion does. The test verifies the host result on the CPU
+    /// and is skipped on the other backends until the conversion of nint is
+    /// saturating there as well, like nuint.CreateSaturating and
+    /// Half.ConvertToInteger.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfNativeIntNonFinite_SaturatesLikeTheHost()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        Skip.If(
+            Backend != BackendType.CPU,
+            "Known limitation: nint.CreateSaturating(Half) does not saturate NaN " +
+            "and infinities on GPU devices that convert them to 0");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfNativeIntNonFinite.cs",
+            ["Kernels.HalfNativeIntNonFiniteKernel"],
+            [
+                "0", "0", "0", "9223372036854775807", "-1", "9223372036854775807",
+                "-9223372036854775808", "0", "-9223372036854775808", "65504", "65504",
+                "65504", "-65504", "0", "-65504", "1", "1", "1"
             ]);
     }
 

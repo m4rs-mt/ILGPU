@@ -51,5 +51,8 @@ class OpenCLBackend(
             CurrentWarpSize,
             new(0, 0),
             SupportsViews: false,
-            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup);
+            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
+            // The size of local memory depends on the device (and is not known
+            // when compiling), so that no static limit is checked
+            MaxStaticSharedMemoryBytes: null);
 }

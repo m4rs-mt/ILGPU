@@ -9,10 +9,13 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using System.Diagnostics;
+using System.Globalization;
 
 namespace ILGPUC.IR.Transformations;
 
@@ -27,12 +30,18 @@ namespace ILGPUC.IR.Transformations;
 /// The maximum number of threads in a group, which sizes the shared memory that
 /// holds elements for every thread or every warp of a group.
 /// </param>
+/// <param name="MaxStaticSharedMemoryBytes">
+/// The maximum number of bytes of a static shared memory allocation (if the limit
+/// is fixed for the target). Larger allocations of shared memory per thread or per
+/// warp are rejected with a diagnostic.
+/// </param>
 sealed record class ArchitectureSpecification(
     AcceleratorCapabilities Capabilities,
     int? WarpSize,
     AcceleratorArchitecture Architecture,
     bool SupportsViews,
-    int MaxNumThreadsPerGroup)
+    int MaxNumThreadsPerGroup,
+    long? MaxStaticSharedMemoryBytes = null)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 }
@@ -55,6 +64,11 @@ sealed class AcceleratorSpecializer(
     private readonly bool _flushToZero = args.Properties.EnableMathFlushToZero;
     private readonly bool _fastMath = args.Properties.MathMode != MathMode.Default;
     private readonly TypeValue _intPointerType = args.Module.IntPointerType;
+
+    /// <summary>
+    /// The bytes of static shared memory of the globals mapped so far.
+    /// </summary>
+    private long _sharedBytes;
 
     /// <summary>
     /// Maps accelerator-specific values.
@@ -102,7 +116,16 @@ sealed class AcceleratorSpecializer(
     private Value? Map(ModuleTransform transform, Global global)
     {
         if (global.ArrayScale == GlobalArrayScale.None)
+        {
+            // A fixed allocation counts for the total of the kernel as well
+            if (global.ArrayLengthMethod is null)
+            {
+                AddSharedBytes(
+                    global,
+                    (global.ArrayLength?.Int64Value ?? 1) * global.AllocType.Size);
+            }
             return global;
+        }
 
         int maxThreads = specification.MaxNumThreadsPerGroup;
         long scale = global.ArrayScale switch
@@ -115,11 +138,78 @@ sealed class AcceleratorSpecializer(
             GlobalArrayScale.GroupWarps => maxThreads,
             _ => throw new UnreachableException(),
         };
+
+        // Both factors are limited to int values: the product cannot overflow a long
+        long elementsPerScale = global.ArrayLength.GetValueOrDefault().Int64Value;
+        long numElements = elementsPerScale * scale;
+        if (numElements > int.MaxValue)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.SharedMemoryLimitId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticSharedMemoryOverflow,
+                    elementsPerScale,
+                    scale,
+                    int.MaxValue),
+                global.Location);
+        }
+
+        long elementSize = global.AllocType.Size;
+        long numBytes = numElements * elementSize;
+        if (specification.MaxStaticSharedMemoryBytes is long maxBytes &&
+            numBytes > maxBytes)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.SharedMemoryLimitId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticSharedMemoryLimit,
+                    elementsPerScale,
+                    elementSize,
+                    numBytes,
+                    maxThreads,
+                    specification.AcceleratorType,
+                    maxBytes),
+                global.Location);
+        }
+
+        AddSharedBytes(global, numBytes);
         return global.Rewrite(
             transform,
-            new PrimitiveValueBox(
-                BasicValueType.Int32,
-                global.ArrayLength.GetValueOrDefault().Int64Value * scale));
+            new PrimitiveValueBox(BasicValueType.Int32, numElements));
+    }
+
+    /// <summary>
+    /// Adds the bytes of a shared memory allocation to the total of the kernel and
+    /// reports the total if it exceeds the static shared memory of the accelerator,
+    /// whichever allocations it is made of: user allocations of a fixed size or per
+    /// thread or warp, and the buffers that the lowering of collectives creates.
+    /// </summary>
+    /// <param name="global">The allocation.</param>
+    /// <param name="numBytes">Its size in bytes.</param>
+    private void AddSharedBytes(Global global, long numBytes)
+    {
+        if (global.AddressSpace != MemoryAddressSpace.Shared ||
+            specification.MaxStaticSharedMemoryBytes is not long maxBytes)
+        {
+            return;
+        }
+
+        _sharedBytes += numBytes;
+        if (_sharedBytes > maxBytes)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.SharedMemoryLimitId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.KernelDiagnosticSharedMemoryTotal,
+                    _sharedBytes,
+                    specification.MaxNumThreadsPerGroup,
+                    specification.AcceleratorType,
+                    maxBytes),
+                global.Location);
+        }
     }
 
     /// <summary>

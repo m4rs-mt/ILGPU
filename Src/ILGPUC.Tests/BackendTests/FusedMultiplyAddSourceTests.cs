@@ -39,6 +39,57 @@ public sealed class FusedMultiplyAddSourceTests
         data[index] = data[index] * data[index + 1] - data[index + 2] * data[index + 3];
     }
 
+    /// <summary>
+    /// Multiplies and adds explicitly with a single rounding, on per-lane
+    /// single-precision values.
+    /// </summary>
+    internal static void ExplicitFusedKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = MathF.FusedMultiplyAdd(
+            data[index], data[index + 1], data[index + 2]);
+    }
+
+    /// <summary>
+    /// Multiplies and adds explicitly with a single rounding, on per-lane
+    /// double-precision values.
+    /// </summary>
+    internal static void ExplicitFusedDoubleKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = Math.FusedMultiplyAdd(
+            data[index], data[index + 1], data[index + 2]);
+    }
+
+    /// <summary>
+    /// Multiplies and adds explicitly with a single rounding, on per-lane
+    /// half-precision values.
+    /// </summary>
+    internal static void ExplicitFusedHalfKernel(
+        Index1D index,
+        ArrayView1D<Half, Stride1D.Dense> data)
+    {
+        data[index] = Half.FusedMultiplyAdd(
+            data[index], data[index + 1], data[index + 2]);
+    }
+
+    private static readonly MethodInfo ExplicitFusedHalf =
+        typeof(FusedMultiplyAddSourceTests).GetMethod(
+            nameof(ExplicitFusedHalfKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static readonly MethodInfo ExplicitFused = typeof(FusedMultiplyAddSourceTests)
+        .GetMethod(
+            nameof(ExplicitFusedKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static readonly MethodInfo ExplicitFusedDouble =
+        typeof(FusedMultiplyAddSourceTests).GetMethod(
+            nameof(ExplicitFusedDoubleKernel),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
     private static readonly MethodInfo Fusion = typeof(FusedMultiplyAddSourceTests)
         .GetMethod(
             nameof(FusionKernel),
@@ -180,6 +231,65 @@ public sealed class FusedMultiplyAddSourceTests
             Assert.Contains("KernelSource", wrapper);
             Assert.Equal(disabled, wrapper.Contains(pragma));
         }
+    }
+
+    /// <summary>
+    /// Explicit fused multiply-adds round once on every backend in both modes,
+    /// including the per-lane code of CPU kernels, which must not degrade to a
+    /// multiplication followed by an addition that rounds twice. Metal has no
+    /// double precision.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU, "MathF.FusedMultiplyAdd(", "Math.FusedMultiplyAdd(")]
+    [InlineData(BackendType.Cuda, "fmaf(", "fma(")]
+    [InlineData(BackendType.ROCm, "fmaf(", "fma(")]
+    [InlineData(BackendType.OpenCL, "fma(", "fma(")]
+    [InlineData(BackendType.Metal, "metal::fma(", null)]
+    public void Source_EmitsExplicitFusedMultiplyAdd(
+        BackendType backendType,
+        string single,
+        string? wide)
+    {
+        using var helper = new CompilationHelper(backendType);
+        foreach (var mode in Enum.GetValues<FusedMultiplyAddMode>())
+        {
+            var properties = GetProperties(mode);
+            var source = helper.GenerateBackendCode(
+                ExplicitFused,
+                backendType,
+                properties).SourceCode;
+            Assert.Contains(single, source);
+
+            if (wide is null)
+                continue;
+            source = helper.GenerateBackendCode(
+                ExplicitFusedDouble,
+                backendType,
+                properties).SourceCode;
+            Assert.Contains(wide, source);
+        }
+    }
+
+    /// <summary>
+    /// A half-precision multiply-add is computed in single precision with one
+    /// rounding on every backend: the CPU source converts the operands and calls
+    /// the fused function, the others their fused function of single precision.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU, "(System.Half)MathF.FusedMultiplyAdd(")]
+    [InlineData(BackendType.Cuda, "fma")]
+    [InlineData(BackendType.OpenCL, "fma(")]
+    [InlineData(BackendType.Metal, "metal::fma(")]
+    public void Source_EmitsFusedMultiplyAddOfHalf(
+        BackendType backendType,
+        string expected)
+    {
+        using var helper = new CompilationHelper(backendType);
+        var source = helper.GenerateBackendCode(
+            ExplicitFusedHalf,
+            backendType,
+            GetProperties(FusedMultiplyAddMode.Fast)).SourceCode;
+        Assert.Contains(expected, source);
     }
 
     /// <summary>

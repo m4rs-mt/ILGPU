@@ -56,6 +56,18 @@ All other parameters are always uniform constants that are passed from the CPU t
 parameter address space).
 All parameter types must be value types and must not be passed by reference (e.g. via `out` or `ref` keywords in C#).
 
+Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
+alignment and the size of every structure rounded up to its alignment.
+The `Pack` and `Size` fields of a `StructLayout` attribute are therefore only supported if they leave this layout
+unchanged: a `Pack` that moves no field and does not change the size of the structure, for example a `Pack` that is not
+smaller than the alignment of any field, such as `[StructLayout(LayoutKind.Sequential, Pack = 8)]` on a structure of an
+`int` and a `float`, and a `Size` that is either not larger than the natural size of the structure or a multiple of its
+alignment. A smaller `Pack` is rejected when it moves a field or changes the size, also inside an outer structure.
+A structure whose layout the runtime changes in another way, such as `[StructLayout(LayoutKind.Sequential, Pack = 1)]`
+on a structure of a `byte` and an `int`, or a `Size` that is larger than the natural size and not a multiple of the
+alignment, is rejected with error `ILGPU1200`, also if it is nested in another structure, as the offsets of its fields
+would differ between the host and the kernel.
+
 Memory allocation is performed via so called `memory buffers`, which are classes that are allocated and disposed on the
 CPU.
 Since they cannot be passed directly to kernels, you can pass `views` (`Span<T>` like data structures) to these buffers
@@ -170,7 +182,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 
 | Diagnostic | Rejected kernel code |
 |---|---|
-| `ILGPU1200` | Other constructs kernels do not support, such as `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`, expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, and arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)) |
+| `ILGPU1200` | Other constructs kernels do not support, such as `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`, expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), and structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields (see [General Information](#general-information)) |
 | `ILGPU1201` | Null tests and comparisons of delegates (`f?.Invoke(x)`, `f != null`, `f == null`, `f == g`, `Equals`), casts and type tests to delegate types, and delegate members other than `Invoke`, such as `+=`/`Delegate.Combine`, `Method` or `Target` |
 | `ILGPU1202` | Invoking a delegate, or passing it to a method, that cannot be traced to a lambda or a static method in kernel code, such as a delegate returned from a method |
 | `ILGPU1203` | Delegate variables passed as `ref`, `out` or `in` arguments, or used through a reference |
@@ -186,6 +198,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 | `ILGPU1214` | Views, pointers and structures or arrays containing them loaded from static fields, including `static readonly` fields, whose values are read at compile time and do not refer to device memory; pass the view as a kernel parameter or capture it instead. Static fields of strings, classes and interfaces, and structures in static fields that hold arrays, strings or class instances, such as `struct H { public int V; public int[] A; }`, are rejected the same way, even if they hold null; pass the data in an `ArrayView` instead. A helper method that loads such a field is only an error if a call to it remains after optimization, such as a call on a path that constant arguments rule out |
 | `ILGPU1215` | On Metal and OpenCL, integers holding the address of shared or local memory converted to pointers that are used as addresses, also after loops, conditionals, fields of structures or calls of helper methods that pass them on or return them, such as `*(int*)(address & ~(nint)3)` with `nint address = c ? (nint)&x : (nint)&y` |
 | `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element |
+| `ILGPU1217` | Shared memory per thread or per warp of the group (`Group.GetSharedMemoryPerThread`, `Group.GetSharedMemoryPerWarp`, and the per-thread buffers of `Group.RadixSort` and the sorts of warps, which grow with the size of the sorted element) whose size for the largest group of 1024 threads exceeds the static shared memory of the target (48 KB on Cuda, 32 KB on Metal, 64 KB on ROCm), or whose number of elements exceeds `int.MaxValue`, such as `Group.GetSharedMemoryPerThread<long>(8)` on Cuda; also all static shared memory of a kernel together, the fixed allocations and the buffers of collectives included, above the same limit; allocate fewer or smaller elements per thread |
 | `ILGPU1222` | On Metal and OpenCL, pointers and references that can point into several address spaces, or into shared or local memory while they are passed to or returned from a helper method or stored to memory, such as a reference selected from shared and global memory |
 
 Invoking a delegate variable that is still `null` on some path, without a null test, is undefined behavior in kernels.

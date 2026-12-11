@@ -59,7 +59,9 @@ sealed class ROCmBackend(string arch) :
             CurrentWarpSize,
             new(0, 0),
             SupportsViews: false,
-            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup);
+            MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
+            // AMD GPUs provide 64 KB of local data share per group
+            MaxStaticSharedMemoryBytes: 64 * 1024);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

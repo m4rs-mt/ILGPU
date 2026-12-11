@@ -12,10 +12,11 @@
 // Test program: GroupRadixSortFloatRuntime
 // Input read from a runtime buffer so the optimizer cannot fold.
 // 8 threads in one group (matches CPU VectorWidth=8).
-// Input = [3.5, -1, -0, -100.25, 2, -2, -0.5, 7]
+// Input = [3.5, 1+ulp, -1, +0, -(1+ulp), 1, -0, -100.25], which has keys that
+// differ only in their lowest mantissa bit, in both signs, and +0 next to -0.
 // Group.RadixSort<float, AscendingFloat> sorts within the group, ordering
 // negative values by magnitude before positive ones.
-// Expected output: -100.25 -2 -1 -0.5 -0 2 3.5 7
+// Expected output: -100.25 -1.0000001 -1 -0 0 1 1.0000001 3.5
 
 using System;
 using ILGPU;
@@ -44,7 +45,12 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        float[] inputData = [3.5f, -1.0f, -0.0f, -100.25f, 2.0f, -2.0f, -0.5f, 7.0f];
+        float[] inputData =
+        [
+            3.5f, BitConverter.Int32BitsToSingle(0x3F800001), -1.0f, 0.0f,
+            BitConverter.Int32BitsToSingle(unchecked((int)0xBF800001)), 1.0f,
+            -0.0f, -100.25f,
+        ];
         using var input = stream.Allocate1D(inputData);
         using var output = stream.Allocate1D<float>(8);
         stream.Launch(

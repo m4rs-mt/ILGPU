@@ -18,36 +18,36 @@ namespace ILGPU;
 partial class XMath
 {
     /// <summary>
-    /// Computes a * b + c.
+    /// Computes a * b + c with a single rounding.
     /// </summary>
     /// <param name="a">The first value.</param>
     /// <param name="b">The second value.</param>
     /// <param name="c">The third value.</param>
-    /// <returns>a * b + c.</returns>
+    /// <returns>a * b + c, rounded once.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double FMA(double a, double b, double c) =>
-        a * b + c;
+        Math.FusedMultiplyAdd(a, b, c);
 
     /// <summary>
-    /// Computes a * b + c.
+    /// Computes a * b + c with a single rounding.
     /// </summary>
     /// <param name="a">The first value.</param>
     /// <param name="b">The second value.</param>
     /// <param name="c">The third value.</param>
-    /// <returns>a * b + c.</returns>
+    /// <returns>a * b + c, rounded once.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float FMA(float a, float b, float c) =>
-        a * b + c;
+        MathF.FusedMultiplyAdd(a, b, c);
 
     /// <summary>
-    /// Computes a * b + c.
+    /// Computes a * b + c with a single rounding.
     /// </summary>
     /// <param name="a">The first value.</param>
     /// <param name="b">The second value.</param>
     /// <param name="c">The third value.</param>
-    /// <returns>a * b + c.</returns>
+    /// <returns>a * b + c, rounded once.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Half FMA(Half a, Half b, Half c) =>
