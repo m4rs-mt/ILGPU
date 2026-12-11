@@ -34,4 +34,30 @@ public abstract class Vector3ExecutionTests : ExecutionTestBase
             ["Kernels.Vector3TransformKernel"],
             ["11", "22", "33", "0", "0", "0", "14", "25", "36"]);
     }
+
+    /// <summary>
+    /// Lerp is exact at 0 and 1, and Min, Max and Clamp propagate NaN and order -0
+    /// below +0, like the BCL vector types.
+    /// </summary>
+    [SkippableFact]
+    public async Task VectorHostParity_MatchesBcl()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Vector3/VectorHostParity.cs",
+            ["Kernels.VectorKernel"],
+            [
+                "OK Vector2.Lerp",
+                "OK Vector2.Min",
+                "OK Vector2.Max",
+                "OK Vector2.Clamp",
+                "OK Vector3.Lerp",
+                "OK Vector3.Min",
+                "OK Vector3.Max",
+                "OK Vector3.Clamp",
+                "OK Vector4.Lerp",
+                "OK Vector4.Min",
+                "OK Vector4.Max",
+                "OK Vector4.Clamp"
+            ]);
+    }
 }

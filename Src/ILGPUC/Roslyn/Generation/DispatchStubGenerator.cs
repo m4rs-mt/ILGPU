@@ -221,16 +221,15 @@ static class DispatchStubGenerator
     /// parameters, which forwards to the kernel bound to the targets of the
     /// passed delegates:
     /// <code>
-    /// if (KernelDelegates.IsRegistered(op, "Program:Host.UnaryOp.op#0"))
+    /// if (KernelDelegates.IsRegistered(param_op, "Program:Host.UnaryOp.op#0"))
     /// {
     ///     InlineKernel_Host_L12_C31_D0_CompiledKernel.Launch(
-    ///         stream, config, userExtent, view);
+    ///         stream, config, userExtent, param_view);
     ///     return;
     /// }
     /// </code>
     /// Delegates that are not registered, such as delegates passed by callers
-    /// outside of the compiled project, throw a
-    /// <see cref="System.NotSupportedException"/>.
+    /// outside of the compiled project, throw a <c>KernelNotCompiledException</c>.
     /// </summary>
     /// <param name="stub">The delegate dispatch stub to generate.</param>
     /// <returns>C# source text for the dispatch stub class.</returns>
@@ -258,7 +257,7 @@ static class DispatchStubGenerator
             var type = param.Type.TypeKind == TypeKind.Delegate
                 ? param.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                 : LauncherStubGenerator.FormatTypeNamePublic(param.Type);
-            sb.Append($",\n        {type} @{param.Name}");
+            sb.Append($",\n        {type} {GetParameterName(param.Name)}");
         }
         sb.AppendLine(")");
         sb.AppendLine("    {");
@@ -267,9 +266,12 @@ static class DispatchStubGenerator
         {
             var keys = binding.DelegateKeys!.Value;
             var conditions = captures.Select((capture, i) =>
-                $"KernelDelegates.IsRegistered(" +
-                $"@{original.Parameters[capture.ParameterIndex].Name}, " +
-                $"{SymbolDisplay.FormatLiteral(keys[i], quote: true)})");
+            {
+                var name = GetParameterName(
+                    original.Parameters[capture.ParameterIndex].Name);
+                return "KernelDelegates.IsRegistered(" +
+                    $"{name}, {SymbolDisplay.FormatLiteral(keys[i], quote: true)})";
+            });
             sb.AppendLine(
                 $"        if ({string.Join("\n            && ", conditions)})");
             sb.AppendLine("        {");
@@ -279,7 +281,7 @@ static class DispatchStubGenerator
             for (int d = 0; d < indexDims && indexDims > 1; d++)
                 sb.Append($", {GetDimensionName(d)}");
             foreach (var param in binding.Parameters)
-                sb.Append($",\n                @{param.Name}");
+                sb.Append($",\n                {GetParameterName(param.Name)}");
             sb.AppendLine(");");
             sb.AppendLine("            return;");
             sb.AppendLine("        }");
@@ -298,7 +300,8 @@ static class DispatchStubGenerator
             $"the kernel. Delegates passed from other assemblies or through " +
             $"reflection, and multicast delegates, are not supported.";
         var literal = SymbolDisplay.FormatLiteral(message, quote: true);
-        sb.AppendLine("        throw new NotSupportedException(");
+        sb.AppendLine(
+            "        throw new global::ILGPU.Runtime.KernelNotCompiledException(");
         sb.AppendLine($"            {literal});");
         sb.AppendLine("    }");
         sb.AppendLine("}");

@@ -230,14 +230,19 @@ internal static class XMatrix4x4
     {
         float yScale = 1f / XMath.Tan(fieldOfView * 0.5f);
         float xScale = yScale / aspectRatio;
-        float negFarRange = farPlaneDistance / (nearPlaneDistance - farPlaneDistance);
+        // An infinite far plane (infinite or reverse-Z projections) projects to
+        // M33 = -1 and M43 = -near, as in the BCL; far / (near - far) is NaN there.
+        bool infiniteFar = farPlaneDistance == float.PositiveInfinity;
+        float m33 = infiniteFar
+            ? -1f
+            : farPlaneDistance / (nearPlaneDistance - farPlaneDistance);
 
         Matrix4x4 m = default;
         m.M11 = xScale;
         m.M22 = yScale;
-        m.M33 = negFarRange;
+        m.M33 = m33;
         m.M34 = -1f;
-        m.M43 = nearPlaneDistance * negFarRange;
+        m.M43 = infiniteFar ? -nearPlaneDistance : nearPlaneDistance * m33;
         return m;
     }
 
@@ -394,14 +399,22 @@ internal static class XMatrix4x4
     internal static Matrix4x4 Lerp(Matrix4x4 a, Matrix4x4 b, float t)
     {
         Matrix4x4 m = default;
-        m.M11 = a.M11 + (b.M11 - a.M11) * t; m.M12 = a.M12 + (b.M12 - a.M12) * t;
-        m.M13 = a.M13 + (b.M13 - a.M13) * t; m.M14 = a.M14 + (b.M14 - a.M14) * t;
-        m.M21 = a.M21 + (b.M21 - a.M21) * t; m.M22 = a.M22 + (b.M22 - a.M22) * t;
-        m.M23 = a.M23 + (b.M23 - a.M23) * t; m.M24 = a.M24 + (b.M24 - a.M24) * t;
-        m.M31 = a.M31 + (b.M31 - a.M31) * t; m.M32 = a.M32 + (b.M32 - a.M32) * t;
-        m.M33 = a.M33 + (b.M33 - a.M33) * t; m.M34 = a.M34 + (b.M34 - a.M34) * t;
-        m.M41 = a.M41 + (b.M41 - a.M41) * t; m.M42 = a.M42 + (b.M42 - a.M42) * t;
-        m.M43 = a.M43 + (b.M43 - a.M43) * t; m.M44 = a.M44 + (b.M44 - a.M44) * t;
+        m.M11 = XScalar.Lerp(a.M11, b.M11, t);
+        m.M12 = XScalar.Lerp(a.M12, b.M12, t);
+        m.M13 = XScalar.Lerp(a.M13, b.M13, t);
+        m.M14 = XScalar.Lerp(a.M14, b.M14, t);
+        m.M21 = XScalar.Lerp(a.M21, b.M21, t);
+        m.M22 = XScalar.Lerp(a.M22, b.M22, t);
+        m.M23 = XScalar.Lerp(a.M23, b.M23, t);
+        m.M24 = XScalar.Lerp(a.M24, b.M24, t);
+        m.M31 = XScalar.Lerp(a.M31, b.M31, t);
+        m.M32 = XScalar.Lerp(a.M32, b.M32, t);
+        m.M33 = XScalar.Lerp(a.M33, b.M33, t);
+        m.M34 = XScalar.Lerp(a.M34, b.M34, t);
+        m.M41 = XScalar.Lerp(a.M41, b.M41, t);
+        m.M42 = XScalar.Lerp(a.M42, b.M42, t);
+        m.M43 = XScalar.Lerp(a.M43, b.M43, t);
+        m.M44 = XScalar.Lerp(a.M44, b.M44, t);
         return m;
     }
 
@@ -431,9 +444,21 @@ internal static class XMatrix4x4
         float a14 = -(e * jo_kn - f * io_km + g * in_jm);
 
         float det = a * a11 + b * a12 + c * a13 + d * a14;
-        if (XMath.Abs(det) < 1e-30f)
+        // The BCL tests |det| < float.Epsilon, the smallest positive subnormal,
+        // which holds for a zero determinant only. Comparing with zero keeps the
+        // test independent of devices that flush subnormal constants to zero.
+        if (det == 0f)
         {
+            // The BCL fills the result with NaN for a singular matrix
             result = default;
+            result.M11 = float.NaN; result.M12 = float.NaN;
+            result.M13 = float.NaN; result.M14 = float.NaN;
+            result.M21 = float.NaN; result.M22 = float.NaN;
+            result.M23 = float.NaN; result.M24 = float.NaN;
+            result.M31 = float.NaN; result.M32 = float.NaN;
+            result.M33 = float.NaN; result.M34 = float.NaN;
+            result.M41 = float.NaN; result.M42 = float.NaN;
+            result.M43 = float.NaN; result.M44 = float.NaN;
             return false;
         }
 
@@ -476,14 +501,24 @@ internal static class XMatrix4x4
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector3 NormalizeRow(Vector3 v)
+    {
+        float length = XMath.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+        return new Vector3(v.X / length, v.Y / length, v.Z / length);
+    }
+
     /// <summary>
     /// Decomposes an affine matrix into translation, rotation, and scale
-    /// components. Mirrors the BCL <see cref="Matrix4x4.Decompose"/>
-    /// closed-form algorithm: row-magnitude scale extraction with
-    /// determinant-sign disambiguation, then Shepperd's method for the
-    /// rotation quaternion (via <see cref="XQuaternion.CreateFromRotationMatrix"/>).
-    /// Assumes the upper-left 3×3 columns are orthogonal up to scaling;
-    /// for non-aligned inputs, see
+    /// components. Follows the BCL <see cref="Matrix4x4.Decompose"/> algorithm
+    /// and its return contract: the rows of the upper-left 3×3 are normalized
+    /// in order of decreasing scale, a row whose scale vanishes is replaced by
+    /// a canonical basis vector (or a cross product of the other rows), a
+    /// negative determinant is folded into the axis of the largest scale, and
+    /// <c>false</c> with an identity rotation is returned if the basis is not
+    /// a rotation (sheared or otherwise non-SRT input). The rotation quaternion
+    /// is extracted by <see cref="XQuaternion.CreateFromRotationMatrix"/>.
+    /// For inputs whose rows are not orthogonal, see
     /// <c>Matrix4x4Extensions.TryDecomposeIterative</c>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -493,6 +528,9 @@ internal static class XMatrix4x4
         out Quaternion rotation,
         out Vector3 translation)
     {
+        // The threshold of the BCL for a vanishing scale and a non-rotation basis
+        const float Epsilon = 0.0001f;
+
         scale = default;
         rotation = default;
         translation = default;
@@ -501,42 +539,142 @@ internal static class XMatrix4x4
         translation.Y = mat.M42;
         translation.Z = mat.M43;
 
-        float sx = XMath.Sqrt(
-            mat.M11 * mat.M11 + mat.M12 * mat.M12 + mat.M13 * mat.M13);
-        float sy = XMath.Sqrt(
-            mat.M21 * mat.M21 + mat.M22 * mat.M22 + mat.M23 * mat.M23);
-        float sz = XMath.Sqrt(
-            mat.M31 * mat.M31 + mat.M32 * mat.M32 + mat.M33 * mat.M33);
+        var row0 = new Vector3(mat.M11, mat.M12, mat.M13);
+        var row1 = new Vector3(mat.M21, mat.M22, mat.M23);
+        var row2 = new Vector3(mat.M31, mat.M32, mat.M33);
+        float s0 = XVector3.Length(ref row0);
+        float s1 = XVector3.Length(ref row1);
+        float s2 = XVector3.Length(ref row2);
 
-        if (sx < 1e-30f || sy < 1e-30f || sz < 1e-30f)
-            return false;
+        // Rank the rows by scale: a is the largest, then b, then c
+        int a, b;
+        Vector3 rowA, rowB, rowC;
+        float sa, sb, sc;
+        if (s0 < s1)
+        {
+            if (s1 < s2)
+            {
+                a = 2; b = 1;
+                rowA = row2; rowB = row1; rowC = row0;
+                sa = s2; sb = s1; sc = s0;
+            }
+            else
+            {
+                a = 1;
+                rowA = row1; sa = s1;
+                if (s0 < s2)
+                {
+                    b = 2;
+                    rowB = row2; rowC = row0;
+                    sb = s2; sc = s0;
+                }
+                else
+                {
+                    b = 0;
+                    rowB = row0; rowC = row2;
+                    sb = s0; sc = s2;
+                }
+            }
+        }
+        else
+        {
+            if (s0 < s2)
+            {
+                a = 2; b = 0;
+                rowA = row2; rowB = row0; rowC = row1;
+                sa = s2; sb = s0; sc = s1;
+            }
+            else
+            {
+                a = 0;
+                rowA = row0; sa = s0;
+                if (s1 < s2)
+                {
+                    b = 2;
+                    rowB = row2; rowC = row1;
+                    sb = s2; sc = s1;
+                }
+                else
+                {
+                    b = 1;
+                    rowB = row1; rowC = row2;
+                    sb = s1; sc = s2;
+                }
+            }
+        }
 
-        // Sign-disambiguate via the upper-left 3×3 determinant: a negative
-        // determinant means the matrix encodes a reflection on top of the
-        // rotation. Conventionally, fold that into scale.X. Multiply by a
-        // ±1 mask rather than branching on the sign so the IR phi for sx
-        // stays a uniform value across both flow paths (otherwise the CPU
-        // backend ends up with sx undefined on the positive-det path).
-        float det3 =
-            mat.M11 * (mat.M22 * mat.M33 - mat.M23 * mat.M32) -
-            mat.M12 * (mat.M21 * mat.M33 - mat.M23 * mat.M31) +
-            mat.M13 * (mat.M21 * mat.M32 - mat.M22 * mat.M31);
-        float sxSign = det3 < 0f ? -1f : 1f;
-        sx = sx * sxSign;
+        // Row a: canonical basis vector if it vanishes, normalized
+        if (sa < Epsilon)
+        {
+            rowA = a == 0
+                ? new Vector3(1f, 0f, 0f)
+                : (a == 1 ? new Vector3(0f, 1f, 0f) : new Vector3(0f, 0f, 1f));
+        }
+        rowA = NormalizeRow(rowA);
 
-        scale.X = sx;
-        scale.Y = sy;
-        scale.Z = sz;
+        // Row b: cross product of row a with the canonical axis of its smallest
+        // component if it vanishes, normalized
+        if (sb < Epsilon)
+        {
+            float absX = XMath.Abs(rowA.X);
+            float absY = XMath.Abs(rowA.Y);
+            float absZ = XMath.Abs(rowA.Z);
+            Vector3 axis;
+            if (absX < absY)
+            {
+                axis = absY < absZ || absX < absZ
+                    ? new Vector3(1f, 0f, 0f)
+                    : new Vector3(0f, 0f, 1f);
+            }
+            else
+            {
+                axis = absX < absZ || absY < absZ
+                    ? new Vector3(0f, 1f, 0f)
+                    : new Vector3(0f, 0f, 1f);
+            }
+            rowB = XVector3.Cross(rowA, axis);
+        }
+        rowB = NormalizeRow(rowB);
 
-        float invSx = 1f / sx;
-        float invSy = 1f / sy;
-        float invSz = 1f / sz;
+        // Row c: cross product of rows a and b if it vanishes, normalized
+        if (sc < Epsilon)
+            rowC = XVector3.Cross(rowA, rowB);
+        rowC = NormalizeRow(rowC);
+
+        // Place the normalized rows at their original positions
+        Vector3 r0 = a == 0 ? rowA : (b == 0 ? rowB : rowC);
+        Vector3 r1 = a == 1 ? rowA : (b == 1 ? rowB : rowC);
+        Vector3 r2 = a == 2 ? rowA : (b == 2 ? rowB : rowC);
+
+        // A negative determinant means that the basis is a reflection: the BCL
+        // negates the scale and the basis vector of the largest axis
+        float det = XVector3.Dot(r0, XVector3.Cross(r1, r2));
+        float flip = det < 0f ? -1f : 1f;
+        det *= flip;
+        float flip0 = a == 0 ? flip : 1f;
+        float flip1 = a == 1 ? flip : 1f;
+        float flip2 = a == 2 ? flip : 1f;
+
+        scale.X = s0 * flip0;
+        scale.Y = s1 * flip1;
+        scale.Z = s2 * flip2;
+
+        // The basis has to be a proper rotation, otherwise the input is not a
+        // composition of scale, rotation and translation
+        float deviation = (det - 1f) * (det - 1f);
+        bool notRotation = Epsilon < deviation;
 
         Matrix4x4 r = default;
-        r.M11 = mat.M11 * invSx; r.M12 = mat.M12 * invSx; r.M13 = mat.M13 * invSx;
-        r.M21 = mat.M21 * invSy; r.M22 = mat.M22 * invSy; r.M23 = mat.M23 * invSy;
-        r.M31 = mat.M31 * invSz; r.M32 = mat.M32 * invSz; r.M33 = mat.M33 * invSz;
+        r.M11 = r0.X * flip0; r.M12 = r0.Y * flip0; r.M13 = r0.Z * flip0;
+        r.M21 = r1.X * flip1; r.M22 = r1.Y * flip1; r.M23 = r1.Z * flip1;
+        r.M31 = r2.X * flip2; r.M32 = r2.Y * flip2; r.M33 = r2.Z * flip2;
         r.M44 = 1f;
+
+        if (notRotation)
+        {
+            rotation = Quaternion.Identity;
+            return false;
+        }
 
         rotation = XQuaternion.CreateFromRotationMatrix(r);
         return true;

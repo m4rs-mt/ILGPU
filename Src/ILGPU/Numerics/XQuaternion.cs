@@ -258,54 +258,47 @@ internal static class XQuaternion
     internal static Quaternion CreateFromRotationMatrix(Matrix4x4 m)
     {
         // Shepperd's method: pick the branch that maximises the diagonal
-        // contribution to keep the sqrt operand far from zero. Computed
-        // through scalar locals (rx, ry, rz, rw) rather than partial
-        // assignments to a `Quaternion r = default`. The latter shape
-        // produces SSA phis that the CPU vectorized backend collapses
-        // incorrectly — every branch must write every component for the
-        // merged value to be defined on every flow path.
+        // contribution to keep the sqrt operand far from zero.
         float trace = m.M11 + m.M22 + m.M33;
-        float rx, ry, rz, rw;
+        Quaternion r = default;
 
         if (trace > 0f)
         {
             float s = XMath.Sqrt(trace + 1f);
-            rw = s * 0.5f;
+            r.W = s * 0.5f;
             float invS = 0.5f / s;
-            rx = (m.M23 - m.M32) * invS;
-            ry = (m.M31 - m.M13) * invS;
-            rz = (m.M12 - m.M21) * invS;
+            r.X = (m.M23 - m.M32) * invS;
+            r.Y = (m.M31 - m.M13) * invS;
+            r.Z = (m.M12 - m.M21) * invS;
         }
         else if (m.M11 >= m.M22 && m.M11 >= m.M33)
         {
             float s = XMath.Sqrt(1f + m.M11 - m.M22 - m.M33);
             float invS = 0.5f / s;
-            rx = 0.5f * s;
-            ry = (m.M12 + m.M21) * invS;
-            rz = (m.M13 + m.M31) * invS;
-            rw = (m.M23 - m.M32) * invS;
+            r.X = 0.5f * s;
+            r.Y = (m.M12 + m.M21) * invS;
+            r.Z = (m.M13 + m.M31) * invS;
+            r.W = (m.M23 - m.M32) * invS;
         }
         else if (m.M22 > m.M33)
         {
             float s = XMath.Sqrt(1f + m.M22 - m.M11 - m.M33);
             float invS = 0.5f / s;
-            rx = (m.M21 + m.M12) * invS;
-            ry = 0.5f * s;
-            rz = (m.M32 + m.M23) * invS;
-            rw = (m.M31 - m.M13) * invS;
+            r.X = (m.M21 + m.M12) * invS;
+            r.Y = 0.5f * s;
+            r.Z = (m.M32 + m.M23) * invS;
+            r.W = (m.M31 - m.M13) * invS;
         }
         else
         {
             float s = XMath.Sqrt(1f + m.M33 - m.M11 - m.M22);
             float invS = 0.5f / s;
-            rx = (m.M31 + m.M13) * invS;
-            ry = (m.M32 + m.M23) * invS;
-            rz = 0.5f * s;
-            rw = (m.M12 - m.M21) * invS;
+            r.X = (m.M31 + m.M13) * invS;
+            r.Y = (m.M32 + m.M23) * invS;
+            r.Z = 0.5f * s;
+            r.W = (m.M12 - m.M21) * invS;
         }
 
-        Quaternion r = default;
-        r.X = rx; r.Y = ry; r.Z = rz; r.W = rw;
         return r;
     }
 

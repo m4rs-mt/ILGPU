@@ -226,10 +226,10 @@ internal static class XVector4
     internal static Vector4 Min(Vector4 a, Vector4 b)
     {
         Vector4 r = default;
-        r.X = a.X < b.X ? a.X : b.X;
-        r.Y = a.Y < b.Y ? a.Y : b.Y;
-        r.Z = a.Z < b.Z ? a.Z : b.Z;
-        r.W = a.W < b.W ? a.W : b.W;
+        r.X = XScalar.Min(a.X, b.X);
+        r.Y = XScalar.Min(a.Y, b.Y);
+        r.Z = XScalar.Min(a.Z, b.Z);
+        r.W = XScalar.Min(a.W, b.W);
         return r;
     }
 
@@ -237,10 +237,10 @@ internal static class XVector4
     internal static Vector4 Max(Vector4 a, Vector4 b)
     {
         Vector4 r = default;
-        r.X = a.X > b.X ? a.X : b.X;
-        r.Y = a.Y > b.Y ? a.Y : b.Y;
-        r.Z = a.Z > b.Z ? a.Z : b.Z;
-        r.W = a.W > b.W ? a.W : b.W;
+        r.X = XScalar.Max(a.X, b.X);
+        r.Y = XScalar.Max(a.Y, b.Y);
+        r.Z = XScalar.Max(a.Z, b.Z);
+        r.W = XScalar.Max(a.W, b.W);
         return r;
     }
 
@@ -252,10 +252,10 @@ internal static class XVector4
     internal static Vector4 Lerp(Vector4 a, Vector4 b, float t)
     {
         Vector4 r = default;
-        r.X = a.X + (b.X - a.X) * t;
-        r.Y = a.Y + (b.Y - a.Y) * t;
-        r.Z = a.Z + (b.Z - a.Z) * t;
-        r.W = a.W + (b.W - a.W) * t;
+        r.X = XScalar.Lerp(a.X, b.X, t);
+        r.Y = XScalar.Lerp(a.Y, b.Y, t);
+        r.Z = XScalar.Lerp(a.Z, b.Z, t);
+        r.W = XScalar.Lerp(a.W, b.W, t);
         return r;
     }
 

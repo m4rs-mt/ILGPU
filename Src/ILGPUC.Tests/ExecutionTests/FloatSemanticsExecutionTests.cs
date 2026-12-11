@@ -295,4 +295,41 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
                 "special values: mismatches 0",
             ]);
     }
+
+    /// <summary>
+    /// Rcp and Rsqrt of float and Half operands, per lane and uniform.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReciprocalIntrinsics_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ReciprocalIntrinsics.cs",
+            ["Kernels.ReciprocalIntrinsicsKernel"],
+            [
+                "100", "100", "100", "100",
+                "50", "71", "50", "71",
+                "33", "58", "33", "58",
+                "25", "50", "25", "50",
+                "25", "50", "25", "50"
+            ]);
+    }
+
+    /// <summary>
+    /// Rcp and Rsqrt of double operands, per lane and uniform.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReciprocalIntrinsicsDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ReciprocalIntrinsicsDouble.cs",
+            ["Kernels.ReciprocalIntrinsicsDoubleKernel"],
+            [
+                "100", "100",
+                "50", "71",
+                "33", "58",
+                "25", "50",
+                "25", "50"
+            ]);
+    }
 }

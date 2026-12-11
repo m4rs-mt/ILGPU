@@ -101,7 +101,7 @@ public abstract class InlineLambdaExecutionTests : ExecutionTestBase
                 "TestPrograms/Lambda/DelegateParameterCallers.cs",
             ],
             [],
-            ["-1 -2 -3 -4", "0 1 2 3", "0 2 4 6", "NotSupportedException"]);
+            ["-1 -2 -3 -4", "0 1 2 3", "0 2 4 6", "KernelNotCompiledException"]);
     }
 
     /// <summary>
@@ -115,6 +115,19 @@ public abstract class InlineLambdaExecutionTests : ExecutionTestBase
             "TestPrograms/Lambda/InlineDelegateParameter.cs",
             [],
             ["13 16 19 22", "11 14 17 20"]);
+    }
+
+    /// <summary>
+    /// An inline kernel captures a delegate parameter and variables named like
+    /// the parameters of the generated launchers (config, userExtent).
+    /// </summary>
+    [SkippableFact]
+    public async Task DelegateParameterNamedLikeLauncher_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Lambda/DelegateParameterNamedLikeLauncher.cs",
+            [],
+            ["-1 -2 -3 -4", "20 40 60 80"]);
     }
 
     /// <summary>
