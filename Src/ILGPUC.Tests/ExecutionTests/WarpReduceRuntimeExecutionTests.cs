@@ -93,4 +93,21 @@ public abstract class WarpReduceRuntimeExecutionTests : ExecutionTestBase
             ],
             ["1 2 7 7", "1 2 3 7", "8"]);
     }
+
+    /// <summary>
+    /// Warp collectives in a conditional expression whose condition is uniform
+    /// across the lanes are well defined on every backend, so this covers that
+    /// if-conversion keeps them on the GPUs that reject the divergent variant.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpReduceInUniformBranch_Runtime_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpReduceRuntime/WarpReduceInUniformBranchRuntime.cs",
+            [
+                "Kernels.AllReduceInUniformBranchKernel",
+                "Kernels.InclusiveScanInUniformBranchKernel",
+            ],
+            ["10 10 10 10", "1 3 6 10"]);
+    }
 }

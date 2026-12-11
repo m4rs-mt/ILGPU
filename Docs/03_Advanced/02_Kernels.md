@@ -3,6 +3,8 @@
 Kernels are `static` functions that can work on value types and can invoke other functions that work on value types.
 `class` (reference) types are currently **not supported** in the scope of kernels.
 Note that exception handling and boxing are also **not supported** and will be rejected by the ILGPU compiler.
+`Int128`, `UInt128` and `decimal` values can only be stored and copied in kernels: arithmetic, comparisons and
+conversions with them are rejected by the ILGPU compiler.
 Throwing an exception is fine in a branch that is removed at compile time, as described in
 [Type-Specialized Generic Code](#type-specialized-generic-code).
 Methods that call themselves, directly or through other methods, are compiled as recursive functions instead of being

@@ -181,6 +181,15 @@ static class UnsupportedNumericTypeKernels
 /// </summary>
 public sealed class UnsupportedNumericTypeTests
 {
+    private static readonly BackendType[] AllBackends =
+    [
+        BackendType.CPU,
+        BackendType.Cuda,
+        BackendType.Metal,
+        BackendType.OpenCL,
+        BackendType.ROCm,
+    ];
+
     private static MethodInfo GetKernel(string kernelName) =>
         typeof(UnsupportedNumericTypeKernels).GetMethod(
             kernelName,
@@ -261,7 +270,7 @@ public sealed class UnsupportedNumericTypeTests
         "Int128")]
     public void Operation_IsRejected(string kernelName, string method, string type)
     {
-        foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+        foreach (var backend in AllBackends)
         {
             var exception = Compile(kernelName, backend);
             Assert.Equal(
@@ -275,18 +284,51 @@ public sealed class UnsupportedNumericTypeTests
     }
 
     [Theory]
-    [InlineData(nameof(UnsupportedNumericTypeKernels.StorageKernel), BackendType.CPU)]
-    [InlineData(nameof(UnsupportedNumericTypeKernels.StorageKernel), BackendType.Metal)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.StorageKernel),
+        BackendType.CPU)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.StorageKernel),
+        BackendType.Cuda)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.StorageKernel),
+        BackendType.Metal)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.StorageKernel),
+        BackendType.OpenCL)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.StorageKernel),
+        BackendType.ROCm)]
     [InlineData(
         nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
         BackendType.CPU)]
     [InlineData(
         nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
+        BackendType.Cuda)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
         BackendType.Metal)]
-    [InlineData(nameof(UnsupportedNumericTypeKernels.SupportedKernel), BackendType.CPU)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
+        BackendType.OpenCL)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
+        BackendType.ROCm)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.SupportedKernel),
+        BackendType.CPU)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.SupportedKernel),
+        BackendType.Cuda)]
     [InlineData(
         nameof(UnsupportedNumericTypeKernels.SupportedKernel),
         BackendType.Metal)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.SupportedKernel),
+        BackendType.OpenCL)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.SupportedKernel),
+        BackendType.ROCm)]
     public void StorageAndOtherIntegerTypes_AreSupported(
         string kernelName,
         BackendType backend)
@@ -298,7 +340,10 @@ public sealed class UnsupportedNumericTypeTests
 
     [Theory]
     [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Cuda)]
     [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.ROCm)]
     public void StaticMultidimensionalArrayElements_AreSupported(BackendType backend)
     {
         using var helper = new CompilationHelper(backend);

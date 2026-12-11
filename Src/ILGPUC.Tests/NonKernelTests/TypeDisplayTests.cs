@@ -33,8 +33,15 @@ public sealed class TypeDisplayTests
         public T Second = second;
     }
 
+    public enum Color : byte
+    {
+        Red,
+    }
+
     [Theory]
     [InlineData(typeof(int), "int")]
+    [InlineData(typeof(Color), "Color")]
+    [InlineData(typeof(DayOfWeek), "DayOfWeek")]
     [InlineData(typeof(ulong), "ulong")]
     [InlineData(typeof(Half), "Half")]
     [InlineData(typeof(decimal), "decimal")]

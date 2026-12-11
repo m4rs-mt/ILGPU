@@ -151,6 +151,18 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task UniformAddressView_ProducesCorrectOutput()
+    {
+        // input = [5, 6, 7, 8]; the address of input[0] is stored to and loaded
+        // from a view of nint with a uniform index, and the address of input[t]
+        // with the thread index
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/UniformAddressView.cs",
+            ["Kernels.UniformIndexKernel", "Kernels.ThreadIndexKernel"],
+            ["5 6 7 8", "6 7 8 9"]);
+    }
+
+    [SkippableFact]
     public async Task NullPointerLoop_ProducesCorrectOutput()
     {
         // x = t + 1, y = 10 * (t + 1); a pointer alternates between x and y
@@ -193,6 +205,37 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
                 "40201 30202 20203 10204",
                 "80401 70402 60403 50404",
                 "20700 20601 20502 20403",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Pointers into shared memory are moved by elements, by bytes and by
+    /// native integers (including the constant non-stride offset
+    /// (nint)first + 4), and compared with null and with each other: Metal and
+    /// OpenCL have to keep the moved pointers in the shared address space.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    public async Task SharedPointerArithmetic_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/SharedPointerArithmetic.cs",
+            [
+                "Kernels.OffsetsKernel",
+                "Kernels.MovedKernel",
+                "Kernels.CompareKernel",
+            ],
+            [
+                "20104010 20103020 20102030 20101040",
+                "7030 7030 7020 7020",
+                "10 -1 11 -1",
             ],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);

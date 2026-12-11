@@ -14,8 +14,8 @@
 // Divides every Half value by constants (powers of two, subnormal values, the
 // largest finite value and values that are not powers of two) in a kernel and
 // compares the bits of the quotients with System.Half on the host. Prints the
-// number of differing quotients per constant, which is zero with fusion
-// turned off.
+// number of differing quotients per constant, which is zero unless a fast
+// math mode is requested.
 
 using System;
 using ILGPU;

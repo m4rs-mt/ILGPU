@@ -34,6 +34,15 @@ unsafe struct TaggedPointer
 }
 
 /// <summary>
+/// A struct holding a struct holding a pointer, and an identifier.
+/// </summary>
+unsafe struct NestedTaggedPointer
+{
+    public int Id;
+    public TaggedPointer Inner;
+}
+
+/// <summary>
 /// Kernel definitions for address space inference: references into shared,
 /// local and global memory that flow through phis and helper methods.
 /// </summary>
@@ -331,6 +340,37 @@ static class AddressSpaceKernels
             fixed (int* p = &shared[groupIdx])
                 pointers[index] = new TaggedPointer { P = p, Tag = 1 };
             data[index] = *pointers[index].P + pointers[index].Tag;
+        }
+    }
+
+    /// <summary>
+    /// Stores the address of an element of shared memory in a view of structs
+    /// holding a struct that holds a pointer and reads the element through the
+    /// view.
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void NestedSharedAddressInViewKernel(
+        Index1D index,
+        ArrayView1D<NestedTaggedPointer, Stride1D.Dense> pointers,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        var shared = Group.GetSharedMemory<int>(32);
+        int groupIdx = Group.Index;
+        if (groupIdx < 32)
+            shared[groupIdx] = index.X + 1;
+        Group.Barrier();
+
+        if (groupIdx < 32)
+        {
+            fixed (int* p = &shared[groupIdx])
+            {
+                pointers[index] = new NestedTaggedPointer
+                {
+                    Id = 2,
+                    Inner = new TaggedPointer { P = p, Tag = 1 },
+                };
+            }
+            data[index] = *pointers[index].Inner.P + pointers[index].Id;
         }
     }
 

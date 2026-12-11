@@ -84,9 +84,9 @@ public sealed class GenericAddressSpaceTests
 
     /// <summary>
     /// Addresses of local variables and of shared memory stored to memory: in a
-    /// view of nint and in a view of structs holding a pointer. Loaded back,
-    /// they would point into global memory, so the store is reported at its
-    /// location.
+    /// view of nint and in views of structs holding a pointer, directly or in a
+    /// nested structure. Loaded back, they would point into global memory, so
+    /// the store is reported at its location.
     /// </summary>
     [Theory]
     [InlineData(
@@ -98,12 +98,20 @@ public sealed class GenericAddressSpaceTests
         nameof(AddressSpaceKernels.SharedAddressInViewKernel),
         "shared")]
     [InlineData(
+        BackendType.Metal,
+        nameof(AddressSpaceKernels.NestedSharedAddressInViewKernel),
+        "shared")]
+    [InlineData(
         BackendType.OpenCL,
         nameof(AddressSpaceKernels.LocalAddressInViewKernel),
         "local")]
     [InlineData(
         BackendType.OpenCL,
         nameof(AddressSpaceKernels.SharedAddressInViewKernel),
+        "shared")]
+    [InlineData(
+        BackendType.OpenCL,
+        nameof(AddressSpaceKernels.NestedSharedAddressInViewKernel),
         "shared")]
     public void StoredReference_ReportsError(
         BackendType backend,

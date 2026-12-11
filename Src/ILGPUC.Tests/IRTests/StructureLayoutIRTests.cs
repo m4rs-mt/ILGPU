@@ -55,6 +55,29 @@ struct LayoutPack4
     public byte C;
 }
 
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+struct LayoutPack8Wide
+{
+    public byte A;
+    public Int128 B;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+struct LayoutPack8WideUnsigned
+{
+    public byte A;
+    public UInt128 B;
+}
+
+struct LayoutWithWide
+{
+    public byte Tag;
+    public Int128 Signed;
+    public short S;
+    public UInt128 Unsigned;
+    public int T;
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 struct LayoutPackedTail
 {
@@ -117,6 +140,12 @@ static class StructureLayoutKernels
         LayoutWithSized value) =>
         d[i] = value.Tag + value.Inner.A + value.Inner.B + value.S;
 
+    public static void WideParameterKernel(
+        Index1D i,
+        ArrayView1D<LayoutWithWide, Stride1D.Dense> d,
+        LayoutWithWide value) =>
+        d[i] = value;
+
     public static void Pack1Kernel(
         Index1D i,
         ArrayView1D<LayoutPack1, Stride1D.Dense> d) =>
@@ -131,6 +160,16 @@ static class StructureLayoutKernels
         Index1D i,
         ArrayView1D<LayoutPack4, Stride1D.Dense> d) =>
         d[i].B += 1; // Pack4Kernel
+
+    public static void Pack8WideKernel(
+        Index1D i,
+        ArrayView1D<LayoutPack8Wide, Stride1D.Dense> d) =>
+        d[i].A += 1; // Pack8WideKernel
+
+    public static void Pack8WideUnsignedKernel(
+        Index1D i,
+        ArrayView1D<LayoutPack8WideUnsigned, Stride1D.Dense> d) =>
+        d[i].A += 1; // Pack8WideUnsignedKernel
 
     public static void PackedTailKernel(
         Index1D i,
@@ -240,6 +279,44 @@ public sealed class StructureLayoutIRTests
     }
 
     /// <summary>
+    /// A parameter of a structure that contains Int128 and UInt128 fields keeps
+    /// the 16-byte alignment and the offsets of its fields through
+    /// optimization, which rewrites and slices its type: the wide values and the
+    /// fields behind them stay where the host puts them.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void WideValueParameter_KeepsLayout(OptimizationLevel level)
+    {
+        var kernel = typeof(StructureLayoutKernels).GetMethod(
+            nameof(StructureLayoutKernels.WideParameterKernel))!;
+        var properties = new CompilationProperties { OptimizationLevel = level };
+        using var helper = new CompilationHelper();
+        var module = level.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            helper.CompileToModule(kernel, properties));
+
+        Parameter? value = null;
+        foreach (var parameter in module.EntryPoint.Parameters)
+        {
+            if (parameter.Name == "value")
+                value = parameter;
+        }
+        var type = Assert.IsType<StructureType>(value?.Type);
+        Assert.Equal(Unsafe.SizeOf<LayoutWithWide>(), type.Size);
+        Assert.Equal(16, type.Alignment);
+        Assert.Equal(
+            (int)Marshal.OffsetOf<LayoutWithWide>(nameof(LayoutWithWide.T)),
+            type.GetOffset(new(type.NumFields - 1)));
+        Assert.Equal(
+            (int)Marshal.OffsetOf<LayoutWithWide>(nameof(LayoutWithWide.Signed)),
+            type.GetOffset(new(1)));
+    }
+
+    /// <summary>
     /// Packing that moves fields, packing that shortens the size, explicit sizes
     /// that are no multiple of the alignment and packed structures nested at
     /// offsets their natural alignment would not give them are rejected, also
@@ -249,6 +326,12 @@ public sealed class StructureLayoutIRTests
     [InlineData(nameof(StructureLayoutKernels.Pack1Kernel), typeof(LayoutPack1))]
     [InlineData(nameof(StructureLayoutKernels.Pack2Kernel), typeof(LayoutPack2))]
     [InlineData(nameof(StructureLayoutKernels.Pack4Kernel), typeof(LayoutPack4))]
+    [InlineData(
+        nameof(StructureLayoutKernels.Pack8WideKernel),
+        typeof(LayoutPack8Wide))]
+    [InlineData(
+        nameof(StructureLayoutKernels.Pack8WideUnsignedKernel),
+        typeof(LayoutPack8WideUnsigned))]
     [InlineData(
         nameof(StructureLayoutKernels.PackedTailKernel),
         typeof(LayoutPackedTail))]

@@ -205,6 +205,27 @@ public abstract class ShortCircuitExecutionTests : ExecutionTestBase
             ["8", "1", "-240544589", "-240544589"]);
     }
 
+    /// <summary>
+    /// Nested and sequential diamonds that become predicates, whose outer
+    /// predicates read the phis of the inner ones.
+    /// </summary>
+    [SkippableFact]
+    public async Task NestedDiamondPredicates_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ShortCircuit/NestedDiamondPredicates.cs",
+            [
+                "Kernels.NestedKernel",
+                "Kernels.SequentialKernel",
+                "Kernels.NestedPredicateKernel",
+            ],
+            [
+                "-6 -1 21 36 63",
+                "-6 -1 9 15 24",
+                "-6 -1 6 36 63",
+            ]);
+    }
+
     [SkippableFact]
     public async Task GuardedLoad_ProducesCorrectOutput()
     {

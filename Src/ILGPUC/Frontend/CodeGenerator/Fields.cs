@@ -549,6 +549,7 @@ partial class CodeGenerator
     {
         var fieldValue = CreateLoadStaticFieldValue(field);
         var tempAlloca = CreateTempAlloca(fieldValue.Type);
+        _staticFieldAllocas.Add(tempAlloca);
         Builder.CreateStore(Location, tempAlloca, fieldValue);
         Block.Push(tempAlloca);
     }

@@ -80,7 +80,10 @@ public enum MathMode
     /// All floating point operations are performed using their intended bitness.
     /// </summary>
     /// <remarks>
-    /// This is the default setting.
+    /// This is the default setting. On Metal, kernels in this mode divide half
+    /// values by constants with correct rounding instead of multiplying with
+    /// the rounded reciprocal of the constant, so that the quotients match
+    /// System.Half on the host.
     /// </remarks>
     Default,
 
@@ -135,9 +138,7 @@ public enum FusedMultiplyAddMode
     /// compiler. OpenCL and Metal sources start with
     /// <c>#pragma OPENCL FP_CONTRACT OFF</c> and
     /// <c>#pragma STDC FP_CONTRACT OFF</c>, which also apply when the runtime
-    /// compiles the embedded source. Unless a fast math mode is requested, Metal
-    /// kernels additionally divide half values by constants with correct
-    /// rounding instead of multiplying with the reciprocal of the constant.
+    /// compiles the embedded source.
     /// </remarks>
     Off,
 }
