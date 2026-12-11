@@ -106,10 +106,13 @@ sealed partial class CPUMethodEmitter(
             var allocator = new VectorBufferAllocator(
                 method, codePlacement, analysis, config, schedule);
             var meta = allocator.Allocate();
-            // Only use the pool when there are actual buffer slots;
-            // otherwise fall through to non-pooled behavior.
-            if (meta.Slots.Count > 0)
+            // Only use the pool when there are actual buffer slots or masks to
+            // pool; otherwise fall through to non-pooled behavior.
+            if (meta.Slots.Count > 0 ||
+                schedule.LinearOrder.Exists(b => !schedule.HasElidedMask(b)))
+            {
                 BufferPool = meta;
+            }
         }
 
         // Emit BufferPool class before the entry point method
@@ -169,7 +172,11 @@ sealed partial class CPUMethodEmitter(
                 // indices widened to long
                 EmitLongLaneIndices(param0);
             }
-            // else: an index type that is not decomposed or aliased
+            // else: a first parameter that is not an index type is left alone.
+            // This is not an error: code that is generated without the launch of
+            // its kernel assumes the default launch, which passes an index, for
+            // kernels whose first parameter is a view, and the launcher of a real
+            // launch always matches the parameter to the index of the kernel.
         }
 
         // Emit method body with vectorized control flow
@@ -432,7 +439,8 @@ sealed partial class CPUMethodEmitter(
 
     /// <summary>
     /// Numbers the lanes of an entry point call within their warp and within
-    /// their group, which starts at the group offset set by the launcher.
+    /// their group. A group runs in one call, so the group offset that the
+    /// launcher sets is always 0.
     /// </summary>
     private void EmitLaneNumbering()
     {
@@ -713,11 +721,15 @@ sealed partial class CPUMethodEmitter(
         context.WriteLine("public int[] groupLanes;");
         context.WriteLine("public int[] warpLanes;");
         context.WriteLine("public bool[] activeMask;");
+        context.WriteLine("private readonly int _simdWidth;");
+        context.WriteLine("private bool[][] _masks = [];");
+        context.WriteLine("private Array[] _scratch = [];");
         context.WriteLine();
 
         // Constructor
         context.WriteLine("public BufferPool(int simdWidth)");
         context.OpenScope();
+        context.WriteLine("_simdWidth = simdWidth;");
         foreach (var (elemType, slotIndex) in pool.Slots)
         {
             var poolName = BufferPoolMetadata.GetSlotName(elemType, slotIndex);
@@ -746,6 +758,36 @@ sealed partial class CPUMethodEmitter(
             "CPUVectorIntrinsics.InitLaneIndices(laneIdx, baseIndex);");
         context.WriteLine(
             "CPUVectorIntrinsics.InitActiveMask(activeMask, activeLanes);");
+        context.WriteLine("foreach (var mask in _masks)");
+        context.WriteLine("    Array.Clear(mask);");
+        context.WriteLine("foreach (var scratch in _scratch)");
+        context.WriteLine("    Array.Clear(scratch);");
+        context.CloseScope();
+        context.WriteLine();
+
+        // Masks and scratch buffers of the scheduled control flow
+        context.WriteLine("public bool[] GetMask(int index)");
+        context.OpenScope();
+        context.WriteLine("if (index >= _masks.Length)");
+        context.OpenScope();
+        context.WriteLine("int old = _masks.Length;");
+        context.WriteLine("Array.Resize(ref _masks, index + 1);");
+        context.WriteLine("for (int i = old; i < _masks.Length; i += 1)");
+        context.WriteLine("    _masks[i] = new bool[_simdWidth];");
+        context.CloseScope();
+        context.WriteLine("return _masks[index];");
+        context.CloseScope();
+        context.WriteLine();
+        context.WriteLine("public T[] GetScratch<T>(int index)");
+        context.OpenScope();
+        context.WriteLine("if (index >= _scratch.Length)");
+        context.OpenScope();
+        context.WriteLine("int old = _scratch.Length;");
+        context.WriteLine("Array.Resize(ref _scratch, index + 1);");
+        context.WriteLine("for (int i = old; i < _scratch.Length; i += 1)");
+        context.WriteLine("    _scratch[i] = new T[_simdWidth];");
+        context.CloseScope();
+        context.WriteLine("return (T[])_scratch[index];");
         context.CloseScope();
 
         context.CloseScope(); // class BufferPool

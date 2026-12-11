@@ -13,8 +13,9 @@
 // Test program: NestedLoopGotoTargets
 // Three nested loops left per lane in three ways: a goto out of all loops, a
 // goto to the end of the outer loop body and a break out of the inner loop.
-// Each lane reads the input at a different offset, so lanes leave the loops
-// at different depths and iterations. Twelve lanes span two SIMD groups.
+// Each lane reads the input at a different offset, so lanes leave the loops at different
+// depths and iterations. With the default SIMD width of 8, twelve lanes span two SIMD
+// groups.
 // Expected output: one result per lane.
 
 using System;

@@ -31,6 +31,16 @@ public abstract class ExecutionTestBase : DisposeBase
 
     protected BackendType Backend { get; }
 
+    /// <summary>
+    /// The SIMD width the CPU backend compiles the test program's kernels for.
+    /// Test programs that create an emulated CPU device must set the same width.
+    /// </summary>
+    protected int CpuSimdWidth
+    {
+        get => _builder.CpuSimdWidth;
+        set => _builder.CpuSimdWidth = value;
+    }
+
     protected ExecutionTestBase(ITestOutputHelper output, BackendType backend)
     {
         _output = output;

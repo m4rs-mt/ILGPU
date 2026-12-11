@@ -60,7 +60,9 @@ sealed class CPUCodeGenerator(
         context.WriteLine();
 
         // The launcher runs one group per call and publishes the launch
-        // geometry, which helper methods read as well
+        // geometry, which helper methods read as well. It is thread-static
+        // so that launches on different threads do not share it, and the helpers
+        // read it without a parameter.
         foreach (var name in new[]
         {
             CPUIntrinsicEmitter.GridIndexName,

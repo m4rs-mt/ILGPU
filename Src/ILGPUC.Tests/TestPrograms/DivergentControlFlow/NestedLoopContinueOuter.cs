@@ -13,8 +13,8 @@
 // Test program: NestedLoopContinueOuter
 // Lanes jump from an inner loop to the end of the outer loop body in
 // different iterations, skipping the code after the inner loop.
-// Each lane computes the function on x = index % 9; twelve lanes span two
-// SIMD groups. Expected output: one result per lane.
+// Each lane computes the function on x = index % 9; with the default SIMD width of 8,
+// twelve lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;

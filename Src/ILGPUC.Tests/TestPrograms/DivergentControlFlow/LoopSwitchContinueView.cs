@@ -14,8 +14,8 @@
 // A loop reads a view inside a per-lane switch whose cases either continue
 // with the next iteration or fall out of the switch on two separate paths,
 // so the views passed through the loop are merged before the back edge.
-// Some lanes also leave the loop early from a case. Twelve lanes span two
-// SIMD groups. Expected output: one result per lane.
+// Some lanes also leave the loop early from a case. With the default SIMD width of 8,
+// twelve lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;

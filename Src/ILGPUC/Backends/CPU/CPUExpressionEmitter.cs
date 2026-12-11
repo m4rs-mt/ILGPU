@@ -1488,6 +1488,7 @@ sealed class CPUExpressionEmitter(
             PredicateBarrierPredicateKind.PopCount => "BarrierPopCount",
             PredicateBarrierPredicateKind.And => "BarrierAnd",
             PredicateBarrierPredicateKind.Or => "BarrierOr",
+            // Defensive: unreachable for the three predicate kinds above
             _ => throw new System.NotSupportedException(
                 $"Predicate barrier {barrier.PredicateKind} not supported")
         };

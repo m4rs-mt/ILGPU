@@ -170,7 +170,7 @@ sealed class VectorBufferAllocator
                         start = positions[value];
                 }
                 end = System.Math.Max(
-                    end, GetLastScheduledUse(value, positions, terminators, 0));
+                    end, GetLastScheduledUse(value, positions, terminators));
 
                 foreach (var (loopStart, loopEnd) in loopRanges)
                 {
@@ -206,48 +206,49 @@ sealed class VectorBufferAllocator
     /// those consumers are read.
     /// </summary>
     private int GetLastScheduledUse(
-        Value value,
+        Value root,
         Dictionary<Value, int> positions,
-        Dictionary<BasicBlock, int> terminators,
-        int depth)
+        Dictionary<BasicBlock, int> terminators)
     {
         int last = -1;
-        foreach (var use in value.Uses)
+        var worklist = new Stack<Value>();
+        var visited = new HashSet<Value>();
+        worklist.Push(root);
+        while (worklist.Count > 0)
         {
-            var target = use.Target;
-            switch (target)
+            var value = worklist.Pop();
+            foreach (var use in value.Uses)
             {
-                case PhiValue phi:
-                    for (int i = 0; i < phi.NumArguments; i++)
-                    {
-                        if (phi.Arguments[i] == value &&
-                            terminators.TryGetValue(phi.Sources[i], out int t))
+                var target = use.Target;
+                switch (target)
+                {
+                    case PhiValue phi:
+                        for (int i = 0; i < phi.NumArguments; i++)
                         {
-                            last = System.Math.Max(last, t);
+                            if (phi.Arguments[i] == value &&
+                                terminators.TryGetValue(phi.Sources[i], out int t))
+                            {
+                                last = System.Math.Max(last, t);
+                            }
                         }
-                    }
-                    break;
-                case BasicBlock block:
-                    if (terminators.TryGetValue(block, out int term))
-                        last = System.Math.Max(last, term);
-                    break;
-                default:
-                    if (positions.TryGetValue(target, out int usePos))
-                        last = System.Math.Max(last, usePos);
-                    // Loads and stores through views read the views and the
-                    // indices of their element addresses again
-                    bool inlined = target is LoadElementAddress lea
-                        ? IsLeaFusable(lea) || lea.IsViewAccess
-                        : target is PureValue && target.Uses.HasExactlyOne
-                            && _analysis.IsScalar(target);
-                    if (inlined && depth < 16)
-                    {
-                        last = System.Math.Max(
-                            last,
-                            GetLastScheduledUse(
-                                target, positions, terminators, depth + 1));
-                    }
-                    break;
+                        break;
+                    case BasicBlock block:
+                        if (terminators.TryGetValue(block, out int term))
+                            last = System.Math.Max(last, term);
+                        break;
+                    default:
+                        if (positions.TryGetValue(target, out int usePos))
+                            last = System.Math.Max(last, usePos);
+                        // Loads and stores through views read the views and the
+                        // indices of their element addresses again
+                        bool inlined = target is LoadElementAddress lea
+                            ? IsLeaFusable(lea) || lea.IsViewAccess
+                            : target is PureValue && target.Uses.HasExactlyOne
+                                && _analysis.IsScalar(target);
+                        if (inlined && visited.Add(target))
+                            worklist.Push(target);
+                        break;
+                }
             }
         }
         return last;
