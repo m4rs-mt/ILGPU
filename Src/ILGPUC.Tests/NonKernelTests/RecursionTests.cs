@@ -148,6 +148,43 @@ public sealed class RecursionTests
             data[index] = Nest(data[index], 0);
         }
 
+        public struct Pair<T>
+        {
+            public T First;
+            public T Second;
+        }
+
+        private static int NestPair<T>(int n, T value)
+            where T : struct =>
+            n <= 0 // NestPair
+                ? 0
+                : 1 + NestPair(
+                    n - 1,
+                    new Pair<T> { First = value, Second = value });
+
+        public static void PairPolymorphicRecursionKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = NestPair(data[index], 0);
+        }
+
+        private static int NestWithDelegate<T>(Func<int, int> function, int n, T value)
+            where T : struct =>
+            n <= 0 // NestWithDelegate
+                ? function(n)
+                : 1 + NestWithDelegate(
+                    function,
+                    n - 1,
+                    new Wrap<T> { Value = value });
+
+        public static void DelegatePolymorphicRecursionKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = NestWithDelegate(value => value + 1, data[index], 0);
+        }
+
         private static int Unwrap<T>(T value)
             where T : struct =>
             value is Wrap<Wrap<Wrap<int>>> wrapped ? wrapped.Value.Value.Value : 0;
@@ -511,6 +548,140 @@ public sealed class RecursionTests
             slots[0] = (nint)(&start);
             data[index] = NestedCallees(slots, data[index], 0);
         }
+
+        // Helpers that call themselves in tail position but cannot become loops
+        // because of what they declare or allocate
+
+        private static int Arrays(int n, int sum)
+        {
+            var array = new int[2];
+            array[0] = n;
+            if (n <= 0)
+                return sum;
+            return Arrays(n - 1, sum + array[0]); // Arrays
+        }
+
+        public static void ArraysKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Arrays(data[index], 0);
+        }
+
+        private static int Delegates(int n, int sum)
+        {
+            Func<int, int> next = static value => value - 1;
+            if (n <= 0)
+                return sum;
+            return Delegates(next(n), sum + n); // Delegates
+        }
+
+        public static void DelegatesKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Delegates(data[index], 0);
+        }
+
+        private static unsafe int PointerParameters(int n, int* pointer, int sum)
+        {
+            if (n <= 0)
+                return sum + *pointer;
+            return PointerParameters(n - 1, pointer, sum + 1); // PointerParameters
+        }
+
+        public static unsafe void PointerParametersKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 1;
+            data[index] = PointerParameters(data[index], &start, 0);
+        }
+
+        private static unsafe int* PointerResults(int n, int* pointer)
+        {
+            if (n <= 0)
+                return pointer;
+            return PointerResults(n - 1, pointer); // PointerResults
+        }
+
+        public static unsafe void PointerResultsKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 1;
+            data[index] = *PointerResults(data[index], &start);
+        }
+
+        private ref struct Counter
+        {
+            public int Value;
+        }
+
+        private static int RefStructParameters(int n, Counter counter)
+        {
+            if (n <= 0)
+                return counter.Value;
+            return RefStructParameters(n - 1, counter); // RefStructParameters
+        }
+
+        public static void RefStructParametersKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = RefStructParameters(data[index], default);
+        }
+
+        private static Counter RefStructResults(int n, int value)
+        {
+            if (n <= 0)
+                return new Counter { Value = value };
+            return RefStructResults(n - 1, value + 1); // RefStructResults
+        }
+
+        public static void RefStructResultsKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = RefStructResults(data[index], 0).Value;
+        }
+
+        private static unsafe int Read(long address) => *(int*)address;
+
+        private static unsafe long Addresses(int n, long p, long sum)
+        {
+            int x = n;
+            if (n == 0)
+                return sum;
+            return Addresses(n - 1, (long)&x, sum + Read(p)); // Addresses
+        }
+
+        public static unsafe void AddressesKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int start = 0;
+            data[index] = (int)Addresses(data[index], (long)&start, 0);
+        }
+
+        // A helper that takes the address of a variable and converts integers
+        // other than pointers still becomes a loop
+
+        private static long Widen(int n, long sum)
+        {
+            int x = n;
+            if (n <= 0)
+                return sum;
+            Add(ref x, 1);
+            return Widen(n - 1, sum + x);
+        }
+
+        public static void WidenKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = (int)Widen(data[index], 0);
+        }
     }
 
     private static MethodInfo GetKernel(string name) =>
@@ -789,11 +960,34 @@ public sealed class RecursionTests
         Assert.Equal("ILGPU1213", exception.Id);
         Assert.Equal(
             "Method 'Nest' calls 'Nest' with type arguments nested more than 32 " +
-            "levels deep, as a generic method does that calls itself with a type " +
-            "argument wrapping its own. Such calls create new instantiations " +
-            "without end, which is not supported in kernels.",
+            "levels deep or with more than 4096 fields, as a generic method does " +
+            "that calls itself with a type argument wrapping its own. Such calls " +
+            "create new instantiations without end, which is not supported in " +
+            "kernels.",
             exception.Message);
         AssertLocation(exception.Location, "Nest");
+    }
+
+    [Theory]
+    [InlineData(nameof(Kernels.PairPolymorphicRecursionKernel), "NestPair")]
+    [InlineData(nameof(Kernels.DelegatePolymorphicRecursionKernel), "NestWithDelegate")]
+    public void PolymorphicRecursion_WithManyFieldsOrDelegates_IsRejected(
+        string kernelName,
+        string methodName)
+    {
+        // Pair<Pair<...>> doubles its fields with each level, so it has to be
+        // rejected by its field count long before it is 32 levels deep, and
+        // calls specialized for delegate arguments are verified as well
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            helper.GenerateBackendCode(GetKernel(kernelName), BackendType.CPU));
+
+        Assert.Equal("ILGPU1213", exception.Id);
+        Assert.StartsWith(
+            $"Method '{methodName}' calls '{methodName}' with type arguments",
+            exception.Message,
+            StringComparison.Ordinal);
+        AssertLocation(exception.Location, methodName);
     }
 
     [Fact]
@@ -812,6 +1006,7 @@ public sealed class RecursionTests
     [InlineData(nameof(Kernels.SumPairsKernel), "SumPairs")]
     [InlineData(nameof(Kernels.CountKernel), "Count")]
     [InlineData(nameof(Kernels.AccumulateKernel), "Accumulate")]
+    [InlineData(nameof(Kernels.WidenKernel), "Widen")]
     public async Task TailRecursion_BecomesLoopThatIsInlined(
         string kernelName,
         string helperName)
@@ -856,12 +1051,33 @@ public sealed class RecursionTests
     [InlineData(nameof(Kernels.SlotsKernel), "Slots")]
     [InlineData(nameof(Kernels.CalleesKernel), "Callees")]
     [InlineData(nameof(Kernels.NestedCalleesKernel), "NestedCallees")]
+    [InlineData(nameof(Kernels.AddressesKernel), "Addresses")]
     public async Task TailRecursionPassingAddresses_StaysRecursive(
         string kernelName,
         string helperName)
     {
         // The next call reads the variable of the calling one, which a loop would
         // have assigned again
+        var warning = Assert.Single(await GetWarningsAsync(kernelName));
+
+        Assert.Equal("ILGPU1210", warning.Id);
+        AssertLocation(warning.Location, helperName);
+    }
+
+    [Theory]
+    [InlineData(nameof(Kernels.ArraysKernel), "Arrays")]
+    [InlineData(nameof(Kernels.DelegatesKernel), "Delegates")]
+    [InlineData(nameof(Kernels.PointerParametersKernel), "PointerParameters")]
+    [InlineData(nameof(Kernels.PointerResultsKernel), "PointerResults")]
+    [InlineData(nameof(Kernels.RefStructParametersKernel), "RefStructParameters")]
+    [InlineData(nameof(Kernels.RefStructResultsKernel), "RefStructResults")]
+    public async Task TailRecursionOfUnsupportedMethods_StaysRecursive(
+        string kernelName,
+        string helperName)
+    {
+        // A loop would share the arrays and delegates of all calls and cannot
+        // hold pointers and ref structs (the frontend rejects stackalloc memory
+        // and exception handling before, so they cannot be tested here)
         var warning = Assert.Single(await GetWarningsAsync(kernelName));
 
         Assert.Equal("ILGPU1210", warning.Id);

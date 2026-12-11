@@ -606,25 +606,25 @@ sealed partial class CodeGenerator
 
     /// <summary>
     /// Rejects a call of a method whose type arguments are nested more than
-    /// <see cref="MethodExtensions.MaxTypeArgumentNesting"/> levels deep (see
-    /// <see cref="MethodExtensions.GetTypeArgumentNesting"/>), which would
-    /// otherwise create new instantiations without end.
+    /// <see cref="MethodExtensions.MaxTypeArgumentNesting"/> levels deep or have
+    /// more than <see cref="MethodExtensions.MaxTypeArgumentFields"/> fields
+    /// (see <see cref="MethodExtensions.HasExcessiveTypeArguments"/>), which
+    /// would otherwise create new instantiations without end. All calls of
+    /// methods are verified, including those of delegate specializations.
     /// </summary>
     /// <param name="methodBase">The called method.</param>
     private void VerifyGenericNesting(MethodBase methodBase)
     {
-        if (methodBase.GetTypeArgumentNesting() <=
-            MethodExtensions.MaxTypeArgumentNesting)
-        {
+        if (!methodBase.HasExcessiveTypeArguments())
             return;
-        }
         throw new KernelCompilationException(
             KernelDiagnostic.GenericNestingId,
             string.Format(
                 ErrorMessages.KernelDiagnosticGenericNesting,
                 Method.GetDisplayName(),
                 methodBase.GetDisplayName(),
-                MethodExtensions.MaxTypeArgumentNesting),
+                MethodExtensions.MaxTypeArgumentNesting,
+                MethodExtensions.MaxTypeArgumentFields),
             Location);
     }
 

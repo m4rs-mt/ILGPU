@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPUC.Roslyn.Generation;
 using Microsoft.CodeAnalysis;
 using System;
 using System.Collections.Generic;
@@ -17,6 +18,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ILGPUC.Roslyn.Analysis;
 
@@ -75,7 +77,59 @@ static class KernelDispatchSummary
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() },
     };
+
+    /// <summary>
+    /// The version of the summary format. Increase it when the format changes in a
+    /// way that older builds cannot read.
+    /// </summary>
+    public const int FormatVersion = 1;
+
+    /// <summary>
+    /// The content of a summary attribute.
+    /// </summary>
+    private sealed record Document(int Version, DispatchEntry[]? Entries);
+
+    #endregion
+
+    #region Launchers
+
+    /// <summary>
+    /// The maximum number of type arguments of <see cref="System.Action"/>, the type
+    /// of the launchers that other assemblies register.
+    /// </summary>
+    public const int MaxLauncherTypeArguments = 16;
+
+    /// <summary>
+    /// Returns true if a kernel with <paramref name="parameterCount"/> launch
+    /// parameters has no launcher type: the launcher takes the stream, the
+    /// configuration, the extent, the dimensions of multidimensional launches and
+    /// the parameters.
+    /// </summary>
+    public static bool ExceedsLauncherArity(
+        LaunchVariant variant,
+        int parameterCount)
+    {
+        int dimensions = GetIndexDimensions(variant);
+        return 3 + (dimensions > 1 ? dimensions : 0) + parameterCount >
+            MaxLauncherTypeArguments;
+    }
+
+    /// <summary>
+    /// Returns the number of index dimensions passed separately for a variant.
+    /// </summary>
+    public static int GetIndexDimensions(LaunchVariant variant) =>
+        variant switch
+        {
+            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
+                or LaunchVariant.Auto2DStride
+                or LaunchVariant.AutoLong2DStride => 2,
+            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
+                or LaunchVariant.Auto3DStride
+                or LaunchVariant.AutoLong3DStride => 3,
+            _ => 1
+        };
 
     #endregion
 
@@ -85,13 +139,22 @@ static class KernelDispatchSummary
     /// Serializes the summary of an assembly.
     /// </summary>
     public static string Serialize(IEnumerable<DispatchEntry> entries) =>
-        JsonSerializer.Serialize(entries.ToArray(), JsonOptions);
+        JsonSerializer.Serialize(
+            new Document(FormatVersion, entries.ToArray()),
+            JsonOptions);
 
     /// <summary>
     /// Reads the summaries of all assemblies that <paramref name="compilation"/>
     /// references, keyed by the documentation ID of the summarized method.
     /// </summary>
-    public static Dictionary<string, DispatchEntry> Read(Compilation compilation)
+    /// <param name="compilation">The compilation.</param>
+    /// <param name="diagnostics">
+    /// Receives a warning for every summary that cannot be read, since the launches
+    /// it describes are not compiled.
+    /// </param>
+    public static Dictionary<string, DispatchEntry> Read(
+        Compilation compilation,
+        List<BuildDiagnostic> diagnostics)
     {
         var result = new Dictionary<string, DispatchEntry>(StringComparer.Ordinal);
         foreach (var reference in compilation.References)
@@ -109,22 +172,47 @@ static class KernelDispatchSummary
                 {
                     continue;
                 }
-                DispatchEntry[]? entries;
-                try
+                var problem = TryDeserialize(json, out var document);
+                if (problem is not null)
                 {
-                    entries = JsonSerializer.Deserialize<DispatchEntry[]>(
-                        json,
-                        JsonOptions);
-                }
-                catch (JsonException)
-                {
+                    diagnostics.Add(BuildDiagnostic.Warning(
+                        BuildDiagnosticCodes.UnreadableDispatchSummary,
+                        null,
+                        $"The kernel launch summary of assembly " +
+                        $"'{assembly.Identity.Name}' cannot be read ({problem}), so " +
+                        $"calls of its generic methods with type arguments " +
+                        $"that it does not compile itself are not compiled and " +
+                        $"throw a NotSupportedException when they launch kernels. " +
+                        $"Rebuild '{assembly.Identity.Name}' with the ILGPU version " +
+                        $"of this build."));
                     continue;
                 }
-                foreach (var entry in entries ?? [])
+                foreach (var entry in document!.Entries ?? [])
                     result[entry.Method] = entry;
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Deserializes a summary, or returns the reason it cannot be read.
+    /// </summary>
+    private static string? TryDeserialize(string json, out Document? document)
+    {
+        document = null;
+        try
+        {
+            document = JsonSerializer.Deserialize<Document>(json, JsonOptions);
+        }
+        catch (JsonException e)
+        {
+            return $"malformed: {e.Message}";
+        }
+        if (document is null)
+            return "empty";
+        return document.Version == FormatVersion
+            ? null
+            : $"format version {document.Version}, expected {FormatVersion}";
     }
 
     #endregion
@@ -181,7 +269,7 @@ static class KernelDispatchSummary
                     builder
                         .Append(definition.ContainingAssembly?.Identity.Name)
                         .Append('|')
-                        .Append(GetMetadataName(definition));
+                        .Append(RuntimeSymbolResolver.GetMetadataName(definition));
                     var arguments = GenericContext.GetTypeArguments(named);
                     if (arguments.Length == 0)
                         return true;
@@ -199,20 +287,6 @@ static class KernelDispatchSummary
             default:
                 return false;
         }
-    }
-
-    /// <summary>
-    /// Returns the metadata name of a type definition, for example
-    /// <c>N.Outer`1+Inner</c>.
-    /// </summary>
-    private static string GetMetadataName(INamedTypeSymbol definition)
-    {
-        if (definition.ContainingType is { } container)
-            return $"{GetMetadataName(container)}+{definition.MetadataName}";
-        var ns = definition.ContainingNamespace;
-        return ns is null || ns.IsGlobalNamespace
-            ? definition.MetadataName
-            : $"{ns.ToDisplayString()}.{definition.MetadataName}";
     }
 
     /// <summary>

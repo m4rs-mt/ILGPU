@@ -1100,8 +1100,18 @@ public static class MsBuildIntegrationTests
                     $"Stderr: {build.StdErr}");
 
                 var combined = build.FullStdOut + "\n" + build.StdErr;
-                Assert.Contains("warning ILGPU1006", combined, StringComparison.Ordinal);
-                Assert.Contains("Kernels.Sin<int>", combined, StringComparison.Ordinal);
+                // Exactly one instantiation is skipped, and it is the int one of
+                // the kernel of the library (MSBuild repeats warnings in its summary)
+                var skipped = System.Text.RegularExpressions.Regex
+                    .Matches(combined, @"warning ILGPU1006: ([^\[\r\n]*)")
+                    .Select(m => m.Groups[1].Value.Trim())
+                    .Distinct()
+                    .ToArray();
+                var warning = Assert.Single(skipped);
+                Assert.Contains(
+                    "KernelLibrary.Kernels.Sin<int>",
+                    warning,
+                    StringComparison.Ordinal);
                 Assert.DoesNotContain("ILGPU1001", combined, StringComparison.Ordinal);
 
                 var run = await project.RunAsync();

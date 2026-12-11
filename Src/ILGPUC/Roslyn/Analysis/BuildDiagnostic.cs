@@ -84,6 +84,23 @@ static class BuildDiagnosticCodes
     /// compile for their own type arguments.
     /// </summary>
     public const string LocalKernelInPublicEntryPoint = "ILGPU1012";
+
+    /// <summary>
+    /// A kernel launched through its cross-assembly dispatch code has more
+    /// parameters than the launchers that other assemblies register can have.
+    /// </summary>
+    public const string LauncherArityExceeded = "ILGPU1013";
+
+    /// <summary>
+    /// A kernel launch that a referenced assembly describes cannot be instantiated
+    /// for the type arguments of a call, so the call is not compiled.
+    /// </summary>
+    public const string ExternalLaunchNotInstantiated = "ILGPU1014";
+
+    /// <summary>
+    /// The kernel launch summary of a referenced assembly cannot be read.
+    /// </summary>
+    public const string UnreadableDispatchSummary = "ILGPU1015";
 }
 
 /// <summary>

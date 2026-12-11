@@ -506,7 +506,7 @@ sealed class ConstantEvaluator
 
         var body = _disassemble(method) ??
             throw NotConstant(method, "has no IL body that can be evaluated");
-        if (body.CatchClauses.Length > 0 || body.FinallyClauses.Length > 0)
+        if (body.HasExceptionClauses)
             throw NotConstant(method, "uses exception handling");
 
         var instructions = body.Instructions;

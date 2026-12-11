@@ -25,6 +25,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC;
 
@@ -34,7 +35,7 @@ sealed partial class Program
     /// Represents the build command that compiles C# source files through the
     /// full Roslyn -> ILGPUC pipeline.
     /// </summary>
-    sealed class BuildCommand
+    internal sealed class BuildCommand
     {
         /// <summary>C# source files to compile.</summary>
         readonly Option<string[]> _compileItemsOption = new("--compile-items")
@@ -194,8 +195,9 @@ sealed partial class Program
         };
 
         /// <summary>
-        /// Compiles the sources with optimizations, so that kernels are compiled
-        /// from the same IL as the project's optimized builds.
+        /// Compiles the sources at the Release optimization level, like the
+        /// project's optimized builds. Other options of the project's compiler are
+        /// not passed on.
         /// </summary>
         readonly Option<bool> _optimizeOption = new("--optimize")
         {
@@ -363,6 +365,23 @@ sealed partial class Program
         }
 
         /// <summary>
+        /// Creates the Roslyn compilation options of the project's sources. With
+        /// <c>--optimize</c>, the sources are compiled at the Release optimization
+        /// level, like the project's optimized builds, and at the Debug level
+        /// otherwise. Other options of the project's compiler are not passed on.
+        /// </summary>
+        /// <param name="parseResult">The command-line parse result.</param>
+        /// <returns>The compilation options to use.</returns>
+        internal CSharpCompilationOptions CreateCompilationOptions(
+            ParseResult parseResult) =>
+            new(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: parseResult.GetValue(_optimizeOption)
+                    ? RoslynOptimizationLevel.Release
+                    : RoslynOptimizationLevel.Debug,
+                allowUnsafe: true);
+
+        /// <summary>
         /// Parses source files, analyzes kernel launch sites, compiles kernels via
         /// ILGPUC, and writes rewritten sources and registrar files to disk.
         /// </summary>
@@ -470,12 +489,7 @@ sealed partial class Program
                     "ILGPUKernelCompilation",
                     syntaxTrees: syntaxTrees,
                     references: refs,
-                    options: new CSharpCompilationOptions(
-                        OutputKind.DynamicallyLinkedLibrary,
-                        optimizationLevel: parseResult.GetValue(_optimizeOption)
-                            ? Microsoft.CodeAnalysis.OptimizationLevel.Release
-                            : Microsoft.CodeAnalysis.OptimizationLevel.Debug,
-                        allowUnsafe: true));
+                    options: CreateCompilationOptions(parseResult));
 
             // Run the project's source generators, so that generated types
             // resolve and calls through generated code are followed

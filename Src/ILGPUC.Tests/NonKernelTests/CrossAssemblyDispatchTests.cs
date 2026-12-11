@@ -177,7 +177,10 @@ public sealed class CrossAssemblyDispatchTests
     /// Analyzes a library consisting of <paramref name="source"/> with summaries
     /// enabled, or an executable if <paramref name="isLibrary"/> is false.
     /// </summary>
-    private static AnalysisResult AnalyzeLibrary(string source, bool isLibrary = true)
+    private static AnalysisResult AnalyzeLibrary(
+        string source,
+        bool isLibrary = true,
+        GenericInstantiationLimits? limits = null)
     {
         var compilation = RoslynCompiler.CreateCompilation(
             [source],
@@ -185,7 +188,10 @@ public sealed class CrossAssemblyDispatchTests
             OutputKind.DynamicallyLinkedLibrary);
         return CompilationRewriter.Analyze(
             compilation,
-            new AnalysisOptions(AssemblyName: "TestLib", IsLibrary: isLibrary));
+            new AnalysisOptions(
+                Limits: limits,
+                AssemblyName: "TestLib",
+                IsLibrary: isLibrary));
     }
 
     /// <summary>
@@ -420,5 +426,581 @@ public sealed class CrossAssemblyDispatchTests
         Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
         var registration = Assert.Single(analysis.DelegateRegistrations).Value;
         Assert.Equal(["MyApp:Host.UnaryOp.op#0"], registration.Keys);
+    }
+
+    /// <summary>
+    /// Public generic methods that share a launching helper, or call each other,
+    /// are summarized independently of each other even though their type
+    /// parameters have the same name.
+    /// </summary>
+    [Fact]
+    public void Library_SharedHelperAndPublicChain_SummarizesEveryEntry()
+    {
+        var analysis = AnalyzeLibrary("""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            namespace TestLib;
+
+            public static class Kernels
+            {
+                public static void Fill<T>(
+                    Index1D index,
+                    ArrayView1D<T, Stride1D.Dense> data)
+                    where T : unmanaged
+                {
+                    data[index] = default;
+                }
+            }
+
+            public static class Library
+            {
+                public static void Run1<T>(AcceleratorStream stream)
+                    where T : unmanaged => Launch<T>(stream);
+
+                public static void Run2<T>(AcceleratorStream stream)
+                    where T : unmanaged => Launch<T>(stream);
+
+                public static void Outer<T>(AcceleratorStream stream)
+                    where T : unmanaged => Inner<T>(stream);
+
+                public static void Inner<T>(AcceleratorStream stream)
+                    where T : unmanaged => Launch<T>(stream);
+
+                static void Launch<T>(AcceleratorStream stream) where T : unmanaged
+                {
+                    using var buffer = stream.Allocate1D<T>(4);
+                    var view = buffer.View;
+                    stream.Launch((Index1D)4, i => Kernels.Fill(i, view));
+                }
+            }
+            """);
+
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+        Assert.Empty(analysis.Diagnostics);
+        var summaries = analysis.Summaries!;
+        Assert.Equal(
+            ["Inner", "Outer", "Run1", "Run2"],
+            summaries
+                .Select(e => e.Method.Split('`')[0].Split('.')[^1])
+                .Order(StringComparer.Ordinal));
+        Assert.All(
+            summaries,
+            e => Assert.Equal(["!0"], e.Launches.Select(l => l.TypeArguments.Single())));
+    }
+
+    private const string ManyEntriesLibrary = """
+        using ILGPU;
+        using ILGPU.Runtime;
+
+        namespace TestLib;
+
+        public static class Kernels
+        {
+            public static void Fill<T>(
+                Index1D index,
+                ArrayView1D<T, Stride1D.Dense> data)
+                where T : unmanaged
+            {
+                data[index] = default;
+            }
+        }
+
+        public static class Library
+        {
+            public static void Run1<T>(AcceleratorStream stream)
+                where T : unmanaged => Launch<T>(stream);
+
+            public static void Run2<T>(AcceleratorStream stream)
+                where T : unmanaged => Launch<T>(stream);
+
+            public static void Run3<T>(AcceleratorStream stream)
+                where T : unmanaged => Launch<T>(stream);
+
+            public static void Run4<T>(AcceleratorStream stream)
+                where T : unmanaged => Launch<T>(stream);
+
+            static void Launch<T>(AcceleratorStream stream) where T : unmanaged
+            {
+                using var buffer = stream.Allocate1D<T>(4);
+                var view = buffer.View;
+                stream.Launch((Index1D)4, i => Kernels.Fill(i, view));
+            }
+        }
+        """;
+
+    /// <summary>
+    /// The instantiation limits are charged over all summarized entries, even
+    /// though every entry is walked from the state of the closed instantiations:
+    /// many public entries cannot walk a multiple of the documented limits
+    /// without a warning.
+    /// </summary>
+    [Fact]
+    public void Library_SummaryPassesShareTheTotalInstantiationLimit()
+    {
+        // Every entry walks at least two instantiations (itself and Launch), so a
+        // limit per entry would not be reached by any of the four entries
+        var analysis = AnalyzeLibrary(
+            ManyEntriesLibrary,
+            limits: new GenericInstantiationLimits(MaxInstantiations: 5));
+
+        var warning = Assert.Single(analysis.Diagnostics);
+        Assert.False(warning.IsError);
+        Assert.Equal(BuildDiagnosticCodes.TotalInstantiationsExceeded, warning.Code);
+
+        // The default limits are not reached
+        var unlimited = AnalyzeLibrary(ManyEntriesLibrary);
+        Assert.Empty(unlimited.Diagnostics);
+        Assert.Equal(4, unlimited.Summaries!.Count);
+    }
+
+    /// <summary>
+    /// The limit per definition is charged over all summarized entries as well.
+    /// </summary>
+    [Fact]
+    public void Library_SummaryPassesShareTheInstantiationLimitPerDefinition()
+    {
+        // Launch<T> is instantiated once per entry
+        var analysis = AnalyzeLibrary(
+            ManyEntriesLibrary,
+            limits: new GenericInstantiationLimits(MaxInstantiationsPerDefinition: 2));
+
+        var warning = Assert.Single(analysis.Diagnostics);
+        Assert.False(warning.IsError);
+        Assert.Equal(
+            BuildDiagnosticCodes.DefinitionInstantiationsExceeded,
+            warning.Code);
+    }
+
+    /// <summary>
+    /// Kernels whose type arguments do not occur in their parameters, such as
+    /// operation types, are registered per type arguments, so instantiations that
+    /// share a launcher type do not replace each other.
+    /// </summary>
+    [Fact]
+    public void Application_RegistersKernelsPerTypeArguments()
+    {
+        var library = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            namespace TestLib;
+
+            public interface IOp { static abstract float Apply(float value); }
+
+            public static class Kernels
+            {
+                public static void Map<TOp>(Index1D index, ArrayView<float> data)
+                    where TOp : struct, IOp
+                {
+                    data[index] = TOp.Apply(data[index]);
+                }
+            }
+
+            public static class Library
+            {
+                public static void Run<TOp>(
+                    AcceleratorStream stream,
+                    ArrayView<float> view)
+                    where TOp : struct, IOp
+                {
+                    stream.Launch(view.IntExtent, i => Kernels.Map<TOp>(i, view));
+                }
+            }
+            """],
+            "TestLib",
+            OutputKind.DynamicallyLinkedLibrary);
+        var libraryAnalysis = CompilationRewriter.Analyze(
+            library,
+            new AnalysisOptions(AssemblyName: "TestLib"));
+        Assert.False(
+            libraryAnalysis.HasErrors,
+            string.Join("\n", libraryAnalysis.Diagnostics));
+        var libraryRewritten = new CompilationRewriter().Rewrite(
+            library,
+            libraryAnalysis);
+        using var stream = new MemoryStream();
+        Assert.True(libraryRewritten.Compilation.Emit(stream).Success);
+        var reference = MetadataReference.CreateFromImage(stream.ToArray());
+
+        var compilation = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            public struct Add : TestLib.IOp
+            {
+                public static float Apply(float value) => value + 1;
+            }
+
+            public struct Mul : TestLib.IOp
+            {
+                public static float Apply(float value) => value * 2;
+            }
+
+            public static class App
+            {
+                public static void Main(AcceleratorStream stream, ArrayView<float> view)
+                {
+                    TestLib.Library.Run<Add>(stream, view);
+                    TestLib.Library.Run<Mul>(stream, view);
+                }
+            }
+            """],
+            "TestApp",
+            OutputKind.DynamicallyLinkedLibrary,
+            [reference]);
+        var analysis = CompilationRewriter.Analyze(
+            compilation,
+            new AnalysisOptions(AssemblyName: "TestApp"));
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+
+        // Both instantiations have the same launcher type, which does not mention
+        // the operation type
+        var registrations = analysis.DispatchRegistrations!;
+        Assert.Equal(
+            ["Add", "Mul"],
+            registrations
+                .Select(r => GenericContext.GetKey(r.Kernel.ConcreteTypeArgs!.Value))
+                .Order(StringComparer.Ordinal));
+
+        var source = DispatchRegistryGenerator.GenerateRegistrations(registrations);
+        Assert.Contains("new global::System.Type[] { typeof(Add) }", source);
+        Assert.Contains("new global::System.Type[] { typeof(Mul) }", source);
+
+        var rewritten = new CompilationRewriter().Rewrite(compilation, analysis);
+        var errors = rewritten.Compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        // The library's dispatch code looks launchers up by its type arguments
+        var libraryStub = Assert.Single(libraryAnalysis.DispatchStubs);
+        var stubSource = DispatchStubGenerator.GenerateDispatchStub(libraryStub);
+        Assert.Contains("new global::System.Type[] { typeof(TOp) }", stubSource);
+    }
+
+    /// <summary>
+    /// Creates the source of a library whose public generic method launches a
+    /// kernel with <paramref name="count"/> parameters, not counting the index.
+    /// </summary>
+    private static string CreateManyParametersLibrary(int count)
+    {
+        var parameters = string.Concat(
+            Enumerable.Range(1, count - 1).Select(i => $", int p{i}"));
+        var arguments = string.Concat(
+            Enumerable.Range(1, count - 1).Select(i => $", {i}"));
+        return $$"""
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            namespace TestLib;
+
+            public static class Kernels
+            {
+                public static void Many<T>(
+                    Index1D index,
+                    ArrayView1D<T, Stride1D.Dense> data{{parameters}})
+                    where T : unmanaged
+                {
+                    data[index] = default;
+                }
+            }
+
+            public static class Library
+            {
+                public static void Run<T>(AcceleratorStream stream)
+                    where T : unmanaged
+                {
+                    using var buffer = stream.Allocate1D<T>(4);
+                    var view = buffer.View;
+                    stream.Launch(
+                        (Index1D)4,
+                        i => Kernels.Many(i, view{{arguments}}));
+                }
+            }
+            """;
+    }
+
+    /// <summary>
+    /// A kernel launched from a public generic method needs a launcher that other
+    /// assemblies register, which is an Action delegate with at most 16 type
+    /// arguments. A kernel with more parameters than fit is error ILGPU1013
+    /// instead of a launch that throws in the application.
+    /// </summary>
+    [Fact]
+    public void Library_TooManyKernelParameters_IsError()
+    {
+        // The stream, the configuration and the extent leave 13 parameters
+        var fits = AnalyzeLibrary(CreateManyParametersLibrary(13));
+        Assert.False(fits.HasErrors, string.Join("\n", fits.Diagnostics));
+        Assert.Single(fits.Summaries!);
+
+        var analysis = AnalyzeLibrary(CreateManyParametersLibrary(14));
+        Assert.True(analysis.HasErrors);
+        var error = Assert.Single(analysis.Diagnostics);
+        Assert.True(error.IsError);
+        Assert.Equal(BuildDiagnosticCodes.LauncherArityExceeded, error.Code);
+        Assert.StartsWith("source0.cs(", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("'TestLib.Library.Run<T>(", error.Message);
+        Assert.Contains("has 14 parameters", error.Message);
+    }
+
+    /// <summary>
+    /// Compiles a stale library: the public method of <see cref="Library"/> with a
+    /// summary attribute that is not the one the ILGPU build writes.
+    /// </summary>
+    private static MetadataReference BuildLibraryWithSummary(string summary)
+    {
+        var literal = SymbolDisplay.FormatLiteral(summary, quote: true);
+        var compilation = RoslynCompiler.CreateCompilation(
+            [Library, $"[assembly: ILGPU.Runtime.KernelDispatchSummary({literal})]"],
+            "TestLib",
+            OutputKind.DynamicallyLinkedLibrary);
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        return MetadataReference.CreateFromImage(stream.ToArray());
+    }
+
+    /// <summary>
+    /// Analyzes an application that calls <c>TestLib.Library.Run&lt;float&gt;</c>.
+    /// </summary>
+    private static AnalysisResult AnalyzeApplication(MetadataReference reference)
+    {
+        var compilation = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU.Runtime;
+
+            public static class App
+            {
+                public static void Main(AcceleratorStream stream) =>
+                    TestLib.Library.Run<float>(stream);
+            }
+            """],
+            "TestApp",
+            OutputKind.DynamicallyLinkedLibrary,
+            [reference]);
+        return CompilationRewriter.Analyze(
+            compilation,
+            new AnalysisOptions(AssemblyName: "TestApp"));
+    }
+
+    /// <summary>
+    /// A summary is versioned, and its launch variants are written as names.
+    /// </summary>
+    [Fact]
+    public void Summary_IsVersionedAndWritesVariantsAsNames()
+    {
+        var (analysis, _) = BuildLibrary();
+        var json = KernelDispatchSummary.Serialize(analysis.Summaries!);
+
+        Assert.Contains("\"version\":1", json);
+        Assert.Contains("\"variant\":\"Auto1D\"", json);
+    }
+
+    /// <summary>
+    /// A summary that cannot be read is warning ILGPU1015, not a silently
+    /// ignored attribute: malformed text, an unknown format version, or an
+    /// unknown launch variant.
+    /// </summary>
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("{\"version\":99,\"entries\":[]}")]
+    [InlineData(
+        "{\"version\":1,\"entries\":[{\"method\":\"M:TestLib.Library.Run``1(" +
+        "ILGPU.Runtime.AcceleratorStream)\",\"launches\":[{\"dispatchKey\":\"k\"," +
+        "\"kernel\":\"M:X\",\"variant\":\"NoSuchVariant\",\"skippedParameters\":1," +
+        "\"typeArguments\":[\"!0\"]}]}]}")]
+    public void Application_UnreadableSummary_IsWarning(string summary)
+    {
+        var analysis = AnalyzeApplication(BuildLibraryWithSummary(summary));
+
+        var warning = Assert.Single(analysis.Diagnostics);
+        Assert.False(warning.IsError);
+        Assert.Equal(BuildDiagnosticCodes.UnreadableDispatchSummary, warning.Code);
+        Assert.Contains("'TestLib'", warning.Message);
+        Assert.Empty(analysis.DispatchRegistrations ?? []);
+    }
+
+    /// <summary>
+    /// A summarized launch of a kernel that the application cannot resolve is
+    /// warning ILGPU1014 at the call, not a silently dropped launch.
+    /// </summary>
+    [Fact]
+    public void Application_UnresolvableSummarizedKernel_IsWarning()
+    {
+        var (library, _) = BuildLibrary();
+        var entry = Assert.Single(library.Summaries!);
+        var stale = entry with
+        {
+            Launches =
+            [
+                .. entry.Launches.Select(l => l with { Kernel = "M:TestLib.Gone``1" }),
+            ],
+        };
+        var analysis = AnalyzeApplication(
+            BuildLibraryWithSummary(KernelDispatchSummary.Serialize([stale])));
+
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+        var warning = Assert.Single(analysis.Diagnostics);
+        Assert.Equal(BuildDiagnosticCodes.ExternalLaunchNotInstantiated, warning.Code);
+        Assert.Contains("'M:TestLib.Gone``1' cannot be found", warning.Message);
+        Assert.StartsWith(
+            "source0.cs(6,",
+            warning.ToString(),
+            StringComparison.Ordinal);
+        Assert.Empty(analysis.DispatchRegistrations ?? []);
+    }
+
+    /// <summary>
+    /// A summarized launch whose type argument names a type that the application
+    /// cannot find is warning ILGPU1014 as well.
+    /// </summary>
+    [Fact]
+    public void Application_UnresolvableSummarizedTypeArgument_IsWarning()
+    {
+        var (library, _) = BuildLibrary();
+        var entry = Assert.Single(library.Summaries!);
+        var stale = entry with
+        {
+            Launches =
+            [
+                .. entry.Launches.Select(l => l with
+                {
+                    TypeArguments = ["TestLib|TestLib.Missing"],
+                }),
+            ],
+        };
+        var analysis = AnalyzeApplication(
+            BuildLibraryWithSummary(KernelDispatchSummary.Serialize([stale])));
+
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+        Assert.All(analysis.Diagnostics, warning =>
+        {
+            Assert.Equal(
+                BuildDiagnosticCodes.ExternalLaunchNotInstantiated,
+                warning.Code);
+            Assert.Contains(
+                "a type of its type arguments cannot be found",
+                warning.Message);
+        });
+        Assert.NotEmpty(analysis.Diagnostics);
+        Assert.Empty(analysis.DispatchRegistrations ?? []);
+    }
+
+    /// <summary>
+    /// A summarized launch of a kernel with more parameters than the launchers of
+    /// other assemblies can have is warning ILGPU1014 too.
+    /// </summary>
+    [Fact]
+    public void Application_SummarizedKernelWithTooManyParameters_IsWarning()
+    {
+        var (library, _) = BuildLibrary();
+        var entry = Assert.Single(library.Summaries!);
+        var stale = entry with
+        {
+            Launches =
+            [
+                // A negative number of skipped parameters makes the kernel look as
+                // if it took more parameters than any launcher can pass
+                .. entry.Launches.Select(l => l with { SkippedParameters = -100 }),
+            ],
+        };
+        var analysis = AnalyzeApplication(
+            BuildLibraryWithSummary(KernelDispatchSummary.Serialize([stale])));
+
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+        Assert.NotEmpty(analysis.Diagnostics);
+        Assert.All(analysis.Diagnostics, warning =>
+        {
+            Assert.Equal(
+                BuildDiagnosticCodes.ExternalLaunchNotInstantiated,
+                warning.Code);
+            Assert.Contains(
+                "has more parameters than launchers of other assemblies can have",
+                warning.Message);
+        });
+        Assert.Empty(analysis.DispatchRegistrations ?? []);
+    }
+
+    /// <summary>
+    /// A second library calls the public generic method of the first one: its
+    /// summary passes the launches on, and the application that calls the second
+    /// library gets the kernels of the first compiled and registered.
+    /// </summary>
+    [Fact]
+    public void Application_InstantiatesKernelsThroughAChainOfLibraries()
+    {
+        var (first, firstReference) = BuildLibrary();
+        var stub = Assert.Single(first.DispatchStubs);
+
+        var secondCompilation = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU.Runtime;
+
+            namespace SecondLib;
+
+            public static class Wrapper
+            {
+                public static void RunTwice<T>(AcceleratorStream stream)
+                    where T : unmanaged
+                {
+                    TestLib.Library.Run<T>(stream);
+                    TestLib.Library.Run<T>(stream);
+                }
+            }
+            """],
+            "SecondLib",
+            OutputKind.DynamicallyLinkedLibrary,
+            [firstReference]);
+        var second = CompilationRewriter.Analyze(
+            secondCompilation,
+            new AnalysisOptions(AssemblyName: "SecondLib", IsLibrary: true));
+        Assert.False(second.HasErrors, string.Join("\n", second.Diagnostics));
+
+        // The launches of the first library are passed on to the callers
+        var entry = Assert.Single(second.Summaries!);
+        Assert.StartsWith(
+            "M:SecondLib.Wrapper.RunTwice``1",
+            entry.Method,
+            StringComparison.Ordinal);
+        Assert.All(entry.Launches, l => Assert.Equal(stub.DispatchKey, l.DispatchKey));
+        Assert.NotEmpty(entry.Launches);
+
+        var rewrittenSecond = new CompilationRewriter().Rewrite(
+            secondCompilation,
+            second);
+        using var stream = new MemoryStream();
+        var emit = rewrittenSecond.Compilation.Emit(stream);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        var secondReference = MetadataReference.CreateFromImage(stream.ToArray());
+
+        var application = RoslynCompiler.CreateCompilation(
+            ["""
+            using ILGPU.Runtime;
+
+            public struct Point { public float X; public float Y; }
+
+            public static class App
+            {
+                public static void Main(AcceleratorStream stream) =>
+                    SecondLib.Wrapper.RunTwice<Point>(stream);
+            }
+            """],
+            "TestApp",
+            OutputKind.DynamicallyLinkedLibrary,
+            [firstReference, secondReference]);
+        var analysis = CompilationRewriter.Analyze(
+            application,
+            new AnalysisOptions(AssemblyName: "TestApp"));
+        Assert.False(analysis.HasErrors, string.Join("\n", analysis.Diagnostics));
+
+        Assert.Equal(
+            ["Point", "TestLib.Pair<Point>"],
+            analysis.DispatchRegistrations!
+                .Select(r => GenericContext.GetKey(r.Kernel.ConcreteTypeArgs!.Value))
+                .Order(StringComparer.Ordinal));
     }
 }

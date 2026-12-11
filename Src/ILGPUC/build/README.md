@@ -84,8 +84,8 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 | `ILGPUCompilerTool` | `ilgpuc` | Path to the ILGPUC tool. Override for local dev builds. |
 | `ILGPUOutputDir` | `$(IntermediateOutputPath)ilgpu/` | Where to write rewritten + generated files |
 | `ILGPUMaxGenericTypeDepth` | `8` | Maximum nesting depth of a type argument when finding the instantiations of generic kernels (`Box<Box<int>>` has depth 3) |
-| `ILGPUMaxGenericInstantiationsPerDefinition` | `256` | Maximum number of instantiations of one generic method or type when finding the instantiations of generic kernels |
-| `ILGPUMaxGenericInstantiations` | `16384` | Maximum number of generic instantiations in total when finding the instantiations of generic kernels |
+| `ILGPUMaxGenericInstantiationsPerDefinition` | `256` | Maximum number of instantiations of one generic method or type when finding the instantiations of generic kernels, counted over the compilation and all summarized public generic methods together |
+| `ILGPUMaxGenericInstantiations` | `16384` | Maximum number of generic instantiations in total when finding the instantiations of generic kernels, counted over the compilation and all summarized public generic methods together |
 | `ILGPUWarnOnOpenPublicEntryPoints` | `false` | Warn (`ILGPU1010`) for every public or protected method whose type arguments reach a kernel launch, since other assemblies may call it with type arguments that have no compiled kernel. Meant for libraries; executables have no such methods |
 
 ### Example: Metal backend with optimization
@@ -149,8 +149,9 @@ warning (`ILGPU1002` to `ILGPU1004`), and launching an instantiation beyond the
 limits throws a `NotSupportedException`. The limits only count type arguments
 that reach a kernel launch. The build passes the project's `DefineConstants` and
 `LangVersion` on, so `#if` blocks select the same launch sites as the C# build, and
-its `Optimize` setting, so kernels are compiled from the same IL as the project's
-Debug or Release build.
+its `Optimize` setting, so kernels are compiled at the optimization level of the
+project's build. Other `csc` options, such as `CheckForOverflowUnderflow`, are not
+passed on.
 
 Inline lambda kernels and local functions used as kernels in generic methods and
 classes are compiled the same way, once for each instantiation of the code that
@@ -212,6 +213,14 @@ or a local function used as a kernel with the type arguments of a method that ot
 assemblies can call is error `ILGPU1012`. Such methods are public methods of public
 types, protected methods of types that other assemblies can derive from, and any
 non-private method when the assembly declares `InternalsVisibleTo`.
+A kernel launched this way can have at most 13 parameters in a one-dimensional launch
+(fewer in multidimensional launches), because the launchers that other assemblies
+register are `Action` delegates; more parameters are error `ILGPU1013` in the library.
+Type arguments are registered per kernel instantiation, including type arguments that do
+not occur in the kernel's parameters.
+A referenced assembly's summary that cannot be read, or a launch in it that the build
+cannot instantiate (for example because the library was built with another ILGPU
+version), is warning `ILGPU1015` or `ILGPU1014`; rebuild the library.
 Only type arguments cross assembly boundaries: delegates passed by other assemblies
 cannot be traced, so in a library a launching method that captures a delegate
 parameter, or a method forwarding one to it, must not be visible to other assemblies

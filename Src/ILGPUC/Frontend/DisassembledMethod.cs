@@ -182,6 +182,12 @@ sealed class DisassembledMethod(
     public ReadOnlyMemory<FinallyClause> FinallyClauses { get; } = finallyClauses;
 
     /// <summary>
+    /// Returns true if the method has catch or finally clauses.
+    /// </summary>
+    public bool HasExceptionClauses =>
+        CatchClauses.Length > 0 || FinallyClauses.Length > 0;
+
+    /// <summary>
     /// Returns the maximum stack size.
     /// </summary>
     public int MaxStackSize { get; } = maxStackSize;

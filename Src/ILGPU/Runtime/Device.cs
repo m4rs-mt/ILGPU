@@ -139,8 +139,9 @@ public abstract class Device(AcceleratorType type) : IDevice, IAcceleratorBuilde
     public long MemorySize { get; protected set; }
 
     /// <summary>
-    /// Returns the maximum size in bytes of a single memory buffer. Devices
-    /// without a dedicated per-buffer limit report their memory size.
+    /// Returns the maximum size in bytes of a single memory buffer. Every device
+    /// sets this value: devices without a dedicated per-buffer limit report their
+    /// memory size, and the CPU reports <see cref="long.MaxValue"/>.
     /// </summary>
     public long MaxBufferSize { get; protected set; }
 

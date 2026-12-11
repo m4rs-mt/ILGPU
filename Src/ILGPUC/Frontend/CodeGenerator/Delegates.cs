@@ -828,6 +828,9 @@ partial class CodeGenerator
             }
         }
 
+        // Specializations are created without GetMethod, which would reject
+        // generic methods that keep calling themselves with ever larger types
+        VerifyGenericNesting(method);
         var specializations = _specializations ??
             throw Location.GetInvalidOperationException();
         return specializations.GetOrCreate(method, delegateTargets);

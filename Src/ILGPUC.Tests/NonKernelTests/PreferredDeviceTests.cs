@@ -14,7 +14,6 @@ using ILGPU.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -42,11 +41,7 @@ public sealed class PreferredDeviceTests
 
     private static string[] Order(params Device[] devices)
     {
-        var method = typeof(Context).GetMethod(
-            "OrderByPreference",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var ordered = (IEnumerable<Device>)method.Invoke(null, [devices])!;
-        return ordered.Select(d => d.Name).ToArray();
+        return Context.OrderByPreference(devices).Select(d => d.Name).ToArray();
     }
 
     [Fact]
