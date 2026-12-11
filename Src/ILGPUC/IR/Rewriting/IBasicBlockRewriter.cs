@@ -111,6 +111,9 @@ sealed class BasicBlockRewriter(BasicBlockBuilder target, BasicBlock oldBlock) :
         // Check whether we can rewrite a pure value
         if (oldValue is PureValue pureValue)
         {
+            // Rewriting a value rewrites its operands, recursing once per nesting
+            // level of an expression
+            StackGuard.EnsureSufficientStack(pureValue, target.Method);
             newValue = pureValue.Rewrite(this);
             _replaced.Add(pureValue, newValue);
             return newValue;

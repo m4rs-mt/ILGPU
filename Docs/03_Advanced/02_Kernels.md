@@ -48,6 +48,7 @@ allocates and can be called more than once per thread, or if it calls itself and
 `uint`, as in .NET.
 Unlike in .NET, the `Length` of a `null` array is 0, and accessing an element of a `null` array is undefined behavior on
 GPUs (the CPU accelerator throws a `NullReferenceException`).
+Element access of an array that is statically `null`, such as `((int[])null)[0]`, is not diagnosed.
 Accesses to the elements of arrays created in kernels are not bounds-checked: accessing an element outside of an array
 is undefined behavior on every accelerator.
 
@@ -184,7 +185,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 
 | Diagnostic | Rejected kernel code |
 |---|---|
-| `ILGPU1200` | Other constructs kernels do not support, such as `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`, expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), and structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields (see [General Information](#general-information)) |
+| `ILGPU1200` | Other constructs kernels do not support. Examples are `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`. Expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, are rejected as well. So are arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)). Structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields are rejected too (see [General Information](#general-information)). |
 | `ILGPU1201` | Null tests and comparisons of delegates (`f?.Invoke(x)`, `f != null`, `f == null`, `f == g`, `Equals`), casts and type tests to delegate types, and delegate members other than `Invoke`, such as `+=`/`Delegate.Combine`, `Method` or `Target` |
 | `ILGPU1202` | Invoking a delegate, or passing it to a method, that cannot be traced to a lambda or a static method in kernel code, such as a delegate returned from a method |
 | `ILGPU1203` | Delegate variables passed as `ref`, `out` or `in` arguments, or used through a reference |

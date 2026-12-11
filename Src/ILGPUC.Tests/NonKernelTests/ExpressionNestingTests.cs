@@ -13,17 +13,23 @@ using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.IR;
+using ILGPUC.IR.Analyses;
+using ILGPUC.IR.PureValues;
+using ILGPUC.IR.Transformations;
 using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis.Text;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
+using IRModule = ILGPUC.IR.ModuleValues.Module;
 using RoslynLocation = Microsoft.CodeAnalysis.Location;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -80,6 +86,42 @@ public sealed class ExpressionNestingTests
 
     #endregion
 
+    /// <summary>
+    /// A transformation that maps all pure values of the module bottom-up without
+    /// changing them. It skips the verification of the input module and the
+    /// rewriting of the methods, so that the mapping is the first walk over the
+    /// deep chain.
+    /// </summary>
+    private sealed class MapBinaryArithmetic : Transformation
+    {
+        private readonly TransformationArgs _args;
+
+        public MapBinaryArithmetic(TransformationArgs args)
+            : base(args)
+        {
+            _args = args;
+        }
+
+        protected override IRModule TransformInternal(IRModule module)
+        {
+            var transform = new ModuleTransform(
+                this,
+                _args.Properties,
+                module,
+                _args.TypeInformationManager);
+            OnMap(transform);
+            foreach (var method in module.MethodsInReversePostOrder)
+                OnTransform(transform.CreateMethodTransform(method));
+            return module;
+        }
+
+        protected override void OnMap(ModuleTransform transform)
+        {
+            base.OnMap(transform);
+            MapPureValue<BinaryArithmeticValue>(static (_, value) => value);
+        }
+    }
+
     #region Helpers
 
     /// <summary>
@@ -87,6 +129,19 @@ public sealed class ExpressionNestingTests
     /// size of threads on Windows, the smallest of all supported platforms.
     /// </summary>
     private const int StackSize = 1 << 20;
+
+    /// <summary>
+    /// The stack size of the thread that runs a single walk over the deep chain. The
+    /// frames of a walk are small in the optimized (Release) build of the compiler,
+    /// where a stack of <see cref="StackSize"/> bytes holds the whole chain, so the
+    /// walks run on a stack that even the optimized walks run out of.
+    /// </summary>
+    private const int WalkStackSize = 1 << 18;
+
+    /// <summary>
+    /// The stack size of the thread preparing the deep chain for the walks.
+    /// </summary>
+    private const int LargeStackSize = 256 << 20;
 
     /// <summary>
     /// The location of the launch site errors without a source location are
@@ -102,10 +157,12 @@ public sealed class ExpressionNestingTests
         ?? throw new InvalidOperationException($"Kernel method '{name}' not found.");
 
     /// <summary>
-    /// Compiles the given kernel for the CPU backend on a thread with a stack of
+    /// Compiles the given kernel for the given backend on a thread with a stack of
     /// <see cref="StackSize"/> bytes and returns the error it fails with.
     /// </summary>
-    private static Exception? CompileOnSmallStack(string kernelName)
+    private static Exception? CompileOnSmallStack(
+        string kernelName,
+        BackendType backendType = BackendType.CPU)
     {
         Exception? error = null;
         var thread = new Thread(
@@ -113,8 +170,8 @@ public sealed class ExpressionNestingTests
             {
                 try
                 {
-                    using var helper = new CompilationHelper(BackendType.CPU);
-                    helper.GenerateBackendCode(GetKernel(kernelName), BackendType.CPU);
+                    using var helper = new CompilationHelper(backendType);
+                    helper.GenerateBackendCode(GetKernel(kernelName), backendType);
                 }
                 catch (Exception exception)
                 {
@@ -122,6 +179,68 @@ public sealed class ExpressionNestingTests
                 }
             },
             StackSize);
+        thread.Start();
+        thread.Join();
+        return error;
+    }
+
+    /// <summary>
+    /// Optimizes the deep chain on a thread with a large stack, which inlines the
+    /// helpers into one chain of pure values.
+    /// </summary>
+    private static IRModule OptimizeDeepChain()
+    {
+        IRModule? module = null;
+        Exception? error = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    var properties = new CompilationProperties();
+                    using var helper = new CompilationHelper(BackendType.CPU);
+                    var rawModule = helper.CompileToModule(
+                        GetKernel(nameof(Kernels.DeepChainKernel)),
+                        properties);
+                    module = properties.OptimizationLevel.CreateTransformer().Apply(
+                        properties,
+                        helper.TypeManager,
+                        rawModule);
+                }
+                catch (Exception exception)
+                {
+                    error = exception;
+                }
+            },
+            LargeStackSize);
+        thread.Start();
+        thread.Join();
+        if (error is not null)
+            throw new InvalidOperationException("Failed to optimize", error);
+        return module!;
+    }
+
+    /// <summary>
+    /// Runs the given walk over the optimized deep chain on a thread with a stack
+    /// of <see cref="WalkStackSize"/> bytes and returns the error it fails with.
+    /// </summary>
+    private static Exception? WalkOnSmallStack(Action<IRModule> walk)
+    {
+        var module = OptimizeDeepChain();
+        Exception? error = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    walk(module);
+                }
+                catch (Exception exception)
+                {
+                    error = exception;
+                }
+            },
+            WalkStackSize);
         thread.Start();
         thread.Join();
         return error;
@@ -144,11 +263,26 @@ public sealed class ExpressionNestingTests
 
     #endregion
 
-    [Fact]
-    public void DeepExpression_ReportsLocatedNestingError()
+    /// <summary>
+    /// Every backend runs its own pipeline of walks over the operands of a value
+    /// (the optimizer and the code generator), and each of them must report the
+    /// nesting error before it exhausts the stack.
+    /// </summary>
+    public static TheoryData<BackendType> Backends => new()
+    {
+        BackendType.CPU,
+        BackendType.Cuda,
+        BackendType.Metal,
+        BackendType.ROCm,
+        BackendType.OpenCL,
+    };
+
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void DeepExpression_ReportsLocatedNestingError(BackendType backendType)
     {
         var exception = Assert.IsType<KernelCompilationException>(
-            CompileOnSmallStack(nameof(Kernels.DeepChainKernel)));
+            CompileOnSmallStack(nameof(Kernels.DeepChainKernel), backendType));
 
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Equal(
@@ -175,9 +309,105 @@ public sealed class ExpressionNestingTests
         Assert.Equal(location.StartLine, span.StartLinePosition.Line + 1);
     }
 
+    /// <summary>
+    /// The walks that recurse into the operands of a pure value are guarded on their
+    /// own, as each of them could be the first to run out of stack. The walks that
+    /// only run in the middle of a transformation (the safety check of inlined
+    /// arguments, the verification of promoted allocations, the address space
+    /// inference and the closure capture check) are guarded the same way, but they
+    /// cannot be run on their own and no test shows that they run at depth: the deep
+    /// chain compiled on every backend above stops at the first guarded walk that
+    /// runs out of stack.
+    /// </summary>
+    [Theory]
+    [InlineData("ForEachValue")]
+    [InlineData("VisitDFS")]
+    [InlineData("CodePlacement")]
+    [InlineData("IRVerifier")]
+    [InlineData("MapPureValue")]
+    [InlineData("ReadsAny")]
+    public void DeepExpression_GuardsEveryWalk(string walk)
+    {
+        void Walk(IRModule module)
+        {
+            foreach (var method in module.Methods)
+            {
+                switch (walk)
+                {
+                    case "ForEachValue":
+                        foreach (var block in method.Blocks)
+                            block.ForEachValue<PureValue>(_ => { });
+                        break;
+                    case "VisitDFS":
+                        foreach (var block in method.Blocks)
+                        {
+                            foreach (var (value, _) in block)
+                            {
+                                foreach (var operand in value.Values)
+                                {
+                                    if (operand is PureValue pureValue)
+                                        pureValue.VisitDFS(_ => { });
+                                }
+                            }
+                        }
+                        break;
+                    case "CodePlacement":
+                        method.CreateCodePlacement();
+                        break;
+                    case "IRVerifier":
+                        new VerificationContext(module.Generation, null)
+                            .VerifySingleMethod(method);
+                        break;
+                    case "MapPureValue":
+                        Transformer.Create(
+                            static args => new MapBinaryArithmetic(args))
+                            .Apply(
+                                new CompilationProperties(),
+                                new TypeInformationManager(),
+                                module);
+                        return;
+                    case "ReadsAny":
+                        foreach (var block in method.Blocks)
+                        {
+                            foreach (var (value, _) in block)
+                            {
+                                var variables = new HashSet<Value>(
+                                    ReferenceEqualityComparer.Instance);
+                                foreach (var operand in value.Values)
+                                {
+                                    MethodEmitter.ReadsAny(
+                                        operand,
+                                        variables,
+                                        static _ => false);
+                                }
+                            }
+                        }
+                        break;
+                }
+            }
+        }
+
+        var exception = Assert.IsType<KernelCompilationException>(
+            WalkOnSmallStack(Walk));
+        Assert.Equal("ILGPU1200", exception.Id);
+    }
+
     [Fact]
     public async Task DeepExpression_IsCompiledByTheTool()
     {
+        // The tool compiles on thread-pool threads, whose stack the runtime
+        // configuration of the tool enlarges
+        var runtimeConfig = JsonDocument.Parse(File.ReadAllText(
+            Path.ChangeExtension(
+                IntegrationProjectFixture.IlgpucDllPath,
+                ".runtimeconfig.json")));
+        var stackSize = runtimeConfig.RootElement
+            .GetProperty("runtimeOptions")
+            .GetProperty("configProperties")
+            .GetProperty("System.Threading.DefaultStackSize")
+            .GetInt64();
+        Assert.True(stackSize >= 64L * 1024 * 1024, $"Stack size {stackSize}");
+
         var outputDir = Directory.CreateTempSubdirectory("ILGPUC").FullName;
         try
         {

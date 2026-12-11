@@ -130,6 +130,7 @@ abstract class PureValue(in PureValueInitializer initializer, TypeValue type) :
     {
         if (!visited.Add(this))
             return;
+        StackGuard.EnsureSufficientStack(this, Scope);
         callback.Invoke(this);
         foreach (var child in Values)
         {

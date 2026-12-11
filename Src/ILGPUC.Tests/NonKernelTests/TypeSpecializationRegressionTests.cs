@@ -145,6 +145,32 @@ public sealed class TypeSpecializationRegressionTests
             }
         }
 
+        /// <summary>
+        /// The same with an exception variable, which is only reported when
+        /// the handler is reachable.
+        /// </summary>
+        public static void ThrowingTryWithCatchVariableInRemovedBranch<T>(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+            where T : unmanaged
+        {
+            if (typeof(T) == typeof(int))
+            {
+                data[index] = 11;
+            }
+            else
+            {
+                try
+                {
+                    throw new NotSupportedException();
+                }
+                catch (NotSupportedException e)
+                {
+                    data[index] = e.HResult;
+                }
+            }
+        }
+
         public static void HoistedTypeLoop<T>(
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data,
@@ -319,6 +345,9 @@ public sealed class TypeSpecializationRegressionTests
     [InlineData(nameof(Kernels.HoistedTypeLoop), typeof(float))]
     [InlineData(nameof(Kernels.HoistedTypeLoop), typeof(int))]
     [InlineData(nameof(Kernels.ThrowingTryInRemovedBranch), typeof(int))]
+    [InlineData(
+        nameof(Kernels.ThrowingTryWithCatchVariableInRemovedBranch),
+        typeof(int))]
     public void ValidKernels_Compile(string kernelName, Type type)
     {
         using var helper = new CompilationHelper(BackendType.CPU);

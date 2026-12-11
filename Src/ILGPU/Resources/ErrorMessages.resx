@@ -509,6 +509,10 @@
     <value>Recursive type '{0}' is not supported in GPU kernels: it contains ever larger instantiations of '{1}'.</value>
     <comment/>
   </data>
+  <data name="NotSupportedDeeplyNestedType" xml:space="preserve">
+    <value>Structure type '{0}' nests structure types more than {1} levels deep, which the compiler does not follow.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnsupportedConstruct" xml:space="preserve">
     <value>Kernel code uses an unsupported construct: {0}</value>
     <comment/>
@@ -702,7 +706,7 @@
     <comment/>
   </data>
   <data name="NotSupportedExceptionHandling" xml:space="preserve">
-    <value>Exception handling is not supported in kernels: '{0}' contains a try block, which C# also creates for using statements, foreach loops over disposable enumerators and fixed statements left by a jump</value>
+    <value>Exception handling is not supported in kernels: '{0}' contains a try block that you wrote, or one that C# creates for using statements, foreach loops over disposable enumerators and fixed statements left by a jump</value>
     <comment/>
   </data>
   <data name="NotSupportedExceptionThrow" xml:space="preserve">

@@ -42,11 +42,15 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     {
         await VerifyProgramOutputAsync(
             "TestPrograms/Array/StaticArrays.cs",
-            ["Kernels.PrimesKernel", "Kernels.EntriesKernel", "Kernels.GridKernel"],
+            [
+                "Kernels.PrimesKernel", "Kernels.EntriesKernel", "Kernels.GridKernel",
+                "Kernels.EmptyGridKernel",
+            ],
             [
                 "8", "12", "20", "28",
                 "10", "22", "36", "52",
                 "100", "201", "302", "403",
+                "50", "51", "52", "53",
             ],
             new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
     }
@@ -66,7 +70,8 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Local multidimensional arrays created with new T[,] and new T[,,], and
-    /// their lengths.
+    /// their lengths, also of empty arrays that keep their non-zero dimension
+    /// lengths.
     /// </summary>
     [SkippableFact]
     public async Task MultiDimArrays_ProducesCorrectOutput()
@@ -77,6 +82,7 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
                 "Kernels.GridKernel", "Kernels.CubeKernel",
                 "Kernels.DynamicLengthKernel", "Kernels.StructKernel",
                 "Kernels.LoopKernel", "Kernels.BoundsKernel",
+                "Kernels.EmptyKernel",
             ],
             [
                 "1209", "1309", "1409", "1509",
@@ -85,6 +91,7 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
                 "0", "3", "6", "9",
                 "6", "12", "18", "24",
                 "1", "2", "1", "2",
+                "5304", "5305", "5306", "5307",
             ]);
     }
 

@@ -278,6 +278,9 @@ sealed class CodePlacement
             return newPlacement;
         }
 
+        // Recurses once per nesting level of an expression
+        StackGuard.EnsureSufficientStack(pureValue, Method);
+
         // Compute earliest valid placement: the deepest block where ALL
         // operands are available. We push down from entry toward the deepest
         // operand definition, since an operand defined in block B is only
@@ -630,6 +633,7 @@ sealed class CodePlacement
         }
 
         // First, recursively place all pure value dependencies
+        StackGuard.EnsureSufficientStack(pureValue, Method);
         foreach (var operand in pureValue.Values)
         {
             if (operand is PureValue childPure)

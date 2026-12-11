@@ -157,9 +157,9 @@ partial class CodeGenerator
     private void MakeIntrinsicBranch(CompareKind kind)
     {
         // The null test of a fixed statement on an array branches to the same
-        // null pointer as its test for an empty array that follows. Arrays have
-        // no null value of their own: null arrays are empty, so the null test
-        // always falls through to the test for an empty array, which keeps the
+        // null pointer as its test for an empty array that follows. The null
+        // test always falls through to the test for an empty array (its length
+        // is 0), which gives the same result for a null array and keeps the
         // result of the statement.
         bool isFixedArrayNullTest = IsFixedArrayNullTest();
         var comparisonValue = isFixedArrayNullTest

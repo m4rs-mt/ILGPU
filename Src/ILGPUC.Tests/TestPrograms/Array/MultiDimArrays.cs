@@ -13,7 +13,8 @@
 // Kernels create local 2D and 3D arrays with new T[,] and new T[,,], fill them in
 // loops bounded by GetLength, read their lengths (also with a length index that is
 // not a constant), hold structures, are created inside a loop and report their
-// bounds.
+// bounds. A further kernel allocates empty multi-dimensional arrays of which
+// only some dimensions are zero, which keep their non-zero dimension lengths.
 // Expected output: one line per lane and kernel.
 
 using System;
@@ -90,6 +91,18 @@ static class Kernels
         var grid = new int[2, 3];
         output[index] = grid.GetLowerBound(1) * 100 + grid.GetUpperBound(index % 2);
     }
+
+    public static void EmptyKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        var empty = new int[0, 5];
+        var cube = new long[3, 0, 4];
+        output[index] =
+            empty.GetLength(0) * 10000 + empty.GetLength(1) * 1000 +
+            cube.GetLength(0) * 100 + cube.GetLength(1) * 10 +
+            cube.GetLength(2) + empty.Length + cube.Length + index;
+    }
 }
 
 static class Program
@@ -130,6 +143,11 @@ static class Program
             Console.WriteLine(v);
 
         stream.Launch((Index1D)4, i => Kernels.BoundsKernel(i, view));
+        stream.Synchronize();
+        foreach (var v in output.GetAsArray1D())
+            Console.WriteLine(v);
+
+        stream.Launch((Index1D)4, i => Kernels.EmptyKernel(i, view));
         stream.Synchronize();
         foreach (var v in output.GetAsArray1D())
             Console.WriteLine(v);

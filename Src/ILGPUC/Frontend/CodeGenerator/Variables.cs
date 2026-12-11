@@ -36,6 +36,7 @@ partial class CodeGenerator
             var.RefType == VariableRefType.Argument ||
             var.RefType == VariableRefType.Local);
         VerifyLocalSupported(var);
+        VerifyNoCaughtException(var);
         VerifyNoAddressTakenDelegate(var);
         var (type, flags) = _variableTypes[var];
         if (_constantLocals.TryGetValue(var, out var constant))
@@ -66,6 +67,7 @@ partial class CodeGenerator
             var.RefType == VariableRefType.Local);
         // Check whether we can load the address of a non-SSA value
         VerifyLocalSupported(var);
+        VerifyNoCaughtException(var);
         Location.Assert(_variables.Contains(var));
         VerifyNoAddressTakenDelegate(var);
         var address = Block.GetValue(var);
@@ -82,6 +84,26 @@ partial class CodeGenerator
             _unsupportedLocals.TryGetValue(var.Index, out var exception))
         {
             throw Location.GetException(exception);
+        }
+    }
+
+    /// <summary>
+    /// Rejects uses of the variables of catch clauses, which hold caught
+    /// exceptions and are reported as exception handling.
+    /// </summary>
+    /// <remarks>
+    /// This is a backstop that handler code never reaches: handlers and filters
+    /// are only entered by the runtime, so the frontend does not generate their
+    /// code, and the exception handling error is reported earlier, at the throw or
+    /// at the leave of the try block. No test can reach it.
+    /// </remarks>
+    /// <param name="var">The variable reference.</param>
+    private void VerifyNoCaughtException(VariableRef var)
+    {
+        if (var.RefType == VariableRefType.Local &&
+            _exceptionLocals.Contains(var.Index))
+        {
+            throw GetExceptionHandlingException(CurrentInstructionIndex);
         }
     }
 
@@ -137,6 +159,7 @@ partial class CodeGenerator
             var.RefType == VariableRefType.Argument ||
             var.RefType == VariableRefType.Local);
         VerifyLocalSupported(var);
+        VerifyNoCaughtException(var);
         VerifyNoAddressTakenDelegate(var);
         var (type, flags) = _variableTypes[var];
 

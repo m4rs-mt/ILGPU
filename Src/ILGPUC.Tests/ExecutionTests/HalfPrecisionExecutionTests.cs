@@ -830,7 +830,7 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     /// <summary>
     /// Float16 vectors pass through views of vectors, uniform kernel parameters
     /// and single vector views, and their Float16x8 arithmetic, classification
-    /// and random members match System.Half on the host.
+    /// and random members produce the recorded bit patterns.
     /// </summary>
     [SkippableFact]
     public async Task HalfVectorViews_ProducesCorrectOutput()
@@ -946,6 +946,39 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
                 "17536", "49408", "48128", "14336", "47104", "15360", "16640", "50304",
                 "49664", "48640", "0", "15872", "50560", "50176", "47616", "14848",
                 "16512", "17280", "49792", "48896", "46080", "15616", "16768", "17472"
+            ]);
+    }
+
+    /// <summary>
+    /// The Float16 vector atomics operate on elements of shared memory arrays (which
+    /// relies on the placement of the arrays being four-byte aligned) and combine
+    /// the partial sums of all groups.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfVectorSharedAtomics_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfVectorSharedAtomics.cs",
+            ["Kernels.HalfVectorSharedAtomicsKernel"],
+            ["23040", "22016", "24064", "55808", "20992", "56832"]);
+    }
+
+    /// <summary>
+    /// The Float64 vector types atomically accumulate Float16 vectors.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfVectorDoubleAtomics_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        RequireCapability(Backend, BackendCapability.Float64);
+        RequireCapability(Backend, BackendCapability.Float64Atomics);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfVectorDoubleAtomics.cs",
+            ["Kernels.HalfVectorDoubleAtomicsKernel"],
+            [
+                "256000", "128000", "512000", "-256000", "64000", "128000", "-128000",
+                "768000", "160000", "-256000"
             ]);
     }
 }

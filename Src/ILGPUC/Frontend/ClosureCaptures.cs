@@ -199,9 +199,10 @@ sealed class ClosureCaptures(ModuleBuilder moduleBuilder)
                         return true;
                 }
                 return false;
-            case PureValue:
+            case PureValue pureValue:
                 if (IsGroupOrLocalAddress(value))
                     return true;
+                StackGuard.EnsureSufficientStack(pureValue, pureValue.Scope);
                 foreach (var operand in value.Values)
                 {
                     if (operand.Type is AddressSpaceType or StructureType &&
