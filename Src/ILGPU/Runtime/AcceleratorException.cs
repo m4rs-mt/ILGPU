@@ -54,4 +54,10 @@ public abstract class AcceleratorException : Exception
     /// Returns the associated accelerator type.
     /// </summary>
     public abstract AcceleratorType AcceleratorType { get; }
+
+    /// <summary>
+    /// Returns true if the error is a lack of resources, such as device memory, so
+    /// that the same operation may succeed later.
+    /// </summary>
+    internal virtual bool IsTransientFailure => false;
 }

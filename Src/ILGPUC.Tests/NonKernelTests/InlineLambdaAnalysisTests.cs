@@ -158,6 +158,51 @@ public sealed class InlineLambdaAnalysisTests
     }
 
     [Fact]
+    public void InlineLambda_RuntimeNameIsMethodAndLaunchLine()
+    {
+        var kernel = AnalyzeInlineLambda(
+            "stream.Launch((Index1D)4, index => { view[index] = 42; });");
+
+        // The scheme of the runtime launchers: Type.Method of the method that
+        // declares the lambda, and the file and the line of the launching statement
+        Assert.Equal("Program.Main (source0.cs:27)", kernel.RuntimeName);
+    }
+
+    [Fact]
+    public void KernelMethods_RuntimeNameIsTypeAndMethod()
+    {
+        var source = """
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            namespace Demo;
+
+            static class Outer
+            {
+                static class Inner
+                {
+                    static void Kernel(Index1D index) { }
+
+                    static void Run(AcceleratorStream stream)
+                    {
+                        stream.Launch((Index1D)4, Kernel);
+                        stream.Launch((Index1D)4, Local);
+                        static void Local(Index1D index) { }
+                    }
+                }
+            }
+            """;
+        var compilation = RoslynCompiler.CreateCompilation(
+            [source], "InlineLambdaTest", OutputKind.DynamicallyLinkedLibrary);
+        var analysis = CompilationRewriter.Analyze(compilation);
+
+        // The names of the methods, with the namespace and the declaring types
+        Assert.Equal(
+            ["Demo.Outer.Inner.Kernel", "Demo.Outer.Inner.Run.Local"],
+            analysis.UniqueKernels.Select(k => k.RuntimeName).OrderBy(n => n));
+    }
+
+    [Fact]
     public void InlineLambdasOnOneLine_GetDistinctKernels()
     {
         var source = """
@@ -179,6 +224,11 @@ public sealed class InlineLambdaAnalysisTests
         Assert.Equal(
             ["InlineKernel_source0_L8_C21", "InlineKernel_source0_L8_C49"],
             analysis.UniqueKernels.Select(k => k.KernelName));
+
+        // Errors and load statuses name both by the method and the line
+        Assert.All(
+            analysis.UniqueKernels,
+            k => Assert.Equal("Program.Run (source0.cs:8)", k.RuntimeName));
     }
 
     [Fact]

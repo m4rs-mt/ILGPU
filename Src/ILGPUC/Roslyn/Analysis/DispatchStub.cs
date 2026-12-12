@@ -67,15 +67,10 @@ sealed record DispatchStub(
             : [.. LaunchSites[0].Parameters.Select(p => (p.Name, p.Type))];
 
     /// <summary>
-    /// Returns a readable name of the kernel for messages.
+    /// Returns the name of the kernel that the runtime reports in messages (see
+    /// <see cref="KernelDescriptor.RuntimeName"/>).
     /// </summary>
-    public string KernelName =>
-        KernelDefinition is IMethodSymbol
-        {
-            MethodKind: not MethodKind.AnonymousFunction,
-        } method
-            ? method.Name
-            : Name;
+    public string KernelName => LaunchSites[0].RuntimeName;
 }
 
 /// <summary>

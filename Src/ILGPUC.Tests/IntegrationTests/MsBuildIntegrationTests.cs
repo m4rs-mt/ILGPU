@@ -1634,6 +1634,52 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 27: LateKernelRegistration — a library registers its kernel after
+    // the application created its accelerator, when the runtime initializes
+    // the library. The accelerator loads the kernel at its first launch.
+    // -----------------------------------------------------------------------
+
+    public sealed class LateKernelRegistration(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        [InlineData(BackendType.Metal)]
+        public async Task Build_LateKernelRegistration_LoadsKernelAtFirstLaunch(
+            BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            using var project = new IntegrationProjectFixture(
+                "LateKernelRegistration", backend, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        "registered 1",
+                        "app 2 4 6",
+                        "library 3 6 9",
+                        "registered 2",
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 

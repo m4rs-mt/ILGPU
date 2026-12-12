@@ -231,7 +231,8 @@ sealed class ProgramBuilder : DisposeBase
                     result = GenerateWrapper(
                         method, properties, typeManager, kernel.KernelName,
                         paramTypeNames, fieldAccessors,
-                        kernel.GetEntryPointLaunch());
+                        kernel.GetEntryPointLaunch(),
+                        kernel.RuntimeName);
                 }
                 catch (Exception e) when (
                     kernel.IsInstantiation &&
@@ -377,7 +378,8 @@ sealed class ProgramBuilder : DisposeBase
         string? kernelName = null,
         string[]? launchParamTypeNames = null,
         string[][]? launchParamFieldAccessors = null,
-        EntryPointLaunch? launch = null)
+        EntryPointLaunch? launch = null,
+        string? displayName = null)
     {
         // Frontend: MethodInfo → Module
         var frontend = new ILFrontend(_backend, _tempDir);
@@ -454,7 +456,8 @@ sealed class ProgramBuilder : DisposeBase
             kernelName: kernelName,
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
-            launch: launch);
+            launch: launch,
+            displayName: displayName);
 
         var genResult = kernelGen.Generate();
 

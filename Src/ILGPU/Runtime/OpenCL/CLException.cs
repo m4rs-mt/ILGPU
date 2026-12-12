@@ -33,7 +33,19 @@ public sealed class CLException : AcceleratorException
     /// </summary>
     /// <param name="errorCode">The OpenCL runtime error.</param>
     public CLException(CLError errorCode)
-        : base()
+        : this(errorCode, null)
+    { }
+
+    /// <summary>
+    /// Constructs a new OpenCL exception whose message names the error and gives the
+    /// details of the operation that failed, such as the build log of a program.
+    /// </summary>
+    /// <param name="errorCode">The OpenCL runtime error.</param>
+    /// <param name="details">The details of the error, if any.</param>
+    public CLException(CLError errorCode, string? details)
+        : base(string.IsNullOrWhiteSpace(details)
+            ? $"{errorCode} ({(int)errorCode})"
+            : $"{errorCode} ({(int)errorCode}): {details.Trim()}")
     {
         Error = errorCode;
     }
@@ -73,6 +85,16 @@ public sealed class CLException : AcceleratorException
     /// Returns <see cref="AcceleratorType.OpenCL"/>.
     /// </summary>
     public override AcceleratorType AcceleratorType => AcceleratorType.OpenCL;
+
+    /// <summary>
+    /// Returns true for <see cref="CLError.CL_OUT_OF_RESOURCES"/>,
+    /// <see cref="CLError.CL_OUT_OF_HOST_MEMORY"/> and
+    /// <see cref="CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE"/>.
+    /// </summary>
+    internal override bool IsTransientFailure =>
+        Error is CLError.CL_OUT_OF_RESOURCES or
+            CLError.CL_OUT_OF_HOST_MEMORY or
+            CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE;
 
     #endregion
 

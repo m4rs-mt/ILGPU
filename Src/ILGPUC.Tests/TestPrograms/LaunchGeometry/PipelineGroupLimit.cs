@@ -17,7 +17,9 @@
 // every kernel, so the program builds such a pipeline itself: it loads a
 // Metal kernel declared with max_total_threads_per_threadgroup(256) that
 // counts its threads and the largest threadgroup it runs in, and makes the
-// generated launchers of three kernels with the same parameters dispatch it.
+// generated launchers of three kernels with the same parameters dispatch it:
+// a compiled kernel with the id of a generated kernel replaces its loaded
+// kernel on the accelerator.
 // Implicitly grouped launches run in groups that fit the pipeline, and
 // explicitly grouped launches with larger groups are rejected.
 // Expected output: limit 256 max 256 auto 256, implicit 5000 threads 5000 group 256,
@@ -25,7 +27,6 @@
 // explicit 512 rejected True, the message, and threads 0.
 
 using System;
-using System.Reflection;
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Metal;
@@ -69,32 +70,34 @@ static class Program
         """;
 
     /// <summary>
+    /// Returns the id of the generated compiled kernel of the given kernel.
+    /// </summary>
+    static Guid GetKernelId(string kernelName)
+    {
+        foreach (var type in typeof(Program).Assembly.GetTypes())
+        {
+            if (type.IsSubclassOf(typeof(MetalCompiledKernel)) &&
+                type.Name.Contains(kernelName, StringComparison.Ordinal))
+            {
+                return (Guid)type.GetField("KernelId")!.GetValue(null)!;
+            }
+        }
+        throw new InvalidOperationException($"No compiled kernel {kernelName}");
+    }
+
+    /// <summary>
     /// Loads the limited kernel and makes the generated launcher of the given
     /// kernel dispatch it.
     /// </summary>
-    static Kernel LoadLimitedKernel(MetalAccelerator accelerator, string kernelName)
-    {
-        var kernel = accelerator.LoadCompiledKernel(new MetalCompiledKernel(
-            Guid.NewGuid(),
+    static Kernel LoadLimitedKernel(MetalAccelerator accelerator, string kernelName) =>
+        accelerator.LoadCompiledKernel(new MetalCompiledKernel(
+            GetKernelId(kernelName),
             "LimitedCountKernel",
             CompiledKernelType.Auto,
             CompiledKernelSharedMemoryMode.Static,
             MetalTargetOS.macOS,
             accelerator.Device.GPUFamily,
             LimitedSource));
-        foreach (var type in typeof(Program).Assembly.GetTypes())
-        {
-            if (!type.IsSubclassOf(typeof(MetalCompiledKernel)) ||
-                !type.Name.Contains(kernelName, StringComparison.Ordinal))
-            {
-                continue;
-            }
-            type.GetField("_runtimeKernel", BindingFlags.NonPublic | BindingFlags.Static)!
-                .SetValue(null, kernel);
-            return kernel;
-        }
-        throw new InvalidOperationException($"No compiled kernel {kernelName}");
-    }
 
     static void Print(string label, MemoryBuffer1D<int, Stride1D.Dense> counts)
     {

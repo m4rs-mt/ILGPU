@@ -164,11 +164,8 @@ public sealed class CudaAccelerator : Accelerator
         CudaException.ThrowIfFailed(
             CurrentAPI.GetCacheConfig(out cacheConfiguration));
 
-        // Trigger kernel loading and accelerator registration so that
-        // generated CompiledKernel registrars receive their OnKernelLoaded
-        // callback (which caches the runtime kernel handle used by
-        // every Launch invocation). Without this, _runtimeKernel stays
-        // null and Launch throws NullReferenceException.
+        // Trigger kernel loading and accelerator registration once the
+        // context is bound and configured
         OnAcceleratorCreated();
     }
 

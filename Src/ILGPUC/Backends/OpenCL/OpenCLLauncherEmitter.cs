@@ -22,7 +22,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
     {
         ctx.WriteLine(
             "var clKernel = stream.GetCompiledKernel<CLKernel>(" +
-            $"_runtimeKernel, {ctx.KernelNameLiteral}, " +
+            $"{ctx.CompiledKernelInstance}, {ctx.KernelNameLiteral}, " +
             $"{ctx.AcceleratorTypeExpression});");
         ctx.WriteLine("var clStream = (CLStream)stream;");
         EmitPrepareKernelLaunch(ctx, "clKernel");

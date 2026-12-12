@@ -57,7 +57,7 @@ static class KernelRegistrarGenerator
         {
             writer.WriteLine(
                 $"        Context.RegisterKernels<{kernelClassName}>" +
-                $"([new {kernelClassName}()]);");
+                $"([{kernelClassName}.Instance]);");
         }
 
         writer.WriteLine("    }");

@@ -86,6 +86,7 @@ var testClasses = new[]
     "StaticConstantExecutionTests",
     "LaunchArgumentExecutionTests",
     "KernelParameterExecutionTests",
+    "KernelLoadingExecutionTests",
 };
 
 var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };
