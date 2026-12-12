@@ -39,6 +39,12 @@ sealed partial class MethodEmitter(
     private int _emitterLocalId;
 
     /// <summary>
+    /// The sine and cosine pairs of the current method, which are computed by
+    /// a single sincos call.
+    /// </summary>
+    private SinCosPairs? _sinCosPairs;
+
+    /// <summary>
     /// Emits method declarations (forward declarations).
     /// </summary>
     public void EmitMethodDeclarations()
@@ -295,8 +301,11 @@ sealed partial class MethodEmitter(
         // Translate the control-flow graph into structured statements
         var controlFlow = StructuredControlFlow.Create(method, codePlacement);
 
+        // Pair the sines and cosines of the same operands
+        _sinCosPairs = new SinCosPairs(method, codePlacement, context.IntrinsicEmitter);
+
         // Allocate variables for SSA values that need them
-        var ssaAllocator = new SSAVariableAllocator(context, method);
+        var ssaAllocator = new SSAVariableAllocator(context, method, _sinCosPairs);
         ssaAllocator.AllocateVariables();
         EmitAllocaDeclarations(method, codePlacement);
 
@@ -407,6 +416,19 @@ sealed partial class MethodEmitter(
         // Only emit assignment if this value was declared as a variable
         if (!context.NeedsVariable(value))
             return;
+
+        // The sine and the cosine of a pair are assigned at once in place of
+        // the value placed first
+        if (_sinCosPairs is not null)
+        {
+            if (_sinCosPairs.IsSecond(value))
+                return;
+            if (_sinCosPairs.TryGetPair(value, out var sin, out var cos))
+            {
+                context.WriteLine(expressionEmitter.EmitSinCos(sin, cos));
+                return;
+            }
+        }
 
         var varName = context.GetValueName(value);
         if (value is SetField setField)

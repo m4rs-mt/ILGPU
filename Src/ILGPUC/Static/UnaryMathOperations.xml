@@ -149,6 +149,15 @@
             </Velocity128>
         </Velocity>
     </Operation>
+    <Operation Name="Cbrt">
+        <Summary>Computes cbrt(value).</Summary>
+        <Flags>Floats</Flags>
+        <Call>XMath.Cbrt</Call>
+        <Implementation>{MathType}.Cbrt({Value0})</Implementation>
+        <Velocity>
+            <Velocity128 SoftwareEmulation="true" />
+        </Velocity>
+    </Operation>
 
     <Operation Name="Asin">
         <Summary>Computes asin(x).</Summary>
@@ -300,6 +309,39 @@
             <Velocity128>
                 <Implementation>Vector128.Ceiling({Value0})</Implementation>
             </Velocity128>
+        </Velocity>
+    </Operation>
+    <Operation Name="Truncate">
+        <Summary>Computes trunc(x) (rounds towards zero).</Summary>
+        <Flags>Floats</Flags>
+        <Call>XMath.Truncate</Call>
+        <Implementation>{MathType}.Truncate({Value0})</Implementation>
+        <Velocity>
+            <Velocity128>
+                <Implementation>Vector128.Truncate({Value0})</Implementation>
+            </Velocity128>
+        </Velocity>
+    </Operation>
+    <Operation Name="RoundToEven">
+        <Summary>Computes rint(x) (rounds halfway cases to even).</Summary>
+        <Flags>Floats</Flags>
+        <Call>XMath.RoundToEven</Call>
+        <Implementation>{MathType}.Round({Value0})</Implementation>
+        <Velocity>
+            <Velocity128>
+                <Implementation>Vector128.Round({Value0})</Implementation>
+            </Velocity128>
+        </Velocity>
+    </Operation>
+    <Operation Name="RoundAwayFromZero">
+        <Summary>Computes round(x) (rounds halfway cases away from zero).</Summary>
+        <Flags>Floats</Flags>
+        <Call>XMath.RoundAwayFromZero</Call>
+        <Implementation>
+            {MathType}.Round({Value0}, MidpointRounding.AwayFromZero)
+        </Implementation>
+        <Velocity>
+            <Velocity128 SoftwareEmulation="true" />
         </Velocity>
     </Operation>
 

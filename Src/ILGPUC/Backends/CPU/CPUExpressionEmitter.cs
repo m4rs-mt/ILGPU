@@ -849,6 +849,11 @@ sealed class CPUExpressionEmitter(
                 UnaryArithmeticKind.Log10 => $"{math}.Log10({value})",
                 UnaryArithmeticKind.Floor => $"{math}.Floor({value})",
                 UnaryArithmeticKind.Ceiling => $"{math}.Ceiling({value})",
+                UnaryArithmeticKind.Truncate => $"{math}.Truncate({value})",
+                UnaryArithmeticKind.RoundToEven => $"{math}.Round({value})",
+                UnaryArithmeticKind.RoundAwayFromZero =>
+                    $"{math}.Round({value}, MidpointRounding.AwayFromZero)",
+                UnaryArithmeticKind.Cbrt => $"{math}.Cbrt({value})",
                 UnaryArithmeticKind.Rcp => $"({one} / {value})",
                 UnaryArithmeticKind.Rsqrt => $"({one} / {math}.Sqrt({value}))",
                 _ => null
@@ -904,6 +909,10 @@ sealed class CPUExpressionEmitter(
             UnaryArithmeticKind.Log10 => "Log10",
             UnaryArithmeticKind.Floor => "Floor",
             UnaryArithmeticKind.Ceiling => "Ceiling",
+            UnaryArithmeticKind.Truncate => "Truncate",
+            UnaryArithmeticKind.RoundToEven => "Round",
+            UnaryArithmeticKind.RoundAwayFromZero => "RoundAwayFromZero",
+            UnaryArithmeticKind.Cbrt => "Cbrt",
             UnaryArithmeticKind.Rcp => "Reciprocal",
             UnaryArithmeticKind.Rsqrt => "Rsqrt",
             _ => null

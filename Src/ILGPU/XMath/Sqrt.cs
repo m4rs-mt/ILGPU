@@ -78,24 +78,25 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>cbrt(value).</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static double Cbrt(double value) =>
-        CopySign(Pow(Abs(value), 1.0 / 3.0), value);
+    public static double Cbrt(double value) => Math.Cbrt(value);
 
     /// <summary>
     /// Computes cbrt(value).
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>cbrt(value).</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Cbrt(float value) =>
-        CopySign(Pow(Abs(value), 1.0f / 3.0f), value);
+    public static float Cbrt(float value) => MathF.Cbrt(value);
 
     /// <summary>
     /// Computes cbrt(value).
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>cbrt(value).</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half Cbrt(Half value) => (Half)Cbrt((float)value);

@@ -223,6 +223,34 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         type == ArithmeticBasicValueType.Float64 ? $"ceil({arg})" : $"ceilf({arg})";
 
     /// <inheritdoc/>
+    public override string EmitTruncate(string arg, ArithmeticBasicValueType type) =>
+        type == ArithmeticBasicValueType.Float64 ? $"trunc({arg})" : $"truncf({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundToEven(string arg, ArithmeticBasicValueType type) =>
+        type == ArithmeticBasicValueType.Float64 ? $"rint({arg})" : $"rintf({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundAwayFromZero(
+        string arg,
+        ArithmeticBasicValueType type) =>
+        type == ArithmeticBasicValueType.Float64 ? $"round({arg})" : $"roundf({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitCbrt(string arg, ArithmeticBasicValueType type) =>
+        type == ArithmeticBasicValueType.Float64 ? $"cbrt({arg})" : $"cbrtf({arg})";
+
+    /// <inheritdoc/>
+    public override string? EmitSinCos(
+        string arg,
+        string sinVariable,
+        string cosVariable,
+        ArithmeticBasicValueType type) =>
+        type == ArithmeticBasicValueType.Float64
+            ? $"sincos({arg}, &{sinVariable}, &{cosVariable});"
+            : $"sincosf({arg}, &{sinVariable}, &{cosVariable});";
+
+    /// <inheritdoc/>
     public override string EmitMultiplyAdd(
         string a,
         string b,

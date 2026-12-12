@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Intrinsic;
 using ILGPU.Util;
 using System;
 using System.Runtime.CompilerServices;
@@ -22,6 +23,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Round(double value) =>
         Round(value, 0, MidpointRounding.ToEven);
@@ -31,6 +33,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Round(float value) =>
         Round(value, 0, MidpointRounding.ToEven);
@@ -40,6 +43,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half Round(Half value) => (Half)Round((float)value);
@@ -90,7 +94,14 @@ partial class XMath
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Round(double value, MidpointRounding mode) =>
-        Round(value, 0, mode);
+        mode switch
+        {
+            MidpointRounding.AwayFromZero => RoundAwayFromZero(value),
+            MidpointRounding.ToZero => Truncate(value),
+            MidpointRounding.ToNegativeInfinity => Floor(value),
+            MidpointRounding.ToPositiveInfinity => Ceiling(value),
+            _ => RoundToEven(value)
+        };
 
     /// <summary>
     /// Rounds the value to the nearest value.
@@ -102,7 +113,14 @@ partial class XMath
     /// <returns>The nearest value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Round(float value, MidpointRounding mode) =>
-        Round(value, 0, mode);
+        mode switch
+        {
+            MidpointRounding.AwayFromZero => RoundAwayFromZero(value),
+            MidpointRounding.ToZero => Truncate(value),
+            MidpointRounding.ToNegativeInfinity => Floor(value),
+            MidpointRounding.ToPositiveInfinity => Ceiling(value),
+            _ => RoundToEven(value)
+        };
 
     /// <summary>
     /// Rounds the value to the nearest value.
@@ -169,6 +187,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double RoundAwayFromZero(double value) =>
         RoundingModes.RoundAwayFromZero(value);
@@ -179,6 +198,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float RoundAwayFromZero(float value) =>
         RoundingModes.RoundAwayFromZero(value);
@@ -189,6 +209,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half RoundAwayFromZero(Half value) =>
@@ -199,6 +220,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double RoundToEven(double value) =>
         RoundingModes.RoundToEven(value);
@@ -208,6 +230,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float RoundToEven(float value) =>
         RoundingModes.RoundToEven(value);
@@ -217,6 +240,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The nearest value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half RoundToEven(Half value) => (Half)RoundToEven((float)value);
@@ -226,6 +250,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value to truncate.</param>
     /// <returns>The truncated value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Truncate(double value) =>
         Utilities.Select(value < 0.0, Ceiling(value), Floor(value));
@@ -235,6 +260,7 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value to truncate.</param>
     /// <returns>The truncated value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Truncate(float value) =>
         Utilities.Select(value < 0.0f, Ceiling(value), Floor(value));
@@ -244,7 +270,48 @@ partial class XMath
     /// </summary>
     /// <param name="value">The value to truncate.</param>
     /// <returns>The truncated value.</returns>
+    [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [OverloadResolutionPriority(-1)]
     public static Half Truncate(Half value) => (Half)Truncate((float)value);
+
+    /// <summary>
+    /// Rounds the given value towards negative infinity, as
+    /// <see cref="Floor(double)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Floor instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double RoundToNegativeInfinity(double value) => Floor(value);
+
+    /// <summary>
+    /// Rounds the given value towards negative infinity, as
+    /// <see cref="Floor(float)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Floor instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float RoundToNegativeInfinity(float value) => Floor(value);
+
+    /// <summary>
+    /// Rounds the given value towards positive infinity, as
+    /// <see cref="Ceiling(double)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Ceiling instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double RoundToPositiveInfinity(double value) => Ceiling(value);
+
+    /// <summary>
+    /// Rounds the given value towards positive infinity, as
+    /// <see cref="Ceiling(float)"/> does.
+    /// </summary>
+    /// <param name="value">The value to round.</param>
+    /// <returns>The rounded value.</returns>
+    [Obsolete("Use XMath.Ceiling instead")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float RoundToPositiveInfinity(float value) => Ceiling(value);
 }

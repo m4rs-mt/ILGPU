@@ -199,6 +199,45 @@ abstract class IntrinsicEmitter
     public abstract string EmitCeil(string arg, ArithmeticBasicValueType type);
 
     /// <summary>
+    /// Emits a truncation function call (round towards zero).
+    /// </summary>
+    public abstract string EmitTruncate(string arg, ArithmeticBasicValueType type);
+
+    /// <summary>
+    /// Emits a function call that rounds to the nearest integer and rounds
+    /// halfway cases to even (C <c>rint</c>).
+    /// </summary>
+    public abstract string EmitRoundToEven(string arg, ArithmeticBasicValueType type);
+
+    /// <summary>
+    /// Emits a function call that rounds to the nearest integer and rounds
+    /// halfway cases away from zero (C <c>round</c>).
+    /// </summary>
+    public abstract string EmitRoundAwayFromZero(
+        string arg,
+        ArithmeticBasicValueType type);
+
+    /// <summary>
+    /// Emits a cube root function call.
+    /// </summary>
+    public abstract string EmitCbrt(string arg, ArithmeticBasicValueType type);
+
+    /// <summary>
+    /// Emits a statement that computes the sine and the cosine of the same
+    /// argument at once and assigns them to the given variables, or null if
+    /// the language has no such function for the given type.
+    /// </summary>
+    /// <param name="arg">The argument in radians.</param>
+    /// <param name="sinVariable">The variable that receives the sine.</param>
+    /// <param name="cosVariable">The variable that receives the cosine.</param>
+    /// <param name="type">The arithmetic type.</param>
+    public virtual string? EmitSinCos(
+        string arg,
+        string sinVariable,
+        string cosVariable,
+        ArithmeticBasicValueType type) => null;
+
+    /// <summary>
     /// Emits a fused multiply-add function call (a * b + c).
     /// </summary>
     /// <param name="a">First operand (multiplicand).</param>

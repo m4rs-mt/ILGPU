@@ -356,6 +356,111 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.Truncate and MathF.Round with every midpoint rounding mode match
+    /// .NET bit for bit, and MathF.Cbrt and MathF.SinCos match it within the
+    /// accuracy of the device's math library.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRounding_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRounding.cs",
+            ["Kernels.RoundingKernel", "Kernels.CbrtSinCosKernel"],
+            [
+                "rounding: mismatches 0",
+                "cbrt special: mismatches 0",
+                "sincos special: mismatches 0",
+                "cbrt: mismatches 0",
+                "sincos: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Math.Truncate, Math.Round, Math.Cbrt and Math.SinCos on doubles, with
+    /// the same checks as for floats.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRoundingDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRoundingDouble.cs",
+            ["Kernels.RoundingKernel", "Kernels.CbrtSinCosKernel"],
+            [
+                "rounding: mismatches 0",
+                "cbrt special: mismatches 0",
+                "sincos special: mismatches 0",
+                "cbrt: mismatches 0",
+                "sincos: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Half.Truncate, Half.Round, Half.Cbrt and Half.SinCos on all half values.
+    /// </summary>
+    [SkippableFact]
+    public async Task NativeRoundingHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NativeRoundingHalf.cs",
+            ["Kernels.HalfKernel"],
+            ["rounding: mismatches 0", "cbrt: mismatches 0", "sincos: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// MathF.Round with digits matches .NET bit for bit for every midpoint
+    /// rounding mode, including the sign of zero results.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigits_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigits.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Math.Round with digits on doubles, with the same checks as for floats.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsDouble.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// MathF.Round with digits rounds values up to 1e8 as in .NET, where scaling by
+    /// the power of ten and back changes values in [1e7, 1e8).
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsLimit_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsLimit.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits limit: mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Math.Round with digits on doubles rounds values up to 1e16 as in .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task RoundDigitsLimitDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/RoundDigitsLimitDouble.cs",
+            ["Kernels.RoundDigitsKernel"],
+            ["round digits limit: mismatches 0"]);
+    }
+
+    /// <summary>
     /// Float operations with constant zeros keep their IEEE 754 results (signed
     /// zeros, NaNs for infinities), nested constants are not reassociated, and
     /// constant IEEE remainders round the quotient to even.
@@ -384,6 +489,63 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
                 "1077936128", "1077936128", "1077936128", "1077936128", "-1069547520",
                 "-1069547520", "0", "0", "0", "1065353216", "0", "1063675495",
                 "1073741824"
+            ]);
+    }
+
+    /// <summary>
+    /// XMath.Log with a base matches .NET on pairs of special values, including
+    /// the bases 1, 0, -0 and +infinity, for which .NET returns NaN, and so
+    /// does MathF.Log with a base, whose .NET implementation is compiled.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBase_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBase.cs",
+            ["Kernels.LogDegenerateBaseKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "MathF lane: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// XMath.Log and Math.Log with a base on doubles, with the same inputs as
+    /// <see cref="LogDegenerateBase_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBaseDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBaseDouble.cs",
+            ["Kernels.LogDegenerateBaseDoubleKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "Math lane: mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Half.Log and XMath.Log with a base on halves, with the same inputs as
+    /// <see cref="LogDegenerateBase_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task LogDegenerateBaseHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/LogDegenerateBaseHalf.cs",
+            ["Kernels.LogDegenerateBaseHalfKernel"],
+            [
+                "lane: mismatches 0",
+                "uniform base: mismatches 0",
+                "uniform: mismatches 0",
+                "XMath lane: mismatches 0",
             ]);
     }
 

@@ -187,6 +187,41 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         $"metal::ceil({arg})";
 
     /// <inheritdoc/>
+    public override string EmitTruncate(string arg, ArithmeticBasicValueType type) =>
+        $"metal::trunc({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundToEven(string arg, ArithmeticBasicValueType type) =>
+        $"metal::rint({arg})";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <c>metal::round</c> returns +0 for -0 and for negative values that round
+    /// to zero; the sign of the value restores the sign of the zero.
+    /// </remarks>
+    public override string EmitRoundAwayFromZero(
+        string arg,
+        ArithmeticBasicValueType type) =>
+        $"metal::copysign(metal::round({arg}), {arg})";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The Metal standard library has no cube root function. The helper
+    /// function <c>ilgpu_cbrt</c> of <see cref="MetalLanguageConfiguration"/>
+    /// computes it in software.
+    /// </remarks>
+    public override string EmitCbrt(string arg, ArithmeticBasicValueType type) =>
+        $"ilgpu_cbrt({arg})";
+
+    /// <inheritdoc/>
+    public override string? EmitSinCos(
+        string arg,
+        string sinVariable,
+        string cosVariable,
+        ArithmeticBasicValueType type) =>
+        $"{sinVariable} = metal::sincos({arg}, {cosVariable});";
+
+    /// <inheritdoc/>
     public override string EmitMultiplyAdd(
         string a,
         string b,

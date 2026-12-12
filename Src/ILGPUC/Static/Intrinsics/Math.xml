@@ -644,6 +644,8 @@
                 Arguments="UnaryArithmeticKind.Atan" />
             <Generator Name="Atanh" Target="Math_UnaryOperation"
                 Arguments="UnaryArithmeticKind.Atanh" />
+            <Generator Name="Cbrt" Target="Math_UnaryOperation"
+                Arguments="UnaryArithmeticKind.Cbrt" />
             <Generator Name="Ceiling" Target="Math_UnaryOperation"
                 Arguments="UnaryArithmeticKind.Ceiling" />
             <Generator Name="Cos" Target="Math_UnaryOperation" Arguments="UnaryArithmeticKind.Cos" />
@@ -672,6 +674,12 @@
             <Generator Name="PopCount" Target="Math_UnaryOperation"
                 Arguments="UnaryArithmeticKind.PopC" />
             <Generator Name="Rcp" Target="Math_UnaryOperation" Arguments="UnaryArithmeticKind.Rcp" />
+            <Generator Name="Round" Target="Math_UnaryOperation" NumArguments="1"
+                Arguments="UnaryArithmeticKind.RoundToEven" />
+            <Generator Name="RoundAwayFromZero" Target="Math_UnaryOperation"
+                Arguments="UnaryArithmeticKind.RoundAwayFromZero" />
+            <Generator Name="RoundToEven" Target="Math_UnaryOperation"
+                Arguments="UnaryArithmeticKind.RoundToEven" />
             <Generator Name="Rsqrt" Target="Math_UnaryOperation"
                 Arguments="UnaryArithmeticKind.Rsqrt" />
             <Generator Name="Sinh" Target="Math_UnaryOperation"
@@ -683,6 +691,8 @@
                 Arguments="UnaryArithmeticKind.Tanh" />
             <Generator Name="TrailingZeroCount" Target="Math_UnaryOperation"
                 Arguments="UnaryArithmeticKind.CTZ" />
+            <Generator Name="Truncate" Target="Math_UnaryOperation"
+                Arguments="UnaryArithmeticKind.Truncate" />
 
             <!-- Binary -->
             <Generator Name="Atan2" Target="Math_BinaryOperation"

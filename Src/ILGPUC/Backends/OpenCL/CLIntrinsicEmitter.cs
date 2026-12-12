@@ -185,6 +185,37 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
     public override string EmitCeil(string arg, ArithmeticBasicValueType type) => $"ceil({arg})";
 
     /// <inheritdoc/>
+    public override string EmitTruncate(string arg, ArithmeticBasicValueType type) =>
+        $"trunc({arg})";
+
+    /// <inheritdoc/>
+    public override string EmitRoundToEven(string arg, ArithmeticBasicValueType type) =>
+        $"rint({arg})";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Some OpenCL implementations (Apple's) return +0 from <c>round</c> for -0
+    /// and for negative values that round to zero; the sign of the value
+    /// restores the sign of the zero.
+    /// </remarks>
+    public override string EmitRoundAwayFromZero(
+        string arg,
+        ArithmeticBasicValueType type) =>
+        $"copysign(round({arg}), {arg})";
+
+    /// <inheritdoc/>
+    public override string EmitCbrt(string arg, ArithmeticBasicValueType type) =>
+        $"cbrt({arg})";
+
+    /// <inheritdoc/>
+    public override string? EmitSinCos(
+        string arg,
+        string sinVariable,
+        string cosVariable,
+        ArithmeticBasicValueType type) =>
+        $"{sinVariable} = sincos({arg}, &{cosVariable});";
+
+    /// <inheritdoc/>
     public override string EmitMultiplyAdd(
         string a,
         string b,

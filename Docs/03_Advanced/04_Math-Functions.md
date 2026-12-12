@@ -53,6 +53,12 @@ Without a fast math mode, the Metal compiler runs without fast math, and Metal k
 constants with correct rounding instead of multiplying with the rounded reciprocal of the constant, so that `Half`
 quotients match `System.Half` on the host.
 
+The logarithm to a base (`Math.Log(x, newBase)`) returns `NaN` for a base of 1 and for a base of 0 or +infinity unless
+the value is 1, as in .NET.
+Kernels select this result by comparing the base with 1, 0 and infinity, which the fast math modes may remove, as they
+let the compiler assume that no value is `NaN` or infinite.
+The result for these degenerate bases is therefore only guaranteed if fast math is off.
+
 ### Fused Multiply-Adds
 
 By default, the native compilers of all GPU backends may fuse multiplications and additions into multiply-adds
