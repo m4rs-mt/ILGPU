@@ -69,6 +69,30 @@ sealed record class ArchitectureSpecification(
     bool AlwaysFlushesToZero = false)
 {
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
+
+    /// <summary>
+    /// Returns true if every group of the target is one warp, whose lanes run in
+    /// lockstep, such as the SIMD lanes of one call of a kernel on the CPU, so
+    /// that a group collective is a warp collective.
+    /// </summary>
+    public bool SingleWarpGroups =>
+        WarpSize is int warpSize && MaxNumThreadsPerGroup <= warpSize;
+
+    /// <summary>
+    /// True if the kernel is launched with an explicit group configuration, in
+    /// which every thread of a group starts the kernel.
+    /// </summary>
+    public bool GroupedLaunch { get; init; }
+
+    /// <summary>
+    /// Returns true if every thread of a group starts the kernel body and
+    /// reaches the group collectives that no divergent branch of the kernel,
+    /// such as an early return, skips, as in explicitly grouped launches. In
+    /// implicitly grouped launches, the threads beyond the extent return before
+    /// the kernel body on CUDA, ROCm and OpenCL, so their warps may reach no
+    /// collective.
+    /// </summary>
+    public bool AllThreadsReachGroupCollectives => GroupedLaunch;
 }
 
 /// <summary>

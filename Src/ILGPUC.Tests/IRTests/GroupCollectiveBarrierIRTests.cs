@@ -10,25 +10,33 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.RadixSort;
 using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
+using ILGPU.Runtime.Cuda;
+using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.ROCm;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 
 namespace ILGPUC.Tests.IRTests;
 
 /// <summary>
-/// Tests that <see cref="LowerGroupCollectives"/> ends a group reduction and a
-/// group scan with a group barrier after its last read of its shared memory, so
-/// that the next call from the same call site, such as in the next iteration of
-/// a loop, cannot overwrite a slot that a slower warp has not read. The kernels
-/// use method groups, which the frontend recognizes without inlining.
+/// Tests the group barriers that <see cref="LowerGroupCollectives"/> emits: a
+/// group reduction ends with a group barrier after its last read of its shared
+/// memory, so that the next call from the same call site, such as in the next
+/// iteration of a loop, cannot overwrite a slot that a slower warp has not read,
+/// while a group all-reduce and a group scan need no such barrier (see
+/// <see cref="GroupCollectiveSlotCountIRTests"/> for two calls from one call
+/// site). The kernels use method groups, which the frontend recognizes without
+/// inlining.
 /// </summary>
 public sealed class GroupCollectiveBarrierIRTests
 {
@@ -63,7 +71,151 @@ public sealed class GroupCollectiveBarrierIRTests
         {
             data[index] = Group.ExclusiveScan(data[index], int.MinValue, XMath.Max);
         }
+
+        public static void GroupBarrierPopCountKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.BarrierPopCount(data[index] != 0);
+        }
+
+        public static void GroupBroadcastKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.Broadcast(data[index], data[0]);
+        }
+
+        public static void GroupRadixSortKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
+        }
+
+        public static void GroupReduceEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.Reduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupInclusiveScanEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.InclusiveScan(data[index], int.MaxValue, XMath.Min);
+        }
+
+        public static void GroupBarrierPopCountEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.BarrierPopCount(data[index] != 0);
+        }
+
+        public static void GroupRadixSortEarlyReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index >= count)
+                return;
+            data[index] = Group.RadixSort<int, AscendingInt32>(data[index]);
+        }
+
+        public static void GroupAllReduceGridIndexReturnKernel(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index.GridIndex >= count)
+                return;
+            data[index.GroupIndex] =
+                Group.AllReduce(data[index.GroupIndex], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceGroupIndexReturnKernel(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index.GroupIndex >= count)
+                return;
+            data[index.GroupIndex] =
+                Group.AllReduce(data[index.GroupIndex], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceInBranchKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (index < count)
+                data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceUniformReturnKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            if (count == 0)
+                return;
+            data[index] = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+        }
+
+        public static void GroupAllReduceDivergentStoreKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = Group.AllReduce(data[index], int.MinValue, XMath.Max);
+            if ((index & 1) == 0)
+                data[index] = x;
+        }
+
+        public static void GroupAllReduceUniformLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data, int count)
+        {
+            int x = data[index];
+            for (int k = 0; k < count; ++k)
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+            data[index] = x;
+        }
+
+        public static void GroupAllReduceDivergentLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = data[index];
+            for (int k = 0; k < (x & 7); ++k)
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+            data[index] = x;
+        }
+
+        public static void GroupAllReduceReturnInLoopKernel(
+            Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int x = data[index];
+            for (int k = 0; k < 8; ++k)
+            {
+                x = Group.AllReduce(x, int.MinValue, XMath.Max) + k;
+                if (x == index)
+                    return;
+            }
+            data[index] = x;
+        }
     }
+
+    /// <summary>
+    /// Returns the capabilities of the GPU backend with the given name: CUDA, ROCm
+    /// or Metal.
+    /// </summary>
+    private static AcceleratorCapabilities GetGpuCapabilities(string backend) =>
+        backend switch
+        {
+            "Cuda" => CudaAcceleratorCapabilities.FromArchitecture(
+                CudaArchitecture.SM_80),
+            "ROCm" => ROCmAcceleratorCapabilities.FromArchitectureString("gfx1100"),
+            "Metal" => new MetalAcceleratorCapabilities(),
+            _ => throw new System.ArgumentOutOfRangeException(nameof(backend)),
+        };
 
     /// <summary>
     /// Returns true if the given value reaches a shared memory global through
@@ -86,13 +238,18 @@ public sealed class GroupCollectiveBarrierIRTests
         return false;
     }
 
-    [Theory]
-    [InlineData(nameof(RegressionKernels.GroupReduceKernel))]
-    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel))]
-    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel))]
-    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel))]
-    public void GroupCollective_EndsWithBarrierAfterItsLastSharedRead(
-        string kernelName)
+    /// <summary>
+    /// Lowers the collectives of the given kernel for groups of up to the given
+    /// number of threads in warps of the given size, by default several warps of
+    /// 32 threads, and returns the values of the lowered kernel in order.
+    /// </summary>
+    private static List<Value> LowerKernel(
+        string kernelName,
+        AcceleratorCapabilities capabilities,
+        int warpSize = 32,
+        int maxNumThreadsPerGroup = 1024,
+        bool groupedLaunch = false,
+        bool ssa = false)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(RegressionKernels).GetMethod(
@@ -100,14 +257,30 @@ public sealed class GroupCollectiveBarrierIRTests
             BindingFlags.Public | BindingFlags.Static)!;
         var properties = new CompilationProperties();
         var module = helper.CompileToModule(kernel, properties);
+        if (ssa)
+        {
+            // Inline the accessors of structures, such as the kernel index, and
+            // promote locals, such as loop counters, to SSA values
+            var builder = Transformer.CreateBuilder();
+            builder.Add(static args => new Inliner(args));
+            builder.Add(static args => new SimplifyControlFlow(args));
+            builder.Add(static args => new SSAConstruction(args));
+            builder.Add(static args => new SSACleanup(args));
+            module = builder.ToTransformer().Apply(
+                properties,
+                helper.TypeManager,
+                module);
+        }
 
-        // Groups of several warps of 32 threads
         var specification = new ArchitectureSpecification(
-            CPUAcceleratorCapabilities.Default,
-            WarpSize: 32,
+            capabilities,
+            warpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            MaxNumThreadsPerGroup: 1024);
+            maxNumThreadsPerGroup)
+        {
+            GroupedLaunch = groupedLaunch,
+        };
         var transformer = Transformer.Create(
             args => new LowerGroupCollectives(args, specification));
         var lowered = transformer.Apply(properties, helper.TypeManager, module);
@@ -123,11 +296,198 @@ public sealed class GroupCollectiveBarrierIRTests
                     values.Add(value);
             }
         }
+        return values;
+    }
+
+    /// <summary>
+    /// Returns the shared memory globals that the given values reach through
+    /// their operands.
+    /// </summary>
+    private static HashSet<Global> GetSharedGlobals(List<Value> values)
+    {
+        var globals = new HashSet<Global>();
+        var visited = new HashSet<Value>();
+        var worklist = new Stack<Value>(values);
+        while (worklist.TryPop(out var current))
+        {
+            if (!visited.Add(current) || current is Method)
+                continue;
+            if (current is Global { AddressSpace: MemoryAddressSpace.Shared } global)
+                globals.Add(global);
+            foreach (var operand in current.Values)
+                worklist.Push(operand);
+        }
+        return globals;
+    }
+
+    [Fact]
+    public void GroupReduce_EndsWithBarrierAfterItsLastSharedRead()
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupReduceKernel),
+            CPUAcceleratorCapabilities.Default);
         int lastRead = values.FindLastIndex(
             value => value is Load load && UsesSharedMemory(load.Source));
         Assert.True(lastRead >= 0, "expected a load of shared memory");
         Assert.Contains(
             values.GetRange(lastRead + 1, values.Count - lastRead - 1),
             value => value is Barrier { Kind: BarrierKind.GroupLevel });
+    }
+
+    /// <summary>
+    /// A group reduction has 3 group barriers: after the init of the per-warp
+    /// slots, after the stores of the per-warp results, and after the loads of
+    /// the per-warp results. A group all-reduce and a group scan, and a predicate
+    /// barrier on Metal, which is a group all-reduce, have no barrier after their
+    /// last load: after the init, after the stores of the per-warp results and
+    /// after the first warp published its results.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Cuda", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "ROCm", 3)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), "Metal", 3)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Cuda", 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "ROCm", 97)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), "Metal", 97)]
+    public void GroupCollective_HasGroupBarriers(
+        string kernelName,
+        string backend,
+        int barriers)
+    {
+        var values = LowerKernel(kernelName, GetGpuCapabilities(backend));
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.DoesNotContain(values, value => value is PredicateBarrier);
+    }
+
+    /// <summary>
+    /// In an explicitly grouped launch, every thread of a group reaches the
+    /// collective and every warp stores its per-warp slot, so the init of the
+    /// slots and its barrier are left out, here and in a radix sort, which then
+    /// has 3 barriers per bit.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 96)]
+    public void GroupCollective_GroupedLaunch_HasNoInitBarrier(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            new MetalAcceleratorCapabilities(),
+            groupedLaunch: true);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+    }
+
+    /// <summary>
+    /// In an explicitly grouped launch, the warps of the threads that return
+    /// before a collective, or that a branch whose condition differs between
+    /// the threads of a group leads around it, store no per-warp slot, so the
+    /// collective keeps the init of its slots and its barrier: one barrier more
+    /// than <see cref="GroupCollective_GroupedLaunch_HasNoInitBarrier"/>.
+    /// Branches whose condition is the same for all threads of a group, such as
+    /// on a parameter of the kernel, the grid index of a <c>KernelIndex</c> or
+    /// a loop of a fixed trip count, and
+    /// divergent branches after the collective keep the init-free form.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountEarlyReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortEarlyReturnKernel), 97)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceInBranchKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentLoopKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceReturnInLoopKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceUniformReturnKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceGridIndexReturnKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceGroupIndexReturnKernel), 3)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceDivergentStoreKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceUniformLoopKernel), 2)]
+    public void GroupCollective_GroupedLaunch_KeepsInitIfThreadsSkipIt(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            new MetalAcceleratorCapabilities(),
+            groupedLaunch: true,
+            ssa: true);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+    }
+
+    /// <summary>
+    /// A group broadcast on Metal, CUDA and ROCm stores the value of the origin
+    /// thread to one of two slots, without a shuffle in every warp, and keeps
+    /// its two group barriers: after the store, and after the load, before the
+    /// next call from the same call site stores again.
+    /// </summary>
+    [Theory]
+    [InlineData("Cuda")]
+    [InlineData("ROCm")]
+    [InlineData("Metal")]
+    public void GroupBroadcast_StoresOnlyTheValueOfTheOrigin(string backend)
+    {
+        var values = LowerKernel(
+            nameof(RegressionKernels.GroupBroadcastKernel),
+            GetGpuCapabilities(backend));
+        Assert.Equal(
+            2,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.DoesNotContain(values, value => value is Shuffle or Broadcast);
+        var shared = GetSharedGlobals(values);
+        Assert.Equal(2, Assert.Single(shared).ArrayLength?.Int32Value);
+    }
+
+    /// <summary>
+    /// If every group is one warp, as on the CPU, a group reduction, all-reduce
+    /// and scan are the warp collective and one group barrier, and use no shared
+    /// memory; a group radix sort moves the elements through shared memory with
+    /// one group barrier per bit and no per-warp slots.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 32)]
+    public void GroupCollective_SingleWarpGroups_LowersToWarpCollective(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            CPUAcceleratorCapabilities.Default,
+            warpSize: 8,
+            maxNumThreadsPerGroup: 8);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.Contains(values, value => value is WarpReduce or WarpScan);
+        var shared = GetSharedGlobals(values);
+        if (kernelName == nameof(RegressionKernels.GroupRadixSortKernel))
+            Assert.Equal(GlobalArrayScale.GroupThreads, Assert.Single(shared).ArrayScale);
+        else
+            Assert.Empty(shared);
     }
 }
