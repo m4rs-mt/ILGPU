@@ -186,7 +186,7 @@
     <comment/>
   </data>
   <data name="InvalidKernelLaunchGroupDimension" xml:space="preserve">
-    <value>Invalid group dimensions {0} (exceeds maximum {1})</value>
+    <value>Invalid group dimensions {0} (exceeds maximum {1}). Use KernelConfig.ForThreads or KernelConfig.ForGroups to let the launch choose a group size that fits the kernel, optionally with a GroupSizeRequest.</value>
     <comment/>
   </data>
   <data name="ThreadsPerLaunchExceeded" xml:space="preserve">
@@ -386,7 +386,7 @@
     <comment>Only the generic target (--opencl-target source) applies: the error is reported for kernels that request a sub-group size from the compiler, which only the Intel target does, and the AMD targets cannot request one.</comment>
   </data>
   <data name="InvalidKernelLaunchKernelGroupDimension" xml:space="preserve">
-    <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3})</value>
+    <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3}). Use KernelConfig.ForThreads or KernelConfig.ForGroups to let the launch choose a group size that fits the kernel, optionally with a GroupSizeRequest.</value>
     <comment/>
   </data>
   <data name="KernelCapabilitiesNotSupported" xml:space="preserve">
@@ -463,6 +463,26 @@
   </data>
   <data name="NotSupportedHostLayoutField" xml:space="preserve">
     <value>Kernel '{0}' was compiled for views in the field '{1}' of the type '{2}', which does not hold a view</value>
+    <comment/>
+  </data>
+  <data name="KernelGroupSizeRequestNotSatisfiable" xml:space="preserve">
+    <value>Kernel '{0}' cannot be launched with its group-size request: it needs at least {1} threads per group{2}, but the kernel allows at most {3} on this accelerator (device maximum {4}). Lower the minimum of the request, or write the kernel for any group size (read Group.Dimension).</value>
+    <comment/>
+  </data>
+  <data name="KernelGroupSizeRequestWarpMultiple" xml:space="preserve">
+    <value> that are a multiple of the warp size {0}</value>
+    <comment/>
+  </data>
+  <data name="KernelGroupSizeRequestPowerOfTwo" xml:space="preserve">
+    <value> that are a power of two</value>
+    <comment/>
+  </data>
+  <data name="GroupSizeRequestOnExplicitConfiguration" xml:space="preserve">
+    <value>A group-size request applies only to configurations whose group size the launch chooses (KernelConfig.ForThreads or KernelConfig.ForGroups); this configuration has the explicit group size {0}.</value>
+    <comment/>
+  </data>
+  <data name="TemporaryBuffersExhausted" xml:space="preserve">
+    <value>The configured temporary buffers cannot provide {0} bytes (configured: {1} bytes). Plan each algorithm with its AllocationBuilder method (AddReduceBuffer, AddScanBuffer, AddRadixSortBuffer, AddRadixSortPairsBuffer or AddPermutationBuffer), or do not configure temporary buffers so that each call allocates its own memory (and completes synchronously).</value>
     <comment/>
   </data>
 </root>

@@ -63,7 +63,10 @@ public static partial class Grid
     #region Methods
 
     /// <summary>
-    /// Performs a grid-stride loop.
+    /// Performs a grid-stride loop of a fixed number of iterations. It has no bounds
+    /// check: every thread runs the body for all of its iterations, also for indices
+    /// beyond the end of the data. Use <see cref="ForEachIndex(long, Action{long})"/>
+    /// for a bounded loop.
     /// </summary>
     /// <param name="numIterationsPerGroup">Number of iterations per group.</param>
     /// <param name="loopBody">The loop body.</param>
@@ -74,6 +77,22 @@ public static partial class Grid
             long index = GlobalThreadIndex + i * GridStrideLoopStride;
             loopBody(index);
         }
+    }
+
+    /// <summary>
+    /// Grid-stride loop over [0, <paramref name="numElements"/>): runs
+    /// <paramref name="body"/> once for each index, for any grid and group size.
+    /// The body must not invoke delegate parameters of the enclosing method (a
+    /// delegate captured by the body lambda cannot be compiled); write a for loop
+    /// over <see cref="GlobalThreadIndex"/> and <see cref="GridStrideLoopStride"/>
+    /// instead.
+    /// </summary>
+    /// <param name="numElements">The number of elements to loop over.</param>
+    /// <param name="body">The loop body, which receives the element index.</param>
+    public static void ForEachIndex(long numElements, Action<long> body)
+    {
+        for (long i = GlobalThreadIndex; i < numElements; i += GridStrideLoopStride)
+            body(i);
     }
 
     /// <summary>
@@ -88,6 +107,14 @@ public static partial class Grid
     /// <param name="numIterationsPerGroup">
     /// The number of loop iterations per group.
     /// </param>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Runtime.Kernel.MaxNumThreadsPerGroup"/>), and a launch with a group
+    /// size computed from the given kernel size then throws. Use
+    /// <see cref="KernelConfig.ForThreads"/>
+    /// or <see cref="KernelConfig.ForGroups"/> to let the launch choose a group size
+    /// that fits the kernel.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel]
     public static KernelConfig ComputeGridStrideKernelConfig(

@@ -84,6 +84,13 @@ public abstract partial class AcceleratorStream : AcceleratorObject
     /// using the maximum number of threads per group to launch common grid-stride
     /// loop kernels.
     /// </summary>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Kernel.MaxNumThreadsPerGroup"/>), and a launch with a group size
+    /// computed from this value then throws. Use <see cref="KernelConfig.ForThreads"/>
+    /// or <see cref="KernelConfig.ForGroups"/> to let the launch choose a group size
+    /// that fits the kernel.
+    /// </remarks>
     public KernelSize OptimalKernelSize { get; }
 
     /// <summary>
@@ -186,6 +193,13 @@ public abstract partial class AcceleratorStream : AcceleratorObject
     /// The number of parallel data elements to process.
     /// </param>
     /// <returns>The kernel configuration for launch.</returns>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Kernel.MaxNumThreadsPerGroup"/>), and a launch with a group size
+    /// computed from this value then throws. Use <see cref="KernelConfig.ForThreads"/>
+    /// or <see cref="KernelConfig.ForGroups"/> to let the launch choose a group size
+    /// that fits the kernel.
+    /// </remarks>
     public KernelConfig ComputeKernelConfig(long numDataElements) => new(
         ComputeNumGroupsWithOptimalGroupSize(numDataElements),
         OptimalKernelSize.GroupSize);
@@ -201,6 +215,13 @@ public abstract partial class AcceleratorStream : AcceleratorObject
     /// <param name="numIterationsPerGroup">
     /// The number of loop iterations per group.
     /// </param>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Kernel.MaxNumThreadsPerGroup"/>), and a launch with a group size
+    /// computed from this value then throws. Use <see cref="KernelConfig.ForThreads"/>
+    /// or <see cref="KernelConfig.ForGroups"/> to let the launch choose a group size
+    /// that fits the kernel.
+    /// </remarks>
     public KernelConfig ComputeGridStrideKernelConfig(
         long numDataElements,
         out int numIterationsPerGroup) =>

@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
-using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
@@ -60,7 +59,10 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
     /// </summary>
     public static TheoryData<BackendType, string> ResolvedConfigs => new()
     {
-        { BackendType.CPU, "config = config.WithAutoGroupSize(maxGroupSize);" },
+        {
+            BackendType.CPU,
+            "config = stream.PrepareCPUKernelLaunch(config, maxGroupSize, "
+        },
         { BackendType.Cuda, "stream.PrepareKernelLaunch(typedKernel, config)" },
         { BackendType.ROCm, "stream.PrepareKernelLaunch(typedKernel, config)" },
         { BackendType.OpenCL, "stream.PrepareKernelLaunch(clKernel, config)" },
@@ -116,61 +118,61 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The CPU launcher rejects negative group sizes before it resolves group
-    /// size 0 to an automatic group size. The other launchers reject them in
-    /// <c>PrepareKernelLaunch</c>.
+    /// The CPU launcher resolves and validates its configuration with the stream,
+    /// which uses the routine of <c>Accelerator.PrepareKernelLaunch</c>: it throws the
+    /// exceptions of the runtime, from its resources, and fits group-size requests
+    /// like the other launchers. The launcher has no checks of its own.
     /// </summary>
     [Fact]
-    public void CPUGroupedLaunch_RejectsNegativeGroupSizes()
+    public void CPUGroupedLaunch_ResolvesWithTheStream()
     {
-        var wrapper = GenerateWrapper(
-            BackendType.CPU,
-            nameof(GroupedKernels.KernelIndexKernel),
-            hasKernelIndex: true);
-        int check = wrapper.IndexOf(
-            "if (groupSize < 0)", StringComparison.Ordinal);
-        int resolve = wrapper.IndexOf(
-            "if (config.NeedsAutomaticGrouping)", StringComparison.Ordinal);
-        Assert.True(check >= 0, "missing negative group size check");
-        Assert.True(check < resolve, "negative check after automatic grouping");
-        Assert.Contains(
-            "throw new System.ArgumentOutOfRangeException(" +
-            "\"kernelConfig\", groupSize, ",
-            wrapper,
-            StringComparison.Ordinal);
+        foreach (var (kernel, hasKernelIndex) in new[]
+        {
+            (nameof(GroupedKernels.NoIndexKernel), false),
+            (nameof(GroupedKernels.KernelIndexKernel), true),
+        })
+        {
+            var wrapper = GenerateWrapper(BackendType.CPU, kernel, hasKernelIndex);
+            var compact = Regex.Replace(wrapper, @"\s+", " ");
+            Assert.Matches(
+                @"config = stream\.PrepareCPUKernelLaunch\(config, maxGroupSize, " +
+                @"""[^""]+""\); gridSize = config\.GridSize; " +
+                @"groupSize = config\.GroupSize;",
+                compact);
+            Assert.DoesNotContain(
+                "NeedsAutomaticGrouping",
+                wrapper,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("WithAutoGroupSize", wrapper, StringComparison.Ordinal);
+            Assert.DoesNotContain("throw new", wrapper, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
-    /// The CPU launcher throws the exceptions of <c>PrepareKernelLaunch</c> for
-    /// negative group and grid sizes: the parameter is named kernelConfig, the
-    /// actual value is the offending size, and the message is the text of the
-    /// resource string, with the size interpolated.
+    /// Grouped CPU launches of kernels with 32-bit launch indices verify their
+    /// thread count after the stream resolved the configuration, so automatic
+    /// configurations are checked with their real size.
     /// </summary>
-    [Theory]
-    [InlineData("groupSize", "InvalidKernelLaunchNegativeGroupSize")]
-    [InlineData("gridSize", "InvalidKernelLaunchNegativeGridSize")]
-    public void CPUGroupedLaunch_ThrowsTheExceptionOfPrepareKernelLaunch(
-        string size,
-        string resourceName)
+    [Fact]
+    public void CPUGroupedLaunch_VerifiesThreadsAfterResolving()
     {
         var wrapper = GenerateWrapper(
             BackendType.CPU,
             nameof(GroupedKernels.NoIndexKernel),
             hasKernelIndex: false);
-        var resource = (string)typeof(RuntimeErrorMessages)
-            .GetProperty(
-                resourceName,
-                BindingFlags.NonPublic | BindingFlags.Static)!
-            .GetValue(null)!;
-        var message = resource.Replace("{0}", $"{{{size}}}", StringComparison.Ordinal);
-
-        // The indentation and line breaks of the launcher are not compared
-        var compact = Regex.Replace(wrapper, @"\s+", " ");
-        Assert.Contains(
-            $"if ({size} < 0) throw new System.ArgumentOutOfRangeException(" +
-            $"\"kernelConfig\", {size}, $\"{message}\");",
-            compact,
-            StringComparison.Ordinal);
+        int resolve = wrapper.IndexOf(
+            "stream.PrepareCPUKernelLaunch(", StringComparison.Ordinal);
+        int verify = wrapper.IndexOf(
+            "stream.VerifyThreadsPerLaunch(", StringComparison.Ordinal);
+        Assert.True(resolve >= 0, "missing resolution");
+        if (verify >= 0)
+        {
+            Assert.True(verify > resolve, "thread count verified before resolution");
+            Assert.Contains(
+                "stream.VerifyThreadsPerLaunch(gridSize * groupSize, ",
+                wrapper,
+                StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

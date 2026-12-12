@@ -66,13 +66,12 @@ sealed class CPULauncherEmitter : LauncherEmitter
         ctx.WriteLine($"int simdWidth = {className}.SIMDWidth;");
 
         // Kernels with 32-bit launch indices reject larger launches like
-        // those of the other backends
-        if (ctx.Launch.Uses32BitIndices)
+        // those of the other backends. Grouped launches verify their thread
+        // count after resolving their configuration below
+        if (ctx.Launch.Uses32BitIndices && !ctx.Launch.IsGrouped)
         {
             ctx.WriteLine(
-                "stream.VerifyThreadsPerLaunch(" +
-                (ctx.Launch.IsGrouped ? "gridSize * groupSize" : "userExtent") +
-                $", {ctx.KernelNameLiteral});");
+                $"stream.VerifyThreadsPerLaunch(userExtent, {ctx.KernelNameLiteral});");
         }
         ctx.WriteLine("");
 
@@ -120,24 +119,6 @@ sealed class CPULauncherEmitter : LauncherEmitter
         var groupOffset = $"{className}.{CPUIntrinsicEmitter.GroupOffsetName}";
         if (ctx.Launch.IsGrouped)
         {
-            // Negative group and grid sizes are invalid; only a group size of 0
-            // selects the automatic group size below. The exceptions equal those
-            // of Accelerator.PrepareKernelLaunch, which the other launchers use:
-            // the parameter is named kernelConfig, although this launcher calls
-            // it config, the actual value is the offending size, and the message
-            // is the text of the resource string (generated code cannot refer to
-            // the internal resources).
-            ctx.WriteLine("if (groupSize < 0)");
-            ctx.WriteLine(
-                "    throw new System.ArgumentOutOfRangeException(" +
-                "\"kernelConfig\", groupSize, $\"Invalid group size {groupSize}: " +
-                "group sizes must be positive, or 0 to let the accelerator " +
-                "choose the group size\");");
-            ctx.WriteLine("if (gridSize < 0)");
-            ctx.WriteLine(
-                "    throw new System.ArgumentOutOfRangeException(" +
-                "\"kernelConfig\", gridSize, $\"Invalid grid size {gridSize}: " +
-                "grid sizes must not be negative\");");
             // Without an accelerator the limit is the SIMD width, so an automatic
             // group size (zero) never ends in the invalid group dimensions of a
             // zero limit
@@ -145,25 +126,26 @@ sealed class CPULauncherEmitter : LauncherEmitter
                 "int maxGroupSize = Math.Min(simdWidth, " +
                 "stream.Accelerator?.MaxNumThreadsPerGroup ?? simdWidth);");
 
-            // A configuration without a group size lets the accelerator choose
-            // it: the largest group the launcher can run, with the grid size of
-            // the configuration rounded up to whole groups of this size. Kernels
-            // synchronizing their group run a whole group in one SIMD call, so
-            // the automatic group size of these kernels is one SIMD call
-            ctx.WriteLine("if (config.NeedsAutomaticGrouping)");
-            ctx.OpenScope();
+            // The stream resolves and validates the configuration exactly like
+            // Accelerator.PrepareKernelLaunch, which the other launchers use: it
+            // rejects negative sizes, fits the group-size request of a
+            // configuration without a group size to the limit of the kernel (the
+            // largest group the launcher can run, one SIMD call), rounds a grid of
+            // threads up to whole groups and rejects explicit groups above the
+            // limit, with the exceptions and messages of the runtime
             ctx.WriteLine(
-                $"if ({className}.{CPUCodeGenerator.SynchronizesGroupsName})");
-            ctx.WriteLine("    maxGroupSize = Math.Min(simdWidth, maxGroupSize);");
-            ctx.WriteLine("config = config.WithAutoGroupSize(maxGroupSize);");
+                "config = stream.PrepareCPUKernelLaunch(config, maxGroupSize, " +
+                $"{ctx.KernelNameLiteral});");
             ctx.WriteLine("gridSize = config.GridSize;");
             ctx.WriteLine("groupSize = config.GroupSize;");
-            ctx.CloseScope();
-            ctx.WriteLine("if (groupSize < 1 || groupSize > maxGroupSize)");
-            ctx.WriteLine(
-                "    throw new System.InvalidOperationException(" +
-                "$\"Invalid group dimensions {groupSize} " +
-                "(exceeds maximum {maxGroupSize})\");");
+
+            // Kernels with 32-bit launch indices verify the resolved thread count
+            if (ctx.Launch.Uses32BitIndices)
+            {
+                ctx.WriteLine(
+                    "stream.VerifyThreadsPerLaunch(gridSize * groupSize, " +
+                    $"{ctx.KernelNameLiteral});");
+            }
             ctx.WriteLine($"{gridDimension} = gridSize;");
             ctx.WriteLine($"{groupDimension} = groupSize;");
             ctx.WriteLine("for (long _group = 0; _group < gridSize; ++_group)");

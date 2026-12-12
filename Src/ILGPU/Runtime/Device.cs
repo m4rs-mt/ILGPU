@@ -210,6 +210,13 @@ public abstract class Device(AcceleratorType type) : IDevice, IAcceleratorBuilde
     /// using the maximum number of threads per group to target all threads in parallel
     /// on this device.
     /// </summary>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Kernel.MaxNumThreadsPerGroup"/>), and a launch with a group size
+    /// computed from this value then throws. Use <see cref="KernelConfig.ForThreads"/>
+    /// or <see cref="KernelConfig.ForGroups"/> to let the launch choose a group size
+    /// that fits the kernel.
+    /// </remarks>
     public KernelSize OptimalKernelSize { get; protected set; }
 
     #endregion

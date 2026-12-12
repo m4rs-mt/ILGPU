@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -700,6 +701,41 @@ partial class AcceleratorStream
         Kernel kernel,
         in KernelConfig kernelConfig) =>
         Accelerator.AsNotNull().PrepareKernelLaunch(kernel, kernelConfig);
+
+    /// <summary>
+    /// Resolves and validates a grouped launch of a CPU kernel exactly like
+    /// <see cref="Runtime.Accelerator.PrepareKernelLaunch(Kernel, in KernelConfig)"/>:
+    /// a configuration with group size 0 gets the group size that its group-size
+    /// request fits to the limit of the kernel (whose automatic group size is its
+    /// maximum), and an explicit group size is validated against the limit (called
+    /// by generated CPU launchers).
+    /// </summary>
+    /// <param name="config">The thread grid configuration to launch.</param>
+    /// <param name="maxGroupSize">
+    /// The maximum group size of the CPU kernel on this stream.
+    /// </param>
+    /// <param name="kernelName">The name of the compiled kernel.</param>
+    /// <returns>The explicit configuration to launch.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case the specified group size or grid size is negative.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// In case the group size exceeds the limit of the kernel, or no group size of
+    /// the kernel satisfies the group-size request of the configuration.
+    /// </exception>
+    [NotInsideKernel, MustNotBeCalledByClient]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public KernelConfig PrepareCPUKernelLaunch(
+        in KernelConfig config,
+        int maxGroupSize,
+        string kernelName) =>
+        Runtime.Accelerator.ResolveKernelLaunch(
+            config,
+            maxGroupSize,
+            maxGroupSize,
+            Accelerator?.WarpSize ?? maxGroupSize,
+            Accelerator?.MaxNumThreadsPerGroup ?? maxGroupSize,
+            kernelName);
 
     /// <summary>
     /// Verifies that a kernel compiled by ILGPUC for the given accelerator type can
