@@ -160,9 +160,10 @@ git diff ILGPUC.Tests/Snapshots/
 - `BackendTests.Generated.tt` generates a static class per backend (`CpuBackendTests`,
   `CudaBackendTests`, ...) whose nested classes use `[SkippableTheory] + [MemberData]` to test
   all kernels: `Debug` and `Release` generate source in both compilation modes, and the GPU
-  backends' `Native0` to `Native3` each compile a quarter of the kernels
-  (`KernelRegistry.KernelNameShard`) with the native compiler. xUnit runs the tests of a class
-  one after another and different classes in parallel, so the shards compile in parallel:
+  backends' `Native0` to `Native7` (`NativeShards` in the template) each compile an equal
+  share of the kernels (`KernelRegistry.KernelNameShard`) with the native compiler. xUnit runs
+  the tests of a class one after another and different classes in parallel, so the shards
+  compile in parallel:
 
 ```csharp
 public static class CpuBackendTests
@@ -177,7 +178,7 @@ public static class CpuBackendTests
                 KernelRegistry.Resolve(kernelName),
                 required: KernelRegistry.GetRequiredCapabilities(kernelName));
     }
-    // Release, and Native0..Native3 for the GPU backends
+    // Release, and Native0..Native7 for the GPU backends
 }
 ```
 

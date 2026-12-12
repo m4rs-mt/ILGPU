@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ILGPUC.Tests" />
+    <InternalsVisibleTo Include="ILGPUC.CompilerService.Tests" />
   </ItemGroup>
 
 </Project>
