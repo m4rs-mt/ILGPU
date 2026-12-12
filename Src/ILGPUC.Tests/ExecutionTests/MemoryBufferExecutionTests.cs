@@ -39,4 +39,18 @@ public abstract class MemoryBufferExecutionTests : ExecutionTestBase
             ["Kernels.ScaleKernel"],
             ["10", "20", "30", "40"]);
     }
+
+    [SkippableFact]
+    public async Task MemSet_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/MemoryBuffer/MemSet.cs",
+            ["Kernels.AddIndexKernel"],
+            [
+                "0 1 2 3 4 5 6 7",
+                "16843009 16843010 16843011 16843012 4 5 6 7 8 9 10 11 " +
+                    "16843021 16843022 16843023 16843024",
+                "127 127 127 128 128 128 128 128 127 127 127 127 127",
+            ]);
+    }
 }

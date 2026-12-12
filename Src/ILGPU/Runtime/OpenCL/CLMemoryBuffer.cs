@@ -115,7 +115,10 @@ public sealed class CLMemoryBuffer : MemoryBuffer
         var source = sourceView.Buffer;
         var target = targetView.Buffer;
 
-        if (sourceType == AcceleratorType.CPU &&
+        // Host memory lives in CPU buffers or, for the buffers that wrap host
+        // arrays and pinned memory to copy from or to them, in buffers without an
+        // accelerator
+        if ((sourceType is AcceleratorType.CPU or AcceleratorType.None) &&
             targetType == AcceleratorType.OpenCL)
         {
             // Copy from CPU to GPU
@@ -125,7 +128,7 @@ public sealed class CLMemoryBuffer : MemoryBuffer
                     target.NativePtr,
                     false,
                     new IntPtr(targetView.Index * ArrayView<T>.ElementSize),
-                    new IntPtr(source.LengthInBytes),
+                    new IntPtr(sourceView.LengthInBytes),
                     sourceView.LoadEffectiveAddressAsPtr()));
             return;
         }
@@ -134,6 +137,7 @@ public sealed class CLMemoryBuffer : MemoryBuffer
             switch (targetType)
             {
                 case AcceleratorType.CPU:
+                case AcceleratorType.None:
                     // Copy from GPU to CPU
                     CLException.ThrowIfFailed(
                         CurrentAPI.ReadBuffer(
@@ -141,7 +145,7 @@ public sealed class CLMemoryBuffer : MemoryBuffer
                             source.NativePtr,
                             false,
                             new IntPtr(sourceView.Index * ArrayView<T>.ElementSize),
-                            new IntPtr(target.LengthInBytes),
+                            new IntPtr(targetView.LengthInBytes),
                             targetView.LoadEffectiveAddressAsPtr()));
                     return;
                 case AcceleratorType.OpenCL:
