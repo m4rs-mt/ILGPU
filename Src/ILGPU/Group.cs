@@ -414,6 +414,11 @@ public static partial class Group
 
     /// <summary>
     /// Performs a group-wide reduction. Result valid in first thread only.
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically
+    /// grouped launch, do not take part, except on OpenCL, where every
+    /// work-item of the work-group must reach the call.
     /// </summary>
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
@@ -432,6 +437,11 @@ public static partial class Group
 
     /// <summary>
     /// Performs a group-wide reduction. Result broadcast to all threads.
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically
+    /// grouped launch, do not take part, except on OpenCL, where every
+    /// work-item of the work-group must reach the call.
     /// </summary>
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
@@ -454,6 +464,11 @@ public static partial class Group
 
     /// <summary>
     /// Performs a group-wide inclusive prefix scan.
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically
+    /// grouped launch, do not take part, except on OpenCL, where every
+    /// work-item of the work-group must reach the call.
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
@@ -473,6 +488,11 @@ public static partial class Group
     /// <summary>
     /// Performs a group-wide exclusive prefix scan.
     /// The first thread receives the identity value.
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically
+    /// grouped launch, do not take part, except on OpenCL, where every
+    /// work-item of the work-group must reach the call.
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
@@ -495,6 +515,11 @@ public static partial class Group
 
     /// <summary>
     /// Performs a group-wide radix sort pass.
+    /// All threads of the group must call this function, as with
+    /// <see cref="Barrier"/>. Threads that have already returned from the
+    /// kernel, such as the threads beyond the extent of an automatically
+    /// grouped launch, do not take part, except on OpenCL, where every
+    /// work-item of the work-group must reach the call.
     /// </summary>
     /// <typeparam name="T">The element type.</typeparam>
     /// <typeparam name="TRadixSortOperation">The radix sort operation.</typeparam>

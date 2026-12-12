@@ -91,14 +91,14 @@ public sealed class GroupCollectiveLaunchSourceTests
     }
 
     /// <summary>
-    /// The group barrier of each GPU backend.
+    /// The group barrier of each GPU backend that lowers these collectives
+    /// (OpenCL has native work-group reductions, scans and radix sort ranks).
     /// </summary>
     public static TheoryData<BackendType, string> Barriers => new()
     {
         { BackendType.Cuda, "__syncthreads()" },
         { BackendType.ROCm, "__syncthreads()" },
         { BackendType.Metal, "threadgroup_barrier(mem_flags::mem_threadgroup)" },
-        { BackendType.OpenCL, "barrier(CLK_LOCAL_MEM_FENCE" },
     };
 
     /// <summary>

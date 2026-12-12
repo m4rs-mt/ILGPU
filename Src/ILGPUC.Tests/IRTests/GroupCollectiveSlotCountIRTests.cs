@@ -643,7 +643,8 @@ public sealed class GroupCollectiveSlotCountIRTests
 
     /// <summary>
     /// Generates the code of the given kernel for the generic OpenCL target,
-    /// whose sub-group size the driver picks.
+    /// whose sub-group size the driver picks, for OpenCL C 1.2, which has no
+    /// work-group reductions, so that the reductions are lowered.
     /// </summary>
     private static CodeGenerationResult GenerateGenericOpenCL(string kernelName)
     {
@@ -657,7 +658,7 @@ public sealed class GroupCollectiveSlotCountIRTests
             properties,
             helper.TypeManager,
             module);
-        return new OpenCLBackend(2, 0).GenerateCode(
+        return new OpenCLBackend(1, 2).GenerateCode(
             properties,
             helper.TypeManager,
             module);

@@ -521,6 +521,38 @@ abstract class IntrinsicEmitter
         WarpScanKind kind,
         ArithmeticBasicValueType type);
 
+    /// <summary>
+    /// Emits a native group reduce intrinsic. Only called for backends whose
+    /// group collectives lowering keeps the group reduction.
+    /// </summary>
+    /// <param name="variable">The input value expression.</param>
+    /// <param name="operation">The recognized binary arithmetic operation.</param>
+    /// <param name="kind">Reduce (first-thread) or AllReduce (all-threads).</param>
+    /// <param name="type">The arithmetic value type.</param>
+    public virtual string EmitGroupReduce(
+        string variable,
+        BinaryArithmeticKind operation,
+        GroupReduceKind kind,
+        ArithmeticBasicValueType type) =>
+        throw new NotSupportedException(
+            "Native group reductions are not supported by this backend");
+
+    /// <summary>
+    /// Emits a native group scan intrinsic. Only called for backends whose group
+    /// collectives lowering keeps the group scan.
+    /// </summary>
+    /// <param name="variable">The input value expression.</param>
+    /// <param name="operation">The recognized binary arithmetic operation.</param>
+    /// <param name="kind">Inclusive or Exclusive.</param>
+    /// <param name="type">The arithmetic value type.</param>
+    public virtual string EmitGroupScan(
+        string variable,
+        BinaryArithmeticKind operation,
+        GroupScanKind kind,
+        ArithmeticBasicValueType type) =>
+        throw new NotSupportedException(
+            "Native group scans are not supported by this backend");
+
     #endregion
 
     #region Thread/Block Identification
