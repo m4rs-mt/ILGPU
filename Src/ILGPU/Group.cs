@@ -422,7 +422,12 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The initial value of the reduction, which the reduction applies exactly
+    /// once, usually the neutral element of the operation: 0 for <c>+</c>,
+    /// <c>|</c> and <c>^</c>, 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the
+    /// largest or smallest value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -430,6 +435,14 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The reduced value (valid in thread 0).</returns>
+    /// <remarks>
+    /// The result is <c>identity op value[0] op ... op value[n - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c> of a group of <c>n</c>
+    /// threads: the identity is applied exactly once, also if it is not the neutral
+    /// element of the operation, as the initial value of a CUB block reduction or
+    /// of <c>std::reduce</c>. With the neutral element, the result is the
+    /// combination of the values alone. Floats may be combined in any order.
+    /// </remarks>
     [GroupIntrinsic]
     public static T Reduce<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>
@@ -445,7 +458,12 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to reduce.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The initial value of the reduction, which the reduction applies exactly
+    /// once, usually the neutral element of the operation: 0 for <c>+</c>,
+    /// <c>|</c> and <c>^</c>, 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the
+    /// largest or smallest value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -453,6 +471,14 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The reduced value (available on all threads).</returns>
+    /// <remarks>
+    /// The result is <c>identity op value[0] op ... op value[n - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c> of a group of <c>n</c>
+    /// threads: the identity is applied exactly once, also if it is not the neutral
+    /// element of the operation, as the initial value of a CUB block reduction or
+    /// of <c>std::reduce</c>. With the neutral element, the result is the
+    /// combination of the values alone. Floats may be combined in any order.
+    /// </remarks>
     [GroupIntrinsic]
     public static T AllReduce<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>
@@ -472,7 +498,12 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The initial value of the scan, which the scan applies exactly once, usually
+    /// the neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
+    /// value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -480,6 +511,15 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
+    /// <remarks>
+    /// Thread <c>i</c> of the group receives
+    /// <c>identity op value[0] op ... op value[i]</c>, where <c>value[j]</c> is the
+    /// value of thread <c>j</c>: the identity is applied exactly once, also if it is
+    /// not the neutral element of the operation, as the initial value of a CUB
+    /// block scan or of <c>std::inclusive_scan</c>. With the neutral element, a
+    /// thread receives the combination of the values alone. Floats may be
+    /// combined in any order.
+    /// </remarks>
     [GroupIntrinsic]
     public static T InclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>
@@ -496,7 +536,12 @@ public static partial class Group
     /// </summary>
     /// <typeparam name="T">The value type to scan.</typeparam>
     /// <param name="value">The value from this thread.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The initial value of the scan, which the scan applies exactly once, usually
+    /// the neutral element of the operation: 0 for <c>+</c>, <c>|</c> and <c>^</c>,
+    /// 1 for <c>*</c>, all bits set for <c>&amp;</c>, and the largest or smallest
+    /// value of the type for a minimum or a maximum.
+    /// </param>
     /// <param name="operation">
     /// The operation, which must return one operation of its two operands: one of
     /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c>, or <c>Math.Min</c> or
@@ -504,6 +549,15 @@ public static partial class Group
     /// <c>(a, b) =&gt; a + b</c>. A kernel with any other operation does not compile.
     /// </param>
     /// <returns>The scanned value for this thread.</returns>
+    /// <remarks>
+    /// The first thread of the group receives the identity, and thread <c>i</c> &gt;
+    /// 0 receives <c>identity op value[0] op ... op value[i - 1]</c>, where
+    /// <c>value[j]</c> is the value of thread <c>j</c>: the identity is applied
+    /// exactly once, also if it is not the neutral element of the operation, as
+    /// the initial value of a CUB block scan or of <c>std::exclusive_scan</c>.
+    /// With the neutral element, a thread receives the combination of the values
+    /// alone. Floats may be combined in any order.
+    /// </remarks>
     [GroupIntrinsic]
     public static T ExclusiveScan<T>(T value, T identity, Func<T, T, T> operation)
         where T : unmanaged =>

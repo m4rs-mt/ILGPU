@@ -70,6 +70,28 @@ public sealed class GroupCollectiveSlotCountIRTests
         public static int GroupExclusiveScanMax(int value) =>
             Group.ExclusiveScan(value, int.MinValue, XMath.Max);
 
+        // Identities that are not the neutral element of the operation
+        public static int GroupInclusiveScanAddFive(int value) =>
+            Group.InclusiveScan(value, 5, Add);
+
+        public static int GroupExclusiveScanAddFive(int value) =>
+            Group.ExclusiveScan(value, 5, Add);
+
+        public static int GroupExclusiveScanMaxZero(int value) =>
+            Group.ExclusiveScan(value, 0, XMath.Max);
+
+        public static int GroupInclusiveScanMaxThirty(int value) =>
+            Group.InclusiveScan(value, 30, XMath.Max);
+
+        public static int GroupReduceAddFive(int value) =>
+            Group.Reduce(value, 5, Add);
+
+        public static int GroupAllReduceAddFive(int value) =>
+            Group.AllReduce(value, 5, Add);
+
+        public static int GroupAllReduceMaxHundred(int value) =>
+            Group.AllReduce(value, 100, XMath.Max);
+
         public static int GroupRadixSort(int value) =>
             Group.RadixSort<int, AscendingInt32>(value);
 
@@ -276,6 +298,40 @@ public sealed class GroupCollectiveSlotCountIRTests
                     result[i] = max;
                     max = Math.Max(max, (int)inputs[i]);
                 }
+                break;
+            // A scan applies its identity exactly once: it starts from it
+            case nameof(SlotCountKernels.GroupInclusiveScanAddFive):
+                long inclusiveSum = 5;
+                for (int i = 0; i < n; ++i)
+                    result[i] = inclusiveSum += inputs[i];
+                break;
+            case nameof(SlotCountKernels.GroupExclusiveScanAddFive):
+                long exclusiveSum = 5;
+                for (int i = 0; i < n; exclusiveSum += inputs[i++])
+                    result[i] = exclusiveSum;
+                break;
+            case nameof(SlotCountKernels.GroupExclusiveScanMaxZero):
+                long runningMax = 0;
+                for (int i = 0; i < n; ++i)
+                {
+                    result[i] = runningMax;
+                    runningMax = Math.Max(runningMax, inputs[i]);
+                }
+                break;
+            case nameof(SlotCountKernels.GroupInclusiveScanMaxThirty):
+                long maxThirty = 30;
+                for (int i = 0; i < n; ++i)
+                    result[i] = maxThirty = Math.Max(maxThirty, inputs[i]);
+                break;
+            // A reduction applies its identity exactly once
+            case nameof(SlotCountKernels.GroupReduceAddFive):
+                result[0] = 5 + inputs.Sum();
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceAddFive):
+                Array.Fill(result, 5 + inputs.Sum());
+                break;
+            case nameof(SlotCountKernels.GroupAllReduceMaxHundred):
+                Array.Fill(result, Math.Max(100, inputs.Max()));
                 break;
             case nameof(SlotCountKernels.GroupRadixSort):
                 var sorted = inputs.OrderBy(value => value).ToArray();

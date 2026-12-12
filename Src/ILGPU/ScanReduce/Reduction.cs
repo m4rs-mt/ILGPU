@@ -30,7 +30,11 @@ public static class Reduction
     /// <typeparam name="T">The underlying type of the reduction.</typeparam>
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The
+    /// reduction combines it with the elements several times, so any other value
+    /// gives unspecified results.
+    /// </param>
     /// <param name="apply">The binary reduction operation.</param>
     /// <param name="atomicApply">The atomic reduction operation.</param>
     /// <returns>The reduced value.</returns>
@@ -56,7 +60,11 @@ public static class Reduction
     /// <typeparam name="TStride">The 1D stride of the input view.</typeparam>
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The
+    /// reduction combines it with the elements several times, so any other value
+    /// gives unspecified results.
+    /// </param>
     /// <param name="apply">The binary reduction operation.</param>
     /// <param name="atomicApply">The atomic reduction operation.</param>
     /// <returns>The reduced value.</returns>
@@ -86,7 +94,11 @@ public static class Reduction
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
     /// <param name="output">The output view to store the reduced value.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The
+    /// reduction combines it with the elements several times, so any other value
+    /// gives unspecified results.
+    /// </param>
     /// <param name="apply">The binary reduction operation.</param>
     /// <param name="atomicApply">The atomic reduction operation.</param>
     [NotInsideKernel]
@@ -113,7 +125,11 @@ public static class Reduction
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
     /// <param name="output">The output view to store the reduced value.</param>
-    /// <param name="identity">The identity element for the operation.</param>
+    /// <param name="identity">
+    /// The neutral element of the operation, such as 0 for an addition. The
+    /// reduction combines it with the elements several times, so any other value
+    /// gives unspecified results.
+    /// </param>
     /// <param name="apply">The binary reduction operation.</param>
     /// <param name="atomicApply">The atomic reduction operation.</param>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
