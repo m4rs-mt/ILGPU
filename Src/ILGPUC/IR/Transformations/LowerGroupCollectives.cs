@@ -28,14 +28,19 @@ namespace ILGPUC.IR.Transformations;
 /// <see cref="WarpScan"/> nodes are subsequently lowered to shuffle
 /// sequences by <see cref="LowerWarpCollectives"/>.
 ///
-/// Must run after <see cref="AcceleratorSpecializer"/> (warp size known).
+/// The pass takes the warp size from the architecture specification, and runs
+/// before <see cref="AcceleratorSpecializer"/>, which later resolves the
+/// sub-group values that the lowering creates, and between two runs of
+/// <see cref="LowerWarpCollectives"/>.
 ///
 /// <para>
 /// Algorithm of a group reduction (3 barriers, no conditional stores, no
 /// atomics):
 /// <list type="number">
 /// <item>Allocate a slot for every warp of the largest group, init all to
-/// identity via benign race</item>
+/// the neutral element of the operation (the identity of the reduction if it
+/// is the neutral element) via benign race, unless the init is left out
+/// (see below)</item>
 /// <item>Barrier</item>
 /// <item>Per-warp AllReduce; all lanes store result to shared[warpIdx]</item>
 /// <item>Barrier</item>
@@ -478,9 +483,9 @@ sealed class LowerGroupCollectives(
             BasicValueType.Float64;
 
     /// <summary>
-    /// Returns true if the given group reduction stays a node for the backend,
-    /// which emits a native group reduction. Its result is valid in every
-    /// thread, so it also serves a reduction whose result only the first
+    /// Returns true if the backend emits the given group reduction as a native
+    /// group reduction, which does not use the identity. Its result is valid in
+    /// every thread, so it also serves a reduction whose result only the first
     /// thread uses.
     /// </summary>
     private bool HasNativeReduce(GroupReduce reduce) =>
@@ -492,7 +497,9 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Returns true if the given group reduction stays a node for the backend,
     /// which emits a native group reduction: if its identity is the neutral
-    /// element of the operation, as the native reduction does not use the identity.
+    /// element of the operation. A native reduction of any other identity is
+    /// lowered to the native reduction of the neutral element, which the
+    /// identity is applied to (see <see cref="LowerReduce"/>).
     /// </summary>
     private bool KeepsNativeReduce(GroupReduce reduce) =>
         HasNativeReduce(reduce) &&
@@ -503,16 +510,34 @@ sealed class LowerGroupCollectives(
             reduce.IsUnsigned);
 
     /// <summary>
-    /// Returns true if the given group scan stays a node for the backend, which
-    /// emits a native group scan. An exclusive scan only if its identity is the
-    /// one that the native scan gives the first thread, and an exclusive
-    /// minimum or maximum only of integers.
+    /// Returns true if the backend emits the given group scan as a native group
+    /// scan, which does not use the identity: an inclusive scan, and an
+    /// exclusive scan of an addition or of a minimum or maximum of integers.
     /// </summary>
-    private bool KeepsNativeScan(GroupScan scan) =>
+    private bool HasNativeScan(GroupScan scan) =>
         HasNativeGroupCollective(
             GroupCollectiveFeatures.WorkGroupScan,
             scan.IntrinsicOp,
             scan.BasicValueType) &&
+        (scan.Kind == GroupScanKind.Inclusive ||
+            scan.IntrinsicOp == BinaryArithmeticKind.Add ||
+            scan.BasicValueType is BasicValueType.Int32 or BasicValueType.Int64);
+
+    /// <summary>
+    /// Returns true if the given group scan stays a node for the backend, which
+    /// emits a native group scan: if its identity is the neutral element of the
+    /// operation, and for an exclusive scan the one that the native scan gives
+    /// the first thread. A native scan of any other identity is lowered to the
+    /// native scan of the neutral element, which the identity is applied to
+    /// (see <see cref="LowerScan"/>).
+    /// </summary>
+    private bool KeepsNativeScan(GroupScan scan) =>
+        HasNativeScan(scan) &&
+        NeutralElements.IsNeutral(
+            scan.Identity,
+            scan.IntrinsicOp!.Value,
+            scan.BasicValueType,
+            scan.IsUnsigned) &&
         (scan.Kind == GroupScanKind.Inclusive ||
             IsNativeExclusiveIdentity(
                 scan.Identity,
@@ -562,7 +587,10 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Lowers a <see cref="GroupReduce"/> to shared memory + warp reduce
-    /// + barrier sequences.
+    /// + barrier sequences. The slots of the warps beyond the group hold the
+    /// neutral element of the operation instead of an identity that is not, and
+    /// the identity is applied once to the result, as the warp reductions of a
+    /// group of one warp and the native group reductions do not use it.
     /// </summary>
     private Value? LowerReduce(
         ref BasicBlockTransform transform,
@@ -572,56 +600,47 @@ sealed class LowerGroupCollectives(
             throw CollectiveDiagnostics.UnsupportedOperation(reduce);
         if (KeepsNativeReduce(reduce))
             return reduce;
-        if (HasNativeReduce(reduce) &&
-            NeutralElements.Get(
-                reduce.IntrinsicOp!.Value,
-                reduce.BasicValueType,
-                reduce.IsUnsigned) is PrimitiveValueBox neutral)
-        {
-            // The native reduction of the neutral element, with the identity applied
-            // once to its result, which every thread of an all-reduce has
-            var nativeResult = transform.CreateGroupReduce(
-                reduce.Location,
-                transform.Rewrite(reduce.Variable).AsNotNull(),
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags,
-                reduce.Kind,
-                transform.CreatePrimitiveValue(reduce.Location, neutral)).AsNotNull();
-            return transform.CreateArithmetic(
-                reduce.Location,
-                transform.Rewrite(reduce.Identity).AsNotNull(),
-                nativeResult,
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags).AsNotNull();
-        }
 
+        var location = reduce.Location;
         var data = transform.Rewrite(reduce.Variable).AsNotNull();
-        var identity = transform.Rewrite(reduce.Identity).AsNotNull();
-        var result = CreateGroupReduce(
-            ref transform,
-            reduce.Location,
-            data,
-            identity,
-            reduce.IntrinsicOp!.Value,
-            reduce.IntrinsicFlags,
-            reduce.Kind == GroupReduceKind.AllReduce,
-            reduce);
-
-        // The warp reduction of a group of one warp does not use the identity: one
-        // that is not the neutral element of the operation is applied once, to the
-        // result, which every thread of an all-reduce has
-        return _singleWarp && !NeutralElements.IsNeutral(
-            identity,
-            reduce.IntrinsicOp!.Value,
+        var reduceIdentity = transform.Rewrite(reduce.Identity).AsNotNull();
+        var op = reduce.IntrinsicOp!.Value;
+        var flags = reduce.IntrinsicFlags;
+        var identity = CreateInnerIdentity(
+            transform,
+            location,
+            op,
             reduce.BasicValueType,
-            reduce.IsUnsigned)
-            ? transform.CreateArithmetic(
-                reduce.Location,
+            reduce.IsUnsigned,
+            reduceIdentity);
+        var result = HasNativeReduce(reduce)
+            ? transform.CreateGroupReduce(
+                location,
+                data,
+                op,
+                flags,
+                reduce.Kind,
+                identity).AsNotNull()
+            : CreateGroupReduce(
+                ref transform,
+                location,
+                data,
                 identity,
+                op,
+                flags,
+                reduce.Kind == GroupReduceKind.AllReduce,
+                reduce);
+
+        // Apply an identity that is not the neutral element once, to the
+        // result, which every thread of an all-reduce has
+        return identity == reduceIdentity
+            ? result
+            : transform.CreateArithmetic(
+                location,
+                reduceIdentity,
                 result,
-                reduce.IntrinsicOp!.Value,
-                reduce.IntrinsicFlags).AsNotNull()
-            : result;
+                op,
+                flags).AsNotNull();
     }
 
     /// <summary>
@@ -1579,6 +1598,63 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// Returns the identity of the warp scans, reductions and per-warp slots
+    /// that a group scan or reduction is lowered to: the identity of the
+    /// collective if it is the neutral element of its operation (either zero for
+    /// a float addition), and the neutral element otherwise, so that a
+    /// non-neutral identity is not applied once per warp scan or unused slot,
+    /// but once to the result (see <see cref="ApplyScanIdentity"/> and
+    /// <see cref="LowerReduce"/>).
+    /// </summary>
+    private static Value CreateInnerIdentity(
+        BasicBlockTransform transform,
+        Location location,
+        BinaryArithmeticKind operation,
+        BasicValueType type,
+        bool isUnsigned,
+        Value collectiveIdentity)
+    {
+        if (NeutralElements.Get(operation, type, isUnsigned) is not
+            PrimitiveValueBox neutral)
+        {
+            return collectiveIdentity;
+        }
+        return NeutralElements.IsNeutral(collectiveIdentity, operation, type, isUnsigned)
+            ? collectiveIdentity
+            : transform.CreatePrimitiveValue(location, neutral);
+    }
+
+    /// <summary>
+    /// Returns the result of a lowered group scan whose inner scans started at
+    /// the neutral element instead of its identity (see
+    /// <see cref="CreateInnerIdentity"/>): the identity combined with the
+    /// result of the inner scans, so that the scan applies the identity exactly
+    /// once. The first thread of an exclusive scan gets the identity, and every
+    /// other thread the identity combined with the values of the threads before
+    /// it; an inclusive scan combines the identity with the values of the first
+    /// thread up to this thread.
+    /// </summary>
+    /// <param name="transform">The current transform.</param>
+    /// <param name="scan">The group scan.</param>
+    /// <param name="scanIdentity">The identity of the scan.</param>
+    /// <param name="identity">The identity of the inner scans.</param>
+    /// <param name="result">The result of the inner scans.</param>
+    private static Value ApplyScanIdentity(
+        BasicBlockTransform transform,
+        GroupScan scan,
+        Value scanIdentity,
+        Value identity,
+        Value result) =>
+        identity == scanIdentity
+            ? result
+            : transform.CreateArithmetic(
+                scan.Location,
+                scanIdentity,
+                result,
+                scan.IntrinsicOp!.Value,
+                scan.IntrinsicFlags).AsNotNull();
+
+    /// <summary>
     /// Lowers a <see cref="GroupScan"/> to shared memory + warp scan
     /// + warp reduce + barrier + shuffle sequences.
     /// </summary>
@@ -1622,12 +1698,44 @@ sealed class LowerGroupCollectives(
 
         var location = scan.Location;
         var data = transform.Rewrite(scan.Variable).AsNotNull();
-        var identity = transform.Rewrite(scan.Identity).AsNotNull();
+        var scanIdentity = transform.Rewrite(scan.Identity).AsNotNull();
+        var identity = CreateInnerIdentity(
+            transform,
+            location,
+            scan.IntrinsicOp!.Value,
+            scan.BasicValueType,
+            scan.IsUnsigned,
+            scanIdentity);
         var op = scan.IntrinsicOp!.Value;
         var flags = scan.IntrinsicFlags;
         var warpScanKind = scan.Kind == GroupScanKind.Inclusive
             ? WarpScanKind.Inclusive
             : WarpScanKind.Exclusive;
+
+        if (identity != scanIdentity && HasNativeScan(scan))
+        {
+            // The native scan of the neutral element, which an exclusive scan
+            // gives the first thread as +0.0 for a float addition
+            var nativeIdentity =
+                scan.Kind == GroupScanKind.Exclusive && op == BinaryArithmeticKind.Add
+                    ? transform.CreatePrimitiveValue(
+                        location,
+                        new PrimitiveValueBox(scan.BasicValueType, 0L))
+                    : identity;
+            var nativeResult = transform.CreateGroupScan(
+                location,
+                data,
+                op,
+                flags,
+                scan.Kind,
+                nativeIdentity).AsNotNull();
+            return ApplyScanIdentity(
+                transform,
+                scan,
+                scanIdentity,
+                identity,
+                nativeResult);
+        }
 
         if (_singleWarp)
         {
@@ -1643,7 +1751,12 @@ sealed class LowerGroupCollectives(
             // synchronizes its groups, which on the CPU limits a group to the
             // lanes of one call and costs nothing
             transform.CreateBarrier(location, BarrierKind.GroupLevel);
-            return singleWarpResult;
+            return ApplyScanIdentity(
+                transform,
+                scan,
+                scanIdentity,
+                identity,
+                singleWarpResult);
         }
 
         // Obtain thread indices
@@ -1743,12 +1856,18 @@ sealed class LowerGroupCollectives(
         // all-reduce (see CreateGroupReduce)
 
         // --- Step 5: Combine prefix with per-warp result ---
-        return transform.CreateArithmetic(
+        var result = transform.CreateArithmetic(
             location,
             myWarpPrefix,
             perWarpResult,
             op,
-            flags);
+            flags).AsNotNull();
+        return ApplyScanIdentity(
+            transform,
+            scan,
+            scanIdentity,
+            identity,
+            result);
     }
 
     /// <summary>
