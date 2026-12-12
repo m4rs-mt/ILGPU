@@ -99,12 +99,22 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         $"(int)ctz({arg})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The integer abs functions of OpenCL C return the unsigned type of their
+    /// operand, so their results are cast back to the signed type: otherwise
+    /// they would be divided, compared and widened as unsigned values. Abs of
+    /// a minimum value wraps around to the minimum value.
+    /// </remarks>
     public override string EmitAbs(string arg, ArithmeticBasicValueType type) =>
         type switch
         {
             ArithmeticBasicValueType.Float16 or
             ArithmeticBasicValueType.Float32 or
             ArithmeticBasicValueType.Float64 => $"fabs({arg})",
+            ArithmeticBasicValueType.Int8 => $"(char)abs({arg})",
+            ArithmeticBasicValueType.Int16 => $"(short)abs({arg})",
+            ArithmeticBasicValueType.Int32 => $"(int)abs({arg})",
+            ArithmeticBasicValueType.Int64 => $"(long)abs({arg})",
             _ => $"abs({arg})"
         };
 
@@ -147,7 +157,10 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
     /// <summary>
     /// Emits a binary integer builtin on unsigned operands. Unsigned values
     /// are stored in signed variables, so both operands are cast to the
-    /// unsigned type to select the unsigned overload.
+    /// unsigned type to select the unsigned overload. The uchar and ushort
+    /// results are cast back to the char and short storage types, so that a
+    /// conversion that extends the sign, such as <c>(sbyte)Math.Max(a, b)</c>,
+    /// sees -56 instead of 200.
     /// </summary>
     private static string EmitUnsignedCall(
         string function,
@@ -155,14 +168,14 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         string arg2,
         ArithmeticBasicValueType type)
     {
-        var typeName = type switch
+        var (typeName, storageCast) = type switch
         {
-            ArithmeticBasicValueType.UInt8 => "uchar",
-            ArithmeticBasicValueType.UInt16 => "ushort",
-            ArithmeticBasicValueType.UInt32 => "uint",
-            _ => "ulong",
+            ArithmeticBasicValueType.UInt8 => ("uchar", "(char)"),
+            ArithmeticBasicValueType.UInt16 => ("ushort", "(short)"),
+            ArithmeticBasicValueType.UInt32 => ("uint", string.Empty),
+            _ => ("ulong", string.Empty),
         };
-        return $"{function}(({typeName})({arg1}), ({typeName})({arg2}))";
+        return $"{storageCast}{function}(({typeName})({arg1}), ({typeName})({arg2}))";
     }
 
     /// <inheritdoc/>

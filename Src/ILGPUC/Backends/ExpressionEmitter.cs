@@ -141,7 +141,13 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// <summary>
     /// Main dispatch: converts an IR value to an <see cref="Emitted"/> fragment.
     /// </summary>
-    private Emitted Emit(Value value)
+    /// <param name="value">The value to emit.</param>
+    /// <param name="keepsUnsignedType">
+    /// True, if the parent gives the same result for an inline value computed in
+    /// an unsigned type, such as a store, so that the value is not cast back to
+    /// its signed type (see <see cref="ConvertToStorageType"/>).
+    /// </param>
+    private Emitted Emit(Value value, bool keepsUnsignedType = false)
     {
         // Multi-use values that have a declared variable → use the variable name
         if (context.NeedsVariable(value) && value is not (Parameter or Global))
@@ -151,7 +157,53 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         if (value is PureValue pureValue)
             StackGuard.EnsureSufficientStack(pureValue, pureValue.Scope);
 
-        return EmitDirect(value);
+        var emitted = EmitDirect(value);
+        return keepsUnsignedType ? emitted : ConvertToStorageType(value, emitted);
+    }
+
+    /// <summary>
+    /// Converts an inline value that is computed in an unsigned type back to the
+    /// signed type that stores it.
+    /// </summary>
+    /// <remarks>
+    /// Unsigned values are stored in signed variables of the same size, and
+    /// conversions between the two emit no cast. Unsigned divisions, remainders,
+    /// right shifts, Min, Max and conversions to unsigned types are emitted in
+    /// unsigned types, or in int for 8 and 16-bit types, so a signed parent of
+    /// such a value would be computed with an unsigned operand: (int)(a / b) / c
+    /// of uint values would divide unsigned, and (long)(int)(a / b) would
+    /// extend the quotient with zeros. Values assigned to variables or stored
+    /// are converted to their types by the assignment, and conversions that
+    /// truncate their operands or cast them to unsigned types need no cast.
+    /// Only two parents skip the cast, and both are listed here: a store
+    /// (<see cref="EmitStore"/>), whose target converts the value to its type
+    /// anyway, and a conversion for which <see cref="ConvertsOperandType"/>
+    /// returns true, which truncates or re-casts its operand and gives the same
+    /// result for the signed and the unsigned type. Every other parent receives
+    /// the cast.
+    /// </remarks>
+    private Emitted ConvertToStorageType(Value value, Emitted emitted)
+    {
+        var isUnsigned = value switch
+        {
+            BinaryArithmeticValue binary => binary.IsUnsigned &&
+                binary.Kind is BinaryArithmeticKind.Div or BinaryArithmeticKind.Rem
+                    or BinaryArithmeticKind.Shr or BinaryArithmeticKind.Min
+                    or BinaryArithmeticKind.Max,
+            ConvertValue convert => convert.IsResultUnsigned,
+            _ => false
+        };
+        if (!isUnsigned ||
+            value.BasicValueType is not (BasicValueType.Int8 or BasicValueType.Int16
+                or BasicValueType.Int32 or BasicValueType.Int64))
+        {
+            return emitted;
+        }
+
+        var typeName = typeEmitter.GetTypeName(value.Type);
+        return new Emitted(
+            $"({typeName}){Parenthesize(emitted, Prec.Unary)}",
+            Prec.Unary);
     }
 
     /// <summary>
@@ -1339,7 +1391,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitConvert(ConvertValue convert)
     {
-        var operand = Emit(convert.Value);
+        var operand = Emit(convert.Value, ConvertsOperandType(convert));
         var targetType = typeEmitter.GetTypeName(convert.TargetType);
 
         // The Metal compiler converts 64-bit integers directly to half precision
@@ -1405,6 +1457,26 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         }
 
         return new Emitted($"({targetType}){inner}", Prec.Unary);
+    }
+
+    /// <summary>
+    /// Returns true if the conversion casts its operand to the unsigned source
+    /// type (see <see cref="EmitConvert"/>) or truncates it to a smaller integer
+    /// type, which gives the same value for the signed and the unsigned type of
+    /// the operand.
+    /// </summary>
+    private bool ConvertsOperandType(ConvertValue convert)
+    {
+        var sourceType = convert.Value.BasicValueType;
+        if (convert.BasicValueType.IsInt() && sourceType.IsInt() &&
+            convert.BasicValueType < sourceType)
+        {
+            return true;
+        }
+
+        return convert.IsSourceUnsigned &&
+            context.LanguageConfig.GetPrimitiveTypeName(convert.SourceType) !=
+            context.LanguageConfig.GetPrimitiveTypeName(sourceType);
     }
 
     /// <summary>
@@ -1726,7 +1798,7 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     private string EmitStore(Store store)
     {
         var target = Emit(store.Target);
-        var value = Emit(store.Value);
+        var value = Emit(store.Value, keepsUnsignedType: true);
         var deref = Parenthesize(target, Prec.Unary);
         if (IsVolatileStore(store))
         {

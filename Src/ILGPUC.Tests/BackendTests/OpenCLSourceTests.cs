@@ -154,6 +154,28 @@ public sealed class OpenCLSourceTests
         Assert.Contains("((global int*)0)", source);
     }
 
+    /// <summary>
+    /// The integer abs functions of OpenCL C return the unsigned type of their
+    /// operand: integer Abs results are cast to their signed types, so that
+    /// they are divided, compared and widened as signed values.
+    /// </summary>
+    [Fact]
+    public void IntegerAbsResults_AreSigned()
+    {
+        var source = GenerateSource(
+            typeof(UnaryIntOpKernels),
+            nameof(UnaryIntOpKernels.AbsSignedResultKernel));
+
+        Assert.Matches(@"\(int\)abs\(\w+\) / \(\w+ - 20\)", source);
+        Assert.Matches(@"\(int\)abs\(\w+\) \+ \(\w+ - 20\)", source);
+        Assert.Matches(@"\(int\)abs\(\w+\) < \w+ - 20", source);
+        Assert.Matches(@"\(long\)abs\(\w+\) / \(\w+ - 20L\)", source);
+        Assert.Matches(@"\(long\)\(char\)abs\(\w+\)", source);
+        Assert.Matches(@"\(long\)\(short\)abs\(\w+\)", source);
+        Assert.Matches(@"\(long\)\(int\)abs\(\w+\)", source);
+        Assert.DoesNotMatch(@"(?<!\((char|short|int|long)\))\babs\(", source);
+    }
+
     private const string Fp16Pragma =
         "#pragma OPENCL EXTENSION cl_khr_fp16 : enable";
 
@@ -220,6 +242,33 @@ public sealed class OpenCLSourceTests
         Assert.True(
             result.ExitCode == 0,
             $"clang failed on the source: {result.StdErr}");
+    }
+
+    /// <summary>
+    /// min and max of uchar and ushort operands return uchar and ushort, while
+    /// the backend stores byte and ushort values in char and short variables.
+    /// The results are cast back to these types, so that a conversion to sbyte
+    /// or short extends their sign: (sbyte)Math.Max(10, 200) is -56, not 200.
+    /// </summary>
+    [Fact]
+    public void SmallUnsignedMinMax_IsCastToTheStorageType()
+    {
+        var source = GenerateSource(
+            typeof(BinaryIntOpKernels),
+            nameof(BinaryIntOpKernels.SmallUnsignedMinMaxSignedKernel));
+
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(char\)(min|max)\(\(uchar\)\(tmp_\d+\), " +
+                @"\(uchar\)\(tmp_\d+\)\)").Count);
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                source,
+                @"\(short\)(min|max)\(\(ushort\)\(tmp_\d+\), " +
+                @"\(ushort\)\(tmp_\d+\)\)").Count);
     }
 
     private static string GenerateSource(Type kernelClass, string kernelName)

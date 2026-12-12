@@ -61,6 +61,37 @@ static class BinaryIntOpKernels
         result[index] = a[index] / b[index];
     }
 
+    public static void UnsignedResultSignedUseKernel(
+        Index1D index,
+        ArrayView1D<uint, Stride1D.Dense> u32,
+        ArrayView1D<ulong, Stride1D.Dense> u64,
+        ArrayView1D<byte, Stride1D.Dense> u8,
+        ArrayView1D<ushort, Stride1D.Dense> u16,
+        ArrayView1D<int, Stride1D.Dense> i32,
+        ArrayView1D<long, Stride1D.Dense> i64,
+        ArrayView1D<long, Stride1D.Dense> result)
+    {
+        // Every row loads its operands, so that no two rows share a value
+        int offset = index * 15;
+        result[offset + 0] =
+            (int)System.Math.Min(u32[index], u32[index + 1]) / i32[index];
+        result[offset + 1] = (int)System.Math.Max(u32[index], u32[index + 1]);
+        result[offset + 2] = (int)(u32[index] / u32[index + 1]) / i32[index];
+        result[offset + 3] = (int)(u32[index] % u32[index + 1]) / i32[index];
+        result[offset + 4] = (int)(u32[index] >> 1) / i32[index];
+        result[offset + 5] = (int)(u32[index] / u32[index + 1]) < i32[index] ? 1 : 0;
+        result[offset + 6] = (int)(u32[index] / u32[index + 1]);
+        result[offset + 7] = (long)(float)(int)(u32[index] / u32[index + 1]);
+        result[offset + 8] = (int)(u32[index] / u32[index + 1]) >> 1;
+        result[offset + 9] = (sbyte)System.Math.Min(u8[index], u8[index + 1]);
+        result[offset + 10] = (short)System.Math.Max(u16[index], u16[index + 1]);
+        result[offset + 11] = (long)(u64[index] / u64[index + 1]) / i64[index];
+        result[offset + 12] =
+            (long)System.Math.Min(u64[index], u64[index + 1]) / i64[index];
+        result[offset + 13] = (int)(uint)i64[index] / i32[index];
+        result[offset + 14] = (int)(uint)(u32[index] * 0.5f) / i32[index];
+    }
+
     public static void AndKernel<T>(
         Index1D index,
         ArrayView1D<T, Stride1D.Dense> a,
@@ -89,6 +120,52 @@ static class BinaryIntOpKernels
         where T : unmanaged, INumber<T>, IBitwiseOperators<T, T, T>
     {
         result[index] = a[index] ^ b[index];
+    }
+
+    /// <summary>
+    /// Min, Max and Clamp of byte and ushort values, with variable and
+    /// constant operands, stored as int and as the small types.
+    /// </summary>
+    public static void SmallUnsignedMinMaxKernel(
+        Index1D index,
+        ArrayView1D<byte, Stride1D.Dense> bytes,
+        ArrayView1D<ushort, Stride1D.Dense> ushorts,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        byte a = bytes[index * 2];
+        byte b = bytes[index * 2 + 1];
+        ushort x = ushorts[index * 2];
+        ushort y = ushorts[index * 2 + 1];
+        int offset = index * 6;
+        result[offset + 0] = System.Math.Min(a, b);
+        result[offset + 1] = XMath.Max(b, a);
+        result[offset + 2] = System.Math.Clamp(b, (byte)10, (byte)200);
+        result[offset + 3] = XMath.Min(x, y);
+        result[offset + 4] = System.Math.Max(y, x);
+        result[offset + 5] = XMath.Clamp(y, (ushort)10, (ushort)40000);
+        bytes[index * 2] = System.Math.Max(a, b);
+        ushorts[index * 2] = XMath.Min(x, y);
+    }
+
+    /// <summary>
+    /// Min and Max of byte and ushort values converted to sbyte and short, which
+    /// extend the sign of the result: (sbyte)Math.Max(10, 200) is -56.
+    /// </summary>
+    public static void SmallUnsignedMinMaxSignedKernel(
+        Index1D index,
+        ArrayView1D<byte, Stride1D.Dense> bytes,
+        ArrayView1D<ushort, Stride1D.Dense> ushorts,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        byte a = bytes[index * 2];
+        byte b = bytes[index * 2 + 1];
+        ushort x = ushorts[index * 2];
+        ushort y = ushorts[index * 2 + 1];
+        int offset = index * 4;
+        result[offset + 0] = (sbyte)System.Math.Min(a, b);
+        result[offset + 1] = (sbyte)XMath.Max(a, b);
+        result[offset + 2] = (short)XMath.Min(x, y);
+        result[offset + 3] = (short)System.Math.Max(x, y);
     }
 
     public static void UnsignedMinMaxKernel(

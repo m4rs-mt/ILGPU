@@ -146,7 +146,10 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
     /// Emits a min/max operation. Unsigned values are stored in signed
     /// variables, so unsigned operands are cast to select the unsigned
     /// overload. 64-bit integers use a conditional expression since the
-    /// metal::min/max overloads for them are ambiguous.
+    /// metal::min/max overloads for them are ambiguous. The uchar and ushort
+    /// results are cast back to the char and short storage types, so that a
+    /// conversion that extends the sign, such as <c>(sbyte)Math.Max(a, b)</c>,
+    /// sees -56 instead of 200.
     /// </summary>
     private static string EmitMinMax(
         string function,
@@ -166,7 +169,13 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         var cast = unsignedType is null ? string.Empty : $"({unsignedType})";
         if (type is ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt64)
             return $"({cast}({arg1}) {comparison} {cast}({arg2}) ? ({arg1}) : ({arg2}))";
-        return $"metal::{function}({cast}({arg1}), {cast}({arg2}))";
+        var call = $"metal::{function}({cast}({arg1}), {cast}({arg2}))";
+        return type switch
+        {
+            ArithmeticBasicValueType.UInt8 => $"(char){call}",
+            ArithmeticBasicValueType.UInt16 => $"(short){call}",
+            _ => call
+        };
     }
 
     /// <inheritdoc/>

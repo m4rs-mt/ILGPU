@@ -151,6 +151,32 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Math and XMath Min, Max and Clamp on byte and ushort compare unsigned.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SmallUnsignedMinMax.cs",
+            ["Kernels.SmallUnsignedMinMaxKernel"],
+            ["mismatches 0",
+                "10 200 10 200 200 10 10 40000 10 40000 40000 10 10 40000"]);
+    }
+
+    /// <summary>
+    /// Math and XMath Min and Max on byte and ushort converted to sbyte and short
+    /// extend the sign of their results.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedMinMaxSigned_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SmallUnsignedMinMaxSigned.cs",
+            ["Kernels.SmallUnsignedMinMaxSignedKernel"],
+            ["mismatches 0", "10 -56 10 -25536"]);
+    }
+
+    /// <summary>
     /// Math.Min and Math.Max on uint and ulong compare unsigned.
     /// </summary>
     [SkippableFact]
@@ -202,6 +228,20 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
             ["Kernels.DivPowerOfTwoKernel"],
             ["0", "-1", "-2", "1", "0", "-1", "2147483647", "536870912",
                 "9223372036854775807"]);
+    }
+
+    /// <summary>
+    /// Results of unsigned divisions, remainders, shifts, Min, Max and
+    /// conversions converted to the signed type of the same size are divided,
+    /// compared, shifted and widened as signed values.
+    /// </summary>
+    [SkippableFact]
+    public async Task UnsignedResultSignedUse_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/UnsignedResultSignedUse.cs",
+            ["Kernels.UnsignedResultSignedUseKernel"],
+            ["mismatches 0"]);
     }
 
     /// <summary>

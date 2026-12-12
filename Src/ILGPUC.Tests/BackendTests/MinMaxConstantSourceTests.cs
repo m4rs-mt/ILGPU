@@ -28,9 +28,8 @@ public sealed class MinMaxConstantSourceTests
     /// <summary>
     /// The constants of the unsigned kernels (the byte constants 50 and 200 and
     /// the ushort constants 300 and 40000, whose bit patterns are -56 and -25536 as
-    /// signed values) in the calls of a backend. The CUDA calls take the plain
-    /// constants, and the other backends cast them to the unsigned type or compare
-    /// them as that type.
+    /// signed values) in the calls of a backend. CUDA, Metal and OpenCL cast them
+    /// to the unsigned type, and ROCm compares them as that type.
     /// </summary>
     private static string[] GetUnsignedConstantPatterns(BackendType backend) =>
         backend switch
@@ -44,10 +43,10 @@ public sealed class MinMaxConstantSourceTests
             ],
             BackendType.Cuda =>
             [
-                @"max\(\w+, 50\)",
-                @"min\(\w+, -56\)",
-                @"max\(\w+, 300\)",
-                @"min\(\w+, -25536\)",
+                @"(min|max)\([^\n]*\(unsigned char\)\(50\)",
+                @"(min|max)\([^\n]*\(unsigned char\)\(-56\)",
+                @"(min|max)\([^\n]*\(unsigned short\)\(300\)",
+                @"(min|max)\([^\n]*\(unsigned short\)\(-25536\)",
             ],
             _ =>
             [
@@ -61,7 +60,7 @@ public sealed class MinMaxConstantSourceTests
     /// <summary>
     /// Signed constants are cast to their types inside the min and max calls;
     /// unsigned constants keep the single cast to the unsigned type that selects
-    /// the unsigned overload (or, for CUDA, stay plain constants).
+    /// the unsigned overload.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal, "char", "short")]
