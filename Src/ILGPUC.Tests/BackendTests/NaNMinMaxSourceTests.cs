@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -83,6 +84,42 @@ public sealed class NaNMinMaxSourceTests
             // nest
             Assert.Equal(12, Regex.Count(source, @"\bisnan\("));
         }
+    }
+
+    /// <summary>
+    /// The tie case that orders the signed zeros repeats the operands as well, so
+    /// the nested operations of the kernel stay in variables there too: the source
+    /// holds one tie case for each operation and no statement grows with the depth.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, OptimizationLevel.O0)]
+    [InlineData(BackendType.Metal, OptimizationLevel.O2)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O2)]
+    public void NestedMinMax_TieCasesRepeatNoNestedOperation(
+        BackendType backend,
+        OptimizationLevel level)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(
+            Kernel,
+            backend,
+            new CompilationProperties(OptimizationLevel: level)).SourceCode;
+
+        if (backend == BackendType.Metal)
+        {
+            // Metal calls the helper functions of its prelude, which hold the
+            // tie case once each: one call for each of the six operations
+            Assert.Equal(6, Regex.Count(source, @"\bilgpu_m(?:in|ax)_nan\((?!T x)"));
+            Assert.Equal(2, Regex.Count(source, @"\? \(metal::signbit\("));
+            return;
+        }
+
+        Assert.Equal(6, Regex.Count(source, @"\? \(signbit\("));
+        // Each statement repeats only variable names, so no line of the six
+        // nested operations is longer than one operation with its tie case
+        Assert.All(
+            source.Split('\n').Where(line => line.Contains("isnan(")),
+            line => Assert.True(line.Length < 250, line));
     }
 
     [Fact]

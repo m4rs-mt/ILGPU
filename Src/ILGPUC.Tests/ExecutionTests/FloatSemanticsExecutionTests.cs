@@ -86,6 +86,56 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// MathF.ReciprocalEstimate and MathF.ReciprocalSqrtEstimate, which .NET
+    /// implements as calls to themselves that the JIT replaces, and the float
+    /// methods that forward to them compile to device code on every backend.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReciprocalEstimates_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ReciprocalEstimates.cs",
+            ["Kernels.ReciprocalEstimatesKernel"],
+            [
+                "0.2500 0.5000 0.2500 0.5000 0.7500",
+                "0.0625 0.2500 0.0625 0.2500 0.7500",
+                "4.0000 2.0000 4.0000 2.0000 0.7500",
+                "0.5000 0.7071 0.5000 0.7071 0.7500",
+                "-0.1250 nan -0.1250 nan 0.7500",
+                "inf inf inf inf 0.7500",
+                "0.0000 0.0000 0.0000 0.0000 0.7500",
+            ]);
+    }
+
+    /// <summary>
+    /// float.MultiplyAddEstimate, which .NET implements as a call to itself
+    /// that the JIT replaces, and float.Lerp, which calls it, compile to device
+    /// code on every backend.
+    /// </summary>
+    [SkippableFact]
+    public async Task MultiplyAddEstimate_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MultiplyAddEstimate.cs",
+            ["Kernels.MultiplyAddEstimateKernel"],
+            ["10 6 10", "-1 -4 2.5", "-2.75 -0.625 -4.25", "5.5 3 3.5"]);
+    }
+
+    /// <summary>
+    /// double.MultiplyAddEstimate and double.Lerp, with the same inputs as
+    /// <see cref="MultiplyAddEstimate_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task MultiplyAddEstimateDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MultiplyAddEstimateDouble.cs",
+            ["Kernels.MultiplyAddEstimateDoubleKernel"],
+            ["10 6 10", "-1 -4 2.5", "-2.75 -0.625 -4.25", "5.5 3 3.5"]);
+    }
+
+    /// <summary>
     /// Float min, max and clamp propagate NaN operands.
     /// </summary>
     [SkippableFact]
@@ -95,6 +145,78 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
             "TestPrograms/FloatSemantics/NaNMinMax.cs",
             ["Kernels.NaNMinMaxKernel"],
             ["0", "0", "0", "0", "0", "1", "1", "1", "1", "1"]);
+    }
+
+    /// <summary>
+    /// Float min and max order -0 below +0 like .NET, whichever operand holds
+    /// which zero.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMax.cs",
+            ["Kernels.SignedZeroMinMaxKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Float warp reductions and scans with min and max order -0 below +0 like
+    /// .NET, in the inclusive and exclusive scans and for every position of the
+    /// zeros.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroWarpMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroWarpMinMax.cs",
+            ["Kernels.AllReduceMaxKernel", "Kernels.AllReduceMinKernel",
+             "Kernels.InclusiveScanMaxKernel", "Kernels.InclusiveScanMinKernel",
+             "Kernels.ExclusiveScanMaxKernel", "Kernels.ExclusiveScanMinKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Half warp reductions and scans with min and max order -0 below +0 like
+    /// .NET, in the inclusive and exclusive scans and for every position of the
+    /// zeros.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroWarpMinMaxHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroWarpMinMaxHalf.cs",
+            ["Kernels.AllReduceMaxKernel", "Kernels.AllReduceMinKernel",
+             "Kernels.InclusiveScanMaxKernel", "Kernels.InclusiveScanMinKernel",
+             "Kernels.ExclusiveScanMaxKernel", "Kernels.ExclusiveScanMinKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Double min and max order -0 below +0 like .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMaxDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMaxDouble.cs",
+            ["Kernels.SignedZeroMinMaxDoubleKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Half min and max order -0 below +0 like .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedZeroMinMaxHalf_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/SignedZeroMinMaxHalf.cs",
+            ["Kernels.SignedZeroMinMaxHalfKernel"],
+            ["mismatches 0"]);
     }
 
     /// <summary>

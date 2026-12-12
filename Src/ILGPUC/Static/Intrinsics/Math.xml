@@ -67,6 +67,7 @@
 
             <!-- Ternary -->
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
+            <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
     </Type>
     <Type Name="double">
@@ -96,6 +97,7 @@
 
             <!-- Ternary -->
             <Remap Name="FusedMultiplyAdd" Target="XMath.FMA" ReflectParamType="3" />
+            <Remap Name="MultiplyAddEstimate" Target="XMath.FMA" ReflectParamType="3" />
         </Remapping>
     </Type>
     <Type Name="System.Numerics.BitOperations">
@@ -358,6 +360,12 @@
                 <Specialization Type="float" />
             </Remap>
 
+            <Remap Name="ReciprocalEstimate" Target="XMath.Rcp">
+                <Specialization Type="float" />
+            </Remap>
+            <Remap Name="ReciprocalSqrtEstimate" Target="XMath.Rsqrt">
+                <Specialization Type="float" />
+            </Remap>
             <Remap Name="Round" Target="XMath.Round">
                 <Specialization Type="float" />
                 <Specialization Type="float,int" />

@@ -155,6 +155,13 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         };
 
     /// <summary>
+    /// OpenCL C defines fmin(x, y) as "y if y &lt; x, otherwise x" and fmax
+    /// likewise, which returns the first operand if the operands compare
+    /// equal, so fmin(+0, -0) may be +0 and fmax(-0, +0) may be -0.
+    /// </summary>
+    public override bool MinMaxOrdersSignedZeros => false;
+
+    /// <summary>
     /// Emits a binary integer builtin on unsigned operands. Unsigned values
     /// are stored in signed variables, so both operands are cast to the
     /// unsigned type to select the unsigned overload. The uchar and ushort

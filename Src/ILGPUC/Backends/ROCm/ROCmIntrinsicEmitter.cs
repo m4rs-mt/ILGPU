@@ -566,4 +566,46 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
         $"__ushort_as_half(0x{rawBits:X4})";
 
     #endregion
+
+    #region Comparisons
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// HIP implements <c>&lt;=</c> and <c>&gt;=</c> on <c>__half</c> as the
+    /// negated <c>&gt;</c> and <c>&lt;</c>, which are true for NaN operands
+    /// (HIP 7.1.1, amd_hip_fp16.h: operator&lt;= and operator&gt;=), so the
+    /// comparison functions of that header are used instead. The ordered
+    /// functions compare the raw half values with the (ordered) operators of the
+    /// compiler, and each unordered function negates the inverse ordered
+    /// comparison (<c>__hequ</c>: neither less nor greater). <c>__hne</c> is
+    /// not the ordered inequality: it uses <c>!=</c>, which is true for NaN
+    /// operands, so ordered inequality is expressed as the negation of
+    /// <c>__hequ</c>, which evaluates each operand once.
+    /// </remarks>
+    public override string? EmitHalfCompare(
+        CompareKind kind,
+        bool unordered,
+        string left,
+        string right)
+    {
+        string Call(string function) => $"{function}({left}, {right})";
+        return (kind, unordered) switch
+        {
+            (CompareKind.Equal, false) => Call("__heq"),
+            (CompareKind.Equal, true) => Call("__hequ"),
+            (CompareKind.NotEqual, false) => $"(!{Call("__hequ")})",
+            (CompareKind.NotEqual, true) => Call("__hneu"),
+            (CompareKind.LessThan, false) => Call("__hlt"),
+            (CompareKind.LessThan, true) => Call("__hltu"),
+            (CompareKind.LessEqual, false) => Call("__hle"),
+            (CompareKind.LessEqual, true) => Call("__hleu"),
+            (CompareKind.GreaterThan, false) => Call("__hgt"),
+            (CompareKind.GreaterThan, true) => Call("__hgtu"),
+            (CompareKind.GreaterEqual, false) => Call("__hge"),
+            (CompareKind.GreaterEqual, true) => Call("__hgeu"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    #endregion
 }

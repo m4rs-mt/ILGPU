@@ -189,6 +189,31 @@ abstract class IntrinsicEmitter
     public abstract string EmitMax(string arg1, string arg2, ArithmeticBasicValueType type);
 
     /// <summary>
+    /// Returns true if the floating-point functions of <see cref="EmitMin"/> and
+    /// <see cref="EmitMax"/> order -0 below +0, as .NET does, and false if they
+    /// may return either zero, in which case the zeros are ordered around them.
+    /// </summary>
+    public virtual bool MinMaxOrdersSignedZeros => true;
+
+    /// <summary>
+    /// Emits a half comparison as function calls, or returns null if the
+    /// comparison operators of the half type of the language are the IEEE
+    /// comparisons, which the operators then express.
+    /// </summary>
+    /// <param name="kind">The comparison kind.</param>
+    /// <param name="unordered">
+    /// True if the comparison is true for NaN operands (the unordered form), and
+    /// false if it is false for them (the ordered form).
+    /// </param>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    public virtual string? EmitHalfCompare(
+        CompareKind kind,
+        bool unordered,
+        string left,
+        string right) => null;
+
+    /// <summary>
     /// Emits a floor function call (round down).
     /// </summary>
     public abstract string EmitFloor(string arg, ArithmeticBasicValueType type);

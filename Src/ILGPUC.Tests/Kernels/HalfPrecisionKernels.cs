@@ -46,6 +46,19 @@ static class HalfPrecisionKernels
             (Half.IsSubnormal(x) ? 256 : 0) | (Half.IsInteger(x) ? 512 : 0);
     }
 
+    public static void HalfCompareUnorderedKernel(
+        Index1D index,
+        ArrayView1D<Half, Stride1D.Dense> a,
+        ArrayView1D<Half, Stride1D.Dense> b,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        var x = a[index];
+        var y = b[index];
+        result[index] =
+            (!(x < y) ? 1 : 0) | (!(x <= y) ? 2 : 0) | (!(x > y) ? 4 : 0) |
+            (!(x >= y) ? 8 : 0) | (!(x == y) ? 16 : 0) | (x != y ? 32 : 0);
+    }
+
     public static void HalfConvertKernel(
         Index1D index,
         ArrayView1D<Half, Stride1D.Dense> data,

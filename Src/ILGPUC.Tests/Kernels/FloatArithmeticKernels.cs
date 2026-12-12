@@ -37,6 +37,26 @@ static class FloatArithmeticKernels
         result[index] = a[index] % b[index];
     }
 
+    public static void FloatMinMaxKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> a,
+        ArrayView1D<float, Stride1D.Dense> b,
+        ArrayView1D<float, Stride1D.Dense> result)
+    {
+        result[index] = System.MathF.Max(a[index], b[index]) -
+            System.MathF.Min(a[index], b[index]);
+    }
+
+    public static void DoubleMinMaxKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> a,
+        ArrayView1D<double, Stride1D.Dense> b,
+        ArrayView1D<double, Stride1D.Dense> result)
+    {
+        result[index] = System.Math.Max(a[index], b[index]) -
+            System.Math.Min(a[index], b[index]);
+    }
+
     public static void FloatTruncateRoundKernel(
         Index1D index,
         ArrayView1D<float, Stride1D.Dense> data)
@@ -82,6 +102,38 @@ static class FloatArithmeticKernels
         ArrayView1D<System.Half, Stride1D.Dense> result)
     {
         result[index] = System.Half.Log(a[index], b[index]);
+    }
+
+    public static void FloatReciprocalEstimateKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float uniform)
+    {
+        float x = data[index];
+        data[index] = System.MathF.ReciprocalEstimate(x) +
+            System.MathF.ReciprocalSqrtEstimate(x) +
+            float.ReciprocalEstimate(uniform) +
+            float.ReciprocalSqrtEstimate(uniform);
+    }
+
+    public static void FloatMultiplyAddEstimateKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float uniform)
+    {
+        float x = data[index];
+        data[index] = float.MultiplyAddEstimate(x, uniform, data[index + 1]) +
+            float.Lerp(x, data[index + 1], uniform);
+    }
+
+    public static void DoubleMultiplyAddEstimateKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data,
+        double uniform)
+    {
+        double x = data[index];
+        data[index] = double.MultiplyAddEstimate(x, uniform, data[index + 1]) +
+            double.Lerp(x, data[index + 1], uniform);
     }
 
     public static void HalfAbsIsNaNKernel(

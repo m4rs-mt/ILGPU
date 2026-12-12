@@ -11,6 +11,7 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using System;
 
 namespace ILGPUC.Tests.Kernels;
 
@@ -115,4 +116,69 @@ static class WarpReduceKernels
         int result = Warp.ExclusiveScan(value, 0, (a, b) => a + b);
         data[index] = result;
     }
+
+    /// <summary>
+    /// Warp AllReduce with the float maximum.
+    /// </summary>
+    public static void WarpAllReduceMaxFloatKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = Warp.AllReduce(data[index], XMath.Max);
+
+    /// <summary>
+    /// Warp AllReduce with the float minimum.
+    /// </summary>
+    public static void WarpAllReduceMinFloatKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = Warp.AllReduce(data[index], XMath.Min);
+
+    /// <summary>
+    /// Warp AllReduce with the double maximum.
+    /// </summary>
+    public static void WarpAllReduceMaxDoubleKernel(
+        Index1D index, ArrayView1D<double, Stride1D.Dense> data) =>
+        data[index] = Warp.AllReduce(data[index], XMath.Max);
+
+    /// <summary>
+    /// Warp InclusiveScan with the float maximum.
+    /// </summary>
+    public static void WarpInclusiveScanMaxFloatKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = Warp.InclusiveScan(data[index], XMath.Max);
+
+    /// <summary>
+    /// Warp ExclusiveScan with the float minimum and identity +infinity.
+    /// </summary>
+    public static void WarpExclusiveScanMinFloatKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data) =>
+        data[index] = Warp.ExclusiveScan(
+            data[index], float.PositiveInfinity, XMath.Min);
+
+    /// <summary>
+    /// Warp AllReduce with the Half maximum.
+    /// </summary>
+    public static void WarpAllReduceMaxHalfKernel(
+        Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+        data[index] = Warp.AllReduce(data[index], XMath.Max);
+
+    /// <summary>
+    /// Warp AllReduce with the Half minimum.
+    /// </summary>
+    public static void WarpAllReduceMinHalfKernel(
+        Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+        data[index] = Warp.AllReduce(data[index], XMath.Min);
+
+    /// <summary>
+    /// Warp InclusiveScan with the Half maximum.
+    /// </summary>
+    public static void WarpInclusiveScanMaxHalfKernel(
+        Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+        data[index] = Warp.InclusiveScan(data[index], XMath.Max);
+
+    /// <summary>
+    /// Warp ExclusiveScan with the Half minimum and identity +infinity.
+    /// </summary>
+    public static void WarpExclusiveScanMinHalfKernel(
+        Index1D index, ArrayView1D<Half, Stride1D.Dense> data) =>
+        data[index] = Warp.ExclusiveScan(
+            data[index], Half.PositiveInfinity, XMath.Min);
 }

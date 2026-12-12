@@ -899,6 +899,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             }
             else if (IsNaNPropagatingMinMax(kind, basicType, context.LanguageConfig))
             {
+                // .NET orders -0 below +0. Operands that compare equal are the
+                // same value or zeros of opposite signs, of which max returns
+                // the positive and min the negative one.
+                if (!IntrinsicEmitter.MinMaxOrdersSignedZeros)
+                {
+                    var isMax = kind == BinaryArithmeticKind.Max;
+                    var first = Parenthesize(left, Prec.Ternary);
+                    var second = Parenthesize(right, Prec.Ternary, isRightChild: true);
+                    text = $"{Parenthesize(left, Prec.Equality)} == " +
+                        $"{Parenthesize(right, Prec.Equality, isRightChild: true)} " +
+                        $"? (signbit({ClassifyOperand(left, basicType)}) " +
+                        $"? {(isMax ? second : first)} : {(isMax ? first : second)}) " +
+                        $": {text}";
+                }
                 text = $"(isnan({ClassifyOperand(left, basicType)}) || " +
                     $"isnan({ClassifyOperand(right, basicType)}) " +
                     $"? {Parenthesize(left, Prec.Additive)} + " +
@@ -1317,7 +1331,20 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         var right = Emit(compare.Right);
 
         if (compare.Left.BasicValueType.IsFloat())
+        {
+            // Use the half comparison functions where the half operators of
+            // the language are not the IEEE comparisons
+            if (compare.Left.BasicValueType == BasicValueType.Float16 &&
+                IntrinsicEmitter.EmitHalfCompare(
+                    compare.Kind,
+                    compare.IsUnsignedOrUnordered,
+                    left.Text,
+                    right.Text) is string halfCompare)
+            {
+                return new Emitted(halfCompare, Prec.Postfix);
+            }
             return EmitFloatCompare(compare, left, right);
+        }
 
         var op = GetCompareOperator(compare.Kind);
         var prec = GetOperatorPrecedence(op);
@@ -1973,14 +2000,27 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitWarpReduce(WarpReduce reduce)
     {
-        var variable = Emit(reduce.Variable).Text;
+        var variable = Emit(reduce.Variable);
+        var operation = reduce.IntrinsicOp
+            ?? throw new NotSupportedException(
+                "Custom warp reduce operations must be lowered before codegen");
+        var type = reduce.BasicValueType.GetArithmeticBasicValueType(
+            reduce.IsUnsigned);
         var text = IntrinsicEmitter.EmitWarpReduce(
-            variable,
-            reduce.IntrinsicOp
-                ?? throw new NotSupportedException(
-                    "Custom warp reduce operations must be lowered before codegen"),
-            reduce.Kind,
-            reduce.BasicValueType.GetArithmeticBasicValueType(reduce.IsUnsigned));
+            variable.Text, operation, reduce.Kind, type);
+        if (NeedsOrderedSignedZeros(operation, reduce.BasicValueType))
+        {
+            text = OrderSignedZeros(
+                variable,
+                operation,
+                reduce.BasicValueType,
+                text,
+                mask => IntrinsicEmitter.EmitWarpReduce(
+                    mask,
+                    BinaryArithmeticKind.Max,
+                    reduce.Kind,
+                    ArithmeticBasicValueType.UInt32));
+        }
         return new Emitted(text, Prec.Postfix);
     }
 
@@ -1991,15 +2031,97 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitWarpScan(WarpScan scan)
     {
-        var variable = Emit(scan.Variable).Text;
+        var variable = Emit(scan.Variable);
+        var operation = scan.IntrinsicOp
+            ?? throw new NotSupportedException(
+                "Custom warp scan operations must be lowered before codegen");
+        var type = scan.BasicValueType.GetArithmeticBasicValueType(scan.IsUnsigned);
         var text = IntrinsicEmitter.EmitWarpScan(
-            variable,
-            scan.IntrinsicOp
-                ?? throw new NotSupportedException(
-                    "Custom warp scan operations must be lowered before codegen"),
-            scan.Kind,
-            scan.BasicValueType.GetArithmeticBasicValueType(scan.IsUnsigned));
+            variable.Text, operation, scan.Kind, type);
+        if (NeedsOrderedSignedZeros(operation, scan.BasicValueType))
+        {
+            text = OrderSignedZeros(
+                variable,
+                operation,
+                scan.BasicValueType,
+                text,
+                mask => IntrinsicEmitter.EmitWarpScan(
+                    mask,
+                    BinaryArithmeticKind.Max,
+                    scan.Kind,
+                    ArithmeticBasicValueType.UInt32));
+        }
         return new Emitted(text, Prec.Postfix);
+    }
+
+    /// <summary>
+    /// Returns true if a native warp reduce or scan of the given operation returns
+    /// either zero for zeros of opposite signs, which .NET orders: the native
+    /// floating-point minimum and maximum functions of the backend do not order
+    /// signed zeros.
+    /// </summary>
+    private bool NeedsOrderedSignedZeros(
+        BinaryArithmeticKind operation,
+        BasicValueType type) =>
+        !IntrinsicEmitter.MinMaxOrdersSignedZeros &&
+        operation is BinaryArithmeticKind.Min or BinaryArithmeticKind.Max &&
+        type.IsFloat();
+
+    /// <summary>
+    /// Orders the signed zeros of a native floating-point warp minimum or maximum,
+    /// which returns either zero if its operands include zeros of opposite signs.
+    /// Whenever the result of a minimum is a zero, it is -0 if any lane holds a -0,
+    /// and the result of a maximum is +0 if any lane holds a +0. A second warp
+    /// maximum of per-lane sign masks (of the lanes that hold such a zero) is
+    /// reduced or scanned like the value, and ORed into the sign bit of the minimum
+    /// or cleared from the sign bit of the maximum. This changes nothing but the
+    /// sign of zeros, as a minimum with a -0 lane is -0 or negative, and a maximum
+    /// with a +0 lane is +0 or positive. In contrast to a lowering to shuffles, it
+    /// works with inactive lanes and without a known warp size.
+    /// </summary>
+    /// <param name="variable">The reduced or scanned value.</param>
+    /// <param name="operation">The minimum or maximum operation.</param>
+    /// <param name="type">The floating-point type of the value.</param>
+    /// <param name="native">The native minimum or maximum of the value.</param>
+    /// <param name="collective">
+    /// Emits the same warp collective as the native one as maximum of a 32-bit
+    /// unsigned mask.
+    /// </param>
+    private string OrderSignedZeros(
+        Emitted variable,
+        BinaryArithmeticKind operation,
+        BasicValueType type,
+        string native,
+        Func<string, string> collective)
+    {
+        var isMax = operation == BinaryArithmeticKind.Max;
+        var (bitsType, signMask) = type switch
+        {
+            BasicValueType.Float16 => (BasicValueType.Int16, "0x8000u"),
+            BasicValueType.Float32 => (BasicValueType.Int32, "0x80000000u"),
+            _ => (BasicValueType.Int64, "0x80000000u")
+        };
+        var arithmeticType = type.GetArithmeticBasicValueType(false);
+        var operand = ClassifyOperand(variable, arithmeticType);
+        var isZero = $"{Parenthesize(variable, Prec.Equality)} == 0";
+        var sign = $"signbit({operand})";
+        var mask = collective(
+            $"({isZero} && {(isMax ? "!" : "")}{sign} ? {signMask} : 0u)");
+
+        // The 32-bit mask in the sign bit of the value
+        var typeName = typeEmitter.GetTypeName(
+            bitsType.GetArithmeticBasicValueType(false));
+        var signBits = bitsType switch
+        {
+            BasicValueType.Int64 => $"(ulong){mask} << 32",
+            _ => mask
+        };
+        var bits = IntrinsicEmitter.EmitFloatAsInt(native, type, bitsType);
+        var combined = isMax
+            ? $"{bits} & ~({typeName})({signBits})"
+            : $"{bits} | ({typeName})({signBits})";
+        return IntrinsicEmitter.EmitIntAsFloat(
+            $"({typeName})({combined})", bitsType, type);
     }
 
     /// <summary>
