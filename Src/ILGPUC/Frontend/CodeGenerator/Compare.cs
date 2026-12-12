@@ -93,6 +93,17 @@ partial class CodeGenerator
             left = CreateConversion(left, nativeIntType, convertFlags);
             right = CreateConversion(right, nativeIntType, convertFlags);
         }
+        if (IsBoolIntegerCompare(left, right))
+            left = CreateConversion(left, right.Type, convertFlags);
+        if (IsOrderedBoolCompare(left, right, compareKind))
+        {
+            // Bools compare as the integers 0 and 1 in IL: ordered comparisons
+            // of two bools must not be signed comparisons of single bits, for
+            // which true would be -1, and are not supported by all backends
+            var intType = ModuleBuilder.GetPrimitiveType(BasicValueType.Int32);
+            left = CreateConversion(left, intType, ConvertFlags.SourceUnsigned);
+            right = CreateConversion(right, intType, ConvertFlags.SourceUnsigned);
+        }
         right = CreateConversion(right, left.Type, convertFlags);
         left = CreateConversion(left, right.Type, convertFlags);
         Location.Assert(left.BasicValueType == right.BasicValueType);
@@ -103,6 +114,43 @@ partial class CodeGenerator
             compareKind,
             flags).ThrowIfNull();
     }
+
+    /// <summary>
+    /// Returns true if the given comparison compares a bool on the left with an
+    /// integer other than the constants 0 and 1 on the right, such as
+    /// <c>(flag ? 1 : 0) &lt; 2</c>, which optimized IL compares as
+    /// <c>ldarg flag; ldc.i4.0; cgt.un; ldc.i4.2; clt</c>. IL compares bools as the
+    /// integers 0 and 1, so the bool has to become an integer: converting the
+    /// integer to a bool instead (x != 0) changes the result for all other
+    /// integers. Bools on the right become integers anyway.
+    /// </summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>True if the bool on the left has to become an integer.</returns>
+    private static bool IsBoolIntegerCompare(Value left, Value right) =>
+        left.BasicValueType == BasicValueType.Int1 &&
+        right.BasicValueType is
+            BasicValueType.Int8 or
+            BasicValueType.Int16 or
+            BasicValueType.Int32 or
+            BasicValueType.Int64 &&
+        right is not PrimitiveValue { RawValue: 0 or 1 };
+
+    /// <summary>
+    /// Returns true if the given comparison orders two bools, such as
+    /// <c>(a ? 1 : 0) &lt; (b ? 1 : 0)</c>.
+    /// </summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <param name="compareKind">The comparison kind.</param>
+    /// <returns>True if two bools are ordered.</returns>
+    private static bool IsOrderedBoolCompare(
+        Value left,
+        Value right,
+        CompareKind compareKind) =>
+        left.BasicValueType == BasicValueType.Int1 &&
+        right.BasicValueType == BasicValueType.Int1 &&
+        compareKind is not (CompareKind.Equal or CompareKind.NotEqual);
 
     /// <summary>
     /// Returns true if the given comparison compares native integers, which are

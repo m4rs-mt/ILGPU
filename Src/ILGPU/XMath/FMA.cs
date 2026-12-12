@@ -50,6 +50,7 @@ partial class XMath
     /// <returns>a * b + c, rounded once.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half FMA(Half a, Half b, Half c) =>
         (Half)FMA((float)a, (float)b, (float)c);
 }

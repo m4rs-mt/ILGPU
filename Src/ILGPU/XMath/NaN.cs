@@ -42,6 +42,7 @@ partial class XMath
     /// <returns>True, iff the given value is NaN.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static bool IsNaN(Half value) => IsNaN((float)value);
 
     /// <summary>
@@ -69,6 +70,7 @@ partial class XMath
     /// <returns>True, iff the given value is infinity.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static bool IsInfinity(Half value) => IsInfinity((float)value);
 
     /// <summary>
@@ -96,5 +98,6 @@ partial class XMath
     /// <returns>True, iff the given value is finite.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static bool IsFinite(Half value) => IsFinite((float)value);
 }

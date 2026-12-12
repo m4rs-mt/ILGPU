@@ -45,6 +45,7 @@ partial class XMath
     /// <returns>x%y.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Rem(Half x, Half y) => (Half)Rem((float)x, (float)y);
 
     /// <summary>
@@ -74,6 +75,7 @@ partial class XMath
     /// <param name="y">The denominator.</param>
     /// <returns>x%y.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half IEEERemainder(Half x, Half y) =>
         (Half)IEEERemainder((float)x, (float)y);
 }

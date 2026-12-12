@@ -92,6 +92,7 @@ partial class XMath
     /// <returns>-1 for negative value, 1 for positive values, and 0 for
     /// 0, NaN or Infinity.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static int Sign(Half value) => Sign((float)value);
 
     /// <summary>
@@ -124,6 +125,7 @@ partial class XMath
     /// <returns>A value with the magnitude of x and the sign of y.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half CopySign(Half x, Half y) => (Half)CopySign((float)x, (float)y);
 
     /// <summary>

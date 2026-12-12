@@ -45,6 +45,7 @@ partial class XMath
     /// <returns>log_newBase(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Log(Half value, Half newBase) =>
         (Half)Log((float)value, (float)newBase);
 
@@ -73,6 +74,7 @@ partial class XMath
     /// <returns>log(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Log(Half value) => (Half)Log((float)value);
 
     /// <summary>
@@ -100,6 +102,7 @@ partial class XMath
     /// <returns>log10(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Log10(Half value) => (Half)Log10((float)value);
 
     /// <summary>
@@ -127,5 +130,6 @@ partial class XMath
     /// <returns>log2(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Log2(Half value) => (Half)Log2((float)value);
 }

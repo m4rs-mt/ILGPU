@@ -42,6 +42,7 @@ partial class XMath
     /// <returns>sin(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Sin(Half value) => (Half)Sin((float)value);
 
     /// <summary>
@@ -69,6 +70,7 @@ partial class XMath
     /// <returns>asin(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Asin(Half value) => (Half)Asin((float)value);
 
     /// <summary>
@@ -87,6 +89,7 @@ partial class XMath
     /// <returns>asinh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Asinh(Half value) => (Half)Asinh((float)value);
 
     /// <summary>
@@ -123,6 +126,7 @@ partial class XMath
     /// <returns>sinh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Sinh(Half value) => (Half)Sinh((float)value);
 
     /// <summary>
@@ -150,6 +154,7 @@ partial class XMath
     /// <returns>cos(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Cos(Half value) => (Half)Cos((float)value);
 
     /// <summary>
@@ -177,6 +182,7 @@ partial class XMath
     /// <returns>cosh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Cosh(Half value) => (Half)Cosh((float)value);
 
     /// <summary>
@@ -204,6 +210,7 @@ partial class XMath
     /// <returns>acos(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Acos(Half value) => (Half)Acos((float)value);
 
     /// <summary>
@@ -231,6 +238,7 @@ partial class XMath
     /// <returns>acosh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Acosh(Half value) => (Half)Acosh((float)value);
 
     /// <summary>
@@ -258,6 +266,7 @@ partial class XMath
     /// <returns>tan(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Tan(Half value) => (Half)Tan((float)value);
 
     /// <summary>
@@ -285,6 +294,7 @@ partial class XMath
     /// <returns>tanh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Tanh(Half value) => (Half)Tanh((float)value);
 
     /// <summary>
@@ -312,6 +322,7 @@ partial class XMath
     /// <returns>atan(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Atan(Half value) => (Half)Atan((float)value);
 
     /// <summary>
@@ -339,6 +350,7 @@ partial class XMath
     /// <returns>atanh(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Atanh(Half value) => (Half)Atanh((float)value);
 
     /// <summary>
@@ -369,6 +381,7 @@ partial class XMath
     /// <returns>atan2(y, x).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Atan2(Half y, Half x) => (Half)Atan2((float)y, (float)x);
 
     /// <summary>
@@ -406,5 +419,6 @@ partial class XMath
     /// <param name="value">The value in radians.</param>
     /// <returns>The sin/cos result of the given value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static (Half, Half) SinCos(Half value) => (Sin(value), Cos(value));
 }

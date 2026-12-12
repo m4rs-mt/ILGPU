@@ -42,6 +42,7 @@ partial class XMath
     /// <returns>floor(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Floor(Half value) => (Half)Floor((float)value);
 
     /// <summary>
@@ -69,5 +70,6 @@ partial class XMath
     /// <returns>ceiling(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Ceiling(Half value) => (Half)Ceiling((float)value);
 }

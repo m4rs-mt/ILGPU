@@ -76,6 +76,11 @@ partial class PureValueBuilder
 <#          if (operation.BoolSupport) { #>
             case BasicValueType.Int1:
                 return CreatePrimitiveValue(location, <#= operation.Prefix #>left.Int1Value<#= operation.Operation #>right.Int1Value<#= operation.Suffix #>);
+<#          } else { #>
+            case BasicValueType.Int1:
+                // Bools are the integers 0 and 1 in IL, which compares them with 0
+                // to turn them into integers in optimized code (flag ? 1 : 0)
+                return CreatePrimitiveValue(location, <#= operation.Prefix #>(left.Int1Value ? 1 : 0)<#= operation.Operation #>(right.Int1Value ? 1 : 0)<#= operation.Suffix #>);
 <#          } #>
             case BasicValueType.Int8:
                 if (isUnsigned)

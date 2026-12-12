@@ -501,6 +501,26 @@ public abstract class HalfPrecisionExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// XMath and Interop calls with integer constants, byte and sbyte values
+    /// select the float and integer overloads, not the Half overloads, and Half
+    /// values still select the Half overloads.
+    /// </summary>
+    [SkippableFact]
+    public async Task HalfOverloadResolution_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/HalfPrecision/HalfOverloadResolution.cs",
+            ["Kernels.HalfOverloadResolutionKernel"],
+            [
+                "7389", "841", "1000", "0", "50", "0", "16512", "15872",
+                "7389", "841", "2718", "1000", "1000", "1065353216", "0", "0",
+                "7389", "841", "7389", "1414", "148413", "1073741824", "17408", "16384",
+                "7389", "841", "54598", "2000", "1", "1082130432", "13312", "14336"
+            ]);
+    }
+
+    /// <summary>
     /// The Float16 vector types load and store through Half views and compute
     /// their element-wise and generic operations like System.Half on the host.
     /// </summary>

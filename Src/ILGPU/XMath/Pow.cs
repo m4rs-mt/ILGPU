@@ -45,6 +45,7 @@ partial class XMath
     /// <returns>pow(basis, exp).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Pow(Half @base, Half exp) => (Half)Pow((float)@base, (float)exp);
 
     /// <summary>
@@ -72,6 +73,7 @@ partial class XMath
     /// <returns>exp(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Exp(Half value) => (Half)Exp((float)value);
 
     /// <summary>
@@ -99,5 +101,6 @@ partial class XMath
     /// <returns>2^value.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Exp2(Half value) => (Half)Exp2((float)value);
 }

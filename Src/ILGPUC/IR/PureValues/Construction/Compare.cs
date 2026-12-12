@@ -104,23 +104,22 @@ partial class PureValueBuilder
         if (left.Type is PrimitiveType leftType &&
             leftType.BasicValueType == BasicValueType.Int1)
         {
-            // Bool comparison -> convert to logical operation
+            // Bool comparison -> convert to logical operation. Bools compare as
+            // the integers 0 and 1 (like in IL), so that ordered comparisons
+            // such as flag < true (!flag) or flag >= false (true) fold as well.
             if (rightValue is not null)
             {
-                return kind == CompareKind.Equal
-                    ? rightValue.Int1Value
-                        ? left
-                        : CreateArithmetic(
-                            location,
-                            left,
-                            UnaryArithmeticKind.Not)
-                    : rightValue.Int1Value
-                        ? CreateArithmetic(
-                            location,
-                            left,
-                            UnaryArithmeticKind.Not)
-                        : left;
+                return CreateBoolCompare(
+                    location,
+                    left,
+                    rightValue.Int1Value,
+                    kind);
             }
+
+            // Ordered bool comparison -> convert to logical operation, since
+            // not every backend language orders bools (C# has no bool < bool)
+            if (kind is not (CompareKind.Equal or CompareKind.NotEqual))
+                return CreateOrderedBoolCompare(location, left, right, kind);
         }
 
         // Two null pointers are equal, such as a pointer local that still holds
@@ -184,6 +183,78 @@ partial class PureValueBuilder
             right,
             kind,
             flags));
+    }
+
+    /// <summary>
+    /// Creates the comparison of a bool with a constant bool as a logical
+    /// operation. Bools compare as the integers 0 and 1 they are in IL, whatever
+    /// the signedness of the comparison: false &lt; true.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="left">The bool operand.</param>
+    /// <param name="right">The constant bool operand.</param>
+    /// <param name="kind">The operation kind.</param>
+    /// <returns>The operand, its negation or a constant.</returns>
+    private Value CreateBoolCompare(
+        Location location,
+        Value left,
+        bool right,
+        CompareKind kind)
+    {
+        Value Not() => CreateArithmetic(
+            location,
+            left,
+            UnaryArithmeticKind.Not).AsNotNull();
+        Value Constant(bool value) => CreatePrimitiveValue(location, value);
+        return kind switch
+        {
+            CompareKind.Equal => right ? left : Not(),
+            CompareKind.NotEqual => right ? Not() : left,
+            CompareKind.LessThan => right ? Not() : Constant(false),
+            CompareKind.LessEqual => right ? Constant(true) : Not(),
+            CompareKind.GreaterThan => right ? Constant(false) : left,
+            _ => right ? left : Constant(true),
+        };
+    }
+
+    /// <summary>
+    /// Creates the ordered comparison of two bools as a logical operation, with
+    /// false &lt; true: a &lt; b is !a &amp; b, a &lt;= b is !a | b, a &gt; b is
+    /// a &amp; !b and a &gt;= b is a | !b.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="left">The left bool operand.</param>
+    /// <param name="right">The right bool operand.</param>
+    /// <param name="kind">The ordered operation kind.</param>
+    /// <returns>A node that represents the logical operation.</returns>
+    private Value CreateOrderedBoolCompare(
+        Location location,
+        Value left,
+        Value right,
+        CompareKind kind)
+    {
+        bool lessThan = kind is CompareKind.LessThan or CompareKind.LessEqual;
+        if (lessThan)
+        {
+            left = CreateArithmetic(
+                location,
+                left,
+                UnaryArithmeticKind.Not).AsNotNull();
+        }
+        else
+        {
+            right = CreateArithmetic(
+                location,
+                right,
+                UnaryArithmeticKind.Not).AsNotNull();
+        }
+        return CreateArithmetic(
+            location,
+            left,
+            right,
+            kind is CompareKind.LessThan or CompareKind.GreaterThan
+                ? BinaryArithmeticKind.And
+                : BinaryArithmeticKind.Or).AsNotNull();
     }
 
     /// <summary>

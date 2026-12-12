@@ -42,6 +42,7 @@ partial class XMath
     /// <returns>sqrt(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Sqrt(Half value) => (Half)Sqrt((float)value);
 
     /// <summary>
@@ -69,6 +70,7 @@ partial class XMath
     /// <returns>1/sqrt(value).</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Rsqrt(Half value) => (Half)Rsqrt((float)value);
 
     /// <summary>
@@ -95,5 +97,6 @@ partial class XMath
     /// <param name="value">The value.</param>
     /// <returns>cbrt(value).</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Cbrt(Half value) => (Half)Cbrt((float)value);
 }

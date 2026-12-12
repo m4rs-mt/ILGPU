@@ -15,6 +15,7 @@ using static ILGPUC.Tests.Framework.BackendCapability;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -88,6 +89,32 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             ["0", "1", "0", "1"]);
     }
 
+    /// <summary>
+    /// Bools turned into ints compared with 0 and 1 in every comparison kind,
+    /// which optimized IL compares as bools.
+    /// </summary>
+    [SkippableFact]
+    public async Task CompareBoolOrdered_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolOrdered.cs",
+            ["Kernels.BoolOrderedKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Two bools turned into ints compared in every ordered comparison kind,
+    /// which optimized IL compares as bools.
+    /// </summary>
+    [SkippableFact]
+    public async Task CompareBoolOrderedPair_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolOrderedPair.cs",
+            ["Kernels.BoolOrderedPairKernel"],
+            ["mismatches 0"]);
+    }
+
     // --- CompareInt: long variants ---
 
     [SkippableFact]
@@ -142,6 +169,40 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             "TestPrograms/CompareInt/NotEqualLong.cs",
             ["Kernels.NotEqualKernel"],
             ["0", "1", "0", "1"]);
+    }
+
+    /// <summary>
+    /// Constant bools turned into ints, which optimized IL compares as unsigned
+    /// integers with 0, in optimized and in debug IL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task CompareBoolConstant_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolConstant.cs",
+            ["Kernels.BoolConstantKernel"],
+            ["mismatches 0"],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Bools turned into ints compared with integers other than 0 and 1, which
+    /// optimized IL compares with the bools directly, in optimized and in debug IL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task CompareBoolInt_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/BoolIntCompare.cs",
+            ["Kernels.BoolIntCompareKernel"],
+            ["mismatches 0"],
+            programOptimization: programOptimization);
     }
 
     // --- CompareFloat: remaining float operators ---

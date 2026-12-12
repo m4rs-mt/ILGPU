@@ -101,6 +101,7 @@ partial class XMath
     /// <param name="value">The value to check</param>
     /// <returns>True, if the value is an integer</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static bool IsInteger(Half value) => IsInteger((float)value);
 
     /// <summary>
@@ -127,6 +128,7 @@ partial class XMath
     /// <param name="value">The value to check</param>
     /// <returns>True, if the value is an odd integer</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static bool IsOddInteger(Half value) => IsOddInteger((float)value);
 
     /// <summary>

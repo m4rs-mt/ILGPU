@@ -21,6 +21,13 @@ namespace ILGPU;
 /// <remarks>
 /// NOTE: This class will be replaced by a specific fast-math implementations for cross
 /// platform (CPU/GPU) math functions in a future release.
+/// <para>
+/// The <see cref="Half"/> overloads have a lower overload resolution priority:
+/// byte and sbyte values and small integer constants, which also convert
+/// implicitly to <see cref="Half"/>, select the float or integer overloads
+/// instead of being ambiguous, and <see cref="Half"/> arguments still select the
+/// <see cref="Half"/> overloads.
+/// </para>
 /// </remarks>
 public static partial class XMath
 {

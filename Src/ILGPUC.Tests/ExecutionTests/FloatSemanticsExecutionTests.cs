@@ -222,6 +222,64 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Library methods that call a remapped method compile to the remapping:
+    /// MathF.Sign, float.Sign and INumber&lt;float&gt;.Sign (which call Math.Sign),
+    /// float.IsOddInteger (which calls float.IsInteger), float.Truncate and
+    /// float.Round (which call MathF.Truncate and MathF.Round) match .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task ForwardedSign_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ForwardedSign.cs",
+            ["Kernels.ForwardedSignKernel"],
+            [
+                "-1 -1 -1 -1 0 C0000000 C0000000",
+                "0 0 0 0 0 80000000 80000000",
+                "0 0 0 0 0 00000000 00000000",
+                "1 1 1 1 1 40400000 40400000",
+                "1 1 1 1 0 40800000 40800000",
+                "-1 -1 -1 -1 1 C0400000 C0400000",
+                "1 1 1 1 0 40000000 40000000",
+                "-1 -1 -1 -1 0 FF800000 FF800000",
+                "1 1 1 1 0 7F800000 7F800000",
+                "1 1 1 1 0 00000000 00000000",
+                "-1 -1 -1 -1 0 BF800000 C0000000",
+                "1 1 1 1 1 4B7FFFFF 4B7FFFFF",
+                "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// double.Sign, INumber&lt;double&gt;.Sign, double.IsOddInteger,
+    /// double.Truncate and double.Round, with the inputs of
+    /// <see cref="ForwardedSign_ProducesCorrectOutput"/>, match .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task ForwardedSignDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/ForwardedSignDouble.cs",
+            ["Kernels.ForwardedSignDoubleKernel"],
+            [
+                "-1 -1 -1 0 C000000000000000 C000000000000000",
+                "0 0 0 0 8000000000000000 8000000000000000",
+                "0 0 0 0 0000000000000000 0000000000000000",
+                "1 1 1 1 4008000000000000 4008000000000000",
+                "1 1 1 0 4010000000000000 4010000000000000",
+                "-1 -1 -1 1 C008000000000000 C008000000000000",
+                "1 1 1 0 4000000000000000 4000000000000000",
+                "-1 -1 -1 0 FFF0000000000000 FFF0000000000000",
+                "1 1 1 0 7FF0000000000000 7FF0000000000000",
+                "1 1 1 0 0000000000000000 0000000000000000",
+                "-1 -1 -1 0 8000000000000000 8000000000000000",
+                "1 1 1 1 433FFFFFFFFFFFFF 433FFFFFFFFFFFFF",
+                "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// MathF.Round rounds halfway cases in [1, 2) to even, MathF.Cbrt keeps the
     /// sign of negative inputs, XMath.Exp2 folds to 2^x, the remainders are
     /// computed on every backend, multiply-add works on per-lane values and

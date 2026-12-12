@@ -47,6 +47,7 @@ partial class XMath
     /// <returns>The minimum of first and second value.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Min(Half first, Half second) =>
         (Half)Min((float)first, (float)second);
 
@@ -168,6 +169,7 @@ partial class XMath
     /// <returns>The maximum of first and second value.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Max(Half first, Half second) =>
         (Half)Max((float)first, (float)second);
 
@@ -289,6 +291,7 @@ partial class XMath
     /// <param name="max">The second argument.</param>
     /// <returns>The clamped value in the interval [min, max].</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Clamp(Half value, Half min, Half max) =>
         (Half)Clamp((float)value, (float)min, (float)max);
 

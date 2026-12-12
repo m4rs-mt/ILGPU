@@ -42,6 +42,61 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
             ["-1", "-2", "-3", "-4"]);
     }
 
+    /// <summary>
+    /// BitOperations.IsPow2 and int.IsPow2, long.IsPow2, short.IsPow2 and
+    /// sbyte.IsPow2 (which call it) are false for negative values, as in .NET,
+    /// also for 64-bit values, whose narrowing to int, short and sbyte drops the
+    /// bits above the 32-bit range.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedIsPow2_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/SignedIsPow2.cs",
+            ["Kernels.SignedIsPow2Kernel"],
+            [
+                "0 0 0 0 0 0 0",
+                "1 1 1 1 1 1 1",
+                "1 1 1 1 1 1 1",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "1 1 1 1 1 1 1",
+                "0 0 0 0 0 0 0",
+                "0 1 1 0 1 0 0",
+                "0 0 0 0 0 0 0",
+                "0 0 0 0 0 0 0",
+                "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// int.Clamp, long.Clamp, uint.Clamp and byte.Clamp (which call Math.Clamp),
+    /// int.Sign, long.Sign and short.Sign (which call Math.Sign) and the
+    /// INumber&lt;int&gt; members compile to their remappings and match .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task ForwardedIntMath_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/ForwardedIntMath.cs",
+            ["Kernels.ForwardedIntMathKernel"],
+            [
+                "2 2 10 10 2 -1 -1 -1 -1",
+                "2 2 2 2 2 0 0 0 0",
+                "2 2 2 2 2 1 1 1 1",
+                "3 3 3 3 3 1 1 1 1",
+                "7 7 7 7 7 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "10 10 10 10 10 1 1 1 1",
+                "2 2 10 2 2 -1 -1 0 -1",
+                "10 10 10 10 10 1 1 -1 1",
+                "mismatches 0",
+            ]);
+    }
+
     [SkippableFact]
     public async Task AbsInt_ProducesCorrectOutput()
     {

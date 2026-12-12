@@ -42,6 +42,7 @@ partial class XMath
     /// <returns>|value|.</returns>
     [MathIntrinsic]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half Abs(Half value) => (Half)Abs((float)value);
 
     /// <summary>

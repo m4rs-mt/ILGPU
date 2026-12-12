@@ -46,6 +46,7 @@ partial class XMath
     /// <param name="degrees">The value in degrees to convert.</param>
     /// <returns>The converted value in radians.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half DegToRad(Half degrees) => (Half)DegToRad((float)degrees);
 
     /// <summary>
@@ -78,5 +79,6 @@ partial class XMath
     /// <param name="radians">The value in radians to convert.</param>
     /// <returns>The converted value in degrees.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [OverloadResolutionPriority(-1)]
     public static Half RadToDeg(Half radians) => (Half)RadToDeg((float)radians);
 }

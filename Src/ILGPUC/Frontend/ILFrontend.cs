@@ -801,6 +801,36 @@ sealed class ILFrontend
     }
 
     /// <summary>
+    /// Maps a method with an intrinsic remapping whose target has no code generator
+    /// (for example Math.Sign to XMath.Sign) to the body of its remapping, as
+    /// <see cref="DisassembleMethods"/> does for the methods it walks. Calls in
+    /// library code reach such methods only during code generation, as library
+    /// bodies are not walked (for example MathF.Sign calls Math.Sign), and the
+    /// library body of the method would be compiled instead.
+    /// </summary>
+    /// <param name="method">The method to map.</param>
+    /// <remarks>
+    /// Two paths therefore decide the compiled body of a remapped method: the
+    /// eager mapping of <see cref="DisassembleMethods"/> for the methods it walks,
+    /// and this lazy lookup during code generation for the methods that library
+    /// code calls. Both resolve a remapping exactly once: a remapping of a
+    /// remapping is not followed, and chained remappings are not supported.
+    /// </remarks>
+    private void MapToRemappedBody(MethodBase method)
+    {
+        if (GetDisassembledMethod(method) is not null)
+            return;
+        var remapped = Intrinsics.GetRemappedMethod(method);
+        if (remapped == method || Intrinsics.HasIntrinsicGenerator(remapped))
+            return;
+        if (DisassembleForEvaluation(remapped) is { } disassembled)
+        {
+            lock (_methods)
+                _methods[method] = disassembled;
+        }
+    }
+
+    /// <summary>
     /// Generates code for all methods given.
     /// </summary>
     /// <param name="moduleBuilder">The target context.</param>
@@ -858,6 +888,10 @@ sealed class ILFrontend
                     FrontendDisplay.Format(method)));
                 return;
             }
+
+            // Calls in library code may reach remapped methods that
+            // DisassembleMethods has not mapped to their remapping
+            MapToRemappedBody(method);
 
             if (methodBuilder.Method.IsExternal)
             {
