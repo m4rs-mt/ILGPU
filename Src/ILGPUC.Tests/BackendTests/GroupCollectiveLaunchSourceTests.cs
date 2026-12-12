@@ -137,7 +137,7 @@ public sealed class GroupCollectiveLaunchSourceTests
 
     /// <summary>
     /// A group radix sort of 32 bits of an explicitly grouped kernel has 3 group
-    /// barriers per bit, one of an implicitly grouped kernel one more.
+    /// barriers per 2-bit digit, one of an implicitly grouped kernel one more.
     /// </summary>
     [Theory]
     [MemberData(nameof(Barriers))]
@@ -147,8 +147,8 @@ public sealed class GroupCollectiveLaunchSourceTests
     {
         int Count(string kernelName) =>
             CountBarriers(backend, kernelName, barrier);
-        Assert.Equal(96, Count(nameof(LaunchKernels.GroupedRadixSortKernel)));
-        Assert.Equal(97, Count(nameof(LaunchKernels.ImplicitRadixSortKernel)));
+        Assert.Equal(48, Count(nameof(LaunchKernels.GroupedRadixSortKernel)));
+        Assert.Equal(49, Count(nameof(LaunchKernels.ImplicitRadixSortKernel)));
     }
 
     /// <summary>
