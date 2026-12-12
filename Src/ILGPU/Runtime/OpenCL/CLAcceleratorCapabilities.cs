@@ -83,6 +83,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     public bool Int64Atomics { get; init; }
 
     /// <summary>
+    /// Returns true if the device runs non-uniform work-groups: a launch whose global
+    /// size is no multiple of the work-group size gets a smaller last work-group. True
+    /// on every OpenCL 2.x device and on OpenCL 3.0 devices that report
+    /// <c>CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT</c>. Kernels never require it.
+    /// </summary>
+    public bool NonUniformWorkGroups { get; init; }
+
+    /// <summary>
     /// Returns true if sub-groups are supported.
     /// </summary>
     public bool SubGroups { get; init; }

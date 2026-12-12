@@ -166,6 +166,20 @@ public sealed class CLKernel : Kernel
     }
 
     /// <summary>
+    /// Returns true if a kernel compiled for the given OpenCL C version runs
+    /// non-uniform work-groups on a device with the given capabilities. Programs need
+    /// OpenCL C 2.0 or newer for them, which is also where the generated kernels report
+    /// the nominal group size (<c>get_enqueued_local_size</c>) in a smaller last
+    /// work-group.
+    /// </summary>
+    /// <param name="capabilities">The device capabilities.</param>
+    /// <param name="cVersion">The OpenCL C version of the kernel.</param>
+    internal static bool SupportsNonUniformWorkGroups(
+        CLAcceleratorCapabilities capabilities,
+        CLCVersion cVersion) =>
+        capabilities.NonUniformWorkGroups && cVersion >= CLCVersion.CL20;
+
+    /// <summary>
     /// Loads the binary representation of the given OpenCL kernel.
     /// </summary>
     /// <param name="program">The program pointer.</param>
@@ -220,6 +234,10 @@ public sealed class CLKernel : Kernel
     public CLKernel(CLAccelerator accelerator, CLCompiledKernel kernel)
         : base(accelerator, kernel)
     {
+        NonUniformWorkGroups = SupportsNonUniformWorkGroups(
+            accelerator.Capabilities,
+            kernel.CVersion);
+
         // Try SPIR-V binary path first
         ReadOnlyMemory<byte> binary = default;
         try { binary = kernel.GetCompiledBinary(); }
@@ -258,6 +276,11 @@ public sealed class CLKernel : Kernel
     /// Returns the OpenCL kernel ptr.
     /// </summary>
     public IntPtr KernelPtr => _kernelPtr;
+
+    /// <summary>
+    /// Returns true if this kernel can be launched with non-uniform work-groups.
+    /// </summary>
+    internal bool NonUniformWorkGroups { get; }
 
     #endregion
 

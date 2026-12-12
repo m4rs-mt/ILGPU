@@ -101,7 +101,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
     {
         // Hidden launch-extent arguments of implicitly grouped launches
         // follow the kernel's own arguments; the kernel skips the work-items
-        // that only fill up the last work-group.
+        // that only fill up the last work-group of a rounded-up launch.
         var extents = GetLaunchExtentExpressions(ctx);
         for (int i = 0; i < extents.Length; ++i)
         {
@@ -113,6 +113,14 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
         ctx.WriteLine("");
         EmitLaunchDimensions(ctx);
         ctx.WriteLine("");
+        if (extents.Length > 0)
+        {
+            // Where the device runs non-uniform work-groups, the launch covers
+            // exactly the extent: there are no work-items to skip, and all
+            // work-items of the smaller last work-group reach its barriers.
+            EmitExtentLaunch(ctx);
+            return;
+        }
         ctx.WriteLine(
             "CLException.ThrowIfFailed(" +
             "CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(" +
@@ -120,4 +128,20 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
             "_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
             "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ));");
     }
+
+    /// <summary>
+    /// Emits the launch of an implicitly grouped kernel that passes the number of
+    /// threads of its launch (<c>_ilgpuc_extent</c> of
+    /// <see cref="LauncherEmitter.EmitLaunchDimensions"/>) as the extent in X and
+    /// 1 in Y and Z: implicitly grouped launches of every dimensionality run as a
+    /// 1D NDRange over all threads of the extent.
+    /// </summary>
+    private static void EmitExtentLaunch(LauncherEmissionContext ctx) =>
+        ctx.WriteLine(
+            "CLException.ThrowIfFailed(" +
+            "CLAPI.CurrentAPI.LaunchKernelWithStreamBinding3D(" +
+            "clStream, clKernel, " +
+            "_ilgpuc_gX, _ilgpuc_gY, _ilgpuc_gZ, " +
+            "_ilgpuc_bX, _ilgpuc_bY, _ilgpuc_bZ, " +
+            "_ilgpuc_extent, 1L, 1L));");
 }

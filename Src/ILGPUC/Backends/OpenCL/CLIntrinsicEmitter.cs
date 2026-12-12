@@ -22,7 +22,11 @@ namespace ILGPUC.Backends.OpenCL;
 /// Intrinsic emitter for OpenCL C with type-specific function selection.
 /// OpenCL uses overloaded built-in functions that work for all float types.
 /// </summary>
-sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
+/// <param name="vendor">The OpenCL vendor.</param>
+/// <param name="cVersion">The OpenCL C version the kernels are compiled for.</param>
+sealed class CLIntrinsicEmitter(
+    CLVendor vendor,
+    ILGPU.Runtime.OpenCL.CLCVersion cVersion) : IntrinsicEmitter
 {
     #region Mathematical Operations
 
@@ -598,8 +602,14 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         dimension == 0 ? SubGroupQuery("get_sub_group_id()") : "0";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The maximum sub-group size of the kernel is the same in every sub-group of a
+    /// group, whereas the size of the current sub-group is smaller in the last
+    /// sub-group of a group whose size is not a multiple of the maximum. Only the
+    /// generic target emits this call: the other targets fold their warp size.
+    /// </remarks>
     public override string EmitWarpDim(int dimension) =>
-        dimension == 0 ? SubGroupQuery("get_sub_group_size()") : "1";
+        dimension == 0 ? SubGroupQuery("get_max_sub_group_size()") : "1";
 
     /// <summary>
     /// Returns a sub-group built-in query, which requires sub-group support.
@@ -619,8 +629,17 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
         $"get_group_id({dimension})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// From OpenCL C 2.0 on, implicitly grouped launches may run non-uniform
+    /// work-groups. They run a 1D NDRange for every index dimension, so only X has
+    /// a smaller last work-group, which reports its own size with
+    /// <c>get_local_size</c>. <c>get_enqueued_local_size</c> reports the nominal
+    /// size there and the same value in all other work-groups.
+    /// </remarks>
     public override string EmitBlockDim(int dimension) =>
-        $"get_local_size({dimension})";
+        cVersion >= ILGPU.Runtime.OpenCL.CLCVersion.CL20
+            ? $"get_enqueued_local_size({dimension})"
+            : $"get_local_size({dimension})";
 
     /// <inheritdoc/>
     public override string EmitGridDim(int dimension) =>

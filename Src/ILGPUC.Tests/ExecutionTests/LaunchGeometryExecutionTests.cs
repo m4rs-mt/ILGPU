@@ -361,6 +361,106 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// 2D and 3D launches accept value tuples as extents, which convert to the
+    /// index type of the launch.
+    /// </summary>
+    [SkippableFact]
+    public async Task LaunchTupleExtents_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LaunchTupleExtents.cs",
+            [
+                "Kernels.Tuple2DKernel",
+                "Kernels.Tuple3DKernel",
+                "Kernels.LongTuple2DKernel",
+                "Kernels.LongTuple3DKernel",
+            ],
+            [
+                "tuple 2D mismatches 0",
+                "tuple 3D mismatches 0",
+                "long tuple 2D mismatches 0",
+                "long tuple 3D mismatches 0",
+                "tuple Launch2D mismatches 0",
+                "tuple Launch3D mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Launches evaluate their stream and extent expressions once, the stream
+    /// first, as the call does.
+    /// </summary>
+    [SkippableFact]
+    public async Task LaunchExtentEvaluation_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LaunchExtentEvaluation.cs",
+            [
+                "Kernels.Count1DKernel",
+                "Kernels.Count2DKernel",
+                "Kernels.Count3DKernel",
+                "Kernels.CountLong2DKernel",
+            ],
+            [
+                "1D evaluated se mismatches 0",
+                "2D evaluated se mismatches 0",
+                "3D evaluated se mismatches 0",
+                "long 2D evaluated se mismatches 0",
+                "Launch2D evaluated se mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// The number of threads of <c>Index2D</c> and <c>Index3D</c> launches is
+    /// computed in 64 bits: more threads than <c>int.MaxValue</c> run on the GPU
+    /// accelerators and are rejected on the CPU instead of running the remainder
+    /// modulo 2^32. The GPU accelerators run the launches as a 1D grid of all their
+    /// threads, so the 65537 x 65537 launch (2^32 + 131073 threads) runs on CUDA and
+    /// OpenCL and is rejected on ROCm and Metal, whose 1D grids hold at most
+    /// 2^32 - 1 threads.
+    /// </summary>
+    [SkippableFact]
+    public async Task IntLaunchThreadCount_ProducesCorrectOutput()
+    {
+        string[] large =
+        [
+            "2D large launched",
+            "2D large rows 32769 mismatches 0",
+            "3D large launched",
+            "3D large rows 2049 mismatches 0",
+        ];
+        string[] expected = Backend switch
+        {
+            BackendType.CPU =>
+            [
+                "2D large rejected extent",
+                "2D large rows 0 mismatches 65536",
+                "3D large rejected extent",
+                "3D large rows 0 mismatches 1024",
+                "2D wrap rejected extent",
+                "2D wrap rows 0 mismatches 65537",
+                "3D wrap rejected extent",
+                "3D wrap rows 0 mismatches 65537",
+            ],
+            BackendType.ROCm or BackendType.Metal =>
+            [
+                .. large,
+                "2D wrap rejected extent",
+                "2D wrap rows 0 mismatches 65537",
+            ],
+            _ =>
+            [
+                .. large,
+                "2D wrap launched",
+                "2D wrap rows 65537 mismatches 0",
+            ],
+        };
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/IntLaunchThreadCount.cs",
+            ["Kernels.Rows2DKernel", "Kernels.Rows3DKernel"],
+            expected);
+    }
+
+    /// <summary>
     /// 2D and 3D groups whose size exceeds int.MaxValue are rejected when the
     /// configuration is created, instead of wrapping to an automatic or a
     /// negative group size; groups up to int.MaxValue keep their size.

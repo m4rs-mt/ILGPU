@@ -25,12 +25,21 @@ namespace ILGPUC.Roslyn.Generation;
 /// Before:
 ///   stream.Launch(1024, _ => MainKernel(a.View, b.View, c.View));
 /// After:
-///   MainKernel_CompiledKernel.Launch(
-///     stream,
-///     stream.ComputeKernelConfig(1024),
-///     a.View,
-///     b.View,
-///     c.View);
+///   {
+///     AcceleratorStream _ilgpuc_stream = stream;
+///     Index1D _ilgpuc_extent = 1024;
+///     MainKernel_CompiledKernel.Launch(
+///       _ilgpuc_stream,
+///       _ilgpuc_stream.ComputeKernelConfig(_ilgpuc_extent),
+///       (long)(int)_ilgpuc_extent,
+///       a.View,
+///       b.View,
+///       c.View);
+///   }
+///
+/// Implicitly grouped launches bind the stream and the extent to locals, so the
+/// launch site evaluates them once and in their original order, and converts
+/// the extent to the type of the launch parameter, as the original call did.
 ///
 /// Inline lambda kernels are launched the same way with their captured
 /// values as arguments. When lifting is enabled, the launch is additionally
@@ -48,12 +57,30 @@ namespace ILGPUC.Roslyn.Generation;
 /// </summary>
 sealed class CallSiteRewriter : CSharpSyntaxRewriter
 {
+    /// <summary>
+    /// The local of the stream of an implicitly grouped launch.
+    /// </summary>
+    private const string StreamLocal = "_ilgpuc_stream";
+
+    /// <summary>
+    /// The local of the extent of an implicitly grouped launch.
+    /// </summary>
+    private const string ExtentLocal = "_ilgpuc_extent";
+
+    /// <summary>
+    /// Marks the block of a rewritten launch whose statements are moved into the
+    /// enclosing block, since expression variables of the launch are in scope
+    /// after it.
+    /// </summary>
+    private static readonly SyntaxAnnotation SpliceAnnotation = new("ILGPUC.Splice");
+
     private readonly Dictionary<SyntaxNode, KernelDescriptor> _launchSiteMap = [];
     private readonly Dictionary<SyntaxNode, List<KernelDescriptor>> _boundKernels =
         [];
     private readonly Dictionary<ArgumentSyntax, DelegateRegistration> _registrations;
     private readonly bool _emitLineDirectives;
     private readonly bool _liftInlineKernels;
+    private int _spliceCount;
 
     /// <summary>
     /// Initializes a new <see cref="CallSiteRewriter"/> that rewrites all launch
@@ -102,21 +129,97 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         if (node.Expression is InvocationExpressionSyntax invocation
             && _launchSiteMap.TryGetValue(invocation, out var kernel))
         {
-            var launch = RewriteLaunchCall(node, invocation, kernel);
-            if (!_liftInlineKernels || kernel.LiftedKernel is null)
-                return launch;
-
-            // { static void InlineKernel_...(...) { ... } Launch(...); }
-            var statements = new List<StatementSyntax> { kernel.LiftedKernel };
-            if (_boundKernels.TryGetValue(invocation, out var bound))
-                statements.AddRange(bound.Select(k => k.LiftedKernel!));
-            statements.Add(launch.WithoutLeadingTrivia());
-            return SyntaxFactory.Block(statements)
-                .WithLeadingTrivia(launch.GetLeadingTrivia());
+            // { static void InlineKernel_...(...) { ... } locals; Launch(...); }
+            var statements = new List<StatementSyntax>();
+            if (_liftInlineKernels && kernel.LiftedKernel is not null)
+            {
+                statements.Add(kernel.LiftedKernel);
+                if (_boundKernels.TryGetValue(invocation, out var bound))
+                    statements.AddRange(bound.Select(k => k.LiftedKernel!));
+            }
+            var launchInfo = kernel.LaunchInfo;
+            string suffix = "";
+            if (DeclaresVariables(launchInfo.StreamExpression)
+                || DeclaresVariables(launchInfo.ExtentOrConfig))
+            {
+                suffix = (++_spliceCount).ToString();
+            }
+            var launch = RewriteLaunchCall(node, kernel, statements, suffix);
+            if (_emitLineDirectives)
+                launch = PrependLineDirective(launch, node);
+            return launch;
         }
 
         return base.VisitExpressionStatement(node);
     }
+
+    /// <summary>
+    /// Visits a block and moves the statements of rewritten launches that
+    /// declare expression variables into it, so that the variables stay in
+    /// scope after the launch like in the original statement.
+    /// </summary>
+    public override SyntaxNode? VisitBlock(BlockSyntax node)
+    {
+        var visited = (BlockSyntax)base.VisitBlock(node)!;
+        // Unchanged blocks stay as they are, so that the trees without a
+        // rewritten launch (such as generated sources) are not rewritten
+        return visited.Statements.Any(s => s.HasAnnotation(SpliceAnnotation))
+            ? visited.WithStatements(SyntaxFactory.List(Splice(visited.Statements)))
+            : visited;
+    }
+
+    /// <summary>
+    /// Visits a switch section like <see cref="VisitBlock(BlockSyntax)"/>.
+    /// </summary>
+    public override SyntaxNode? VisitSwitchSection(SwitchSectionSyntax node)
+    {
+        var visited = (SwitchSectionSyntax)base.VisitSwitchSection(node)!;
+        return visited.Statements.Any(s => s.HasAnnotation(SpliceAnnotation))
+            ? visited.WithStatements(SyntaxFactory.List(Splice(visited.Statements)))
+            : visited;
+    }
+
+    /// <summary>
+    /// Replaces each block marked by <see cref="SpliceAnnotation"/> by its
+    /// statements.
+    /// </summary>
+    private static IEnumerable<StatementSyntax> Splice(
+        SyntaxList<StatementSyntax> statements)
+    {
+        foreach (var statement in statements)
+        {
+            if (!statement.HasAnnotation(SpliceAnnotation)
+                || statement is not BlockSyntax block
+                || block.Statements.Count == 0)
+            {
+                yield return statement;
+                continue;
+            }
+
+            var inner = block.Statements;
+            yield return inner[0].WithLeadingTrivia(
+                block.GetLeadingTrivia().AddRange(inner[0].GetLeadingTrivia()));
+            for (int i = 1; i < inner.Count - 1; ++i)
+                yield return inner[i];
+            if (inner.Count > 1)
+            {
+                yield return inner[^1].WithTrailingTrivia(
+                    inner[^1].GetTrailingTrivia().AddRange(block.GetTrailingTrivia()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns true if the given expression declares an expression variable
+    /// (out variable, pattern variable or deconstruction), whose scope extends to
+    /// the enclosing block of the statement.
+    /// </summary>
+    private static bool DeclaresVariables(ExpressionSyntax expression) =>
+        expression.DescendantNodesAndSelf().Any(
+            n => n is DeclarationExpressionSyntax or DeclarationPatternSyntax
+                or RecursivePatternSyntax { Designation: not null }
+                or ListPatternSyntax { Designation: not null }
+                or VarPatternSyntax);
 
     /// <summary>
     /// Visits an argument and registers the delegate it passes under the keys
@@ -159,14 +262,29 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
     /// <summary>
     /// Rewrites a single kernel launch call site to call the generated
-    /// <c>*_CompiledKernel.Launch</c> static method.
+    /// <c>*_CompiledKernel.Launch</c> static method. Implicitly grouped launches
+    /// are preceded by the locals of their stream and extent, and are returned in
+    /// a block together with the given statements, if any. A non-empty suffix
+    /// is appended to the names of the locals and marks the block to be spliced
+    /// into the enclosing block.
     /// </summary>
-    private ExpressionStatementSyntax RewriteLaunchCall(
+    private static StatementSyntax RewriteLaunchCall(
         ExpressionStatementSyntax originalStmt,
-        InvocationExpressionSyntax original,
-        KernelDescriptor kernel)
+        KernelDescriptor kernel,
+        List<StatementSyntax> statements,
+        string suffix)
     {
         var launchInfo = kernel.LaunchInfo;
+        string streamLocal = StreamLocal + suffix;
+        string extentLocal = ExtentLocal + suffix;
+        var lifted = suffix.Length > 0 ? statements.ToList() : [];
+        if (lifted.Count > 0)
+        {
+            // Keep the lifted kernels in a block of their own, so that
+            // their names cannot clash in the enclosing block
+            statements.Clear();
+            statements.Add(SyntaxFactory.Block(lifted));
+        }
 
         // Build: KernelName_CompiledKernel.Launch[<T, ...>](stream, config, args...)
         SimpleNameSyntax launchName;
@@ -202,24 +320,45 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
         // statement it carries the statement's leading trivia (comments,
         // directives), which must not be repeated inside the argument list.
         var streamExpr = launchInfo.StreamExpression.WithoutTrivia();
+        var extentOrConfig = launchInfo.ExtentOrConfig;
+
+        // Implicitly grouped launches use the stream and the extent several
+        // times. Bind them to locals in their original order, the extent with
+        // the type of the launch parameter, which also converts tuples and
+        // target-typed expressions to the index type.
+        int localCount = 0;
+        if (kernel.Variant != LaunchVariant.Grouped)
+        {
+            statements.Add(DeclareLocal(
+                launchInfo.LaunchMethod.ContainingType,
+                streamLocal,
+                streamExpr));
+            statements.Add(DeclareLocal(
+                launchInfo.LaunchMethod.Parameters[0].Type,
+                extentLocal,
+                extentOrConfig.WithoutTrivia()));
+            streamExpr = SyntaxFactory.IdentifierName(streamLocal);
+            extentOrConfig = SyntaxFactory.IdentifierName(extentLocal);
+            localCount = 2;
+        }
         arguments.Add(SyntaxFactory.Argument(streamExpr));
 
         // Second arg: kernel config
         var configExpr = BuildConfigExpression(
             streamExpr,
-            launchInfo.ExtentOrConfig,
+            extentOrConfig,
             kernel.Variant);
         arguments.Add(SyntaxFactory.Argument(configExpr));
 
         // Third arg: userExtent (the actual number of data elements)
         var userExtentExpr = BuildUserExtentExpression(
-            launchInfo.ExtentOrConfig,
+            extentOrConfig,
             kernel.Variant);
         arguments.Add(SyntaxFactory.Argument(userExtentExpr));
 
         // For multi-dim launches, pass per-dimension sizes so the CPU
         // launcher can reconstruct Index2D/Index3D from linear indices.
-        AddDimensionArguments(arguments, launchInfo.ExtentOrConfig, kernel.Variant);
+        AddDimensionArguments(arguments, extentOrConfig, kernel.Variant);
 
         // Remaining args: kernel parameters (the captured args from the lambda)
         foreach (var param in kernel.Parameters)
@@ -233,15 +372,49 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
         var newInvocation = SyntaxFactory.InvocationExpression(targetExpr, argList);
 
-        var rewritten = SyntaxFactory.ExpressionStatement(newInvocation)
-            .WithSemicolonToken(originalStmt.SemicolonToken)
+        var launch = SyntaxFactory.ExpressionStatement(newInvocation)
+            .WithSemicolonToken(originalStmt.SemicolonToken);
+        if (statements.Count == 0)
+        {
+            return launch
+                .WithLeadingTrivia(originalStmt.GetLeadingTrivia())
+                .WithTrailingTrivia(originalStmt.GetTrailingTrivia());
+        }
+
+        // { locals; Launch(...); } on the line of the launch. Lifted kernels
+        // keep their own lines.
+        var space = SyntaxFactory.TriviaList(SyntaxFactory.Space);
+        statements.Add(launch.WithoutTrivia());
+        for (int i = statements.Count - localCount - 1; i < statements.Count; ++i)
+            statements[i] = statements[i].WithLeadingTrivia(space);
+        var block = SyntaxFactory.Block(
+                SyntaxFactory.Token(SyntaxKind.OpenBraceToken),
+                SyntaxFactory.List(statements),
+                SyntaxFactory.Token(space, SyntaxKind.CloseBraceToken, default))
             .WithLeadingTrivia(originalStmt.GetLeadingTrivia())
             .WithTrailingTrivia(originalStmt.GetTrailingTrivia());
+        return suffix.Length > 0
+            ? block.WithAdditionalAnnotations(SpliceAnnotation)
+            : block;
+    }
 
-        if (_emitLineDirectives)
-            rewritten = PrependLineDirective(rewritten, originalStmt);
-
-        return rewritten;
+    /// <summary>
+    /// Builds the declaration <c>type name = value;</c> of a local of the
+    /// rewritten launch site.
+    /// </summary>
+    private static LocalDeclarationStatementSyntax DeclareLocal(
+        ITypeSymbol type,
+        string name,
+        ExpressionSyntax value)
+    {
+        return SyntaxFactory.LocalDeclarationStatement(
+            SyntaxFactory.VariableDeclaration(
+                SyntaxFactory.ParseTypeName(
+                    type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier(name))
+                        .WithInitializer(SyntaxFactory.EqualsValueClause(value)))))
+            .NormalizeWhitespace();
     }
 
     /// <summary>
@@ -252,8 +425,8 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
     /// their own, so line breaks are inserted where the statement shares its
     /// lines with other code.
     /// </summary>
-    private static ExpressionStatementSyntax PrependLineDirective(
-        ExpressionStatementSyntax rewritten,
+    private static StatementSyntax PrependLineDirective(
+        StatementSyntax rewritten,
         ExpressionStatementSyntax originalStmt)
     {
         var tree = originalStmt.SyntaxTree;
@@ -358,27 +531,8 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
         // For multi-dimensional auto launches, flatten the extent to
         // a scalar before passing to ComputeKernelConfig(long)
-        ExpressionSyntax scalarExtent = variant switch
-        {
-            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
-                or LaunchVariant.Auto2DStride
-                or LaunchVariant.AutoLong2DStride =>
-                CastToLong(SyntaxFactory.BinaryExpression(
-                    SyntaxKind.MultiplyExpression,
-                    MemberAccess(extentOrConfig, "X"),
-                    MemberAccess(extentOrConfig, "Y"))),
-            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
-                or LaunchVariant.Auto3DStride
-                or LaunchVariant.AutoLong3DStride =>
-                CastToLong(SyntaxFactory.BinaryExpression(
-                    SyntaxKind.MultiplyExpression,
-                    SyntaxFactory.BinaryExpression(
-                        SyntaxKind.MultiplyExpression,
-                        MemberAccess(extentOrConfig, "X"),
-                        MemberAccess(extentOrConfig, "Y")),
-                    MemberAccess(extentOrConfig, "Z"))),
-            _ => extentOrConfig,
-        };
+        var scalarExtent = BuildThreadCount(extentOrConfig, variant)
+            ?? extentOrConfig;
 
         // stream.ComputeKernelConfig(scalarExtent)
         return SyntaxFactory.InvocationExpression(
@@ -413,33 +567,52 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
             LaunchVariant.AutoLong1D =>
                 CastToLong(extentOrConfig),
 
-            // 2D auto: (long)(extent.X * extent.Y)
-            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
-                or LaunchVariant.Auto2DStride or LaunchVariant.AutoLong2DStride =>
-                CastToLong(SyntaxFactory.BinaryExpression(
-                    SyntaxKind.MultiplyExpression,
-                    MemberAccess(extentOrConfig, "X"),
-                    MemberAccess(extentOrConfig, "Y"))),
-
-            // 3D auto: (long)(extent.X * extent.Y * extent.Z)
-            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
-                or LaunchVariant.Auto3DStride or LaunchVariant.AutoLong3DStride =>
-                CastToLong(SyntaxFactory.BinaryExpression(
-                    SyntaxKind.MultiplyExpression,
-                    SyntaxFactory.BinaryExpression(
-                        SyntaxKind.MultiplyExpression,
-                        MemberAccess(extentOrConfig, "X"),
-                        MemberAccess(extentOrConfig, "Y")),
-                    MemberAccess(extentOrConfig, "Z"))),
-
             // Grouped: 0L, unused by grouped launchers
             LaunchVariant.Grouped =>
                 SyntaxFactory.LiteralExpression(
                     SyntaxKind.NumericLiteralExpression,
                     SyntaxFactory.Literal(0L)),
 
-            _ => CastToLong(extentOrConfig),
+            // 2D and 3D auto: (long)(extent.X) * extent.Y [* extent.Z]
+            _ => BuildThreadCount(extentOrConfig, variant)
+                ?? CastToLong(extentOrConfig),
         };
+    }
+
+    /// <summary>
+    /// Builds the number of threads <c>(long)(extent.X) * extent.Y</c> of a 2D
+    /// launch, or <c>(long)(extent.X) * extent.Y * extent.Z</c> of a 3D launch.
+    /// The extent is widened before multiplying, as the product of the dimensions
+    /// of an <c>Index2D</c> or <c>Index3D</c> may exceed the range of <c>int</c>.
+    /// Returns <see langword="null"/> for 1D and grouped launches.
+    /// </summary>
+    private static ExpressionSyntax? BuildThreadCount(
+        ExpressionSyntax extent,
+        LaunchVariant variant)
+    {
+        int dimensions = variant switch
+        {
+            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
+                or LaunchVariant.Auto2DStride or LaunchVariant.AutoLong2DStride => 2,
+            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
+                or LaunchVariant.Auto3DStride or LaunchVariant.AutoLong3DStride => 3,
+            _ => 0,
+        };
+        if (dimensions == 0)
+            return null;
+
+        ExpressionSyntax count = SyntaxFactory.BinaryExpression(
+            SyntaxKind.MultiplyExpression,
+            CastToLong(MemberAccess(extent, "X")),
+            MemberAccess(extent, "Y"));
+        if (dimensions == 3)
+        {
+            count = SyntaxFactory.BinaryExpression(
+                SyntaxKind.MultiplyExpression,
+                count,
+                MemberAccess(extent, "Z"));
+        }
+        return count;
     }
 
     /// <summary>
