@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Util;
 using System;
 using System.Runtime.CompilerServices;
 
@@ -213,6 +214,27 @@ partial class XMath
         /// </summary>
         /// <returns>The resolved ulong value.</returns>
         public ulong ToULong() => ((ulong)Upper << 32) | Lower;
+
+        /// <summary>
+        /// Returns true if the lower and upper parts equal the ones of the given parts.
+        /// </summary>
+        /// <param name="other">The other parts.</param>
+        /// <returns>True, if both parts are equal.</returns>
+        /// <remarks>
+        /// The parts are compared like the equality a record generates. The operators
+        /// == and != of this record call this method, which also compiles in kernels.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Equals(IntegerParts other) =>
+            Bitwise.And(Lower == other.Lower, Upper == other.Upper);
+
+        /// <summary>
+        /// Returns a hash code of the lower and upper parts, like the hash code a
+        /// record generates.
+        /// </summary>
+        /// <returns>The hash code of these parts.</returns>
+        public override int GetHashCode() =>
+            unchecked(Lower.GetHashCode() * -1521134295 + Upper.GetHashCode());
     }
 
     /// <summary>

@@ -627,7 +627,7 @@ public readonly record struct <#= typeName #>(
     /// Evaluates the described predicate.
     /// </summary>
     public static bool IsInteger(<#= typeName #> value) =>
-<#          if (type.IsInt) { #>
+<#          if (type.IsInt && !fixedPrecisionTypes.Contains(type)) { #>
         true;
 <#          } else { #>
         <#= string.Join(" & ", vectorItemNames
@@ -675,8 +675,10 @@ public readonly record struct <#= typeName #>(
     /// Evaluates the described predicate.
     /// </summary>
     public static bool IsNormal(<#= typeName #> value) =>
-<#          if (type.IsInt) { #>
-        true;
+<#          if (type.IsInt && !fixedPrecisionTypes.Contains(type)) { #>
+        <#= string.Join(" & ", vectorItemNames
+            .Take(vectorLength)
+            .Select(t => $"value.{t} != 0")) #>;
 <#          } else { #>
         <#= string.Join(" & ", vectorItemNames
             .Take(vectorLength)
@@ -687,13 +689,9 @@ public readonly record struct <#= typeName #>(
     /// Evaluates the described predicate.
     /// </summary>
     public static bool IsOddInteger(<#= typeName #> value) =>
-<#          if (type.IsInt) { #>
-        true;
-<#          } else { #>
         <#= string.Join(" & ", vectorItemNames
             .Take(vectorLength)
             .Select(t => $"{type.Type}.IsOddInteger(value.{t})")) #>;
-<#          } #>
 
     /// <summary>
     /// Evaluates the described predicate.

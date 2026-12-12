@@ -35,6 +35,32 @@ public abstract class VectorStructuresExecutionTests : ExecutionTestBase
             ]);
     }
 
+    /// <summary>
+    /// IsInteger, IsNormal, IsOddInteger and IsEvenInteger of the fixed-point and
+    /// integer vector types hold exactly when they hold for every element.
+    /// </summary>
+    [SkippableFact]
+    public async Task VectorPredicates_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/VectorStructures/VectorPredicates.cs",
+            ["Kernels.VectorPredicatesKernel"],
+            [
+                // Bit mask per type: 1 IsInteger, 2 IsNormal, 4 IsOddInteger,
+                // 8 IsEvenInteger
+                // Lane 0: zero vectors
+                "9", "9", "9", "9", "9", "9",
+                // Lane 1: every element 2
+                "11", "11", "11", "11", "11", "11",
+                // Lane 2: every element 3
+                "7", "7", "7", "7", "7", "7",
+                // Lane 3: elements 3 and 2
+                "3", "3", "3", "3", "3", "3",
+                // Lane 4: every element 0.5 (fixed point), elements 1 and 0 (integer)
+                "2", "2", "2", "1", "1", "1",
+            ]);
+    }
+
     [SkippableFact]
     public async Task TupleSelect_ProducesCorrectOutput()
     {
