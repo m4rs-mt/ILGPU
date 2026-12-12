@@ -22,6 +22,9 @@ name: CI
 #                                                                                   publish-release
 #                                                                                (push to refs/tags/v*)
 #
+#   check-t4-inputs (not drawn) runs in parallel to the three style leaves
+#   and is a second `needs:` of `build` and `build-test-binaries`.
+#
 # Key invariants:
 #  - publishing CANNOT happen unless `checks-completed` succeeded
 #  - `checks-completed` uses `if: always()` + explicit result inspection so
@@ -29,6 +32,9 @@ name: CI
 #  - `check-style` gates the heavy `build` and `build-test-binaries` roots,
 #    so a style violation cascade-skips the entire test/sample tree before
 #    any Windows / Linux / macOS / GPU-container minutes are spent
+#  - `check-t4-inputs` gates the same two roots: a T4 template that reads a
+#    data file without a matching TextTemplateInput declaration fails here in
+#    about a minute instead of shipping a stale generated file
 #  - the test-cpu job is the gate for the four compile-only jobs: a CPU
 #    regression fails fast and saves the runner credits the GPU pulls would
 #    burn
@@ -152,6 +158,57 @@ jobs:
       - run: echo "All style checks done"
 
   # ===========================================================================
+  # Tier 1: T4 template inputs (parallel to the style checks)
+  # ===========================================================================
+
+  check-t4-inputs:
+    # Runs Src/scripts/check-t4-inputs.sh: checks that every XML file in ILGPU
+    # and ILGPUC is the declared input of a template and that every XML file a
+    # template loads is one of its declared inputs, then touches each declared
+    # input, edits, adds and deletes data files, and asserts that exactly the
+    # outputs of the templates reading them are regenerated (see
+    # Src/TextTemplateInputs.targets).
+    # Needs only a restore (no build), takes about a minute and gates the
+    # heavy build roots next to check-style. The script edits files in the
+    # tree, so it runs on its own fresh checkout and the last step asserts
+    # that it left no tracked change behind.
+    name: Check T4 template inputs
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            Src/**/*.csproj
+
+      # Restores ILGPUC and its project references (ILGPU, ILGPUC.Compilers),
+      # which imports the T4.Build targets the script drives.
+      - name: Restore NuGet packages
+        run: dotnet restore Src/ILGPUC/ILGPUC.csproj
+
+      - name: Check T4 template inputs
+        run: |
+          if ! bash Src/scripts/check-t4-inputs.sh; then
+            echo "::error title=T4 template inputs::A changed data file did not regenerate exactly the outputs of the T4 templates that read it. Declare every file a template reads as a TextTemplateInput in its csproj (see Src/TextTemplateInputs.targets) and rerun Src/scripts/check-t4-inputs.sh locally."
+            exit 1
+          fi
+
+      - name: Check that the tree is unchanged
+        run: |
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --porcelain
+            echo "::error title=T4 template inputs::check-t4-inputs.sh left changes in the tree."
+            exit 1
+          fi
+
+  # ===========================================================================
   # Tier 1: Windows build verification (Src + Tools, warnings-as-errors)
   # ===========================================================================
 
@@ -161,7 +218,9 @@ jobs:
     # WinForms references on Windows, etc.). Kept on windows-latest with
     # TreatWarningsAsErrors=true.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id
-    needs: check-style
+    needs:
+      - check-style
+      - check-t4-inputs
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -235,7 +294,9 @@ jobs:
     # so each test job uses the EXACT same binaries that this build
     # produced. No re-build per job, no risk of inconsistent inputs.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id
-    needs: check-style
+    needs:
+      - check-style
+      - check-t4-inputs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1332,6 +1393,7 @@ jobs:
     # matters for the aggregator.
     needs:
       - check-style
+      - check-t4-inputs
       - check-version
       - build
       - build-test-binaries
@@ -1363,6 +1425,7 @@ jobs:
         env:
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id }}
           RESULT_CHECK_STYLE: ${{ needs.check-style.result }}
+          RESULT_CHECK_T4_INPUTS: ${{ needs.check-t4-inputs.result }}
           RESULT_CHECK_VERSION: ${{ needs.check-version.result }}
           RESULT_BUILD: ${{ needs.build.result }}
           RESULT_BUILD_TEST_BINARIES: ${{ needs.build-test-binaries.result }}
@@ -1408,6 +1471,7 @@ jobs:
           }
 
           check_required  check-style          "$RESULT_CHECK_STYLE"
+          check_required  check-t4-inputs      "$RESULT_CHECK_T4_INPUTS"
           check_required  check-version        "$RESULT_CHECK_VERSION"
           check_required  build                "$RESULT_BUILD"
           check_required  build-test-binaries  "$RESULT_BUILD_TEST_BINARIES"

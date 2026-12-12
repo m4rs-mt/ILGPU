@@ -111,6 +111,27 @@
     <None Include="build/**" Pack="true" PackagePath="build/" />
   </ItemGroup>
 
+  <!-- Data files read by T4 templates (see TextTemplateInputs.targets) -->
+  <ItemGroup>
+    <TextTemplateInput Include="Static\BasicEnums.xml"
+                       Template="Static\BasicEnums.tt" />
+    <TextTemplateInput Include="Static\Values.xml;Static\UnaryMathOperations.xml;
+                                Static\BinaryMathOperations.xml;
+                                Static\TernaryMathOperations.xml"
+                       Template="Static\ValueKinds.tt" />
+    <TextTemplateInput Include="Static\UnaryMathOperations.xml;
+                                Static\BinaryMathOperations.xml;
+                                Static\TernaryMathOperations.xml"
+                       Template="IR\PureValues\Construction\ArithmeticOperations.tt" />
+    <TextTemplateInput Include="Static\Intrinsics\*.xml"
+                       Template="Static\IntrinsicGeneration.tt" />
+    <TextTemplateInput Include="Static\Intrinsics\*.xml"
+                       Template="Static\IntrinsicImplementations.tt" />
+    <TextTemplateInput Include="Static\Intrinsics\*.xml"
+                       Template="Static\IntrinsicRemapping.tt" />
+  </ItemGroup>
+  <Import Project="..\TextTemplateInputs.targets" />
+
   <!-- Packaging: ILGPUC ships as an MSBuild-task package (build/ILGPUC.targets
        auto-imports ILGPU.Kernels.targets, which invokes the ilgpuc tool from
        tools/<tfm>/). The actual tool binaries are staged into tools/ by
