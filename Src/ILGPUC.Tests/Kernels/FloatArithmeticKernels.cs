@@ -11,6 +11,7 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using System.Numerics;
 
 namespace ILGPUC.Tests.Kernels;
 
@@ -134,6 +135,53 @@ static class FloatArithmeticKernels
         double x = data[index];
         data[index] = double.MultiplyAddEstimate(x, uniform, data[index + 1]) +
             double.Lerp(x, data[index + 1], uniform);
+    }
+
+    public static void FloatClampNativeKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = float.ClampNative(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void DoubleClampNativeKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = double.ClampNative(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void FloatClampKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = float.Clamp(data[index], data[index + 1], data[index + 2]) +
+            Clamp(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void DoubleClampKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = double.Clamp(data[index], data[index + 1], data[index + 2]) +
+            Clamp(data[index], data[index + 1], data[index + 2]);
+    }
+
+    private static T Clamp<T>(T value, T min, T max) where T : INumber<T> =>
+        T.Clamp(value, min, max);
+
+    public static void MathClampFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        data[index] = System.Math.Clamp(data[index], data[index + 1], data[index + 2]);
+    }
+
+    public static void MathClampDoubleKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        data[index] = System.Math.Clamp(data[index], data[index + 1], data[index + 2]);
     }
 
     public static void HalfAbsIsNaNKernel(

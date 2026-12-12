@@ -136,6 +136,146 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// float.Clamp and INumber&lt;float&gt;.Clamp, whose .NET bodies throw if
+    /// min &gt; max, compile to device code on every backend with bounds that are
+    /// not constants. NaN and infinities give the .NET results; min &gt; max
+    /// gives min (NaN for a NaN value), where .NET throws.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClamp_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClamp.cs",
+            ["Kernels.FloatClampKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
+                "2 2", "-inf -inf", "3 3", "3 3", "nan nan", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// float.ClampNative, whose .NET body throws if min &gt; max, compiles to device
+    /// code on every backend with bounds that are not constants. .NET leaves NaN and
+    /// signed zeros to the platform; kernels give the results of float.Clamp, and
+    /// min &gt; max gives min.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampNative_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampNative.cs",
+            ["Kernels.FloatClampNativeKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
+                "2 2", "-inf -inf", "3 3", "3 3", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// double.ClampNative, with the inputs of the double.Clamp tests, including
+    /// their signed zeros.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampNativeDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "OpenCL ordering of signed zeros is not verified on a device");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampNativeDouble.cs",
+            ["Kernels.DoubleClampNativeKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "0 0", "0 0",
+                "-0 -0", "-0 -0", "-0 -0", "0 0", "3 3", "1 1", "2 2", "-inf -inf",
+                "3 3", "3 3", "0 0", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// float.Clamp and INumber&lt;float&gt;.Clamp order -0 before +0, as .NET does.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampSignedZeros_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "OpenCL ordering of signed zeros is not verified on a device");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampSignedZeros.cs",
+            ["Kernels.FloatClampSignedZerosKernel"],
+            ["0 0", "0 0", "-0 -0", "-0 -0", "-0 -0", "0 0", "0 0", "mismatches 0"]);
+    }
+
+    /// <summary>
+    /// double.Clamp and INumber&lt;double&gt;.Clamp, with the inputs of
+    /// <see cref="FloatClamp_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampDouble.cs",
+            ["Kernels.DoubleClampKernel"],
+            [
+                "3 3", "1 1", "2 2", "nan nan", "nan nan", "nan nan", "3 3", "1 1",
+                "2 2", "-inf -inf", "3 3", "3 3", "nan nan", "mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// double.Clamp and INumber&lt;double&gt;.Clamp of signed zeros, with the
+    /// inputs of <see cref="FloatClampSignedZeros_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task FloatClampDoubleSignedZeros_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "OpenCL ordering of signed zeros is not verified on a device");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/FloatClampDoubleSignedZeros.cs",
+            ["Kernels.DoubleClampSignedZerosKernel"],
+            ["0 0", "0 0", "-0 -0", "-0 -0", "-0 -0", "0 0", "0 0", "mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Math.Clamp(float, float, float) compares the value with the bounds as in
+    /// .NET: a NaN bound is ignored and signed zeros are returned unchanged, unlike
+    /// float.Clamp. min &gt; max gives min.
+    /// </summary>
+    [SkippableFact]
+    public async Task MathClamp_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MathClamp.cs",
+            ["Kernels.MathClampKernel"],
+            MathClampOutput);
+    }
+
+    /// <summary>
+    /// Math.Clamp(double, double, double), with the inputs of
+    /// <see cref="MathClamp_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task MathClampDouble_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/MathClampDouble.cs",
+            ["Kernels.MathClampDoubleKernel"],
+            MathClampOutput);
+    }
+
+    private static readonly string[] MathClampOutput =
+    [
+        "3", "1", "2", "nan", "2", "2", "3", "1", "nan", "-0", "0", "0", "-0", "0",
+        "-0", "3", "1", "2", "3", "3", "3", "mismatches 0",
+    ];
+
+    /// <summary>
     /// Float min, max and clamp propagate NaN operands.
     /// </summary>
     [SkippableFact]
