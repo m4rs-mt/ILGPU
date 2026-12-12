@@ -88,6 +88,11 @@ namespace ILGPU.Vectors;
 <#      var accumulations = accumulationTypes.TryGetValue(type.Name, out var accTypes)
             ? accTypes : Array.Empty<string>(); #>
 <#      var propPostfix = fixedPrecisionTypes.Contains(type) ? ".RawValue" : "" ; #>
+<#      // The fixed-point types convert integers into the same number: create their
+        // elements from raw values instead.
+        Func<string, string> fromRaw = fixedPrecisionTypes.Contains(type)
+            ? value => $"new {type.Type}({value})"
+            : value => $"({type.Type}){value}"; #>
 <#      var isHalf = type.Name == "Half"; #>
 <#      var mathType = isHalf ? "XMath" : "Math"; #>
 <#      foreach (var vectorLength in vectorLengths) { #>
@@ -190,7 +195,7 @@ public readonly record struct <#= typeName #>(
         <#= typeName #> second) =>
         new <#= typeName #>(<#= string.Join(", ", vectorItemNames
             .Take(vectorLength)
-            .Select(t => $"({type.Type}){mathType}.Min(first.{t}{propPostfix}, second.{t}{propPostfix})")) #>);
+            .Select(t => fromRaw($"{mathType}.Min(first.{t}{propPostfix}, second.{t}{propPostfix})"))) #>);
 
     /// <summary>
     /// Computes the max value of both.
@@ -204,7 +209,7 @@ public readonly record struct <#= typeName #>(
         <#= typeName #> second) =>
         new <#= typeName #>(<#= string.Join(", ", vectorItemNames
             .Take(vectorLength)
-            .Select(t => $"({type.Type}){mathType}.Max(first.{t}{propPostfix}, second.{t}{propPostfix})")) #>);
+            .Select(t => fromRaw($"{mathType}.Max(first.{t}{propPostfix}, second.{t}{propPostfix})"))) #>);
 
     /// <summary>
     /// Clamps the given value.
@@ -755,7 +760,7 @@ public readonly record struct <#= typeName #>(
 <#          } else { #>
         new <#= typeName #>(<#= string.Join(", ", vectorItemNames
             .Take(vectorLength)
-            .Select(t => $"({type.Type}){mathType}.Abs(value.{t}{propPostfix})")) #>);
+            .Select(t => fromRaw($"{mathType}.Abs(value.{t}{propPostfix})"))) #>);
 <#          } #>
 
     /// <summary>

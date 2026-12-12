@@ -55,6 +55,13 @@ namespace ILGPU.FixedPrecision
 <#          long approximationBits = (int)Math.Ceiling(Math.Log(resolution, 2.0)); #>
 <#          string formatString = string.Join(string.Empty, Enumerable.Repeat("0", variant)); #>
 <#          string name = config.GetName(variant); #>
+<#          // The low 32 bits of (long)value * Resolution are those of the unchecked
+            // 32-bit product, so FixedInt types do not need a 64-bit multiply, which
+            // is slow on GPUs, to convert an integer: the wrap-around is identical.
+            // FixedLong types multiply in 64 bits. #>
+<#          Func<string, string> Scale = value => config.TypeName == "int"
+                ? $"unchecked((int){value} * Resolution)"
+                : $"({config.TypeName})(({config.CalcTypeName}){value} * Resolution)"; #>
     /// <summary>
     /// A fixed precision integer with <#= config.Bits #>bits using <#= approximationBits #> bits
     /// to represent a number with <#= variant #> decimal places.
@@ -301,19 +308,67 @@ namespace ILGPU.FixedPrecision
 
         #region TryConvert
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromChecked{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromChecked<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
             TryConvertFrom(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromSaturating{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromSaturating<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
             TryConvertFrom(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertFromTruncating{TOther}(TOther, out TSelf)" />
+        /// <summary>
+        /// Converts the given value into this fixed-point type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertFrom methods behave the same way: a value is converted like
+        /// the explicit conversion operators do, so an integer outside of the
+        /// representable range wraps around like the arithmetic of the fixed-point
+        /// types, because kernels cannot throw, and a floating-point value is
+        /// converted like the explicit operators from floating-point types do. In
+        /// particular, TryConvertFromChecked never throws an
+        /// <see cref="OverflowException"/> and TryConvertFromSaturating does not
+        /// saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the type of the value is supported.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryConvertFromTruncating<TOther>(TOther value, out <#= name #> result)
             where TOther : INumberBase<TOther> =>
@@ -338,9 +393,9 @@ namespace ILGPU.FixedPrecision
 <#          foreach (var otherConfig in FixedPrecisionIntTypes) { #>
 <#              foreach (int otherVariant in otherConfig.Variants) { #>
 <#                  string otherName = otherConfig.GetName(otherVariant); #>
-            if (typeof(TOther) == typeof(<#= otherConfig.TypeName #>))
+            if (typeof(TOther) == typeof(<#= otherName #>))
             {
-                result = (<#= name #>)Unsafe.As<TOther, <#= otherConfig.TypeName #>>(ref value);
+                result = (<#= name #>)Unsafe.As<TOther, <#= otherName #>>(ref value);
                 return true;
             }
 <#              } #>
@@ -350,17 +405,56 @@ namespace ILGPU.FixedPrecision
             return false;
         }
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToChecked{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToChecked<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToSaturating{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToSaturating<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);
 
-        /// <inheritdoc cref="INumberBase{TSelf}.TryConvertToTruncating{TOther}(TSelf, out TOther)" />
+        /// <summary>
+        /// Converts this fixed-point value into the given type like the explicit
+        /// conversion operators do.
+        /// </summary>
+        /// <remarks>
+        /// All TryConvertTo methods behave the same way: a value outside of the
+        /// range of an integer or fixed-point target type wraps around like the
+        /// explicit conversion operators do, because kernels cannot throw.
+        /// TryConvertToChecked never throws an <see cref="OverflowException"/> and
+        /// TryConvertToSaturating does not saturate.
+        /// </remarks>
+        /// <param name="value">The value to convert.</param>
+        /// <param name="result">The converted value.</param>
+        /// <returns>True, if the target type is supported.</returns>
         public static bool TryConvertToTruncating<TOther>(<#= name #> value, out TOther result)
             where TOther : INumberBase<TOther> =>
             TryConvertTo(value, out result);
@@ -401,6 +495,13 @@ namespace ILGPU.FixedPrecision
 
         #region Parse
 
+        /// <summary>
+        /// The style of the parse methods without a style: leading and trailing white
+        /// space, a leading sign and a decimal point.
+        /// </summary>
+        private const NumberStyles DefaultParseStyle =
+            NumberStyles.Integer | NumberStyles.AllowDecimalPoint;
+
         /// <inheritdoc cref="IParsable{TSelf}.TryParse(string?, IFormatProvider?, out TSelf)"/>
         public static bool TryParse(string? s, IFormatProvider? provider, out <#= name #> result)
         {
@@ -412,7 +513,7 @@ namespace ILGPU.FixedPrecision
 
         /// <inheritdoc cref="INumberBase{TSelf}.TryParse(ReadOnlySpan{char}, NumberStyles, IFormatProvider?, out TSelf)"/>
         public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out <#= name #> result) =>
-            TryParse(s, NumberStyles.Integer, provider, out result);
+            TryParse(s, DefaultParseStyle, provider, out result);
 
         /// <inheritdoc cref="INumberBase{TSelf}.TryParse(string?, NumberStyles, IFormatProvider? ,out TSelf)"/>
         public static bool TryParse(string? s, NumberStyles style, IFormatProvider? provider, out <#= name #> result)
@@ -424,51 +525,78 @@ namespace ILGPU.FixedPrecision
         }
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out TSelf)" />
+        /// <remarks>
+        /// Parses the number like <see cref="decimal"/> does with the given style, and
+        /// rounds it to <see cref="DecimalPlaces"/> decimal places, a midpoint to the
+        /// even neighbour (<see cref="MidpointRounding.ToEven"/>), like
+        /// <see cref="decimal"/> rounds the digits it cannot hold. Returns false if the
+        /// rounded value is not within <see cref="MinValue"/> and
+        /// <see cref="MaxValue"/>.
+        /// </remarks>
         public static bool TryParse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider, out <#= name #> result)
         {
             result = default;
+            return decimal.TryParse(s, style, provider, out decimal value) &&
+                TryRoundParsedValue(value, out result);
+        }
 
-            var separator = GetDecimalSeparator(provider);
-            int decimalSeparator = s.IndexOf(separator.AsSpan());
-            if (decimalSeparator < 0)
-            {
-                // Try parse mantissa part only
-                if (!<#= config.TypeName #>.TryParse(s, style, provider, out <#= config.TypeName #> mantissaOnly))
-                    return false;
-                result = new(mantissaOnly);
-                return true;
-            }
+        /// <summary>
+        /// Rounds a parsed value to <see cref="DecimalPlaces"/> decimal places, a
+        /// midpoint to the even neighbour, and converts it if it is within
+        /// <see cref="MinValue"/> and <see cref="MaxValue"/>.
+        /// </summary>
+        private static bool TryRoundParsedValue(decimal value, out <#= name #> result)
+        {
+            result = default;
+            if (Math.Abs(value) > <#= config.TypeName #>.MaxValue)
+                return false;
 
-            var mantissaPart = s[..decimalSeparator];
-            var remainderPart = s[decimalSeparator..];
-
-            if (!<#= config.TypeName #>.TryParse(mantissaPart, style, provider, out <#= config.TypeName #> mantissa) ||
-                !<#= config.TypeName #>.TryParse(remainderPart, style, provider, out <#= config.TypeName #> remainder))
+            // Exact, since the rounded value has at most DecimalPlaces decimal places
+            // and a magnitude of at most MaxValue
+            decimal rawValue =
+                Math.Round(value, DecimalPlaces, MidpointRounding.ToEven) * Resolution;
+            if (rawValue < <#= config.TypeName #>.MinValue ||
+                rawValue > <#= config.TypeName #>.MaxValue)
             {
                 return false;
             }
 
-            result = new(mantissa * Resolution + remainder);
+            result = new((<#= config.TypeName #>)rawValue);
             return true;
         }
 
         /// <inheritdoc cref="IParsable{TSelf}.Parse(string, IFormatProvider?)"/>
-        public static <#= name #> Parse(string s, IFormatProvider? provider) =>
-            Parse(s.AsSpan(), provider);
+        public static <#= name #> Parse(string s, IFormatProvider? provider)
+        {
+            ArgumentNullException.ThrowIfNull(s);
+            return Parse(s.AsSpan(), provider);
+        }
 
         /// <inheritdoc cref="INumberBase{TSelf}.Parse(string, NumberStyles, System.IFormatProvider?)"/>
-        public static <#= name #> Parse(string s, NumberStyles style, IFormatProvider? provider) =>
-            Parse(s.AsSpan(), style, provider);
+        public static <#= name #> Parse(string s, NumberStyles style, IFormatProvider? provider)
+        {
+            ArgumentNullException.ThrowIfNull(s);
+            return Parse(s.AsSpan(), style, provider);
+        }
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.Parse(ReadOnlySpan{char}, IFormatProvider?)" />
         public static <#= name #> Parse(ReadOnlySpan<char> s, IFormatProvider? provider) =>
-            Parse(s, NumberStyles.Integer, provider);
+            Parse(s, DefaultParseStyle, provider);
 
         /// <inheritdoc cref="INumberBase{TSelf}.Parse(ReadOnlySpan{char}, NumberStyles, System.IFormatProvider?)"/>
+        /// <remarks>
+        /// Parses and rounds the number like the TryParse overload with a style does.
+        /// Throws a <see cref="FormatException"/> if the string is not a number in the
+        /// given style, and an <see cref="OverflowException"/> if the rounded value is
+        /// not within <see cref="MinValue"/> and <see cref="MaxValue"/>, like
+        /// <see cref="decimal"/>.
+        /// </remarks>
         public static <#= name #> Parse(ReadOnlySpan<char> s, NumberStyles style, IFormatProvider? provider)
         {
-            if (!TryParse(s, style, provider, out var result))
-                throw new FormatException();
+            // Throws the FormatException and the OverflowException of decimal
+            decimal value = decimal.Parse(s, style, provider);
+            if (!TryRoundParsedValue(value, out var result))
+                throw new OverflowException();
             return result;
         }
 
@@ -498,44 +626,49 @@ namespace ILGPU.FixedPrecision
         public override string ToString() => ToString(null, null);
 
         /// <summary>
-        /// Returns the string representation of this value while taking the given separator into account.
+        /// Returns the negative sign of the given number format if this value is
+        /// negative, and an empty string otherwise.
         /// </summary>
-        /// <param name="decimalSeparator">The decimal separator to use.</param>
-        private string ToString(string decimalSeparator) =>
-            $"{Mantissa}{decimalSeparator}{Remainder:<#= formatString #>}";
+        /// <param name="formatInfo">The number format to use.</param>
+        private string GetSign(NumberFormatInfo formatInfo) =>
+            RawValue < 0 ? formatInfo.NegativeSign : string.Empty;
 
         /// <summary>
-        /// Helper function to get a number format provider instance.
+        /// Returns the mantissa without its sign. This cannot overflow, since the
+        /// mantissa is the raw value divided by the resolution.
         /// </summary>
-        private static string GetDecimalSeparator(IFormatProvider? formatProvider) =>
-            NumberFormatInfo.GetInstance(formatProvider).NumberDecimalSeparator;
+        private <#= config.TypeName #> AbsMantissa => Math.Abs(Mantissa);
+
+        /// <summary>
+        /// Returns all decimal places of this number without their sign.
+        /// </summary>
+        private <#= config.TypeName #> AbsRemainder => Math.Abs(Remainder);
 
         /// <inheritdoc cref="IFormattable.ToString(string?,System.IFormatProvider?)"/>
-        public string ToString(string? format, IFormatProvider? formatProvider) =>
-            ToString(GetDecimalSeparator(formatProvider));
+        /// <remarks>
+        /// Writes the sign, the mantissa, the decimal separator and all decimal places,
+        /// padded with zeros. The sign and the separator are taken from the given
+        /// format provider, and the format string is ignored.
+        /// </remarks>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            var formatInfo = NumberFormatInfo.GetInstance(formatProvider);
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"{GetSign(formatInfo)}{AbsMantissa}{formatInfo.NumberDecimalSeparator}{AbsRemainder:<#= formatString #>}");
+        }
 
         /// <inheritdoc cref="ISpanFormattable.TryFormat(Span{char}, out int, ReadOnlySpan{char}, IFormatProvider?)"/>
+        /// <remarks>
+        /// Writes the same characters as <see cref="ToString(string?, IFormatProvider?)"/>.
+        /// </remarks>
         public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
         {
-            if (!Mantissa.TryFormat(destination, out charsWritten, format, provider))
-                return false;
-
-            var remainingTarget = destination[charsWritten..];
-            var separator = GetDecimalSeparator(provider);
-            if (separator.Length > remainingTarget.Length)
-                return false;
-
-            separator.CopyTo(remainingTarget);
-            charsWritten += separator.Length;
-
-            var decimalPlacesTarget = remainingTarget[separator.Length..];
-            bool result = Remainder.TryFormat(
-                decimalPlacesTarget,
-                out int remainderCharsWritten,
-                format,
-                provider);
-            charsWritten += remainderCharsWritten;
-            return result;
+            var formatInfo = NumberFormatInfo.GetInstance(provider);
+            return destination.TryWrite(
+                CultureInfo.InvariantCulture,
+                $"{GetSign(formatInfo)}{AbsMantissa}{formatInfo.NumberDecimalSeparator}{AbsRemainder:<#= formatString #>}",
+                out charsWritten);
         }
 
         #endregion
@@ -669,77 +802,88 @@ namespace ILGPU.FixedPrecision
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(char value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(char value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(sbyte value) => new(value * Resolution);
+        public static explicit operator <#= name #>(sbyte value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(byte value) => new(value * Resolution);
+        public static explicit operator <#= name #>(byte value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(short value) => new(value * Resolution);
+        public static explicit operator <#= name #>(short value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(ushort value) => new(value * Resolution);
+        public static explicit operator <#= name #>(ushort value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(int value) => new(value);
+        public static explicit operator <#= name #>(int value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(uint value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(uint value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(long value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(long value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(Int128 value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(Int128 value) =>
+            new(<#= Scale("(long)value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(ulong value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(ulong value) =>
+            new(<#= Scale("value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
         /// </summary>
         /// <param name="value">The value to convert.</param>
         /// <returns>The converted fixed point value.</returns>
-        public static explicit operator <#= name #>(UInt128 value) => new((<#= config.TypeName #>)value);
+        public static explicit operator <#= name #>(UInt128 value) =>
+            new(<#= Scale("(ulong)value") #>);
 
         /// <summary>
         /// Converts the given value into its fixed-point value equivalent.
