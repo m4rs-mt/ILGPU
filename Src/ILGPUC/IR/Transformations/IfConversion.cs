@@ -158,34 +158,38 @@ sealed class IfConversion(
         region = [];
         size = 0;
 
-        var stack = new Stack<BasicBlock>();
-        stack.Push(start);
+        var active = new HashSet<BasicBlock>();
+        var stack = new Stack<(BasicBlock Block, bool Leaving)>();
+        stack.Push((start, false));
 
-        while (stack.Count > 0)
+        while (stack.TryPop(out var item))
         {
-            var current = stack.Pop();
+            var (current, leaving) = item;
+            if (leaving)
+            {
+                active.Remove(current);
+                continue;
+            }
 
-            // Reached the exit
             if (current == postDominator)
                 continue;
 
-            // Already visited in this region
+            // Predicating the merge cannot preserve a loop in a removed arm.
+            if (active.Contains(current))
+                return false;
+
+            // A completed block can be shared by acyclic paths in this arm.
             if (!region.Add(current))
                 continue;
 
-            // Block shared between regions (invalid)
-            if (!gathered.Add(current))
-                return false;
-
-            // Reject blocks with side effects
-            if (HasSideEffects(current))
+            if (!gathered.Add(current) || HasSideEffects(current))
                 return false;
 
             size += current.Count;
-
-            // Continue with successors
+            active.Add(current);
+            stack.Push((current, true));
             foreach (var successor in current.Successors)
-                stack.Push(successor);
+                stack.Push((successor, false));
         }
 
         // Handle degenerate case where region is empty (critical edge)
