@@ -259,6 +259,17 @@ sealed class ILFrontend
     }
 
     /// <summary>
+    /// Returns the error of a library method that kernels do not support.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns>The error to report.</returns>
+    private static NotSupportedException GetUnsupportedMethodError(
+        MethodBase method) =>
+        new(string.Format(
+            ErrorMessages.NotSupportedRuntimeMethod,
+            FrontendDisplay.Format(method)));
+
+    /// <summary>
     /// Tries to load debug information for the given method.
     /// </summary>
     /// <param name="methodBase">The method.</param>
@@ -883,9 +894,7 @@ sealed class ILFrontend
             if (Intrinsics.IsUnsupportedMethod(method))
             {
                 methodBuilder.Method.AddFlags(MethodFlags.External);
-                _failedMethods[method] = new NotSupportedException(string.Format(
-                    ErrorMessages.NotSupportedRuntimeMethod,
-                    FrontendDisplay.Format(method)));
+                _failedMethods[method] = GetUnsupportedMethodError(method);
                 return;
             }
 

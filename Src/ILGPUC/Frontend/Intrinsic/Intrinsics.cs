@@ -325,20 +325,67 @@ static unsafe partial class Intrinsics
     }
 
     /// <summary>
+    /// The members of <see cref="Unsafe"/> that the JIT implements itself and kernels
+    /// do not support, unless they have a remapping or a code generator, which
+    /// compiles them whether they are listed or not. Their library bodies are
+    /// fallbacks that throw <see cref="PlatformNotSupportedException"/> or fail
+    /// otherwise, which would be reported as the failure of the body instead of as
+    /// an unsupported member.
+    /// </summary>
+    private static readonly HashSet<string> UnsupportedUnsafeMembers =
+    [
+        nameof(Unsafe.ByteOffset),
+        nameof(Unsafe.IsAddressLessThan),
+        nameof(Unsafe.IsAddressGreaterThan),
+        nameof(Unsafe.IsAddressLessThanOrEqualTo),
+        nameof(Unsafe.IsAddressGreaterThanOrEqualTo),
+        nameof(Unsafe.ReadUnaligned),
+        nameof(Unsafe.WriteUnaligned),
+        nameof(Unsafe.Copy),
+        nameof(Unsafe.CopyBlock),
+        nameof(Unsafe.CopyBlockUnaligned),
+        nameof(Unsafe.InitBlock),
+        nameof(Unsafe.InitBlockUnaligned),
+        nameof(Unsafe.Unbox),
+    ];
+
+    /// <summary>
+    /// Returns true if <paramref name="method"/> is a member of <see cref="Unsafe"/>
+    /// that only the JIT implements (see <see cref="UnsupportedUnsafeMembers"/>) and
+    /// that has neither a remapping nor a code generator. Its library body is a
+    /// fallback that is not compiled; a call that remains after optimization is a
+    /// compile error.
+    /// </summary>
+    /// <param name="method">The method to test.</param>
+    /// <returns>True, if calls to the method are not supported in kernels.</returns>
+    private static bool IsUnsupportedUnsafeMethod(MethodBase method) =>
+        method.DeclaringType == typeof(Unsafe) &&
+        UnsupportedUnsafeMembers.Contains(method.Name) &&
+        !HasIntrinsicRemapping(method) &&
+        !HasIntrinsicGenerator(method);
+
+    /// <summary>
     /// Returns true if <paramref name="method"/> is a member of <see cref="Half"/>
     /// that has no kernel implementation: neither a remapping nor a code generator,
     /// or a conversion from or to <see cref="decimal"/>, <see cref="Int128"/> or
-    /// <see cref="UInt128"/>, which kernels do not support; or a member of the
-    /// matrix types <see cref="Matrix3x2"/> and <see cref="Matrix4x4"/> without a
-    /// remapping, whose BCL implementations consist of hardware intrinsics. The BCL
-    /// implementations of these members are not compiled, as they may produce wrong
-    /// results in kernels or fail inside of the intrinsics; a call that remains after
-    /// optimization is a compile error.
+    /// <see cref="UInt128"/>, which kernels do not support; a member of the matrix
+    /// types <see cref="Matrix3x2"/> and <see cref="Matrix4x4"/> without a
+    /// remapping, whose BCL implementations consist of hardware intrinsics; or a
+    /// member of <see cref="Unsafe"/> that only the JIT implements (see
+    /// <see cref="IsUnsupportedUnsafeMethod"/>). The BCL implementations of these
+    /// members are not compiled, as they may produce wrong results in kernels or
+    /// fail inside of the intrinsics; a call that remains after optimization is a
+    /// compile error. The block operations of
+    /// <see cref="Unsafe"/> (<c>CopyBlock</c>, <c>InitBlock</c> and their unaligned
+    /// forms) are not supported either, also where their library body is a byte
+    /// loop.
     /// </summary>
     /// <param name="method">The method to test.</param>
     /// <returns>True, if calls to the method are not supported in kernels.</returns>
     internal static bool IsUnsupportedMethod(MethodBase method)
     {
+        if (IsUnsupportedUnsafeMethod(method))
+            return true;
         if (method.DeclaringType == typeof(Matrix3x2) ||
             method.DeclaringType == typeof(Matrix4x4))
         {

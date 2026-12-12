@@ -8,9 +8,15 @@
         <Generators Target="Frontend.Intrinsic.Intrinsics">
             <Generator Name="As" Target="Unsafe_As" />
             <Generator Name="Add" Target="Unsafe_Add" />
+            <Generator Name="Subtract" Target="Unsafe_Subtract" />
+            <Generator Name="AsRef" Target="Unsafe_AsRef" />
             <Generator Name="AsPointer" Target="Unsafe_AsPointer" />
             <Generator Name="BitCast" Target="Unsafe_BitCast" />
             <Generator Name="NullRef" Target="Unsafe_NullRef" />
+            <Generator Name="AddByteOffset" Target="Unsafe_AddByteOffset" />
+            <Generator Name="SubtractByteOffset" Target="Unsafe_SubtractByteOffset" />
+            <Generator Name="AreSame" Target="Unsafe_AreSame" />
+            <Generator Name="SkipInit" Target="Unsafe_SkipInit" />
         </Generators>
     </Type>
 </Intrinsics>

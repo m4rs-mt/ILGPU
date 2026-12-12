@@ -107,4 +107,86 @@ public abstract class PointerArithmeticExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    // Unsafe.AsRef of a readonly reference failed to compile, as its library
+    // body only throws, and so did Unsafe.Subtract. Subtracting int.MinValue
+    // elements moves a reference forward.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    public async Task UnsafeReferences_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UnsafeReferences.cs",
+            [
+                "Kernels.AsRefKernel",
+                "Kernels.AsRefPointerKernel",
+                "Kernels.SubtractKernel",
+                "Kernels.SubtractMinValueKernel",
+            ],
+            [
+                "160", "260", "360", "460",
+                "21", "41", "61", "81",
+                "13451", "23452", "33453", "43454",
+                "22145", "43245", "64345", "85445",
+                "17179869184", "17179869184", "17179869176", "17179869176",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    // Unsafe.Add of an untyped pointer moved it by bytes instead of elements of
+    // its type argument.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task UntypedPointerOffsets_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UntypedPointerOffsets.cs",
+            ["Kernels.AddKernel"],
+            ["102", "203", "304", "405"],
+            programOptimization: programOptimization);
+    }
+
+    // Unsafe.AddByteOffset, Unsafe.SubtractByteOffset, Unsafe.AreSame and
+    // Unsafe.SkipInit were rejected as not supported, as their library bodies
+    // only throw. Byte offsets also move references into the halves of an int and
+    // keep the address space of shared memory and of locals.
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    public async Task UnsafeMembers_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerArithmetic/UnsafeMembers.cs",
+            [
+                "Kernels.ByteOffsetKernel",
+                "Kernels.HalfWordKernel",
+                "Kernels.AreSameKernel",
+                "Kernels.SkipInitKernel",
+                "Kernels.SharedByteOffsetKernel",
+                "Kernels.LocalByteOffsetKernel",
+                "Kernels.LocalHalfWordKernel",
+            ],
+            [
+                "54321", "65432", "76543", "87654",
+                "17", "27", "37", "47",
+                "131079", "196615", "262151", "327687",
+                "13", "5", "13", "5",
+                "10", "23", "36", "49",
+                "11", "22", "33", "44",
+                "9900200", "9901211", "9902222", "9903233",
+                "65541", "131077", "196613", "262149",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }
