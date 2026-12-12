@@ -73,14 +73,16 @@ public sealed class ClangOpenCLCompiler : CompilerBase
             var directives = BuildDirectiveArgs(request);
             var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
 
-            var args =
-                $"-target spirv64-unknown-unknown -cl-std={_clStandard} -x cl" +
-                $" -o \"{outputFile}\" \"{inputFile}\"" +
-                $" {optFlag} {extraFlags}{includes}{directives}";
+            string[] args =
+            [
+                "-target", "spirv64-unknown-unknown", $"-cl-std={_clStandard}",
+                "-x", "cl", "-o", outputFile, inputFile,
+                optFlag, .. extraFlags, .. includes, .. directives,
+            ];
 
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,
-                args.Trim(),
+                args,
                 tempDir,
                 ct).ConfigureAwait(false);
 

@@ -76,14 +76,17 @@ public sealed class OclocCompiler : CompilerBase
             // options"); it optimizes by default and only accepts
             // -cl-opt-disable, which ILGPU's optimization levels never map to.
             // The extra flags are OpenCL build options (like the math options
-            // -cl-fast-relaxed-math), which follow the language version.
-            var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
-            var options = extraFlags.Length > 0
-                ? $"-cl-std=CL2.0 {extraFlags}"
-                : "-cl-std=CL2.0";
-            var args =
-                $"compile -file \"{inputFile}\" -spv_only -device pvc" +
-                $" -options \"{options}\" -out_dir \"{tempDir}\"";
+            // -cl-fast-relaxed-math), which follow the language version in the
+            // one -options argument. They contain no quotes or backslashes, so
+            // they stay separate build options however ocloc splits that argument.
+            var options = string.Join(
+                ' ',
+                ["-cl-std=CL2.0", .. SanitizeCompilerFlags(request.ExtraFlags)]);
+            string[] args =
+            [
+                "compile", "-file", inputFile, "-spv_only", "-device", "pvc",
+                "-options", options, "-out_dir", tempDir,
+            ];
 
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,

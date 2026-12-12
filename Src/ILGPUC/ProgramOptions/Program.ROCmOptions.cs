@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Backends.ROCm;
+using ILGPUC.Compilers;
 using System.Collections.Generic;
 using System.CommandLine;
 using System.Linq;
@@ -40,6 +41,21 @@ sealed partial class Program
         /// <param name="command">The command to attach options to.</param>
         public ROCmOptions(Command command) : base(BackendType.ROCm)
         {
+            _rocmArchitecturesOption.Validators.Add(result =>
+            {
+                // hipcc only gets architectures that the compiler flag policy
+                // allows, so that a typo fails here instead of after the whole
+                // compilation pipeline
+                foreach (var arch in result.GetValueOrDefault<string[]>() ?? [])
+                {
+                    if (!CompilerFlagPolicy.IsValidOffloadArch(arch))
+                    {
+                        result.AddError(
+                            $"'{arch}' is not a valid ROCm architecture " +
+                            "(for example gfx1100 or gfx90a:sramecc+:xnack-)");
+                    }
+                }
+            });
             command.Add(_rocmArchitecturesOption);
         }
 

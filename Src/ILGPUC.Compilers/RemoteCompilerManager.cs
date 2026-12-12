@@ -9,8 +9,10 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 #pragma warning disable CA1031 // Do not catch general exception types
 
@@ -66,6 +68,21 @@ public sealed class RemoteCompilerManager : ICompilerManager
                 .PostAsJsonAsync(CompileEndpoint, request, ct)
                 .ConfigureAwait(false);
 
+            // A rejected request (such as INVALID_FLAGS) fails with the reason the
+            // service gives, which retrying the same request cannot change
+            if (response.StatusCode == HttpStatusCode.BadRequest &&
+                await ReadErrorAsync(response, ct).ConfigureAwait(false) is { } error)
+            {
+                return new CompilationResult
+                {
+                    Success = false,
+                    StdErr = $"Remote compiler service rejected the request: {error}",
+                    ExitCode = -1,
+                    Target = request.Target,
+                    OutputType = request.OutputType,
+                };
+            }
+
             response.EnsureSuccessStatusCode();
 
             var result = await response.Content
@@ -91,6 +108,41 @@ public sealed class RemoteCompilerManager : ICompilerManager
                 Target = request.Target,
                 OutputType = request.OutputType,
             };
+        }
+    }
+
+    /// <summary>
+    /// Returns the error of a response with the error body of the compiler service
+    /// (<c>{"error": {"code": ..., "message": ...}}</c>) as <c>"code: message"</c>,
+    /// or <c>null</c> if the response has no such body.
+    /// </summary>
+    /// <param name="response">The response of the compiler service.</param>
+    /// <param name="ct">A token to cancel the operation.</param>
+    private static async Task<string?> ReadErrorAsync(
+        HttpResponseMessage response,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false),
+                cancellationToken: ct).ConfigureAwait(false);
+            if (body.RootElement.ValueKind != JsonValueKind.Object ||
+                !body.RootElement.TryGetProperty("error", out var error) ||
+                error.ValueKind != JsonValueKind.Object ||
+                !error.TryGetProperty("message", out var message) ||
+                message.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+            return error.TryGetProperty("code", out var code) &&
+                code.ValueKind == JsonValueKind.String
+                ? $"{code.GetString()}: {message.GetString()}"
+                : message.GetString();
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
