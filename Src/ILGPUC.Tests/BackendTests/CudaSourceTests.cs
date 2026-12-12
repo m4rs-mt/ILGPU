@@ -24,6 +24,31 @@ namespace ILGPUC.Tests.BackendTests;
 public sealed class CudaSourceTests
 {
     /// <summary>
+    /// There is no abs overload for signed char and short: <c>abs(x)</c>
+    /// promotes them to int, so the Abs of a minimum value is 128 or 32768
+    /// when it is widened or compared. The result is cast to the small type,
+    /// so that the Abs of a minimum value wraps around to the minimum value.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void SmallIntAbs_IsCastToTheSmallType(BackendType backend)
+    {
+        var kernel = typeof(UnaryIntOpKernels)
+            .GetMethod(nameof(UnaryIntOpKernels.SmallIntAbsWidenedKernel))!;
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+
+        Assert.Matches(@"= \(long long\)\(signed char\)abs\(\w+\);", source);
+        Assert.Matches(@"= \(long long\)\(short\)abs\(\w+\);", source);
+        Assert.Matches(@"\(int\)\(signed char\)abs\(\w+\) < 0", source);
+        Assert.Matches(@"\(int\)\(short\)abs\(\w+\) < 0", source);
+        Assert.Matches(@"= \(int\)\(signed char\)abs\(\w+\);", source);
+        Assert.Matches(@"= \(int\)\(short\)abs\(\w+\);", source);
+        Assert.DoesNotMatch(@"(?<!\((signed char|short)\))\babs\(", source);
+    }
+
+    /// <summary>
     /// CUDA C++ pointer types carry no address space: <c>__shared__</c> in a
     /// cast type is an attribute that does not apply there (nvcc warning
     /// 1835-D), so casts into shared memory use plain pointer types.

@@ -103,4 +103,39 @@ public sealed class ConvertIntIRTests : CompilationTestBase
         VerifyAfterBackendTransforms(GetKernel(
             typeof(ConvertIntKernels), nameof(ConvertIntKernels.TruncateKernel)),
             backend, opt, mode);
+
+    // --- Signed narrowing of zero-extended values ---
+
+    [Fact]
+    public void NarrowToSigned_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(ConvertIntKernels), nameof(ConvertIntKernels.NarrowToSignedKernel)));
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void NarrowToSigned_AfterGlobalOpt(
+        OptimizationLevel opt,
+        CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(ConvertIntKernels),
+            nameof(ConvertIntKernels.NarrowToSignedKernel)),
+            opt, mode);
+
+    // --- Widening of uint values reinterpreted as int ---
+
+    [Fact]
+    public void UIntAsIntWidening_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(ConvertIntKernels),
+            nameof(ConvertIntKernels.UIntAsIntWideningKernel)));
+
+    [Theory]
+    [MemberData(nameof(TestTypes.OptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void UIntAsIntWidening_AfterGlobalOpt(
+        OptimizationLevel opt,
+        CompilationMode mode) =>
+        VerifyAfterGlobalOpt(GetKernel(
+            typeof(ConvertIntKernels),
+            nameof(ConvertIntKernels.UIntAsIntWideningKernel)),
+            opt, mode);
 }

@@ -34,6 +34,28 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
             ["42", "42", "42", "42"]);
     }
 
+    /// <summary>
+    /// Checked conversions and checked arithmetic do not throw in kernels: they wrap
+    /// around like their unchecked forms, while the host throws OverflowException.
+    /// </summary>
+    [SkippableFact]
+    public async Task CheckedOverflow_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/CheckedOverflow.cs",
+            ["Kernels.CheckedOverflowKernel"],
+            [
+                "44 OverflowException", "-56 OverflowException", "5 OverflowException",
+                "4294967295 OverflowException", "65535 OverflowException",
+                "-1 OverflowException", "-1 OverflowException", "255 OverflowException",
+                "-2147483648 OverflowException", "0 OverflowException",
+                "-2 OverflowException", "200 200", "-1 OverflowException",
+                "65535 OverflowException", "4294967295 OverflowException",
+                "-1 OverflowException", "-1 -1", "65535 65535",
+                "3000000000 3000000000", "4999999990253223936 4999999990253223936",
+            ]);
+    }
+
     [SkippableFact]
     public async Task FloatToInt_ProducesCorrectOutput()
     {
@@ -214,6 +236,59 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
             "TestPrograms/ConvertInt/SignExtend.cs",
             ["Kernels.SignExtendKernel"],
             ["-10", "-10", "-10", "-10"]);
+    }
+
+    /// <summary>
+    /// Values narrowed to sbyte and short extend with their signs, also when they
+    /// were narrowed to byte or ushort before or are converted to an unsigned type
+    /// afterwards, when they are compared, widened, divided, shifted, merged and
+    /// used as indices, both per lane and as uniform values. Values narrowed from
+    /// sbyte and short to byte and ushort are only checked when they are widened,
+    /// where they extend with zeros: comparing or dividing them relies on the zero
+    /// extension of conv.u1 and conv.u2 results, which this test does not cover.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallSignedNarrowing_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallSignedNarrowing.cs",
+            [
+                "Kernels.LaneSByteKernel", "Kernels.UniformSByteKernel",
+                "Kernels.LaneShortKernel", "Kernels.UniformShortKernel",
+                "Kernels.LaneIntKernel", "Kernels.UniformIntKernel",
+                "Kernels.LaneLongKernel", "Kernels.UniformLongKernel",
+                "Kernels.LaneByteKernel", "Kernels.UniformByteKernel",
+                "Kernels.LaneUShortKernel", "Kernels.UniformUShortKernel",
+            ],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Integers and floats converted to uint and reinterpreted as int extend with
+    /// their signs when they are widened to long, as conv.i8 says, while widening
+    /// the uint extends it with zeros, both per lane and as uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task UIntAsIntWidening_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/UIntAsIntWidening.cs",
+            ["Kernels.LaneKernel", "Kernels.UniformKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Byte, ushort and char values of locals that helpers return or store to out
+    /// parameters extend with zeros when the callers widen, shift, divide and
+    /// compare them, both per lane and as uniform values.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallUnsignedReturns_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertInt/SmallUnsignedReturns.cs",
+            ["Kernels.LaneKernel", "Kernels.UniformKernel"],
+            ["mismatches 0"]);
     }
 
     /// <summary>

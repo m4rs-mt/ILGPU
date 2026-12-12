@@ -150,10 +150,14 @@ partial class PureValueBuilder
             var sourceBasicType = convert.BasicValueType;
             var targetBasicType = targetPrimitiveType.BasicValueType;
 
-            // Zero-extending a signed integer extends it from 32 bits, as the
-            // evaluation stack holds integers of 8 and 16 bits as sign-extended
-            // 32-bit integers, such as in (ulong)(uint) of a short: neither a
-            // single sign nor zero extension of the inner value does this
+            // Zero-extending an 8 or 16-bit integer of a signed conversion extends
+            // its bits with zeros: the evaluation stack holds sbyte and short
+            // values sign-extended to 32 bits, so this reads a value of an unsigned
+            // type, such as a byte loaded after a signed truncation stored it or
+            // returned it. Neither the signedness of the inner conversion nor a
+            // single conversion of the inner value does this. Zero-extending a
+            // sign extension, such as in (ulong)(uint) of a short, extends the
+            // result of the inner conversion with zeros as well.
             if (isSourceUnsigned &&
                 targetBasicType.IsInt() &&
                 sourceBasicType.IsInt() &&
@@ -161,15 +165,13 @@ partial class PureValueBuilder
                 sourceBasicType < targetBasicType)
             {
                 if (sourceBasicType < BasicValueType.Int32 &&
-                    targetBasicType > BasicValueType.Int32 &&
                     !convert.IsResultUnsigned)
                 {
-                    var wideValue = CreateConvert(
-                        location,
+                    return Append(new ConvertValue(
+                        GetInitializer(location),
                         node,
-                        ModuleBuilder.GetPrimitiveType(BasicValueType.Int32),
-                        ConvertFlags.None);
-                    return CreateConvert(location, wideValue, targetType, flags);
+                        targetType,
+                        flags));
                 }
                 if (!convert.IsSourceUnsigned &&
                     convert.Value.BasicValueType < sourceBasicType)
@@ -210,6 +212,44 @@ partial class PureValueBuilder
                 canSimplify = innerBasicType < sourceBasicType ||
                     innerBasicType > sourceBasicType &&
                     targetBasicType < sourceBasicType;
+
+                // Folding into an inner conversion of the target type returns
+                // that conversion, which keeps its signedness: (sbyte)(byte)x
+                // would stay unsigned and (byte)(sbyte)x signed. Truncating the
+                // extension back to the size of the inner conversion yields its
+                // bits, which converting its integer operand again yields with
+                // the requested signedness, such as for a byte value stored with
+                // stind.i1. The bits of float conversions depend on it.
+                if (canSimplify &&
+                    innerBasicType == targetBasicType &&
+                    convert.Value is ConvertValue innerConvert &&
+                    innerConvert.IsResultUnsigned != isTargetUnsigned)
+                {
+                    if (innerConvert.Value.BasicValueType.IsInt())
+                    {
+                        return CreateConvert(
+                            location,
+                            innerConvert.Value,
+                            targetType,
+                            innerConvert.Flags & ConvertFlags.SourceUnsigned |
+                            flags & ~ConvertFlags.SourceUnsigned);
+                    }
+                    canSimplify = false;
+                }
+
+                // A sign extension to a small unsigned type, such as (ushort) of
+                // an sbyte, extends further with zeros (see below), which no single
+                // conversion of the inner value does
+                if (canSimplify &&
+                    innerBasicType.IsInt() &&
+                    innerBasicType < sourceBasicType &&
+                    sourceBasicType < BasicValueType.Int32 &&
+                    targetBasicType > sourceBasicType &&
+                    convert.IsResultUnsigned &&
+                    !convert.IsSourceUnsigned)
+                {
+                    canSimplify = false;
+                }
             }
             else if (
                 sourceBasicType == BasicValueType.Float64 &&
@@ -222,10 +262,24 @@ partial class PureValueBuilder
                     innerBasicType <= BasicValueType.Int32;
             }
 
-            // If the existing conversion produces an unsigned result, mark that
-            // the source of the new conversion is unsigned.
+            // A simplified conversion reads the operand of the existing
+            // conversion, which extends it with the existing source signedness.
+            // Otherwise, it reads the result of the existing conversion. Integers
+            // of 32 and 64 bits are read as the instruction says, such as conv.i8
+            // of a uint reinterpreted as int. Smaller integers and floats are read
+            // with the signedness of their type, which is unsigned only if the
+            // existing conversion's target type is: a truncation that read its
+            // source as unsigned, such as (sbyte) of a ushort, yields a signed
+            // value.
+            var sourceFlags = canSimplify
+                ? convert.Flags & ConvertFlags.SourceUnsigned
+                : sourceBasicType.IsInt() && sourceBasicType >= BasicValueType.Int32
+                    ? flags & ConvertFlags.SourceUnsigned
+                    : convert.IsResultUnsigned
+                        ? ConvertFlags.SourceUnsigned
+                        : ConvertFlags.None;
             ConvertFlags newFlags =
-                convert.Flags.ToSourceUnsignedFlags() |
+                sourceFlags |
                 flags & ~ConvertFlags.SourceUnsigned;
             if (canSimplify)
             {

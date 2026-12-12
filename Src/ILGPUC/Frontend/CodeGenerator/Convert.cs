@@ -24,18 +24,32 @@ partial class CodeGenerator
     /// <summary>
     /// Realizes a convert instruction.
     /// </summary>
+    /// <remarks>
+    /// The checked forms (<c>conv.ovf.*</c>) convert like the unchecked ones: kernels
+    /// do not check for overflow.
+    /// </remarks>
     /// <param name="targetType">The target type.</param>
     /// <param name="instructionFlags">The instruction flags.</param>
     private void MakeConvert(Type targetType, ILInstructionFlags instructionFlags)
     {
         var value = Block.Pop();
+        if (targetType == typeof(sbyte) || targetType == typeof(short))
+        {
+            MakeSignedNarrowing(value, targetType, instructionFlags);
+            return;
+        }
         var convertFlags = ConvertFlags.None;
         if (instructionFlags.HasFlags(ILInstructionFlags.Unsigned))
             convertFlags |= ConvertFlags.SourceUnsigned;
         bool isTargetUnsigned = targetType.IsUnsignedInt();
         if (isTargetUnsigned)
         {
-            convertFlags |= ConvertFlags.SourceUnsigned;
+            // conv.u* reads its source as unsigned, while the checked forms read
+            // it as signed unless they are .un forms. Kernels do not check for
+            // overflow, so (ulong) of a negative int extends it with its sign, like
+            // the unchecked cast in C#
+            if (!instructionFlags.HasFlags(ILInstructionFlags.Overflow))
+                convertFlags |= ConvertFlags.SourceUnsigned;
             convertFlags |= ConvertFlags.TargetUnsigned;
         }
         var targetTypeNode = ModuleBuilder.CreateType(targetType);
@@ -51,6 +65,41 @@ partial class CodeGenerator
         Block.Push(isTargetUnsigned
             ? LoadOntoEvaluationStack(conversion, ConvertFlags.TargetUnsigned)
             : conversion);
+    }
+
+    /// <summary>
+    /// Realizes a conversion to sbyte or short (conv.i1, conv.i2 and their checked
+    /// forms).
+    /// </summary>
+    /// <param name="value">The value to convert.</param>
+    /// <param name="targetType">The target type.</param>
+    /// <param name="instructionFlags">The instruction flags.</param>
+    private void MakeSignedNarrowing(
+        Value value,
+        Type targetType,
+        ILInstructionFlags instructionFlags)
+    {
+        // Values narrowed to byte or ushort before are read as the 32-bit
+        // integers they stand for, so that narrowing them again, such as in
+        // (sbyte)(byte)x, reinterprets their bits instead of keeping them unsigned
+        if (value.BasicValueType is BasicValueType.Int8 or BasicValueType.Int16)
+        {
+            value = CreateConversion(
+                value,
+                ModuleBuilder.GetPrimitiveType(BasicValueType.Int32),
+                ConvertFlags.None);
+        }
+        var conversion = CreateConversion(
+            value,
+            ModuleBuilder.CreateType(targetType),
+            instructionFlags.HasFlags(ILInstructionFlags.Unsigned)
+                ? ConvertFlags.SourceUnsigned
+                : ConvertFlags.None);
+
+        // The evaluation stack holds sbyte and short values sign-extended to 32
+        // bits, as loads of them do, so that unsigned uses, such as (uint)(sbyte)x
+        // or (sbyte)x >>> 1, read the signed value
+        Block.Push(LoadOntoEvaluationStack(conversion, ConvertFlags.None));
     }
 
     /// <summary>

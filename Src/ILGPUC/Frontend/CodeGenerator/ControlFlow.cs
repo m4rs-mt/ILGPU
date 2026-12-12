@@ -37,7 +37,12 @@ partial class CodeGenerator
             return;
         }
 
-        var returnValue = Block.Pop(returnType, ConvertFlags.None);
+        // Byte and ushort values are returned as the results of unsigned
+        // conversions, such as the truncation of a zero-extended byte value, so
+        // that the returned value keeps its unsigned type
+        var returnValue = Block.Pop(
+            returnType,
+            Method.GetReturnType().ToTargetUnsignedFlags());
         Builder.CreateReturnTermination(returnValue);
         _returns.Add((Builder, Location));
     }
