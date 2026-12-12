@@ -1,93 +1,111 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <LibDevice>
     <Function Name="__nv_abs"
+        CudaName="abs"
         DisplayName="Abs"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_acos"
+        CudaName="acos"
         DisplayName="Acos"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_acosf"
+        CudaName="acosf"
         DisplayName="Acos"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_acosh"
+        CudaName="acosh"
         DisplayName="Acosh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_acoshf"
+        CudaName="acoshf"
         DisplayName="Acosh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_asin"
+        CudaName="asin"
         DisplayName="Asin"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_asinf"
+        CudaName="asinf"
         DisplayName="Asin"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_asinh"
+        CudaName="asinh"
         DisplayName="Asinh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_asinhf"
+        CudaName="asinhf"
         DisplayName="Asinh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_atan"
+        CudaName="atan"
         DisplayName="Atan"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_atan2"
-        DisplayName="Atan"
+        CudaName="atan2"
+        DisplayName="Atan2"
         ReturnType="double">
-        <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
+        <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_atan2f"
-        DisplayName="Atan"
+        CudaName="atan2f"
+        DisplayName="Atan2"
         ReturnType="float">
-        <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
+        <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_atanf"
+        CudaName="atanf"
         DisplayName="Atan"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_atanh"
+        CudaName="atanh"
         DisplayName="Atanh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_atanhf"
+        CudaName="atanhf"
         DisplayName="Atanh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_brev"
+        CudaName="__brev"
         DisplayName="BitReverse"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_brevll"
+        CudaName="__brevll"
         DisplayName="BitReverse"
         ReturnType="long">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_byte_perm"
+        CudaName="__byte_perm"
         DisplayName="BytePerm"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
@@ -95,469 +113,561 @@
         <Parameter Name="z" Type="int" />
     </Function>
     <Function Name="__nv_cbrt"
+        CudaName="cbrt"
         DisplayName="Cbrt"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_cbrtf"
+        CudaName="cbrtf"
         DisplayName="Cbrt"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_ceil"
+        CudaName="ceil"
         DisplayName="Ceil"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_ceilf"
+        CudaName="ceilf"
         DisplayName="Ceil"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_clz"
+        CudaName="__clz"
         DisplayName="CountLeadingZero"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_clzll"
+        CudaName="__clzll"
         DisplayName="CountLeadingZero"
-        ReturnType="long">
+        ReturnType="int">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_copysign"
+        CudaName="copysign"
         DisplayName="CopySign"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
+        <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_copysignf"
+        CudaName="copysignf"
         DisplayName="CopySign"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
+        <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_cos"
+        CudaName="cos"
         DisplayName="Cos"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_cosf"
+        CudaName="cosf"
         DisplayName="Cos"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_cosh"
+        CudaName="cosh"
         DisplayName="Cosh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_coshf"
+        CudaName="coshf"
         DisplayName="Cosh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_cospi"
+        CudaName="cospi"
         DisplayName="CosPi"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_cospif"
+        CudaName="cospif"
         DisplayName="CosPi"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_dadd_rd"
+        CudaName="__dadd_rd"
         DisplayName="AddRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dadd_rn"
+        CudaName="__dadd_rn"
         DisplayName="AddRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dadd_ru"
+        CudaName="__dadd_ru"
         DisplayName="AddRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dadd_rz"
+        CudaName="__dadd_rz"
         DisplayName="AddRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_ddiv_rd"
+        CudaName="__ddiv_rd"
         DisplayName="DivRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_ddiv_rn"
+        CudaName="__ddiv_rn"
         DisplayName="DivRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_ddiv_ru"
+        CudaName="__ddiv_ru"
         DisplayName="DivRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_ddiv_rz"
+        CudaName="__ddiv_rz"
         DisplayName="DivRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dmul_rd"
+        CudaName="__dmul_rd"
         DisplayName="MulRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dmul_rn"
+        CudaName="__dmul_rn"
         DisplayName="MulRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dmul_ru"
+        CudaName="__dmul_ru"
         DisplayName="MulRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_dmul_rz"
+        CudaName="__dmul_rz"
         DisplayName="MulRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_double2float_rd"
+        CudaName="__double2float_rd"
         DisplayName="DoubleToFloatRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2float_rn"
+        CudaName="__double2float_rn"
         DisplayName="DoubleToFloatRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2float_ru"
+        CudaName="__double2float_ru"
         DisplayName="DoubleToFloatRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2float_rz"
+        CudaName="__double2float_rz"
         DisplayName="DoubleToFloatRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2hiint"
+        CudaName="__double2hiint"
         DisplayName="DoubleToHiInt"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2int_rd"
+        CudaName="__double2int_rd"
         DisplayName="DoubleToIntRoundDown"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2int_rn"
+        CudaName="__double2int_rn"
         DisplayName="DoubleToIntRoundEven"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2int_ru"
+        CudaName="__double2int_ru"
         DisplayName="DoubleToIntRoundUp"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2int_rz"
+        CudaName="__double2int_rz"
         DisplayName="DoubleToIntRoundZero"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ll_rd"
+        CudaName="__double2ll_rd"
         DisplayName="DoubleToLongRoundDown"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ll_rn"
+        CudaName="__double2ll_rn"
         DisplayName="DoubleToLongRoundEven"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ll_ru"
+        CudaName="__double2ll_ru"
         DisplayName="DoubleToLongRoundUp"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ll_rz"
+        CudaName="__double2ll_rz"
         DisplayName="DoubleToLongRoundZero"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2loint"
+        CudaName="__double2loint"
         DisplayName="DoubleToLoInt"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2uint_rd"
+        CudaName="__double2uint_rd"
         DisplayName="DoubleToUIntRoundDown"
         ReturnType="uint">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2uint_rn"
+        CudaName="__double2uint_rn"
         DisplayName="DoubleToUIntRoundEven"
         ReturnType="uint">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2uint_ru"
+        CudaName="__double2uint_ru"
         DisplayName="DoubleToUIntRoundUp"
         ReturnType="uint">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2uint_rz"
+        CudaName="__double2uint_rz"
         DisplayName="DoubleToUIntRoundZero"
         ReturnType="uint">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ull_rd"
+        CudaName="__double2ull_rd"
         DisplayName="DoubleToULongRoundDown"
         ReturnType="ulong">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ull_rn"
+        CudaName="__double2ull_rn"
         DisplayName="DoubleToULongRoundEven"
         ReturnType="ulong">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ull_ru"
+        CudaName="__double2ull_ru"
         DisplayName="DoubleToULongRoundUp"
         ReturnType="ulong">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double2ull_rz"
+        CudaName="__double2ull_rz"
         DisplayName="DoubleToULongRoundZero"
         ReturnType="ulong">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_double_as_longlong"
+        CudaName="__double_as_longlong"
         DisplayName="DoubleAsLong"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_drcp_rd"
+        CudaName="__drcp_rd"
         DisplayName="RcpRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_drcp_rn"
+        CudaName="__drcp_rn"
         DisplayName="RcpRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_drcp_ru"
+        CudaName="__drcp_ru"
         DisplayName="RcpRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_drcp_rz"
+        CudaName="__drcp_rz"
         DisplayName="RcpRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_dsqrt_rd"
+        CudaName="__dsqrt_rd"
         DisplayName="SqrtRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_dsqrt_rn"
+        CudaName="__dsqrt_rn"
         DisplayName="SqrtRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_dsqrt_ru"
+        CudaName="__dsqrt_ru"
         DisplayName="SqrtRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_dsqrt_rz"
+        CudaName="__dsqrt_rz"
         DisplayName="SqrtRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erf"
+        CudaName="erf"
         DisplayName="Erf"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erfc"
+        CudaName="erfc"
         DisplayName="Erfc"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erfcf"
+        CudaName="erfcf"
         DisplayName="Erfc"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_erfcinv"
+        CudaName="erfcinv"
         DisplayName="ErfcInv"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erfcinvf"
+        CudaName="erfcinvf"
         DisplayName="ErfcInv"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_erfcx"
+        CudaName="erfcx"
         DisplayName="Erfcx"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erfcxf"
+        CudaName="erfcxf"
         DisplayName="Erfcx"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_erff"
+        CudaName="erff"
         DisplayName="Erf"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_erfinv"
+        CudaName="erfinv"
         DisplayName="ErfInv"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_erfinvf"
+        CudaName="erfinvf"
         DisplayName="ErfInv"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_exp"
+        CudaName="exp"
         DisplayName="Exp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_exp10"
+        CudaName="exp10"
         DisplayName="Exp10"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_exp10f"
+        CudaName="exp10f"
         DisplayName="Exp10"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_exp2"
+        CudaName="exp2"
         DisplayName="Exp2"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_exp2f"
+        CudaName="exp2f"
         DisplayName="Exp2"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_expf"
+        CudaName="expf"
         DisplayName="Exp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_expm1"
+        CudaName="expm1"
         DisplayName="Expm1"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_expm1f"
+        CudaName="expm1f"
         DisplayName="Expm1"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fabs"
+        CudaName="fabs"
         DisplayName="Abs"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_fabsf"
+        CudaName="fabsf"
         DisplayName="Abs"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fadd_rd"
+        CudaName="__fadd_rd"
         DisplayName="AddRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fadd_rn"
+        CudaName="__fadd_rn"
         DisplayName="AddRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fadd_ru"
+        CudaName="__fadd_ru"
         DisplayName="AddRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fadd_rz"
+        CudaName="__fadd_rz"
         DisplayName="AddRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fast_cosf"
+        CudaName="__cosf"
         DisplayName="FastCos"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_exp10f"
+        CudaName="__exp10f"
         DisplayName="FastExp10"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_expf"
+        CudaName="__expf"
         DisplayName="FastExp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_fdividef"
+        CudaName="__fdividef"
         DisplayName="FastDivide"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fast_log10f"
+        CudaName="__log10f"
         DisplayName="FastLog10"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_log2f"
+        CudaName="__log2f"
         DisplayName="FastLog2"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_logf"
+        CudaName="__logf"
         DisplayName="FastLog"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_powf"
+        CudaName="__powf"
         DisplayName="FastPow"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fast_sincosf"
+        CudaName="__sincosf"
         DisplayName="FastSinCos"
         ReturnType="void">
         <Parameter Name="x" Type="float" />
@@ -565,167 +675,199 @@
         <Parameter Name="cos" Type="float" Flags="Out" />
     </Function>
     <Function Name="__nv_fast_sinf"
+        CudaName="__sinf"
         DisplayName="FastSin"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fast_tanf"
+        CudaName="__tanf"
         DisplayName="FastTan"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fdim"
+        CudaName="fdim"
         DisplayName="Dim"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_fdimf"
+        CudaName="fdimf"
         DisplayName="Dim"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fdiv_rd"
+        CudaName="__fdiv_rd"
         DisplayName="DivRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fdiv_rn"
+        CudaName="__fdiv_rn"
         DisplayName="DivRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fdiv_ru"
+        CudaName="__fdiv_ru"
         DisplayName="DivRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fdiv_rz"
+        CudaName="__fdiv_rz"
         DisplayName="DivRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_ffs"
-        DisplayName="FindFirstSignificant"
+        CudaName="__ffs"
+        DisplayName="FindFirstSet"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_ffsll"
-        DisplayName="FindFirstSignificant"
+        CudaName="__ffsll"
+        DisplayName="FindFirstSet"
         ReturnType="int">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_finitef"
-        DisplayName="Finite"
+        CudaName="__finitef"
+        DisplayName="IsFinite"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2half_rn"
+        CudaName="__float2half_rn"
         DisplayName="FloatToHalfRoundEven"
         ReturnType="Half">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2int_rd"
+        CudaName="__float2int_rd"
         DisplayName="FloatToIntRoundDown"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2int_rn"
+        CudaName="__float2int_rn"
         DisplayName="FloatToIntRoundEven"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2int_ru"
+        CudaName="__float2int_ru"
         DisplayName="FloatToIntRoundUp"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2int_rz"
+        CudaName="__float2int_rz"
         DisplayName="FloatToIntRoundZero"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ll_rd"
+        CudaName="__float2ll_rd"
         DisplayName="FloatToLongRoundDown"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ll_rn"
+        CudaName="__float2ll_rn"
         DisplayName="FloatToLongRoundEven"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ll_ru"
+        CudaName="__float2ll_ru"
         DisplayName="FloatToLongRoundUp"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ll_rz"
+        CudaName="__float2ll_rz"
         DisplayName="FloatToLongRoundZero"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2uint_rd"
+        CudaName="__float2uint_rd"
         DisplayName="FloatToUIntRoundDown"
         ReturnType="uint">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2uint_rn"
+        CudaName="__float2uint_rn"
         DisplayName="FloatToUIntRoundEven"
         ReturnType="uint">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2uint_ru"
+        CudaName="__float2uint_ru"
         DisplayName="FloatToUIntRoundUp"
         ReturnType="uint">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2uint_rz"
+        CudaName="__float2uint_rz"
         DisplayName="FloatToUIntRoundZero"
         ReturnType="uint">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ull_rd"
+        CudaName="__float2ull_rd"
         DisplayName="FloatToULongRoundDown"
         ReturnType="ulong">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ull_rn"
+        CudaName="__float2ull_rn"
         DisplayName="FloatToULongRoundEven"
         ReturnType="ulong">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ull_ru"
+        CudaName="__float2ull_ru"
         DisplayName="FloatToULongRoundUp"
         ReturnType="ulong">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float2ull_rz"
+        CudaName="__float2ull_rz"
         DisplayName="FloatToULongRoundZero"
         ReturnType="ulong">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_float_as_int"
+        CudaName="__float_as_int"
         DisplayName="FloatAsInt"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_floor"
+        CudaName="floor"
         DisplayName="Floor"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_floorf"
+        CudaName="floorf"
         DisplayName="Floor"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fma"
+        CudaName="fma"
         DisplayName="FusedMultiplyAdd"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -733,6 +875,7 @@
         <Parameter Name="z" Type="double" />
     </Function>
     <Function Name="__nv_fma_rd"
+        CudaName="__fma_rd"
         DisplayName="FusedMultiplyAddRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -740,6 +883,7 @@
         <Parameter Name="z" Type="double" />
     </Function>
     <Function Name="__nv_fma_rn"
+        CudaName="__fma_rn"
         DisplayName="FusedMultiplyAddRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -747,6 +891,7 @@
         <Parameter Name="z" Type="double" />
     </Function>
     <Function Name="__nv_fma_ru"
+        CudaName="__fma_ru"
         DisplayName="FusedMultiplyAddRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -754,6 +899,7 @@
         <Parameter Name="z" Type="double" />
     </Function>
     <Function Name="__nv_fma_rz"
+        CudaName="__fma_rz"
         DisplayName="FusedMultiplyAddRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -761,6 +907,7 @@
         <Parameter Name="z" Type="double" />
     </Function>
     <Function Name="__nv_fmaf"
+        CudaName="fmaf"
         DisplayName="FusedMultiplyAdd"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -768,6 +915,7 @@
         <Parameter Name="z" Type="float" />
     </Function>
     <Function Name="__nv_fmaf_rd"
+        CudaName="__fmaf_rd"
         DisplayName="FusedMultiplyAddRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -775,6 +923,7 @@
         <Parameter Name="z" Type="float" />
     </Function>
     <Function Name="__nv_fmaf_rn"
+        CudaName="__fmaf_rn"
         DisplayName="FusedMultiplyAddRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -782,6 +931,7 @@
         <Parameter Name="z" Type="float" />
     </Function>
     <Function Name="__nv_fmaf_ru"
+        CudaName="__fmaf_ru"
         DisplayName="FusedMultiplyAddRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -789,6 +939,7 @@
         <Parameter Name="z" Type="float" />
     </Function>
     <Function Name="__nv_fmaf_rz"
+        CudaName="__fmaf_rz"
         DisplayName="FusedMultiplyAddRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -796,575 +947,686 @@
         <Parameter Name="z" Type="float" />
     </Function>
     <Function Name="__nv_fmax"
+        CudaName="fmax"
         DisplayName="Max"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_fmaxf"
+        CudaName="fmaxf"
         DisplayName="Max"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmin"
+        CudaName="fmin"
         DisplayName="Min"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_fminf"
+        CudaName="fminf"
         DisplayName="Min"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmod"
+        CudaName="fmod"
         DisplayName="Fmod"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_fmodf"
+        CudaName="fmodf"
         DisplayName="Fmod"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmul_rd"
+        CudaName="__fmul_rd"
         DisplayName="MulRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmul_rn"
+        CudaName="__fmul_rn"
         DisplayName="MulRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmul_ru"
+        CudaName="__fmul_ru"
         DisplayName="MulRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fmul_rz"
+        CudaName="__fmul_rz"
         DisplayName="MulRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_frcp_rd"
+        CudaName="__frcp_rd"
         DisplayName="RcpRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_frcp_rn"
+        CudaName="__frcp_rn"
         DisplayName="RcpRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_frcp_ru"
+        CudaName="__frcp_ru"
         DisplayName="RcpRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_frcp_rz"
+        CudaName="__frcp_rz"
         DisplayName="RcpRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_frexp"
-        DisplayName="Rexp"
+        CudaName="frexp"
+        DisplayName="Frexp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" Flags="Out" />
     </Function>
     <Function Name="__nv_frexpf"
-        DisplayName="Rexp"
+        CudaName="frexpf"
+        DisplayName="Frexp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="int" Flags="Out" />
     </Function>
     <Function Name="__nv_frsqrt_rn"
+        CudaName="__frsqrt_rn"
         DisplayName="RsqrtRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fsqrt_rd"
+        CudaName="__fsqrt_rd"
         DisplayName="SqrtRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
-    <Function Name="__nv_fsqrt_rb"
+    <Function Name="__nv_fsqrt_rn"
+        CudaName="__fsqrt_rn"
         DisplayName="SqrtRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fsqrt_ru"
+        CudaName="__fsqrt_ru"
         DisplayName="SqrtRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fsqrt_rz"
+        CudaName="__fsqrt_rz"
         DisplayName="SqrtRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_fsub_rd"
+        CudaName="__fsub_rd"
         DisplayName="SubRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fsub_rn"
+        CudaName="__fsub_rn"
         DisplayName="SubRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fsub_ru"
+        CudaName="__fsub_ru"
         DisplayName="SubRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_fsub_rz"
+        CudaName="__fsub_rz"
         DisplayName="SubRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_hadd"
+        CudaName="__hadd"
         DisplayName="Hadd"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_half2float"
+        CudaName="__half2float"
         DisplayName="HalfToFloat"
         ReturnType="float">
         <Parameter Name="x" Type="Half" />
     </Function>
     <Function Name="__nv_hiloint2double"
+        CudaName="__hiloint2double"
         DisplayName="HiLoIntToDouble"
         ReturnType="double">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_hypot"
+        CudaName="hypot"
         DisplayName="Hypot"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_hypotf"
+        CudaName="hypotf"
         DisplayName="Hypot"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_ilogb"
+        CudaName="ilogb"
         DisplayName="ILogB"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_ilogbf"
+        CudaName="ilogbf"
         DisplayName="ILogB"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_int2double_rn"
+        CudaName="__int2double_rn"
         DisplayName="IntToDoubleRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_int2float_rd"
+        CudaName="__int2float_rd"
         DisplayName="IntToFloatRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_int2float_rn"
+        CudaName="__int2float_rn"
         DisplayName="IntToFloatRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_int2float_ru"
+        CudaName="__int2float_ru"
         DisplayName="IntToFloatRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_int2float_rz"
+        CudaName="__int2float_rz"
         DisplayName="IntToFloatRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_int_as_float"
+        CudaName="__int_as_float"
         DisplayName="IntAsFloat"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_isfinited"
+        CudaName="__finite"
         DisplayName="IsFinite"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_isinfd"
+        CudaName="__isinf"
         DisplayName="IsInfinity"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_isinff"
+        CudaName="__isinff"
         DisplayName="IsInfinity"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_isnand"
+        CudaName="__isnan"
         DisplayName="IsNaN"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_isnanf"
+        CudaName="__isnanf"
         DisplayName="IsNaN"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_j0"
+        CudaName="j0"
         DisplayName="J0"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_j0f"
+        CudaName="j0f"
         DisplayName="J0"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_j1"
+        CudaName="j1"
         DisplayName="J1"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_j1f"
+        CudaName="j1f"
         DisplayName="J1"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_jn"
+        CudaName="jn"
         DisplayName="JN"
         ReturnType="double">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_jnf"
+        CudaName="jnf"
         DisplayName="JN"
         ReturnType="float">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_ldexp"
-        DisplayName="Exp"
+        CudaName="ldexp"
+        DisplayName="Ldexp"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_ldexpf"
-        DisplayName="Exp"
+        CudaName="ldexpf"
+        DisplayName="Ldexp"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_lgamma"
-        DisplayName="Gamma"
+        CudaName="lgamma"
+        DisplayName="Lgamma"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_lgammaf"
-        DisplayName="Gamma"
+        CudaName="lgammaf"
+        DisplayName="Lgamma"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_ll2double_rd"
+        CudaName="__ll2double_rd"
         DisplayName="LongToDoubleRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2double_rn"
+        CudaName="__ll2double_rn"
         DisplayName="LongToDoubleRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2double_ru"
+        CudaName="__ll2double_ru"
         DisplayName="LongToDoubleRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2double_rz"
+        CudaName="__ll2double_rz"
         DisplayName="LongToDoubleRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2float_rd"
+        CudaName="__ll2float_rd"
         DisplayName="LongToFloatRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2float_rn"
+        CudaName="__ll2float_rn"
         DisplayName="LongToFloatRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2float_ru"
+        CudaName="__ll2float_ru"
         DisplayName="LongToFloatRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_ll2float_rz"
+        CudaName="__ll2float_rz"
         DisplayName="LongToFloatRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_llabs"
+        CudaName="llabs"
         DisplayName="Abs"
         ReturnType="long">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_llmax"
+        CudaName="llmax"
         DisplayName="Max"
         ReturnType="long">
         <Parameter Name="x" Type="long" />
         <Parameter Name="y" Type="long" />
     </Function>
     <Function Name="__nv_llmin"
+        CudaName="llmin"
         DisplayName="Min"
         ReturnType="long">
         <Parameter Name="x" Type="long" />
         <Parameter Name="y" Type="long" />
     </Function>
     <Function Name="__nv_llrint"
-        DisplayName="LRint"
+        CudaName="llrint"
+        DisplayName="LLRint"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_llrintf"
-        DisplayName="LRint"
+        CudaName="llrintf"
+        DisplayName="LLRint"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_llround"
-        DisplayName="LRound"
+        CudaName="llround"
+        DisplayName="LLRound"
         ReturnType="long">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_llroundf"
-        DisplayName="LRound"
+        CudaName="llroundf"
+        DisplayName="LLRound"
         ReturnType="long">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_log"
+        CudaName="log"
         DisplayName="Log"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_log10"
+        CudaName="log10"
         DisplayName="Log10"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_log10f"
+        CudaName="log10f"
         DisplayName="Log10"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_log1p"
+        CudaName="log1p"
         DisplayName="Log1P"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_log1pf"
+        CudaName="log1pf"
         DisplayName="Log1P"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_log2"
+        CudaName="log2"
         DisplayName="Log2"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_log2f"
+        CudaName="log2f"
         DisplayName="Log2"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_logb"
+        CudaName="logb"
         DisplayName="LogB"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_logbf"
+        CudaName="logbf"
         DisplayName="LogB"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_logf"
+        CudaName="logf"
         DisplayName="Log"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_longlong_as_double"
+        CudaName="__longlong_as_double"
         DisplayName="LongAsDouble"
         ReturnType="double">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_max"
+        CudaName="max"
         DisplayName="Max"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_min"
+        CudaName="min"
         DisplayName="Min"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_modf"
+        CudaName="modf"
         DisplayName="Modf"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="b" Type="double" Flags="Out" />
     </Function>
     <Function Name="__nv_modff"
+        CudaName="modff"
         DisplayName="Modf"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="b" Type="float" Flags="Out" />
     </Function>
     <Function Name="__nv_mul24"
+        CudaName="__mul24"
         DisplayName="Mul24"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_mul64hi"
+        CudaName="__mul64hi"
         DisplayName="Mul64Hi"
         ReturnType="long">
         <Parameter Name="x" Type="long" />
         <Parameter Name="y" Type="long" />
     </Function>
     <Function Name="__nv_mulhi"
+        CudaName="__mulhi"
         DisplayName="MulHi"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
+    <!-- No CudaName: kernels cannot pass strings to nan(const char*). -->
     <Function Name="__nv_nan"
         DisplayName="NaN"
         ReturnType="double">
         <Parameter Name="tagp" Type="string" />
     </Function>
+    <!-- No CudaName: kernels cannot pass strings to nanf(const char*). -->
     <Function Name="__nv_nanf"
-        DisplayName="NaNF"
+        DisplayName="NaN"
         ReturnType="float">
         <Parameter Name="tagp" Type="string" />
     </Function>
     <Function Name="__nv_nearbyint"
+        CudaName="nearbyint"
         DisplayName="NearbyInt"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_nearbyintf"
+        CudaName="nearbyintf"
         DisplayName="NearbyInt"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_nextafter"
+        CudaName="nextafter"
         DisplayName="NextAfter"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
+        <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_nextafterf"
+        CudaName="nextafterf"
         DisplayName="NextAfter"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
+        <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_normcdf"
+        CudaName="normcdf"
         DisplayName="Normcdf"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_normcdff"
+        CudaName="normcdff"
         DisplayName="Normcdf"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_normcdfinv"
+        CudaName="normcdfinv"
         DisplayName="NormcdfInv"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_normcdfinvf"
+        CudaName="normcdfinvf"
         DisplayName="NormcdfInv"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_popc"
+        CudaName="__popc"
         DisplayName="PopCount"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
     </Function>
     <Function Name="__nv_popcll"
+        CudaName="__popcll"
         DisplayName="PopCount"
         ReturnType="int">
         <Parameter Name="x" Type="long" />
     </Function>
     <Function Name="__nv_pow"
+        CudaName="pow"
         DisplayName="Pow"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_powf"
+        CudaName="powf"
         DisplayName="Pow"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_powi"
+        CudaName="pow"
         DisplayName="Pow"
+        Remarks="The CUDA math API has no powi function: this function calls pow, which converts the exponent to double."
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_powif"
+        CudaName="powf"
         DisplayName="Pow"
+        Remarks="The CUDA math API has no powif function: this function calls powf, which converts the exponent to float."
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_rcbrt"
+        CudaName="rcbrt"
         DisplayName="Rcbrt"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_rcbrtf"
+        CudaName="rcbrtf"
         DisplayName="Rcbrt"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_remainder"
+        CudaName="remainder"
         DisplayName="Remainder"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_remainderf"
+        CudaName="remainderf"
         DisplayName="Remainder"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="float" />
     </Function>
     <Function Name="__nv_remquo"
+        CudaName="remquo"
         DisplayName="RemQuo"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
@@ -1372,6 +1634,7 @@
         <Parameter Name="quo" Type="int" Flags="Out" />
     </Function>
     <Function Name="__nv_remquof"
+        CudaName="remquof"
         DisplayName="RemQuo"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
@@ -1379,81 +1642,96 @@
         <Parameter Name="quo" Type="int" Flags="Out" />
     </Function>
     <Function Name="__nv_rhadd"
+        CudaName="__rhadd"
         DisplayName="Rhadd"
         ReturnType="int">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_rint"
+        CudaName="rint"
         DisplayName="Rint"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_rintf"
+        CudaName="rintf"
         DisplayName="Rint"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_round"
+        CudaName="round"
         DisplayName="Round"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_roundf"
+        CudaName="roundf"
         DisplayName="Round"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_rsqrt"
+        CudaName="rsqrt"
         DisplayName="Rsqrt"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_rsqrtf"
+        CudaName="rsqrtf"
         DisplayName="Rsqrt"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_sad"
+        CudaName="__sad"
         DisplayName="Sad"
-        ReturnType="int">
+        ReturnType="uint">
         <Parameter Name="x" Type="int" />
         <Parameter Name="y" Type="int" />
-        <Parameter Name="z" Type="int" />
+        <Parameter Name="z" Type="uint" />
     </Function>
     <Function Name="__nv_saturatef"
+        CudaName="__saturatef"
         DisplayName="Saturate"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_scalbn"
+        CudaName="scalbn"
         DisplayName="Scalbn"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_scalbnf"
+        CudaName="scalbnf"
         DisplayName="Scalbn"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
         <Parameter Name="y" Type="int" />
     </Function>
     <Function Name="__nv_signbitd"
+        CudaName="__signbit"
         DisplayName="SignBit"
         ReturnType="int">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_signbitf"
+        CudaName="__signbitf"
         DisplayName="SignBit"
         ReturnType="int">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_sin"
+        CudaName="sin"
         DisplayName="Sin"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_sincos"
+        CudaName="sincos"
         DisplayName="SinCos"
         ReturnType="void">
         <Parameter Name="x" Type="double" />
@@ -1461,6 +1739,7 @@
         <Parameter Name="cos" Type="double" Flags="Out" />
     </Function>
     <Function Name="__nv_sincosf"
+        CudaName="sincosf"
         DisplayName="SinCos"
         ReturnType="void">
         <Parameter Name="x" Type="float" />
@@ -1468,6 +1747,7 @@
         <Parameter Name="cos" Type="float" Flags="Out" />
     </Function>
     <Function Name="__nv_sincospi"
+        CudaName="sincospi"
         DisplayName="SinCosPi"
         ReturnType="void">
         <Parameter Name="x" Type="double" />
@@ -1475,6 +1755,7 @@
         <Parameter Name="cos" Type="double" Flags="Out" />
     </Function>
     <Function Name="__nv_sincospif"
+        CudaName="sincospif"
         DisplayName="SinCosPi"
         ReturnType="void">
         <Parameter Name="x" Type="float" />
@@ -1482,200 +1763,238 @@
         <Parameter Name="cos" Type="float" Flags="Out" />
     </Function>
     <Function Name="__nv_sinf"
+        CudaName="sinf"
         DisplayName="Sin"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_sinh"
+        CudaName="sinh"
         DisplayName="Sinh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_sinhf"
+        CudaName="sinhf"
         DisplayName="Sinh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_sinpi"
+        CudaName="sinpi"
         DisplayName="SinPi"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_sinpif"
+        CudaName="sinpif"
         DisplayName="SinPi"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_sqrt"
+        CudaName="sqrt"
         DisplayName="Sqrt"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_sqrtf"
+        CudaName="sqrtf"
         DisplayName="Sqrt"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_tan"
+        CudaName="tan"
         DisplayName="Tan"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_tanf"
+        CudaName="tanf"
         DisplayName="Tan"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_tanh"
+        CudaName="tanh"
         DisplayName="Tanh"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_tanhf"
+        CudaName="tanhf"
         DisplayName="Tanh"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_tgamma"
+        CudaName="tgamma"
         DisplayName="Tgamma"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_tgammaf"
+        CudaName="tgammaf"
         DisplayName="Tgamma"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_trunc"
+        CudaName="trunc"
         DisplayName="Trunc"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_truncf"
+        CudaName="truncf"
         DisplayName="Trunc"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_uhadd"
-        DisplayName="Uhadd"
-        ReturnType="int">
-        <Parameter Name="x" Type="int" />
-        <Parameter Name="y" Type="int" />
+        CudaName="__uhadd"
+        DisplayName="Hadd"
+        ReturnType="uint">
+        <Parameter Name="x" Type="uint" />
+        <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_uint2double_rn"
+        CudaName="__uint2double_rn"
         DisplayName="UIntToDoubleRoundEven"
         ReturnType="double">
-        <Parameter Name="x" Type="int" />
+        <Parameter Name="x" Type="uint" />
     </Function>
     <Function Name="__nv_uint2float_rd"
+        CudaName="__uint2float_rd"
         DisplayName="UIntToFloatRoundDown"
         ReturnType="float">
-        <Parameter Name="x" Type="int" />
+        <Parameter Name="x" Type="uint" />
     </Function>
     <Function Name="__nv_uint2float_rn"
+        CudaName="__uint2float_rn"
         DisplayName="UIntToFloatRoundEven"
         ReturnType="float">
-        <Parameter Name="x" Type="int" />
+        <Parameter Name="x" Type="uint" />
     </Function>
     <Function Name="__nv_uint2float_ru"
+        CudaName="__uint2float_ru"
         DisplayName="UIntToFloatRoundUp"
         ReturnType="float">
-        <Parameter Name="x" Type="int" />
+        <Parameter Name="x" Type="uint" />
     </Function>
     <Function Name="__nv_uint2float_rz"
+        CudaName="__uint2float_rz"
         DisplayName="UIntToFloatRoundZero"
         ReturnType="float">
-        <Parameter Name="x" Type="int" />
+        <Parameter Name="x" Type="uint" />
     </Function>
     <Function Name="__nv_ull2double_rd"
+        CudaName="__ull2double_rd"
         DisplayName="ULongToDoubleRoundDown"
         ReturnType="double">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2double_rn"
-        DisplayName="LongToDoubleRoundEven"
+        CudaName="__ull2double_rn"
+        DisplayName="ULongToDoubleRoundEven"
         ReturnType="double">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2double_ru"
+        CudaName="__ull2double_ru"
         DisplayName="ULongToDoubleRoundUp"
         ReturnType="double">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2double_rz"
+        CudaName="__ull2double_rz"
         DisplayName="ULongToDoubleRoundZero"
         ReturnType="double">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2float_rd"
+        CudaName="__ull2float_rd"
         DisplayName="ULongToFloatRoundDown"
         ReturnType="float">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2float_rn"
+        CudaName="__ull2float_rn"
         DisplayName="ULongToFloatRoundEven"
         ReturnType="float">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2float_ru"
+        CudaName="__ull2float_ru"
         DisplayName="ULongToFloatRoundUp"
         ReturnType="float">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ull2float_rz"
+        CudaName="__ull2float_rz"
         DisplayName="ULongToFloatRoundZero"
         ReturnType="float">
         <Parameter Name="x" Type="ulong" />
     </Function>
     <Function Name="__nv_ullmax"
+        CudaName="ullmax"
         DisplayName="Max"
         ReturnType="ulong">
         <Parameter Name="x" Type="ulong" />
         <Parameter Name="y" Type="ulong" />
     </Function>
     <Function Name="__nv_ullmin"
+        CudaName="ullmin"
         DisplayName="Min"
         ReturnType="ulong">
         <Parameter Name="x" Type="ulong" />
         <Parameter Name="y" Type="ulong" />
     </Function>
     <Function Name="__nv_umax"
+        CudaName="umax"
         DisplayName="Max"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
         <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_umin"
+        CudaName="umin"
         DisplayName="Min"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
         <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_umul24"
+        CudaName="__umul24"
         DisplayName="Mul24"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
         <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_umul64hi"
+        CudaName="__umul64hi"
         DisplayName="Mul64Hi"
         ReturnType="ulong">
         <Parameter Name="x" Type="ulong" />
         <Parameter Name="y" Type="ulong" />
     </Function>
     <Function Name="__nv_umulhi"
+        CudaName="__umulhi"
         DisplayName="MulHi"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
         <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_urhadd"
+        CudaName="__urhadd"
         DisplayName="Rhadd"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
         <Parameter Name="y" Type="uint" />
     </Function>
     <Function Name="__nv_usad"
+        CudaName="__usad"
         DisplayName="Sad"
         ReturnType="uint">
         <Parameter Name="x" Type="uint" />
@@ -1683,33 +2002,41 @@
         <Parameter Name="z" Type="uint" />
     </Function>
     <Function Name="__nv_y0"
+        CudaName="y0"
         DisplayName="Y0"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_y0f"
+        CudaName="y0f"
         DisplayName="Y0"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_y1"
+        CudaName="y1"
         DisplayName="Y1"
         ReturnType="double">
         <Parameter Name="x" Type="double" />
     </Function>
     <Function Name="__nv_y1f"
+        CudaName="y1f"
         DisplayName="Y1"
         ReturnType="float">
         <Parameter Name="x" Type="float" />
     </Function>
     <Function Name="__nv_yn"
+        CudaName="yn"
         DisplayName="YN"
         ReturnType="double">
-        <Parameter Name="x" Type="double" />
+        <Parameter Name="x" Type="int" />
+        <Parameter Name="y" Type="double" />
     </Function>
     <Function Name="__nv_ynf"
+        CudaName="ynf"
         DisplayName="YN"
         ReturnType="float">
-        <Parameter Name="x" Type="float" />
+        <Parameter Name="x" Type="int" />
+        <Parameter Name="y" Type="float" />
     </Function>
 </LibDevice>

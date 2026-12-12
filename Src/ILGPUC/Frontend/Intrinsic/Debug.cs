@@ -10,11 +10,18 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.IR;
+using System.Reflection;
 
 namespace ILGPUC.Frontend.Intrinsic;
 
 partial class Intrinsics
 {
+    /// <summary>
+    /// The name of the ILGPU library assembly.
+    /// </summary>
+    private static readonly string? LibraryAssemblyName =
+        typeof(ILGPU.Index1D).Assembly.GetName().Name;
+
     /// <summary>
     /// Handles debug assert operations.
     /// </summary>
@@ -34,7 +41,8 @@ partial class Intrinsics
         return builder.CreateDebugAssert(
             location,
             condition,
-            message);
+            message,
+            IsLibraryCheck(context.CallerMethod));
     }
 
     /// <summary>
@@ -50,7 +58,17 @@ partial class Intrinsics
         return builder.CreateDebugAssert(
             location,
             builder.CreatePrimitiveValue(location, false),
-            context.Pull());
+            context.Pull(),
+            IsLibraryCheck(context.CallerMethod));
     }
+
+    /// <summary>
+    /// Returns true if an assertion in the given method is a check of the ILGPU
+    /// library, such as an index range check, instead of one in the code of the
+    /// kernel.
+    /// </summary>
+    /// <param name="method">The method containing the assertion.</param>
+    private static bool IsLibraryCheck(MethodBase method) =>
+        method.Module.Assembly.GetName().Name == LibraryAssemblyName;
 }
 

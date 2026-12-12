@@ -26,11 +26,16 @@ partial class BasicBlockBuilder
     /// <param name="location">The current location.</param>
     /// <param name="condition">The debug assert condition.</param>
     /// <param name="message">The assertion message.</param>
+    /// <param name="isLibraryCheck">
+    /// True if the assertion is a check of the ILGPU library instead of one in the
+    /// code of the kernel.
+    /// </param>
     /// <returns>A node that represents the debug assertion.</returns>
     public Value? CreateDebugAssert(
         Location location,
         Value? condition,
-        Value? message)
+        Value? message,
+        bool isLibraryCheck = false)
     {
         if (condition is null || message is null) return null;
 
@@ -42,7 +47,8 @@ partial class BasicBlockBuilder
             : Append(new DebugAssertOperation(
                 GetInitializer(location),
                 condition,
-                message));
+                message,
+                isLibraryCheck));
     }
 
     /// <summary>

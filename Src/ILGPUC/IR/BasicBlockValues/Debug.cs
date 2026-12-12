@@ -22,12 +22,18 @@ sealed partial class DebugAssertOperation : MemoryValue
     /// <param name="initializer">The value initializer.</param>
     /// <param name="condition">The assert condition.</param>
     /// <param name="message">The debug message.</param>
+    /// <param name="isLibraryCheck">
+    /// True if the assertion is a check of the ILGPU library, such as an index range
+    /// check, instead of one in the code of the kernel.
+    /// </param>
     public DebugAssertOperation(
         in BasicBlockValueInitializer initializer,
         Value condition,
-        Value message)
+        Value message,
+        bool isLibraryCheck)
         : base(initializer, initializer.ModuleBuilder.VoidType)
     {
+        IsLibraryCheck = isLibraryCheck;
         Seal(condition, message);
     }
 
@@ -41,12 +47,19 @@ sealed partial class DebugAssertOperation : MemoryValue
     /// </summary>
     public Value Message => GetValue<Value>(1);
 
+    /// <summary>
+    /// Returns true if the assertion is a check of the ILGPU library, such as an index
+    /// range check, instead of one in the code of the kernel.
+    /// </summary>
+    public bool IsLibraryCheck { get; }
+
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
         rewriter.Builder.CreateDebugAssert(
             Location,
             rewriter.Rewrite(Condition),
-            rewriter.Rewrite(Message));
+            rewriter.Rewrite(Message),
+            IsLibraryCheck);
 
     /// <summary cref="Value.ToPrefixString"/>
     protected override string ToPrefixString() => "debug.assert";

@@ -773,6 +773,14 @@
     <value>The length of the local memory per thread must be positive, but it is {0}.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticUncheckedAssertion" xml:space="preserve">
+    <value>Kernel '{0}' contains assertions, which are not checked in kernels: a failing Debug.Assert, Trace.Assert or Debug.Fail neither stops the kernel nor reports an error. Check the results of the kernel on the host instead.</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticExternalFunction" xml:space="preserve">
+    <value>'{0}' calls the CUDA function '{1}', which only the CUDA backend provides, not {2}. Call it only if CudaLibDevice.IsSupported is true, and use XMath functions otherwise.</value>
+    <comment/>
+  </data>
   <data name="NotSupportedKernelDelegateBind" xml:space="preserve">
     <value>Delegates bound with KernelDelegates.Bind can only be used in kernels compiled by ILGPUC.</value>
     <comment/>

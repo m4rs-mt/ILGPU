@@ -53,9 +53,11 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
-    /// HIP supports the same features as CUDA.
+    /// HIP supports the same features as CUDA, except for the functions of the CUDA
+    /// math API that <c>CudaLibDevice</c> calls.
     /// </remarks>
     public override bool SupportsFeature(LanguageFeature feature) =>
+        feature != LanguageFeature.ExternalFunctions &&
         base.SupportsFeature(feature);
 
     /// <inheritdoc/>

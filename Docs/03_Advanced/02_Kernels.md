@@ -36,6 +36,13 @@ a `while (true)` loop without a `return` or `break`, is rejected with the error 
 Such a kernel could only be stopped by resetting the device.
 Loops like `while (true)` that are left through a `return` or `break` are supported.
 
+Assertions (`Debug.Assert`, `Debug.Fail` and `Trace.Assert`) are not checked in kernels on any backend, including the
+CPU accelerator: a failing assertion neither stops the kernel nor reports an error.
+When kernels are compiled with assertions enabled (the `--debug` or `--assertions` option of `ilgpuc`), the build
+reports each kernel whose code contains assertions with warning `ILGPU1221`, once per kernel and at one of its
+assertions; the index checks of ILGPU's own views are not reported.
+Check the results of a kernel on the host instead.
+
 Arrays created in kernels, such as `new int[4]`, can be `null` (e.g. `c ? new int[4] : null` or `a ?? b`) and can be
 tested for `null` like in .NET.
 Arrays are compared by their buffers, and every allocation site has a single buffer per thread, which every iteration of
@@ -218,6 +225,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 | `ILGPU1215` | On Metal and OpenCL, integers holding the address of shared or local memory converted to pointers that are used as addresses, also after loops, conditionals, fields of structures or calls of helper methods that pass them on or return them, such as `*(int*)(address & ~(nint)3)` with `nint address = c ? (nint)&x : (nint)&y` |
 | `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element; comparisons of addresses converted to integers are not diagnosed |
 | `ILGPU1217` | Shared memory per thread or per warp of the group (`Group.GetSharedMemoryPerThread`, `Group.GetSharedMemoryPerWarp`, and the per-thread buffers of `Group.RadixSort` and the sorts of warps, which grow with the size of the sorted element) whose size for the largest group of 1024 threads exceeds the static shared memory of the target (48 KB on Cuda, 32 KB on Metal, 64 KB on ROCm), or whose number of elements exceeds `int.MaxValue`, such as `Group.GetSharedMemoryPerThread<long>(8)` on Cuda; also all static shared memory of a kernel together, the fixed allocations and the buffers of collectives included, above the same limit; allocate fewer or smaller elements per thread |
+| `ILGPU1221` | Warning, not an error: a kernel whose code contains assertions (`Debug.Assert`, `Debug.Fail`, `Trace.Assert`) when kernels are compiled with assertions enabled; assertions are not checked in kernels, so check the results of the kernel on the host instead |
 | `ILGPU1222` | On Metal and OpenCL, pointers and references that can point into several address spaces, or into shared or local memory while they are passed to or returned from a helper method or stored to memory, such as a reference selected from shared and global memory |
 
 Invoking a delegate variable that is still `null` on some path, without a null test, is undefined behavior in kernels.

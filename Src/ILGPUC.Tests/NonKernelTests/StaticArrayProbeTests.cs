@@ -11,6 +11,7 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPU.Runtime.Cuda;
 using ILGPUC;
 using ILGPUC.Backends;
 using ILGPUC.IR;
@@ -1071,6 +1072,17 @@ public sealed class StaticArrayProbeTests
                 body(i);
         }
 
+        // ===== Methods without implementation (expected: ILGPU1200 at the call) =====
+
+        // An external method writes an element of a table through its out argument
+        public static void E09_ExternalOutIntoTable(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            float m = CudaLibDevice.Frexp(1.5f, out Writable[1]);
+            data[index] = Writable[1] + (int)m;
+        }
+
         // ===== Reinterpreted addresses: the field indices of the IR are not the
         // fields of the memory (expected: ILGPU1200 at the store or the read) =====
 
@@ -1457,6 +1469,12 @@ public sealed class StaticArrayProbeTests
             "GBox(Writable).A[0] = index;"
         ],
         ["StoreKernels", "S02_GenericRefReturn", "SSSSS", "GAt(Writable, 1) = index;"],
+        [
+            "StoreKernels",
+            "E09_ExternalOutIntoTable",
+            "EEEEE",
+            "float m = CudaLibDevice.Frexp(1.5f, out Writable[1]);"
+        ],
         ["StoreKernels", "S03_OwnStructGetter", "SSSSS", "OwnBox().A[0] = index;"],
         ["StoreKernels", "S04_NestedStructByRef", "SSSSS", "o.In.A[0] = index;"],
         [
@@ -1792,6 +1810,10 @@ public sealed class StaticArrayProbeTests
     private static readonly System.Collections.Generic.Dictionary<string, string>
         ExpectedReasons = new()
         {
+            [
+                "E09_ExternalOutIntoTable"
+            ] = "an argument of a method without implementation, such as an out "
+                + "parameter of CudaLibDevice",
             [
                 "V04_EnvPointerToLocalAndView"
             ] = "this includes a local array or structure that one structure, tuple or "

@@ -23,14 +23,11 @@
 string rootPath = Host.ResolvePath(".");
 var functions = LibDeviceFunctions.Load(rootPath, "../../Static/CudaLibDevice.xml");
 #>
-using ILGPU.Intrinsic;
-using ILGPU.Runtime.Cuda.Libraries;
+using ILGPU.CodeGeneration;
 using System;
 using System.Runtime.CompilerServices;
 
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
-#pragma warning disable IDE0018 // Inline variable declaration
-#pragma warning disable IDE1006 // Naming Styles
 
 namespace ILGPU.Runtime.Cuda;
 
@@ -38,33 +35,31 @@ namespace ILGPU.Runtime.Cuda;
 /// Provides bindings for Cuda LibDevice functions.
 /// </summary>
 /// <remarks>
-/// Deals with thunking the Cuda LibDevice functions, because the compiled PTX uses:
-/// - b32 registers rather than f16 registers (Half type).
-/// - b32 registers rather than f32 registers (float type).
-/// - b64 registers rather than f64 registers (double type).
+/// Each function calls the function of the CUDA math API that nvcc implements with
+/// the LibDevice function of the same name, for example <c>__sinf</c> for
+/// <c>__nv_fast_sinf</c>. Only the CUDA backend supports these functions: kernels
+/// for other accelerators must check <see cref="IsSupported"/> before calling them.
 /// </remarks>
 public static class CudaLibDevice
 {
     /// <summary>
-    /// Returns true if the current accelerator and compilation environment support
-    /// Cuda's native LibDevice method for fast and efficient math functions.
+    /// Returns true if the current kernel is compiled for a Cuda accelerator, which
+    /// provides the LibDevice functions.
     /// </summary>
     public static bool IsSupported
     {
-        [BackendIntrinsic]
-        get => throw new InvalidKernelOperationException();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Accelerator.CurrentType == AcceleratorType.Cuda;
     }
 
 <#
-    foreach (var func in functions) {
+    foreach (var func in functions.Where(f => f.HasCudaName)) {
         WriteLibDeviceFunction(func);
     }
 
 #>
 }
 
-#pragma warning restore IDE1006 // Naming Styles
-#pragma warning restore IDE0018 // Inline variable declaration
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 
 <#+
@@ -72,105 +67,30 @@ public static class CudaLibDevice
 void WriteLibDeviceFunction(LibDeviceFunction func)
 {
     PushIndent(1);
-    WriteLibDeviceInterop(func);
-    PopIndent();
-}
-
-void WriteLibDeviceInterop(LibDeviceFunction func)
-{
-    // Write function signature
-    WriteLine("[MethodImpl(MethodImplOptions.AggressiveInlining)]");
-    Write($"public static ");
-    Write(func.ReturnType);
-    Write(" ");
-    Write(func.DisplayName);
-    WriteLine("(");
+    WriteLine("/// <summary>");
+    WriteLine($"/// Calls the CUDA function <c>{func.CudaName}</c>.");
+    WriteLine("/// </summary>");
+    if (!string.IsNullOrEmpty(func.Remarks))
+    {
+        WriteLine("/// <remarks>");
+        WriteLine($"/// {func.Remarks}");
+        WriteLine("/// </remarks>");
+    }
+    WriteLine($"[External(\"{func.CudaName}\")]");
+    Write($"public static {func.ReturnType} {func.DisplayName}(");
+    for (int i = 0; i < func.Parameters.Length; i++)
+    {
+        var param = func.Parameters[i];
+        if (i > 0)
+            Write(", ");
+        Write($"{param.FlagsExpression}{param.Type} {param.Name}");
+    }
+    WriteLine(") =>");
     PushIndent();
-    for (int i = 0; i < func.Parameters.Length; i++)
-    {
-        var param = func.Parameters[i];
-        Write(param.FlagsExpression);
-        Write(param.Type);
-        Write($" {param.Name}");
-        if (i < func.Parameters.Length - 1)
-            Write(",");
-        else
-            Write(")");
-        WriteLine();
-    }
+    WriteLine("throw new InvalidKernelOperationException();");
     PopIndent();
-
-    // Write function arguments
-    WriteLine("{");
-    PushIndent();
-    for (int i = 0; i < func.Parameters.Length; i++)
-    {
-        var param = func.Parameters[i];
-        if (string.IsNullOrEmpty(param.Flags))
-        {
-            if (param.Type == "Half")
-                WriteLine($"var arg{i} = (uint)Interop.FloatAsInt({param.Name});");
-            else if (param.Type == "float" || param.Type == "double")
-                WriteLine($"var arg{i} = Interop.FloatAsInt({param.Name});");
-            else
-                WriteLine($"var arg{i} = {param.Name};");
-        }
-        else
-        {
-            if (param.Type == "Half" || param.Type == "float")
-                WriteLine($"uint arg{i};");
-            else if (param.Type == "double")
-                WriteLine($"ulong arg{i};");
-            else
-                WriteLine($"{param.Type} arg{i};");
-        }
-    }
-
-    // Write function call
     WriteLine();
-    if (func.ReturnType != "void")
-        Write("var result = ");
-    WriteLine($"NvvmLibDeviceMethods.{func.Name}(");
-    PushIndent();
-    for (int i = 0; i < func.Parameters.Length; i++)
-    {
-        var param = func.Parameters[i];
-        Write($"{param.FlagsExpression}arg{i}");
-
-        if (i < func.Parameters.Length - 1)
-            Write(",");
-        else
-            Write(");");
-        WriteLine();
-    }
     PopIndent();
-
-    // Write function return
-    WriteLine();
-    for (int i = 0; i < func.Parameters.Length; i++)
-    {
-        var param = func.Parameters[i];
-        if (!string.IsNullOrEmpty(param.Flags))
-        {
-            if (param.Type == "Half")
-                WriteLine($"{param.Name} = Interop.IntAsFloat((ushort)arg{i});");
-            else if (param.Type == "float" || param.Type == "double")
-                WriteLine($"{param.Name} = Interop.IntAsFloat(arg{i});");
-            else
-                WriteLine($"{param.Name} = arg{i};");
-        }
-    }
-
-    if (func.ReturnType == "Half")
-        WriteLine("return Interop.IntAsFloat((ushort)result);");
-    else if (func.ReturnType == "float" || func.ReturnType == "double")
-        WriteLine("return Interop.IntAsFloat(result);");
-    else if (func.ReturnType != "void")
-        WriteLine("return result;");
-
-    PopIndent();
-    WriteLine("}");
-    WriteLine();
 }
 
 #>

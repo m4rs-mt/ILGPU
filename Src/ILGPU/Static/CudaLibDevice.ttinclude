@@ -23,11 +23,6 @@
 <#@ import namespace="System.Xml.Serialization" #>
 <#+
 
-public static class LibDeviceConstants
-{
-    public const string Prefix = "__ilgpu";
-}
-
 [XmlRoot("LibDevice")]
 public class LibDeviceFunctions
 {
@@ -44,8 +39,25 @@ public class LibDeviceFunction
     [XmlAttribute]
     public string Name { get; set; }
 
+    /// <summary>
+    /// The name of the function in the CUDA math API, or nothing if kernels cannot
+    /// call a function of the CUDA math API for this libdevice function.
+    /// </summary>
+    [XmlAttribute]
+    public string CudaName { get; set; }
+
+    [XmlIgnore]
+    public bool HasCudaName => !string.IsNullOrEmpty(CudaName);
+
     [XmlAttribute]
     public string DisplayName { get; set; }
+
+    /// <summary>
+    /// An optional remark on the semantics of the function, emitted as the
+    /// remarks of its documentation.
+    /// </summary>
+    [XmlAttribute]
+    public string Remarks { get; set; }
 
     [XmlAttribute]
     public string ReturnType { get; set; }

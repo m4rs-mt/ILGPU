@@ -196,7 +196,10 @@ public enum ArrayMode
 /// Defines global context specific properties.
 /// </summary>
 /// <param name="DebugSymbolsMode">Debug symbols mode to use.</param>
-/// <param name="EnableAssertions">True if assertions are enabled.</param>
+/// <param name="EnableAssertions">
+/// True if assertions are enabled. No backend checks assertions in kernels yet, and
+/// kernels whose code contains assertions are reported with warning ILGPU1221.
+/// </param>
 /// <param name="EnableIOOperations">True if IO operations are enabled.</param>
 /// <param name="EnableMathFlushToZero">
 /// True if denorm floats should be flushed to zero.

@@ -63,8 +63,6 @@
                        Template="Runtime\Cuda\CudaInstructionSet.Generated.tt" />
     <TextTemplateInput Include="Static\CudaLibDevice.xml"
                        Template="Runtime\Cuda\CudaLibDevice.tt" />
-    <TextTemplateInput Include="Static\CudaLibDevice.xml"
-                       Template="Runtime\Cuda\Libraries\NvvmLibDeviceMethods.tt" />
     <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTAPI.xml"
                        Template="Runtime\Cuda\Libraries\API\CuFFTNativeMethods.tt" />
     <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTWAPI.xml"
@@ -470,10 +468,6 @@
     <None Update="Runtime\Cuda\CudaAsm.Generated.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>CudaAsm.Generated.cs</LastGenOutput>
-    </None>
-    <None Update="Runtime\Cuda\LibDevice.tt">
-      <Generator>TextTemplatingFileGenerator</Generator>
-      <LastGenOutput>LibDevice.cs</LastGenOutput>
     </None>
     <None Update="Runtime\ExchangeBufferExtensions.tt">
       <Generator>TextTemplatingFileGenerator</Generator>

@@ -208,6 +208,12 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string SharedMemoryLimitId = "ILGPU1217";
 
     /// <summary>
+    /// A kernel contains assertions, which are not checked in kernels (a warning
+    /// reported when assertions are enabled).
+    /// </summary>
+    public const string UncheckedAssertionId = "ILGPU1221";
+
+    /// <summary>
     /// On a backend without generic pointers, a pointer or reference can point
     /// into several address spaces, or into shared or local memory while it is
     /// passed to a helper method or stored to memory.
