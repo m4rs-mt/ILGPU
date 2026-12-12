@@ -77,6 +77,8 @@ sealed class OpenCLCompiledKernelEmitter(
             required.Add("Int64Atomics = true");
         if (features.HasFlag(KernelFeatures.SubGroups))
             required.Add("SubGroups = true");
+        if (features.HasFlag(KernelFeatures.WorkGroupCollectives))
+            required.Add("WorkGroupCollectives = true");
 
         ctx.WriteLine("public override AcceleratorCapabilities RequiredCapabilities =>");
         ctx.WriteLine(required.Count == 0

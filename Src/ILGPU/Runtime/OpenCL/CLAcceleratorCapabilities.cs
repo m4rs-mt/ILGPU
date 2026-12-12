@@ -96,6 +96,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     public bool SubGroups { get; init; }
 
     /// <summary>
+    /// Returns true if the work-group collective functions are supported, such as
+    /// <c>work_group_broadcast</c>, <c>work_group_reduce_add</c> and
+    /// <c>work_group_scan_inclusive_min</c>: always in OpenCL C 2.0, optional in
+    /// OpenCL C 3.0.
+    /// </summary>
+    public bool WorkGroupCollectives { get; init; }
+
+    /// <summary>
     /// Returns the list of OpenCL extensions implied by the active capability flags.
     /// </summary>
     public ImmutableArray<string> Extensions
@@ -127,6 +135,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
         if (req.GenericAddressSpace && !GenericAddressSpace) return false;
         if (req.Int64Atomics && !Int64Atomics) return false;
         if (req.SubGroups && !SubGroups) return false;
+        if (req.WorkGroupCollectives && !WorkGroupCollectives) return false;
         return true;
     }
 
@@ -142,6 +151,10 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
         CheckFlag(nameof(GenericAddressSpace), GenericAddressSpace, req.GenericAddressSpace);
         CheckFlag(nameof(Int64Atomics),        Int64Atomics,        req.Int64Atomics);
         CheckFlag(nameof(SubGroups),           SubGroups,           req.SubGroups);
+        CheckFlag(
+            nameof(WorkGroupCollectives),
+            WorkGroupCollectives,
+            req.WorkGroupCollectives);
     }
 
     #endregion

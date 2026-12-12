@@ -225,6 +225,7 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         // Init capabilities
         Capabilities = BuildCapabilities();
         InitGenericAddressSpaceSupport();
+        InitWorkGroupCollectiveSupport();
     }
 
     /// <summary>
@@ -466,9 +467,11 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             Float64 = HasAllExtensions(CLAcceleratorCapabilities.Float64Extensions),
             Int64Atomics = HasAllExtensions(
                 CLAcceleratorCapabilities.Int64AtomicsExtensions),
-            // GenericAddressSpace and SubGroups are determined in subsequent init steps.
+            // GenericAddressSpace, SubGroups and WorkGroupCollectives are
+            // determined in subsequent init steps.
             GenericAddressSpace = false,
             SubGroups = false,
+            WorkGroupCollectives = false,
         };
 
     private void InitGenericAddressSpaceSupport()
@@ -499,6 +502,45 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         }
 
         Capabilities = Capabilities with { GenericAddressSpace = genericAddressSpace };
+    }
+
+    /// <summary>
+    /// Determines whether the work-group collective functions are supported: by
+    /// every OpenCL 2.x device, and by OpenCL 3.0 devices that report
+    /// <c>CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT</c>.
+    /// </summary>
+    private void InitWorkGroupCollectiveSupport()
+    {
+        bool workGroupCollectives;
+        if (DeviceVersion < CLDeviceVersion.CL20)
+        {
+            workGroupCollectives = false;
+        }
+        else if (DeviceVersion < CLDeviceVersion.CL30)
+        {
+            workGroupCollectives = true;
+        }
+        else
+        {
+            try
+            {
+                workGroupCollectives =
+                    CurrentAPI.GetDeviceInfo<int>(
+                        DeviceId,
+                        CLDeviceInfoType
+                            .CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT)
+                    != 0;
+            }
+            catch (CLException)
+            {
+                workGroupCollectives = false;
+            }
+        }
+
+        Capabilities = Capabilities with
+        {
+            WorkGroupCollectives = workGroupCollectives,
+        };
     }
 
     #endregion
@@ -780,6 +822,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
 
         writer.Write("  Has generic address space support:       ");
         writer.WriteLine(Capabilities.GenericAddressSpace);
+
+        writer.Write("  Has work-group collective support:       ");
+        writer.WriteLine(Capabilities.WorkGroupCollectives);
     }
 
     #endregion
