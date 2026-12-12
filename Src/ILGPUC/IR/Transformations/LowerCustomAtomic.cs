@@ -37,7 +37,7 @@ namespace ILGPUC.IR.Transformations;
 ///
 ///   loop:
 ///     current  = load(currentVar)
-///     newValue = call operation(current, value)
+///     newValue = call operation([closure,] current, value)
 ///     casRes   = AtomicCAS(target, newValue, compare = current)
 ///     store currentVar &lt;- casRes
 ///     same     = casRes == current
@@ -68,8 +68,17 @@ sealed class LowerCustomAtomic(
     /// splitting a block at a site moves the remaining values of the block
     /// into a new exit block, which is lowered in the next round.
     /// </summary>
+    /// <remarks>
+    /// The operations of capturing custom atomics take their closures through
+    /// generic pointers. These operations are inlined, and the address spaces
+    /// of the closures inferred, so that the closures are accessed in local
+    /// memory (or promoted to SSA values) like the closures of lambdas that are
+    /// invoked directly: backends without generic pointers, such as Metal,
+    /// cannot access them through generic pointers.
+    /// </remarks>
     protected override Module TransformInternal(Module module)
     {
+        bool hasClosures = HasClosureSites(module);
         var current = module;
         for (int i = 0; i < MaxIterations && HasSites(current); ++i)
         {
@@ -77,7 +86,32 @@ sealed class LowerCustomAtomic(
                 a => new LowerAtomicSites(a, specification))
                 .Apply(Properties, TypeInformationManager, current);
         }
-        return current;
+        if (!hasClosures)
+            return current;
+        return Transformer.Create(
+            static a => new Inliner(a),
+            static a => new InferAddressSpaces(a))
+            .Apply(Properties, TypeInformationManager, current);
+    }
+
+    /// <summary>
+    /// Returns true if the module contains a custom atomic whose operation
+    /// takes a closure.
+    /// </summary>
+    private static bool HasClosureSites(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block.Values)
+                {
+                    if (value is CustomAtomic { Closure: not null })
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -186,17 +220,22 @@ sealed class LowerAtomicSites(
         BasicBlockTransform loopBuilder,
         Location location,
         AtomicValue site,
+        Value? closure,
         Value current,
         Value value)
     {
         if (site is CustomAtomic customAtomic)
         {
-            // Call the user's binary operation via the MethodCall.Builder API. The
-            // operation must resolve to its method of the new generation: failing
-            // here is better than silently calling the method of the old one.
+            // Call the user's binary operation via the MethodCall.Builder API,
+            // passing the closure of a capturing operation first, as a delegate
+            // invocation does. The operation must resolve to its method of the
+            // new generation: failing here is better than silently calling the
+            // method of the old one.
             var operationMethod =
                 loopBuilder.RewriteAs<Method>(customAtomic.Operation);
             var callBuilder = loopBuilder.CreateCall(location, operationMethod);
+            if (closure is not null)
+                callBuilder.Add(closure);
             callBuilder.Add(current);
             callBuilder.Add(value);
             return callBuilder.Seal();
@@ -277,6 +316,9 @@ sealed class LowerAtomicSites(
         // unchanged on the integer path, so resolving here covers both paths.
         var newTarget = transform.Rewrite(site.Target).AsNotNull();
         var newValue = transform.Rewrite(site.Value).AsNotNull();
+        var newClosure = site is CustomAtomic { Closure: { } closure }
+            ? transform.Rewrite(closure).AsNotNull()
+            : null;
 
         var (castPtr, castValue, isBitcast) =
             BitCastForAtomic(preHeader, location, newTarget, newValue);
@@ -302,6 +344,7 @@ sealed class LowerAtomicSites(
             loopBuilder,
             location,
             site,
+            newClosure,
             currentTyped,
             isBitcast
                 ? loopBuilder.CreateIntAsFloatCast(location, castValue).AsNotNull()

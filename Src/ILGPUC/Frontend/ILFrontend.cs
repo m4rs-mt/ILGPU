@@ -859,6 +859,7 @@ sealed class ILFrontend
         var entryPoints = new HashSet<Method>();
         var specializations = new DelegateSpecializations(moduleBuilder);
         var closureCaptures = new ClosureCaptures(moduleBuilder);
+        var compareExchangeOperations = new CompareExchangeOperations();
         var evaluator = new ConstantEvaluator(
             _cache?.ConstantEvaluations ?? new(),
             DisassembleForEvaluation,
@@ -1011,6 +1012,7 @@ sealed class ILFrontend
                 };
                 codeGenerator.OnNewMethodCalled += (_, e) => queue.Enqueue(e);
                 codeGenerator.ClosureCaptures = closureCaptures;
+                codeGenerator.CompareExchangeOperations = compareExchangeOperations;
                 codeGenerator.LocalVariableNames = index =>
                     TryLoadDebugInformation(method, out var debugInformation) &&
                     debugInformation.TryGetLocalVariableName(index, out var name)
@@ -1083,8 +1085,10 @@ sealed class ILFrontend
         ConstantEvaluationCount += evaluator.EvaluationCount;
         ConstantInterpretationCount += evaluator.InterpretationCount;
 
-        // Closures and recursion can be verified once all calls are known
+        // Closures, the compare-exchange operations of custom atomics and recursion
+        // can be verified once all methods have been generated
         closureCaptures.Verify();
+        compareExchangeOperations.Verify();
         var cycles = CallCycle.FindAll(moduleBuilder.GetMethods());
         foreach (var cycle in cycles)
             VerifyNoKernelRecursion(cycle, entryPoints);

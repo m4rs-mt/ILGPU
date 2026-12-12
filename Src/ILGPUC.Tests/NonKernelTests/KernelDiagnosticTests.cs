@@ -979,6 +979,71 @@ public sealed class KernelDiagnosticTests
         {
             data[index] = *AddressOfParameter(data[index]);
         }
+
+        private static int ExchangeInsteadOfCompareExchange(
+            ref int target,
+            int compare,
+            int value) =>
+            Atomic.Exchange(ref target, value);
+
+        // The compare-exchange operations of Atomic.MakeAtomic below were consumed
+        // and ignored: the atomic used its own compare-and-swap instead
+        public static void MakeAtomicOtherMethodKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            Atomic.MakeAtomic( // MakeAtomicOtherMethod
+                ref data[0],
+                2,
+                (current, value) => current + value,
+                ExchangeInsteadOfCompareExchange);
+        }
+
+        public static void MakeAtomicSwappedArgumentsKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            Atomic.MakeAtomic( // MakeAtomicSwappedArguments
+                ref data[0],
+                2,
+                (current, value) => current + value,
+                (ref int target, int compare, int value) =>
+                    Atomic.CompareExchange(ref target, value, compare));
+        }
+
+        public static void MakeAtomicSideEffectKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            Atomic.MakeAtomic( // MakeAtomicSideEffect
+                ref data[0],
+                2,
+                (current, value) => current + value,
+                (ref int target, int compare, int value) =>
+                {
+                    Atomic.Add(ref target, 0);
+                    return Atomic.CompareExchange(ref target, compare, value);
+                });
+        }
+
+        public static void MakeAtomicCapturingCompareExchangeKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            int k)
+        {
+            if (index >= 0)
+            {
+                int limit = int.MaxValue;
+                Atomic.MakeAtomic( // MakeAtomicCapturingCompareExchange
+                    ref data[0],
+                    2,
+                    (current, value) => current + value * k,
+                    (ref int target, int compare, int value) =>
+                        value <= limit
+                            ? Atomic.CompareExchange(ref target, compare, value)
+                            : compare);
+            }
+        }
     }
 
     /// <summary>
@@ -4092,6 +4157,407 @@ public sealed class KernelDiagnosticTests
             "allocates 3000000 elements for each of the 1024 threads or warps of " +
             "the largest group, which is more than the 2147483647 elements",
             "Overflow");
+
+    #endregion
+
+    #region Compare-Exchange Operations of Atomic.MakeAtomic (ILGPU1200)
+
+    /// <summary>
+    /// Returns the start of the error for a compare-exchange operation of
+    /// Atomic.MakeAtomic that is not Atomic.CompareExchange.
+    /// </summary>
+    /// <param name="operation">The operation, as the error names it.</param>
+    private static string MakeAtomicCompareExchangeMessage(string operation) =>
+        $"The compare-exchange operation of Atomic.MakeAtomic, {operation}, is not " +
+        "supported. Atomic.MakeAtomic supports only Atomic.CompareExchange as its " +
+        "compare-exchange delegate";
+
+    /// <summary>
+    /// The kernels of <see cref="Kernels"/> with compare-exchange operations of
+    /// Atomic.MakeAtomic that are not Atomic.CompareExchange: their markers and the
+    /// operations as the error names them.
+    /// </summary>
+    private static readonly Dictionary<string, (string Marker, string Operation)>
+        MakeAtomicCompareExchangeKernels = new()
+    {
+        [nameof(Kernels.MakeAtomicOtherMethodKernel)] = (
+            "MakeAtomicOtherMethod",
+            "method 'Kernels.ExchangeInsteadOfCompareExchange'"),
+        [nameof(Kernels.MakeAtomicSwappedArgumentsKernel)] = (
+            "MakeAtomicSwappedArguments",
+            "a lambda in method 'MakeAtomicSwappedArgumentsKernel'"),
+        [nameof(Kernels.MakeAtomicSideEffectKernel)] = (
+            "MakeAtomicSideEffect",
+            "a lambda in method 'MakeAtomicSideEffectKernel'"),
+        [nameof(Kernels.MakeAtomicCapturingCompareExchangeKernel)] = (
+            "MakeAtomicCapturingCompareExchange",
+            "a lambda in method 'MakeAtomicCapturingCompareExchangeKernel'"),
+    };
+
+    /// <summary>
+    /// The kernels of <see cref="MakeAtomicCompareExchangeKernels"/> on all
+    /// backends.
+    /// </summary>
+    public static TheoryData<string, BackendType> MakeAtomicCompareExchangeData
+    {
+        get
+        {
+            var data = new TheoryData<string, BackendType>();
+            foreach (var name in MakeAtomicCompareExchangeKernels.Keys)
+            {
+                foreach (var backend in Enum.GetValues<BackendType>())
+                    data.Add(name, backend);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// A compare-exchange operation of Atomic.MakeAtomic that is not
+    /// Atomic.CompareExchange (another method, swapped arguments, another effect or
+    /// a capture) is rejected on every backend: the atomic always uses its own
+    /// compare-and-swap, which ignored the operation.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MakeAtomicCompareExchangeData))]
+    public void MakeAtomicCompareExchange_Reports1200(string name, BackendType backend)
+    {
+        var (marker, operation) = MakeAtomicCompareExchangeKernels[name];
+        AssertDiagnostic(
+            Generate(name, backend),
+            "ILGPU1200",
+            MakeAtomicCompareExchangeMessage(operation),
+            marker);
+    }
+
+    /// <summary>
+    /// Compare-exchange operations of Atomic.MakeAtomic that are not
+    /// Atomic.CompareExchange, and the operations as the error names them.
+    /// </summary>
+    private static readonly Dictionary<string, (string Code, string Operation)>
+        MakeAtomicUnsupportedCompareExchanges = new()
+    {
+        ["OtherMethod"] = (
+            "(c, v) => c + v, Exchange",
+            "method 'K.Exchange'"),
+        ["OtherLocalFunction"] = (
+            "(c, v) => c + v, Swap",
+            "local function 'Swap'"),
+        ["SwappedArguments"] = (
+            """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) => Atomic.CompareExchange(ref t, v, c)
+            """,
+            "a lambda in method 'Kern'"),
+        ["OtherValue"] = (
+            """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) =>
+                            Atomic.CompareExchange(ref t, c, v + 1)
+            """,
+            "a lambda in method 'Kern'"),
+        ["SideEffect"] = (
+            """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) =>
+                        {
+                            Atomic.Add(ref t, 0);
+                            return Atomic.CompareExchange(ref t, c, v);
+                        }
+            """,
+            "a lambda in method 'Kern'"),
+        ["ResultNotReturned"] = (
+            """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) =>
+                        {
+                            Atomic.CompareExchange(ref t, c, v);
+                            return c;
+                        }
+            """,
+            "a lambda in method 'Kern'"),
+        ["Capture"] = (
+            """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) =>
+                            v <= limit ? Atomic.CompareExchange(ref t, c, v) : c
+            """,
+            "a lambda in method 'Kern'"),
+        // The operation and the compare-exchange operation share one closure
+        ["SharedClosure"] = (
+            """
+            (c, v) => c + v * limit,
+                        (ref int t, int c, int v) =>
+                            v <= limit ? Atomic.CompareExchange(ref t, c, v) : c
+            """,
+            "a lambda in method 'Kern'"),
+    };
+
+    /// <summary>
+    /// The operations of <see cref="MakeAtomicUnsupportedCompareExchanges"/> on the
+    /// CPU and Metal, built from Debug and Release IL.
+    /// </summary>
+    public static TheoryData<string, BackendType, RoslynOptimizationLevel>
+        MakeAtomicUnsupportedCompareExchangeData
+    {
+        get
+        {
+            var data = new TheoryData<string, BackendType, RoslynOptimizationLevel>();
+            foreach (var name in MakeAtomicUnsupportedCompareExchanges.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    data.Add(name, backend, RoslynOptimizationLevel.Debug);
+                    data.Add(name, backend, RoslynOptimizationLevel.Release);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Builds a kernel calling Atomic.MakeAtomic with the given operation and
+    /// compare-exchange operation.
+    /// </summary>
+    /// <param name="code">The operation and the compare-exchange operation.</param>
+    private static string MakeAtomicKernel(string code) =>
+        $$"""
+        static class K
+        {
+            static int Exchange(ref int t, int c, int v) => Atomic.Exchange(ref t, v);
+            static int Forward(ref int t, int c, int v) =>
+                Atomic.CompareExchange(ref t, c, v);
+            public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+            {
+                int limit = data.IntLength + 1;
+                static int Cas(ref int t, int c, int v) =>
+                    Atomic.CompareExchange(ref t, c, v);
+                int Swap(ref int t, int c, int v) => Atomic.Exchange(ref t, v);
+                Atomic.MakeAtomic( // error
+                    ref data[0],
+                    2,
+                    {{code}});
+                data[1] = Cas(ref data[2], 0, 1) + Swap(ref data[3], 0, 1) +
+                    Forward(ref data[2], 0, 1) + Exchange(ref data[3], 0, 1);
+            }
+        }
+        """;
+
+    /// <summary>
+    /// A compare-exchange operation of Atomic.MakeAtomic that is not
+    /// Atomic.CompareExchange fails the build from Debug and Release IL, also when
+    /// it shares its closure with the operation.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MakeAtomicUnsupportedCompareExchangeData))]
+    public Task MakeAtomicUnsupportedCompareExchange_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var (code, operation) = MakeAtomicUnsupportedCompareExchanges[name];
+        return AssertBuildErrorAsync(
+            MakeAtomicKernel(code),
+            "ILGPU1200",
+            MakeAtomicCompareExchangeMessage(operation),
+            optimizationLevel,
+            backend: backend);
+    }
+
+    /// <summary>
+    /// Compare-exchange operations of Atomic.MakeAtomic that are
+    /// Atomic.CompareExchange: a method group, lambdas and local functions
+    /// returning it, a method forwarding to it, and the unsigned overload.
+    /// </summary>
+    private static readonly Dictionary<string, string>
+        MakeAtomicCompareExchanges = new()
+    {
+        ["MethodGroup"] = "(c, v) => c + v, Atomic.CompareExchange",
+        ["Lambda"] = """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) => Atomic.CompareExchange(ref t, c, v)
+            """,
+        ["BlockLambda"] = """
+            (c, v) => c + v,
+                        (ref int t, int c, int v) =>
+                        {
+                            return Atomic.CompareExchange(ref t, c, v);
+                        }
+            """,
+        ["LocalFunction"] = "(c, v) => c + v, Cas",
+        ["Method"] = "(c, v) => c + v, Forward",
+        ["CapturingOperation"] = "(c, v) => c + v * limit, Atomic.CompareExchange",
+    };
+
+    /// <summary>
+    /// The operations of <see cref="MakeAtomicCompareExchanges"/> built from Debug
+    /// and Release IL.
+    /// </summary>
+    public static TheoryData<string, RoslynOptimizationLevel>
+        MakeAtomicCompareExchangeBuildData
+    {
+        get
+        {
+            var data = new TheoryData<string, RoslynOptimizationLevel>();
+            foreach (var name in MakeAtomicCompareExchanges.Keys)
+            {
+                data.Add(name, RoslynOptimizationLevel.Debug);
+                data.Add(name, RoslynOptimizationLevel.Release);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Atomic.CompareExchange is accepted as the compare-exchange operation of
+    /// Atomic.MakeAtomic in all the forms that forward to it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MakeAtomicCompareExchangeBuildData))]
+    public Task MakeAtomicCompareExchange_Builds(
+        string name,
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            MakeAtomicKernel(MakeAtomicCompareExchanges[name]),
+            optimizationLevel);
+
+    /// <summary>
+    /// Builds a kernel passing the given compare-exchange operation to a helper,
+    /// which passes it to Atomic.MakeAtomic.
+    /// </summary>
+    /// <param name="compareExchange">The compare-exchange operation.</param>
+    private static string MakeAtomicHelperKernel(string compareExchange) =>
+        $$"""
+        static class K
+        {
+            static int Add(ref int t, CompareExchangeOperation<int> cas) =>
+                Atomic.MakeAtomic(ref t, 2, (c, v) => c + v, cas); // error
+            public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+            {
+                Add(ref data[0], {{compareExchange}});
+            }
+        }
+        """;
+
+    /// <summary>
+    /// A compare-exchange operation passed through a helper is resolved like the
+    /// operation: Atomic.CompareExchange builds, as a method group and as a lambda.
+    /// </summary>
+    [Theory]
+    [InlineData("Atomic.CompareExchange", RoslynOptimizationLevel.Debug)]
+    [InlineData("Atomic.CompareExchange", RoslynOptimizationLevel.Release)]
+    [InlineData(
+        "(ref int t, int c, int v) => Atomic.CompareExchange(ref t, c, v)",
+        RoslynOptimizationLevel.Debug)]
+    [InlineData(
+        "(ref int t, int c, int v) => Atomic.CompareExchange(ref t, c, v)",
+        RoslynOptimizationLevel.Release)]
+    public Task MakeAtomicCompareExchangeThroughHelper_Builds(
+        string compareExchange,
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            MakeAtomicHelperKernel(compareExchange),
+            optimizationLevel);
+
+    /// <summary>
+    /// A compare-exchange operation passed through a helper that is not
+    /// Atomic.CompareExchange is reported at the atomic in the helper.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MakeAtomicSwappedCompareExchangeThroughHelper_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            MakeAtomicHelperKernel(
+                "(ref int t, int c, int v) => Atomic.CompareExchange(ref t, v, c)"),
+            "ILGPU1200",
+            MakeAtomicCompareExchangeMessage("a lambda in method 'Kern'"),
+            optimizationLevel);
+
+    /// <summary>
+    /// The unsigned overload of Atomic.CompareExchange is accepted as the
+    /// compare-exchange operation of Atomic.MakeAtomic.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MakeAtomicUnsignedCompareExchange_Builds(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var bits = data.AsContiguous().Cast<uint>();
+                    Atomic.MakeAtomic(
+                        ref bits[0],
+                        2u,
+                        (c, v) => c + v,
+                        (ref uint t, uint c, uint v) =>
+                            Atomic.CompareExchange(ref t, c, v));
+                }
+            }
+            """,
+            optimizationLevel);
+
+    /// <summary>
+    /// The CPU and Metal, with Debug and Release IL.
+    /// </summary>
+    public static TheoryData<BackendType, RoslynOptimizationLevel>
+        MakeAtomicBackendBuildData
+    {
+        get
+        {
+            var data = new TheoryData<BackendType, RoslynOptimizationLevel>();
+            foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            {
+                data.Add(backend, RoslynOptimizationLevel.Debug);
+                data.Add(backend, RoslynOptimizationLevel.Release);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Interlocked.CompareExchange takes the value before the comparand, so as the
+    /// compare-exchange operation of Atomic.MakeAtomic it would store the comparand
+    /// when the target equals the value: the method group is rejected.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MakeAtomicBackendBuildData))]
+    public Task MakeAtomicInterlockedCompareExchange_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            MakeAtomicKernel(
+                "(c, v) => c + v, System.Threading.Interlocked.CompareExchange"),
+            "ILGPU1200",
+            MakeAtomicCompareExchangeMessage(
+                "method 'Interlocked.CompareExchange'"),
+            optimizationLevel,
+            backend: backend);
+
+    /// <summary>
+    /// A lambda that passes the compare and the value of Atomic.MakeAtomic to
+    /// Interlocked.CompareExchange in .NET order is Atomic.CompareExchange and is
+    /// accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MakeAtomicInterlockedCompareExchangeLambda_Builds(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            MakeAtomicKernel(
+                """
+                (c, v) => c + v,
+                            (ref int t, int c, int v) =>
+                                System.Threading.Interlocked.CompareExchange(
+                                    ref t, v, c)
+                """),
+            optimizationLevel);
 
     #endregion
 

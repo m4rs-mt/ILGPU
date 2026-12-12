@@ -180,6 +180,40 @@ ref struct InvocationContext
     }
 
     /// <summary>
+    /// Pulls a delegate argument and resolves it to the underlying IR Method and
+    /// the closure the method takes as its first parameter, as a delegate
+    /// invocation passes it.
+    /// </summary>
+    /// <returns>
+    /// The resolved method and its closure (null for static methods and lambdas
+    /// that capture nothing).
+    /// </returns>
+    public (IR.ModuleValues.Method Method, Value? Closure)
+        PullDelegateMethodAndClosure()
+    {
+        int argumentIndex = _argumentIndex;
+        var handle = Pull();
+        var methodBase = CodeGenerator.ResolveIntrinsicDelegate(
+            handle,
+            Method,
+            argumentIndex);
+        var method = CodeGenerator.GetMethod(methodBase);
+        if (methodBase.GetParameterOffset() == 0)
+            return (method, null);
+
+        // The handle is the closure pointer (see CodeGenerator.MakeNewDelegate)
+        var closureType = ModuleBuilder.CreateThisType(
+            methodBase.DeclaringType.AsNotNull());
+        var closure = handle.Type == closureType
+            ? handle
+            : CodeGenerator.CreateConversion(
+                handle,
+                closureType,
+                IR.PureValues.ConvertFlags.None);
+        return (method, closure);
+    }
+
+    /// <summary>
     /// Pulls an argument from this context as a loaded instance.
     /// </summary>
     /// <returns>The pulled argument instance.</returns>

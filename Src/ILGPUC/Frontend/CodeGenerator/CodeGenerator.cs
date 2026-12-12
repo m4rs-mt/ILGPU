@@ -599,6 +599,13 @@ sealed partial class CodeGenerator
     public ClosureCaptures? ClosureCaptures { get; set; }
 
     /// <summary>
+    /// Gets or sets the collection of the compare-exchange operations passed to
+    /// <see cref="ILGPU.Atomic.MakeAtomic{T}"/>, which are verified once all methods
+    /// of the module have been generated (if any).
+    /// </summary>
+    public CompareExchangeOperations? CompareExchangeOperations { get; set; }
+
+    /// <summary>
     /// Returns compilation properties.
     /// </summary>
     public CompilationProperties Properties => ModuleBuilder.Properties;

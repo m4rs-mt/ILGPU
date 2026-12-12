@@ -35,6 +35,38 @@ public delegate T CompareExchangeOperation<T>(ref T target, T compare, T value);
 /// <summary>
 /// Contains atomic functions that are supported on devices.
 /// </summary>
+/// <remarks>
+/// <para>
+/// In kernels, <see cref="System.Threading.Interlocked"/>.CompareExchange and
+/// <see cref="System.Threading.Interlocked"/>.Exchange of <see cref="byte"/>,
+/// <see cref="sbyte"/>, <see cref="short"/> and <see cref="ushort"/> values are
+/// emulated on all accelerators, because they have no native 8-bit or 16-bit
+/// atomics: each call runs a loop of 32-bit compare-exchanges on the 4-byte aligned
+/// word that contains the location.
+/// </para>
+/// <para>
+/// The other bytes of this word lie up to 3 bytes before or after an 8-bit location
+/// and up to 2 bytes before or after a 16-bit location. These bytes can lie outside
+/// the view passed to the kernel, for example in the rest of the buffer around a
+/// sub-view, or up to 3 bytes past the end of a buffer whose length in bytes is not
+/// a multiple of 4. Buffers allocated by ILGPU are at least 4-byte aligned, so the
+/// word never reaches before the start of such a buffer and past its end only into
+/// its padding. Shared and local (thread-private) memory arrays of these types have
+/// no such alignment guarantee: the word can contain bytes of neighboring
+/// allocations or of memory just outside the shared or local memory window, which
+/// are read and written back unchanged. For memory that ILGPU did not allocate, the
+/// whole word must be accessible. Memory checkers that track the exact length of
+/// an allocation may report these accesses.
+/// </para>
+/// <para>
+/// The other bytes of the word are read, and a successful compare-exchange writes
+/// them back unchanged in the same atomic 32-bit operation. Concurrent writes of
+/// other threads to these bytes, atomic or not, are therefore never lost: they make
+/// the compare-exchange fail, and the loop retries. They can make the loop retry
+/// often, however. A 16-bit location must be 2-byte aligned, as .NET requires;
+/// otherwise the result is undefined.
+/// </para>
+/// </remarks>
 public static partial class Atomic
 {
     #region Add
@@ -230,11 +262,26 @@ public static partial class Atomic
     /// <typeparam name="T">The parameter type of the atomic operation.</typeparam>
     /// <param name="target">The target location.</param>
     /// <param name="value">The target value.</param>
-    /// <param name="operation">The custom atomic operation.</param>
+    /// <param name="operation">
+    /// The custom atomic operation, which computes the new value from the current
+    /// value and <paramref name="value"/>. It may capture variables.
+    /// </param>
     /// <param name="compareExchangeOperation">
-    /// The custom compare-exchange-operation logic.
+    /// The compare-exchange operation, which must be <c>Atomic.CompareExchange</c>
+    /// (its overload for <typeparamref name="T"/>): a method group of it, or a
+    /// lambda, local function or method that only returns
+    /// <c>Atomic.CompareExchange(ref target, compare, value)</c> of its parameters in
+    /// this order.
     /// </param>
     /// <returns>The old value.</returns>
+    /// <remarks>
+    /// In kernels, the compare-and-swap loop of the atomic always uses the atomic
+    /// compare-exchange of <c>Atomic.CompareExchange</c>, which compares the bits of
+    /// floating-point values, and does not call
+    /// <paramref name="compareExchangeOperation"/>. Kernel compilation therefore
+    /// rejects any other compare-exchange operation, such as one with swapped
+    /// arguments, further effects or captured variables, with error ILGPU1200.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T MakeAtomic<T>(
         ref T target,
