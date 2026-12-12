@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -288,6 +290,85 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
             ["Kernels.SharedOperandFieldChainKernel"],
             HashSharedOperandChainOnHost(),
             new CompilationProperties { OptimizationLevel = OptimizationLevel.O0 });
+    }
+
+    /// <summary>
+    /// Signed and unsigned arithmetic that wraps around, followed by
+    /// comparisons that a native compiler folds if it assumes that signed
+    /// overflow cannot happen, matches the host if wrapping is requested.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedWrapAround_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SignedWrapAround.cs",
+            ["Kernels.SignedWrapAroundKernel"],
+            SignedWrapAroundOutput,
+            new CompilationProperties(SignedOverflowMode: SignedOverflowMode.Wrap));
+    }
+
+    /// <summary>
+    /// The expected output of the signed wrap-around program, one digit per
+    /// input value.
+    /// </summary>
+    private static readonly string[] SignedWrapAroundOutput =
+    [
+        "AddWrapCompare 1110000100",
+        "MulWrapDivBack 1101001101",
+        "LongShlMulSign 0001000011",
+        "NegMinValue 1111101111",
+        "HashCompare 1000100111",
+        "UIntHash 1000101111",
+    ];
+
+    /// <summary>
+    /// Arithmetic on sbyte and short values that wraps around, with the
+    /// results truncated to the narrow type, matches the host if wrapping is
+    /// requested.
+    /// </summary>
+    [SkippableFact]
+    public async Task SignedWrapAroundNarrow_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SignedWrapAroundNarrow.cs",
+            ["Kernels.SignedWrapAroundNarrowKernel"],
+            SignedWrapAroundNarrowOutput(),
+            new CompilationProperties(SignedOverflowMode: SignedOverflowMode.Wrap));
+    }
+
+    /// <summary>
+    /// Computes the output of the narrow wrap-around program on the host.
+    /// </summary>
+    private static string[] SignedWrapAroundNarrowOutput()
+    {
+        sbyte[] bytes = [1, 100, 127, -128, -1, 50, 0, -100];
+        short[] shorts = [1, 20000, 32767, -32768, -1, 300, 0, -25000];
+        Func<int, int, int>[] binaries =
+        [
+            (a, b) => a + b,
+            (a, b) => a - b,
+            (a, b) => a * b,
+            (a, b) => a << b,
+        ];
+        string[] binaryNames = ["Add", "Sub", "Mul", "Shl"];
+        var result = new List<string>();
+        for (int k = 0; k < binaries.Length; ++k)
+        {
+            result.Add($"{binaryNames[k]}SByte " + string.Join(' ', bytes.Select(
+                (a, i) => ((sbyte)binaries[k](a, bytes[(i + 3) % bytes.Length]))
+                    .ToString(CultureInfo.InvariantCulture))));
+        }
+        result.Add("NegSByte " + string.Join(' ', bytes.Select(
+            a => ((sbyte)-a).ToString(CultureInfo.InvariantCulture))));
+        for (int k = 0; k < binaries.Length; ++k)
+        {
+            result.Add($"{binaryNames[k]}Short " + string.Join(' ', shorts.Select(
+                (c, i) => ((short)binaries[k](c, shorts[(i + 3) % shorts.Length]))
+                    .ToString(CultureInfo.InvariantCulture))));
+        }
+        result.Add("NegShort " + string.Join(' ', shorts.Select(
+            c => ((short)-c).ToString(CultureInfo.InvariantCulture))));
+        return [.. result];
     }
 
     /// <summary>

@@ -456,6 +456,46 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Denormal inputs, products and sums are zero exactly if the kernel
+    /// flushes denormals to zero, and XMath.FlushToZero is true if flushing to
+    /// zero is enabled, a fast math mode of an accelerator whose fast math
+    /// flushes denormals is requested, or on Metal. The CPU accelerator keeps
+    /// denormals in all modes; Apple GPUs flush float denormals in all modes,
+    /// as the Metal compiler has no option to keep them.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(MathMode.Default, false)]
+    [InlineData(MathMode.Default, true)]
+    [InlineData(MathMode.Fast, false)]
+    [InlineData(MathMode.Fast32BitOnly, true)]
+    public async Task Denormals_FollowFlushToZero(MathMode mathMode, bool flushToZero)
+    {
+        Skip.If(
+            Backend == BackendType.OpenCL,
+            "Whether OpenCL devices flush denormals is not pinned yet");
+
+        bool fast = mathMode != MathMode.Default;
+        bool flushes = Backend switch
+        {
+            BackendType.CPU => false,
+            BackendType.Metal => true,
+            BackendType.Cuda or BackendType.ROCm => fast || flushToZero,
+            _ => flushToZero,
+        };
+        bool reported = flushToZero ||
+            Backend == BackendType.Metal ||
+            (fast && Backend is BackendType.Cuda or BackendType.ROCm);
+        var state = flushes ? "flushed" : "kept";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/Denormals.cs",
+            ["Kernels.DenormalsKernel"],
+            [state, state, state, reported ? "1" : "0"],
+            new CompilationProperties(
+                MathMode: mathMode,
+                EnableMathFlushToZero: flushToZero));
+    }
+
+    /// <summary>
     /// The 32-bit-only fast math mode compiles double arithmetic as float: the
     /// sum of 2^24, 1 and 1 loses both ones, while a double sum keeps them.
     /// </summary>

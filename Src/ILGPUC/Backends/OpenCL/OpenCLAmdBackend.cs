@@ -41,6 +41,7 @@ sealed class OpenCLAmdBackend(int clcMajor, int clcMinor) :
             Target = CompilationTarget.OpenCLAmd,
             OutputType = OutputType.SpirV,
             OptimizationLevel = GetNativeOptLevel(properties.OptimizationLevel),
+            ExtraFlags = GetMathOptions(properties),
         }, ct).ConfigureAwait(false);
     }
 }

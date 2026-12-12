@@ -41,6 +41,7 @@ sealed class OpenCLIntelBackend(int clcMajor, int clcMinor) :
             Target = CompilationTarget.OpenCLIntel,
             OutputType = OutputType.SpirV,
             OptimizationLevel = GetNativeOptLevel(properties.OptimizationLevel),
+            ExtraFlags = GetMathOptions(properties),
         }, ct).ConfigureAwait(false);
     }
 }

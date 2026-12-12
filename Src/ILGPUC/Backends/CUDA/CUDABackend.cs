@@ -52,6 +52,10 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
         new CudaCompiledKernelEmitter(arch, isa);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The fast math of nvcc flushes denormals to zero (see
+    /// <see cref="GetMathFlags(CompilationProperties)"/>).
+    /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
             Capabilities,
@@ -62,7 +66,8 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             // CUDA allows 48 KB of static shared memory in a group
             MaxStaticSharedMemoryBytes: 48 * 1024,
             // CUDA has 64 KB of constant memory for the variables of a module
-            MaxConstantMemoryBytes: 64 * 1024);
+            MaxConstantMemoryBytes: 64 * 1024,
+            FastMathFlushesToZero: true);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(
@@ -86,8 +91,31 @@ sealed class CudaBackend(AcceleratorArchitecture arch, CudaInstructionSet isa) :
             Target = CompilationTarget.Cuda,
             OutputType = OutputType.Binary,
             OptimizationLevel = GetNativeOptLevel(properties.OptimizationLevel),
-            ExtraFlags = archFlags +
-                GetFusionFlag(properties, " --fmad=false"),
+            ExtraFlags = archFlags + GetMathFlags(properties),
         }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns the nvcc flags of the math mode, flushing denormals to zero and
+    /// the fusion mode.
+    /// </summary>
+    /// <remarks>
+    /// Both fast math modes select the fast math of nvcc, which approximates
+    /// single-precision divisions, square roots and math functions (like
+    /// <c>__sinf</c> for <c>sinf</c>) and flushes their denormals to zero, as
+    /// the Metal backend selects the fast math of the Metal compiler.
+    /// <c>--use_fast_math</c> also implies <c>--fmad=true</c>, so that
+    /// <c>--fmad=false</c> follows it to keep fusion off if requested.
+    /// </remarks>
+    /// <param name="properties">The compilation properties.</param>
+    /// <returns>The flags, each with a leading space.</returns>
+    private static string GetMathFlags(CompilationProperties properties)
+    {
+        string mathFlags = properties.MathMode != MathMode.Default
+            ? " --use_fast_math"
+            : properties.EnableMathFlushToZero
+                ? " --ftz=true"
+                : string.Empty;
+        return mathFlags + GetFusionFlag(properties, " --fmad=false");
     }
 }

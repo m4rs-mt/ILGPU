@@ -50,6 +50,11 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
         new MetalCompiledKernelEmitter(targetOS, gpuFamily);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Apple GPUs flush float denormals to zero in every math mode: the Metal
+    /// compiler marks every library with <c>air.compile.denorms_disable</c> and
+    /// has no option to keep them (measured on an Apple M4 Max).
+    /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
             Capabilities,
@@ -64,7 +69,8 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             // Metal Shading Language or the compiler enforces (the Metal compiler
             // builds a library with a program-scope constant table of 8 MB). The
             // constant address space is also the only place the tables can go
-            MaxConstantMemoryBytes: null);
+            MaxConstantMemoryBytes: null,
+            AlwaysFlushesToZero: true);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

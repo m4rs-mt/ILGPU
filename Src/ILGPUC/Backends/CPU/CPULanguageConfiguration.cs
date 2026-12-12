@@ -226,6 +226,12 @@ sealed class CPULanguageConfiguration(int vectorWidth) : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
+    /// Unchecked C# arithmetic always wraps around.
+    /// </remarks>
+    public override bool WrapsSignedArithmeticThroughUnsignedTypes => false;
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// The entry point declares local and shared memory and the views of the
     /// read-only tables, and passes them on to the helper methods using them.
     /// </remarks>

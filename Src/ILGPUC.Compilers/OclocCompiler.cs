@@ -75,9 +75,15 @@ public sealed class OclocCompiler : CompilerBase
             // The OpenCL front-end rejects -O<N> ("Unrecognized build
             // options"); it optimizes by default and only accepts
             // -cl-opt-disable, which ILGPU's optimization levels never map to.
+            // The extra flags are OpenCL build options (like the math options
+            // -cl-fast-relaxed-math), which follow the language version.
+            var extraFlags = SanitizeCompilerFlags(request.ExtraFlags);
+            var options = extraFlags.Length > 0
+                ? $"-cl-std=CL2.0 {extraFlags}"
+                : "-cl-std=CL2.0";
             var args =
                 $"compile -file \"{inputFile}\" -spv_only -device pvc" +
-                $" -options \"-cl-std=CL2.0\" -out_dir \"{tempDir}\"";
+                $" -options \"{options}\" -out_dir \"{tempDir}\"";
 
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,

@@ -93,7 +93,21 @@ public enum MathMode
     /// <remarks>
     /// On Metal, this mode enables the fast math of the Metal compiler: half and
     /// float divisions are approximated and the fast variants of the math
-    /// functions are used.
+    /// functions are used. On CUDA, this mode passes <c>--use_fast_math</c> to
+    /// nvcc: float divisions and square roots are approximated, the math
+    /// functions use their intrinsics (like <c>__sinf</c>) and float denormals
+    /// are flushed to zero. On ROCm, this mode passes <c>-ffast-math</c> and
+    /// <c>-fgpu-flush-denormals-to-zero</c> to hipcc, so that it flushes float
+    /// denormals to zero as well. On OpenCL, this mode passes
+    /// <c>-cl-fast-relaxed-math</c> to the offline compiler and to the runtime
+    /// compilation of the kernel, which keeps denormals unless
+    /// <see cref="CompilationProperties.EnableMathFlushToZero"/> is set.
+    /// On Metal, ROCm and OpenCL, the fast math of the native compilers also
+    /// assumes that there are no NaNs, infinities or signed zeros: checks like
+    /// <c>float.IsNaN</c> may fold to false, and <c>Math.Min</c> and
+    /// <c>Math.Max</c> may return the other operand instead of a NaN operand
+    /// (like 1 for <c>Math.Max(float.NaN, 1f)</c>). On CUDA,
+    /// <c>--use_fast_math</c> keeps NaNs and infinities.
     /// </remarks>
     Fast,
 
@@ -103,6 +117,9 @@ public enum MathMode
     /// conversions. This settings might improve performance dramatically but
     /// might cause precision loss.
     /// </summary>
+    /// <remarks>
+    /// This mode also enables the fast math of <see cref="Fast"/>.
+    /// </remarks>
     Fast32BitOnly
 }
 
@@ -138,9 +155,51 @@ public enum FusedMultiplyAddMode
     /// compiler. OpenCL and Metal sources start with
     /// <c>#pragma OPENCL FP_CONTRACT OFF</c> and
     /// <c>#pragma STDC FP_CONTRACT OFF</c>, which also apply when the runtime
-    /// compiles the embedded source.
+    /// compiles the embedded source. The fast math modes keep fusion off. On
+    /// OpenCL, they pass <c>-cl-no-signed-zeros -cl-finite-math-only</c> instead
+    /// of <c>-cl-fast-relaxed-math</c>, which implies <c>-cl-mad-enable</c>.
     /// </remarks>
     Off,
+}
+
+/// <summary>
+/// Specifies whether signed integer arithmetic that overflows wraps around in
+/// kernels.
+/// </summary>
+/// <remarks>
+/// C# defines unchecked integer arithmetic to wrap around, while the C-family
+/// languages of the GPU backends leave signed overflow undefined: their native
+/// compilers may assume that it never happens and fold, for instance,
+/// <c>x + int.MaxValue &lt; x</c> to false. This also applies to unsigned
+/// arithmetic, as unsigned values are stored in signed variables. CPU kernels
+/// are C# code, which always wraps around.
+/// </remarks>
+public enum SignedOverflowMode
+{
+    /// <summary>
+    /// The native compilers of the GPU backends may assume that integer
+    /// additions, subtractions, multiplications, negations and left shifts never
+    /// overflow, so a kernel whose arithmetic overflows may compute different
+    /// results than the host.
+    /// </summary>
+    /// <remarks>
+    /// This is the default setting (<c>--signed-overflow Fast</c>).
+    /// </remarks>
+    Fast,
+
+    /// <summary>
+    /// Integer additions, subtractions, multiplications, negations and left
+    /// shifts wrap around on all backends, as in unchecked C# code.
+    /// </summary>
+    /// <remarks>
+    /// This mode (<c>--signed-overflow Wrap</c>) passes <c>-fwrapv</c> to hipcc
+    /// on ROCm. CUDA, OpenCL and Metal sources compute these operations in the
+    /// unsigned type of the same size (or in 32 bits for smaller types) and
+    /// convert the result back, which also applies when the runtime compiles the
+    /// embedded source. The native compilers then cannot rely on the absence of
+    /// overflow, which may slow down index computations.
+    /// </remarks>
+    Wrap,
 }
 
 /// <summary>
@@ -202,7 +261,14 @@ public enum ArrayMode
 /// </param>
 /// <param name="EnableIOOperations">True if IO operations are enabled.</param>
 /// <param name="EnableMathFlushToZero">
-/// True if denorm floats should be flushed to zero.
+/// True if denorm floats should be flushed to zero. On CUDA, this passes
+/// <c>--ftz=true</c> to nvcc, and on ROCm,
+/// <c>-fgpu-flush-denormals-to-zero</c> to hipcc; on both, the fast math modes
+/// imply it, so that <see cref="XMath.FlushToZero"/> is true in these modes as
+/// well. On OpenCL, this passes <c>-cl-denorms-are-zero</c> to the offline
+/// compiler and to the runtime compilation of the kernel. The Metal compiler
+/// has no such option: Apple GPUs flush float denormals to zero in every math
+/// mode, so that <see cref="XMath.FlushToZero"/> is always true on Metal.
 /// </param>
 /// <param name="OptimizationLevel">Optimization level to use.</param>
 /// <param name="InliningMode">Inlining mode to use.</param>
@@ -210,6 +276,9 @@ public enum ArrayMode
 /// <param name="FusedMultiplyAddMode">
 /// Specifies whether multiplications and additions may be fused into
 /// multiply-adds.
+/// </param>
+/// <param name="SignedOverflowMode">
+/// Specifies whether signed integer arithmetic that overflows wraps around.
 /// </param>
 /// <param name="StaticFieldMode">Static field mode to use.</param>
 /// <param name="ArrayMode">Array mode to use.</param>
@@ -240,6 +309,7 @@ public sealed record class CompilationProperties(
     InliningMode InliningMode = InliningMode.Aggressive,
     MathMode MathMode = MathMode.Default,
     FusedMultiplyAddMode FusedMultiplyAddMode = FusedMultiplyAddMode.Fast,
+    SignedOverflowMode SignedOverflowMode = SignedOverflowMode.Fast,
     StaticFieldMode StaticFieldMode = StaticFieldMode.Default,
     ArrayMode ArrayMode = ArrayMode.Default,
     int ConstantEvaluationBudget = CompilationProperties.DefaultConstantEvaluationBudget,

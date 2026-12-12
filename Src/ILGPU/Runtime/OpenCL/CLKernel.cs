@@ -19,13 +19,23 @@ namespace ILGPU.Runtime.OpenCL;
 /// <summary>
 /// Represents a compiled OpenCL kernel with CLC version metadata.
 /// </summary>
+/// <param name="guid">The kernel id.</param>
+/// <param name="kernelName">The name of the entry-point function.</param>
+/// <param name="kernelType">The kernel type.</param>
+/// <param name="sharedMemoryMode">The shared memory mode.</param>
+/// <param name="cVersion">The necessary CLC version.</param>
+/// <param name="source">The OpenCL source (if any).</param>
+/// <param name="buildOptions">
+/// The math options to build the program with (if any).
+/// </param>
 public class CLCompiledKernel(
     Guid guid,
     string kernelName,
     CompiledKernelType kernelType,
     CompiledKernelSharedMemoryMode sharedMemoryMode,
     CLCVersion cVersion,
-    string? source = null) :
+    string? source = null,
+    string? buildOptions = null) :
     CompiledKernel(guid, kernelName, kernelType, sharedMemoryMode),
     ICompiledKernelKind
 {
@@ -40,6 +50,12 @@ public class CLCompiledKernel(
     /// Returns the necessary CLC version.
     /// </summary>
     public CLCVersion CVersion { get; } = cVersion;
+
+    /// <summary>
+    /// Returns the math options to build the program with, like
+    /// <c>-cl-fast-relaxed-math</c> or <c>-cl-denorms-are-zero</c> (if any).
+    /// </summary>
+    public string? BuildOptions { get; } = buildOptions;
 
     /// <inheritdoc/>
     public override AcceleratorCapabilities RequiredCapabilities =>
@@ -68,6 +84,7 @@ public sealed class CLKernel : Kernel
     /// <param name="programPtr">The created program pointer.</param>
     /// <param name="kernelPtr">The created kernel pointer.</param>
     /// <param name="errorLog">The error log (if any).</param>
+    /// <param name="buildOptions">Additional build options (if any).</param>
     /// <returns>
     /// True, if the program and the kernel could be loaded successfully.
     /// </returns>
@@ -78,7 +95,8 @@ public sealed class CLKernel : Kernel
         CLCVersion version,
         out IntPtr programPtr,
         out IntPtr kernelPtr,
-        out string? errorLog)
+        out string? errorLog,
+        string? buildOptions = null)
     {
         errorLog = null;
         kernelPtr = IntPtr.Zero;
@@ -91,6 +109,8 @@ public sealed class CLKernel : Kernel
 
         // Specify the OpenCL C version.
         string options = "-cl-std=" + version.ToString();
+        if (!string.IsNullOrEmpty(buildOptions))
+            options += " " + buildOptions;
 
         var buildError = CurrentAPI.BuildProgram(
             programPtr,
@@ -125,6 +145,7 @@ public sealed class CLKernel : Kernel
     /// <param name="programPtr">The created program pointer.</param>
     /// <param name="kernelPtr">The created kernel pointer.</param>
     /// <param name="errorLog">The error log (if any).</param>
+    /// <param name="buildOptions">Additional build options (if any).</param>
     /// <returns>The error code.</returns>
     internal static CLError LoadKernelFromIL(
         CLAccelerator accelerator,
@@ -132,7 +153,8 @@ public sealed class CLKernel : Kernel
         ReadOnlySpan<byte> il,
         out IntPtr programPtr,
         out IntPtr kernelPtr,
-        out string? errorLog)
+        out string? errorLog,
+        string? buildOptions = null)
     {
         errorLog = null;
         kernelPtr = IntPtr.Zero;
@@ -147,7 +169,7 @@ public sealed class CLKernel : Kernel
         var buildError = CurrentAPI.BuildProgram(
             programPtr,
             accelerator.DeviceId,
-            string.Empty);
+            buildOptions ?? string.Empty);
 
         if (buildError != CLError.CL_SUCCESS)
         {
@@ -246,11 +268,13 @@ public sealed class CLKernel : Kernel
         var errorCode = binary.Length > 0
             ? LoadKernelFromIL(
                 accelerator, kernel.KernelName, binary.Span,
-                out _programPtr, out _kernelPtr, out string? errorLog)
+                out _programPtr, out _kernelPtr, out string? errorLog,
+                kernel.BuildOptions)
             : LoadKernel(
                 accelerator, kernel.KernelName,
                 kernel.GetSourceAsString(), kernel.CVersion,
-                out _programPtr, out _kernelPtr, out errorLog);
+                out _programPtr, out _kernelPtr, out errorLog,
+                kernel.BuildOptions);
 
         if (errorCode != CLError.CL_SUCCESS)
         {

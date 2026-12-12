@@ -327,6 +327,16 @@ abstract class LanguageConfiguration
     public virtual bool VolatileIndirectLocalStores => false;
 
     /// <summary>
+    /// Returns true if integer additions, subtractions, multiplications,
+    /// negations and left shifts are emitted through unsigned types if
+    /// <see cref="CompilationProperties.SignedOverflowMode"/> requests them to
+    /// wrap around, as signed overflow is undefined in the C-family languages.
+    /// Defaults to true; CPU (C# wraps around) and ROCm (hipcc receives
+    /// <c>-fwrapv</c>) override to false.
+    /// </summary>
+    public virtual bool WrapsSignedArithmeticThroughUnsignedTypes => true;
+
+    /// <summary>
     /// Returns the intrinsic emitter for this language.
     /// </summary>
     public abstract IntrinsicEmitter CreateIntrinsicEmitter();

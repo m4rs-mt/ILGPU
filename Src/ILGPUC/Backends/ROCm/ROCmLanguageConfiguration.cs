@@ -95,6 +95,14 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
     protected override bool HasWideLinearGrid => false;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// hipcc receives <c>-fwrapv</c> instead, which covers every ROCm kernel:
+    /// the ROCm runtime loads code objects only and never compiles the
+    /// embedded source.
+    /// </remarks>
+    public override bool WrapsSignedArithmeticThroughUnsignedTypes => false;
+
+    /// <inheritdoc/>
     /// <remarks>HIP exposes block index built-ins as
     /// <c>hipBlockIdx_x</c> / <c>hipBlockIdx_y</c> / <c>hipBlockIdx_z</c>
     /// rather than the CUDA member-access form <c>blockIdx.x</c>.</remarks>

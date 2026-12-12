@@ -79,6 +79,13 @@ sealed partial class Program
             DefaultValueFactory = static _ => FusedMultiplyAddMode.Fast
         };
 
+        /// <summary>Controls whether signed integer arithmetic that overflows wraps around.</summary>
+        readonly Option<SignedOverflowMode> _signedOverflowOption = new("--signed-overflow")
+        {
+            Description = "Specifies whether the native compilers may assume that signed integer arithmetic never overflows (Fast, the default) or whether it wraps around (Wrap)",
+            DefaultValueFactory = static _ => SignedOverflowMode.Fast
+        };
+
         /// <summary>Keeps the thread storage of kernels away from address 0.</summary>
         readonly Option<bool> _metalNullSafeLocalsOption = new("--metal-null-safe-locals")
         {
@@ -156,6 +163,7 @@ sealed partial class Program
             command.Add(_inliningModeOption);
             command.Add(_mathModeOption);
             command.Add(_fusedMultiplyAddOption);
+            command.Add(_signedOverflowOption);
             command.Add(_mathFlushToZeroOption);
             command.Add(_staticFieldModeOption);
             command.Add(_arrayModeOption);
@@ -183,6 +191,7 @@ sealed partial class Program
                 InliningMode = result.GetValue(_inliningModeOption),
                 MathMode = result.GetValue(_mathModeOption),
                 FusedMultiplyAddMode = result.GetValue(_fusedMultiplyAddOption),
+                SignedOverflowMode = result.GetValue(_signedOverflowOption),
                 EnableMathFlushToZero = result.GetValue(_mathFlushToZeroOption),
                 StaticFieldMode = result.GetValue(_staticFieldModeOption),
                 ArrayMode = result.GetValue(_arrayModeOption),

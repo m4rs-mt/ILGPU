@@ -728,6 +728,10 @@
             <!-- Ternary -->
             <Generator Name="FMA" Target="Math_TernaryOperation"
                 Arguments="TernaryArithmeticKind.MultiplyAdd" />
+
+            <!-- Properties -->
+            <Generator Name="get_FastMath" Target="Math_FastMath" />
+            <Generator Name="get_FlushToZero" Target="Math_FlushToZero" />
         </Generators>
     </Type>
 </Intrinsics>

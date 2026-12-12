@@ -238,6 +238,20 @@ sealed class LauncherEmissionContext
     public MathMode MathMode { get; init; }
 
     /// <summary>
+    /// Whether the kernel was compiled to fuse multiplications and additions. Used
+    /// by emitters whose runtime compiles embedded source and needs the matching
+    /// math options.
+    /// </summary>
+    public FusedMultiplyAddMode FusedMultiplyAddMode { get; init; }
+
+    /// <summary>
+    /// True if the kernel was compiled to flush denormals to zero. Used by
+    /// emitters whose runtime compiles the kernel and needs the matching math
+    /// options.
+    /// </summary>
+    public bool FlushToZero { get; init; }
+
+    /// <summary>
     /// True if the kernel keeps its thread storage away from address 0, which
     /// the Metal runtime checks when it loads the kernel.
     /// </summary>

@@ -52,12 +52,25 @@ compiler, which approximates divisions and uses the fast variants of the math fu
 Without a fast math mode, the Metal compiler runs without fast math, and Metal kernels divide `Half` values by
 constants with correct rounding instead of multiplying with the rounded reciprocal of the constant, so that `Half`
 quotients match `System.Half` on the host.
+On ROCm, the fast math modes pass `-ffast-math` to hipcc, and on OpenCL, they pass `-cl-fast-relaxed-math` to the
+offline compiler and to the runtime compilation of the kernel.
+On Metal, ROCm and OpenCL, this fast math also assumes that there are no NaNs, infinities or signed zeros: checks
+like `float.IsNaN(x)` may fold to false, and `Math.Min` and `Math.Max` may return the other operand instead of a NaN
+operand (for instance 1 for `Math.Max(float.NaN, 1f)`).
+On CUDA, `--use_fast_math` keeps NaNs and infinities.
 
 The logarithm to a base (`Math.Log(x, newBase)`) returns `NaN` for a base of 1 and for a base of 0 or +infinity unless
 the value is 1, as in .NET.
 Kernels select this result by comparing the base with 1, 0 and infinity, which the fast math modes may remove, as they
 let the compiler assume that no value is `NaN` or infinite.
 The result for these degenerate bases is therefore only guaranteed if fast math is off.
+
+On CUDA and ROCm, the fast math modes also flush float denormals to zero, as `--ftz` (`EnableMathFlushToZero`) does
+in every math mode.
+Apple GPUs flush float denormals to zero in every math mode, and the Metal compiler has no option to keep them
+(measured on an Apple M4 Max).
+Kernels can read `XMath.FlushToZero`, which is true in exactly these cases and whenever `--ftz` is set, and
+`XMath.FastMath`, which is true in the fast math modes.
 
 ### Fused Multiply-Adds
 
@@ -79,9 +92,40 @@ or with `FusedMultiplyAddMode.Off` in the `CompilationProperties` passed to the 
 This applies to all backends: CUDA kernels are compiled with `--fmad=false`, ROCm kernels with `-ffp-contract=off`,
 OpenCL sources start with `#pragma OPENCL FP_CONTRACT OFF` and Metal sources with `#pragma STDC FP_CONTRACT OFF` (and
 are compiled with `-ffp-contract=off`), and the pragmas also apply when the runtime compiles the embedded source.
+On OpenCL, the fast math modes with `--fma Off` pass `-cl-no-signed-zeros -cl-finite-math-only` instead of
+`-cl-fast-relaxed-math`, which would allow the runtime compiler of the device to use `mad`; this has not been checked
+on OpenCL devices yet.
 
 CPU kernels never fuse multiplications and additions: they are C# code compiled by the .NET JIT, which does not
 fuse floating-point operations, so they match the host in both modes.
+
+### Integer Overflow
+
+Unchecked C# integer arithmetic wraps around on overflow, but the languages that the GPU backends compile to leave
+signed overflow undefined.
+By default, the native compilers of all GPU backends may therefore assume that additions, subtractions,
+multiplications, negations and left shifts never overflow, which helps them to optimize loops and index computations.
+A kernel whose arithmetic overflows may then compute different results than the host: for instance,
+`x + int.MaxValue < x` may be folded to `false`, and `-x > 0` may be true for `int.MinValue`.
+This also applies to `uint` and `ulong` arithmetic, such as hashes, as unsigned values are stored in signed variables.
+
+To make integer arithmetic wrap around like on the host, use `--signed-overflow Wrap`, for instance in the project
+file:
+
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>--signed-overflow Wrap</ILGPUCompilationOptions>
+</PropertyGroup>
+```
+
+or `SignedOverflowMode.Wrap` in the `CompilationProperties` passed to the compiler.
+ROCm kernels are then compiled with `-fwrapv`, while CUDA, OpenCL and Metal sources compute these operations in the
+unsigned type of the same size (in 32 bits for smaller types) and convert the result back, which also applies when the
+runtime compiles the embedded source.
+Without the assumption that overflow cannot happen, the native compilers may generate slower code for index
+computations.
+
+CPU kernels always wrap around: they are C# code, so they match the host in both modes.
 
 ### Forced 32-bit Math
 
