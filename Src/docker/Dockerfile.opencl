@@ -50,6 +50,7 @@ WORKDIR /src
 # --- Restore-cache layer ---------------------------------------------------
 COPY global.json ./
 COPY Src/Directory.Build.props                                Src/
+COPY Src/TextTemplateInputs.targets                           Src/
 COPY Tools/CheckStyles/ILGPU.CheckStyles.targets              Tools/CheckStyles/
 
 COPY Src/ILGPU/ILGPU.csproj                                   Src/ILGPU/
