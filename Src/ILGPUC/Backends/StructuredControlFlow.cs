@@ -9,11 +9,14 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Util;
 using ILGPUC.IR.Analyses;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using PreDominators = ILGPUC.IR.Analyses.Dominators<ILGPUC.IR.MethodValues.Forwards>;
 
 namespace ILGPUC.Backends;
@@ -609,25 +612,55 @@ sealed class StructuredControlFlow
     #region Tree Construction
 
     /// <summary>
+    /// The pending steps of the tree construction, the next step on top.
+    /// </summary>
+    /// <remarks>
+    /// The tree is as deep as the chain of blocks inlined into each other, so
+    /// it is built with explicit stacks instead of one stack frame per block.
+    /// Each Build method schedules the steps that push the statements it
+    /// builds onto <see cref="_built"/>; a step combining the statements of
+    /// several parts runs after the steps of all parts, and pops them in
+    /// reverse order. A block inlined at an edge is built by a step of its
+    /// own, whether the edge is the first or the last part of its branch, so
+    /// that the stack depth does not depend on the nesting of the blocks.
+    /// </remarks>
+    private readonly Stack<Action> _steps = new();
+
+    /// <summary>
+    /// The statements built so far that are not yet part of their parent.
+    /// </summary>
+    private readonly Stack<Node> _built = new();
+
+    /// <summary>
     /// Builds the structured statement tree of the method.
     /// </summary>
     public Node BuildTree()
     {
         UpdateFollowBlocks();
-        return BuildTree(_method.EntryBlock);
+        _steps.Clear();
+        _built.Clear();
+        BuildTree(_method.EntryBlock);
+        while (_steps.TryPop(out var step))
+            step();
+        var tree = _built.Pop();
+        Debug.Assert(_built.Count < 1, "Unbalanced tree construction");
+        return tree;
     }
 
     /// <summary>
     /// Builds the statements of the given block, its loop (if it is a loop
     /// header) and all blocks it owns.
     /// </summary>
-    private Node BuildTree(BasicBlock block)
+    private void BuildTree(BasicBlock block)
     {
         if (!_ownedFollowBlocks.TryGetValue(block, out var owned))
             owned = [];
 
         if (!_loops.TryGetValue(block, out var members))
-            return Nest(owned, 0, BuildBlock(block));
+        {
+            Nest(owned, () => BuildBlock(block));
+            return;
+        }
 
         // Follow blocks outside the loop are placed after the loop, follow
         // blocks inside the loop are part of its body
@@ -636,27 +669,45 @@ sealed class StructuredControlFlow
         foreach (var follow in owned)
             (members.Contains(follow) ? inside : outside).Add(follow);
 
-        var header = BuildBlock(block);
-        var loop = new LoopNode(block, members, Nest(inside, 0, header));
-        foreach (var member in members)
+        Nest(outside, () =>
         {
-            foreach (var successor in member.Successors)
+            SequenceNode? header = null;
+            _steps.Push(() =>
             {
-                if (members.Contains(successor)
-                    || ResolveForwarding(member, successor) is not var (source, target)
-                    || target.TerminationKind != BlockTerminationKind.Return
-                    || (_followBlocks.Contains(target)
-                        && !InlinedEdges.Contains((source, target))))
+                var loop = new LoopNode(block, members, _built.Pop());
+                foreach (var member in members)
                 {
-                    continue;
+                    foreach (var successor in member.Successors)
+                    {
+                        if (members.Contains(successor)
+                            || ResolveForwarding(member, successor)
+                                is not var (source, target)
+                            || target.TerminationKind != BlockTerminationKind.Return
+                            || (_followBlocks.Contains(target)
+                                && !InlinedEdges.Contains((source, target))))
+                        {
+                            continue;
+                        }
+                        loop.ReturningExits.Add((member, successor));
+                    }
                 }
-                loop.ReturningExits.Add((member, successor));
-            }
-        }
-        if (inside.Count < 1)
-            loop.HeaderTest = GetLoopTest(header, members, block, isLatch: false);
-        loop.LatchTest = FindLatchTest(loop);
-        return Nest(outside, 0, loop);
+                if (inside.Count < 1)
+                {
+                    loop.HeaderTest = GetLoopTest(
+                        header.AsNotNull(),
+                        members,
+                        block,
+                        isLatch: false);
+                }
+                loop.LatchTest = FindLatchTest(loop);
+                _built.Push(loop);
+            });
+            Nest(inside, () =>
+            {
+                _steps.Push(() => header = (SequenceNode)_built.Peek());
+                BuildBlock(block);
+            });
+        });
     }
 
     /// <summary>
@@ -797,61 +848,100 @@ sealed class StructuredControlFlow
     /// Unlike the emitter, this treats a jump to the next statement as a
     /// jump as well.
     /// </summary>
-    private static bool AlwaysLeaves(Node node) =>
-        node switch
-        {
-            SequenceNode sequence => sequence.Nodes.Count > 0
-                && AlwaysLeaves(sequence.Nodes[^1]),
-            BlockNode block =>
-                block.Block.TerminationKind == BlockTerminationKind.Return,
-            IfNode ifNode => AlwaysLeaves(ifNode.TrueNode)
-                && AlwaysLeaves(ifNode.FalseNode),
-            JumpNode => true,
-            _ => false
-        };
-
-    /// <summary>
-    /// Wraps the given node into labeled regions for the given follow blocks
-    /// (outermost first), each followed by the code of its follow block.
-    /// </summary>
-    private Node Nest(List<BasicBlock> follows, int index, Node inner)
+    private static bool AlwaysLeaves(Node node)
     {
-        if (index >= follows.Count)
-            return inner;
-        var follow = follows[index];
-        var labeled = new LabeledNode(follow, Nest(follows, index + 1, inner));
-        return new SequenceNode([labeled, BuildTree(follow)]);
+        // Every statement on the stack must always leave
+        var pending = new Stack<Node>();
+        pending.Push(node);
+        while (pending.TryPop(out var current))
+        {
+            switch (current)
+            {
+                case SequenceNode { Nodes.Count: > 0 } sequence:
+                    pending.Push(sequence.Nodes[^1]);
+                    break;
+                case BlockNode block
+                    when block.Block.TerminationKind == BlockTerminationKind.Return:
+                    break;
+                case IfNode ifNode:
+                    pending.Push(ifNode.FalseNode);
+                    pending.Push(ifNode.TrueNode);
+                    break;
+                case JumpNode:
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>
-    /// Builds the values and the terminator of a single block.
+    /// Wraps the statements built by the given action into labeled regions for
+    /// the given follow blocks (outermost first), each followed by the code of
+    /// its follow block.
     /// </summary>
-    private SequenceNode BuildBlock(BasicBlock block)
+    private void Nest(List<BasicBlock> follows, Action buildInner)
     {
-        var nodes = new List<Node> { new BlockNode(block) };
+        // The steps of the outermost region run last
+        foreach (var follow in follows)
+        {
+            _steps.Push(() =>
+            {
+                var code = _built.Pop();
+                var labeled = new LabeledNode(follow, _built.Pop());
+                _built.Push(new SequenceNode([labeled, code]));
+            });
+            _steps.Push(() => BuildTree(follow));
+        }
+        buildInner();
+    }
+
+    /// <summary>
+    /// Builds the values and the terminator of a single block as a
+    /// <see cref="SequenceNode"/>.
+    /// </summary>
+    private void BuildBlock(BasicBlock block)
+    {
+        var blockNode = new BlockNode(block);
         switch (block.TerminationKind)
         {
             case BlockTerminationKind.Unconditional:
-                nodes.Add(BuildBranch(block, block.Successors[0]));
+                _steps.Push(() => _built.Push(new SequenceNode([
+                    blockNode,
+                    _built.Pop()])));
+                BuildBranch(block, block.Successors[0]);
                 break;
             case BlockTerminationKind.Conditional:
                 var conditional = block.AsConditionalView();
-                nodes.Add(new IfNode(
-                    block,
-                    BuildBranch(block, conditional.TrueTarget),
-                    BuildBranch(block, conditional.FalseTarget)));
+                var falseTarget = conditional.FalseTarget;
+                _steps.Push(() =>
+                {
+                    var falseNode = _built.Pop();
+                    var trueNode = _built.Pop();
+                    _built.Push(new SequenceNode([
+                        blockNode,
+                        new IfNode(block, trueNode, falseNode)]));
+                });
+                _steps.Push(() => BuildBranch(block, falseTarget));
+                BuildBranch(block, conditional.TrueTarget);
                 break;
             case BlockTerminationKind.Switch:
-                nodes.Add(BuildSwitch(block));
+                _steps.Push(() => _built.Push(new SequenceNode([
+                    blockNode,
+                    _built.Pop()])));
+                BuildSwitch(block);
+                break;
+            default:
+                _built.Push(new SequenceNode([blockNode]));
                 break;
         }
-        return new SequenceNode(nodes);
     }
 
     /// <summary>
     /// Builds a switch whose cases are grouped by their targets.
     /// </summary>
-    private SwitchNode BuildSwitch(BasicBlock block)
+    private void BuildSwitch(BasicBlock block)
     {
         var switchView = block.AsSwitchView();
         var defaultTarget = switchView.DefaultTarget;
@@ -871,10 +961,24 @@ sealed class StructuredControlFlow
             caseValues.Add(i);
         }
 
-        var cases = new List<(List<int> Values, Node Body)>(targets.Count);
-        foreach (var target in targets)
-            cases.Add((values[target], BuildBranch(block, target)));
-        return new SwitchNode(block, cases, BuildBranch(block, defaultTarget));
+        // The cases are built in order, followed by the default case
+        _steps.Push(() =>
+        {
+            var defaultNode = _built.Pop();
+            var bodies = new Node[targets.Count];
+            for (int i = targets.Count - 1; i >= 0; --i)
+                bodies[i] = _built.Pop();
+            var cases = new List<(List<int> Values, Node Body)>(targets.Count);
+            for (int i = 0; i < targets.Count; ++i)
+                cases.Add((values[targets[i]], bodies[i]));
+            _built.Push(new SwitchNode(block, cases, defaultNode));
+        });
+        _steps.Push(() => BuildBranch(block, defaultTarget));
+        for (int i = targets.Count - 1; i >= 0; --i)
+        {
+            var target = targets[i];
+            _steps.Push(() => BuildBranch(block, target));
+        }
     }
 
     /// <summary>
@@ -886,7 +990,7 @@ sealed class StructuredControlFlow
     /// in the same sequence: the result is a chain of edges ending in the jump
     /// or the inlined code.
     /// </remarks>
-    private SequenceNode BuildBranch(BasicBlock source, BasicBlock target)
+    private void BuildBranch(BasicBlock source, BasicBlock target)
     {
         var nodes = new List<Node> { new EdgeNode(source, target) };
         while (!IsBackEdge(source, target) && _forwarding.Contains(target))
@@ -910,8 +1014,18 @@ sealed class StructuredControlFlow
                 source));
         }
         else
-            nodes.Add(BuildTree(target));
-        return new SequenceNode(nodes);
+        {
+            // The target is built by a step of its own: building it right here
+            // would nest the stack frames of all blocks inlined into each other
+            _steps.Push(() =>
+            {
+                nodes.Add(_built.Pop());
+                _built.Push(new SequenceNode(nodes));
+            });
+            _steps.Push(() => BuildTree(target));
+            return;
+        }
+        _built.Push(new SequenceNode(nodes));
     }
 
     #endregion

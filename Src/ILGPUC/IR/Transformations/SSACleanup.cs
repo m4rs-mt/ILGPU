@@ -63,15 +63,65 @@ sealed class SSACleanup(TransformationArgs args) :
     }
 
     /// <summary>
-    /// Tries to detect a trivial phi value and recursively processes dependent phis.
+    /// Tries to detect a trivial phi value and processes dependent phis.
     /// </summary>
     /// <param name="phiValue">The phi value to check.</param>
     /// <param name="trivialPhis">The set of trivial phis to track.</param>
-    /// <returns>
-    /// The value to use instead of the phi (or the phi itself if not trivial).
-    /// </returns>
+    /// <remarks>
+    /// The phis using a trivial phi are checked in turn, each one before the
+    /// next use: a depth-first search that keeps the phis whose uses are being
+    /// checked on an explicit stack instead of the call stack, as chains of phis
+    /// grow with the number of blocks.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void TryDetectTrivialPhi(
+        PhiValue phiValue,
+        ValueMap<Method, PhiValue, Value> trivialPhis)
+    {
+        if (!TryMarkTrivialPhi(phiValue, trivialPhis))
+            return;
+
+        // Check all uses to see if they become trivial
+        var pending = new Stack<(List<PhiValue> UsedPhis, int Next)>();
+        pending.Push((GetUsedPhis(phiValue), 0));
+        while (pending.TryPop(out var entry))
+        {
+            var (usedPhis, next) = entry;
+            for (; next < usedPhis.Count; ++next)
+            {
+                var usedPhi = usedPhis[next];
+                if (trivialPhis.ContainsKey(usedPhi))
+                    continue;
+                pending.Push((usedPhis, next + 1));
+                if (TryMarkTrivialPhi(usedPhi, trivialPhis))
+                    pending.Push((GetUsedPhis(usedPhi), 0));
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the phi values using the given phi value, in the order of its
+    /// uses.
+    /// </summary>
+    private static List<PhiValue> GetUsedPhis(PhiValue phiValue)
+    {
+        var usedPhis = new List<PhiValue>();
+        foreach (var use in phiValue.Uses)
+        {
+            if (use.Target is PhiValue usedPhi)
+                usedPhis.Add(usedPhi);
+        }
+        return usedPhis;
+    }
+
+    /// <summary>
+    /// Marks the given phi value as trivial if it is.
+    /// </summary>
+    /// <param name="phiValue">The phi value to check.</param>
+    /// <param name="trivialPhis">The set of trivial phis to track.</param>
+    /// <returns>True if the phi value has been marked as trivial.</returns>
+    private static bool TryMarkTrivialPhi(
         PhiValue phiValue,
         ValueMap<Method, PhiValue, Value> trivialPhis)
     {
@@ -86,42 +136,46 @@ sealed class SSACleanup(TransformationArgs args) :
                 continue;
             // If we find two different values, this phi is not trivial
             if (same != null)
-                return;
+                return false;
             same = argument;
         }
 
         // Unreachable phi (no non-self operands) - not trivial
         if (same is null)
-            return;
+            return false;
 
         // A replacement that resolves back to this phi would create a cycle of
         // replacements (e.g. two phis that only reference each other)
         if (Resolve(same, trivialPhis) == phiValue)
-            return;
+            return false;
 
-        // This phi is trivial - mark it for removal and recursively check uses
-        if (!trivialPhis.Add(phiValue, same))
-            return;
-
-        // Recursively check all uses to see if they become trivial
-        foreach (var use in phiValue.Uses)
-        {
-            if (use.Target is PhiValue usedPhi && !trivialPhis.ContainsKey(usedPhi))
-                TryDetectTrivialPhi(usedPhi, trivialPhis);
-        }
+        // This phi is trivial - mark it for removal
+        return trivialPhis.Add(phiValue, same);
     }
 
     /// <summary>
     /// Resolves the final replacement of the given value by following the
-    /// replacements of trivial phis.
+    /// replacements of trivial phis. The phis on the path are mapped to the final
+    /// replacement, so that resolving them again takes a single step instead of
+    /// following the chain once more, which is quadratic in the length of the
+    /// chain if every phi of it is resolved.
     /// </summary>
     private static Value Resolve(
         Value value,
         ValueMap<Method, PhiValue, Value> trivialPhis)
     {
-        while (value is PhiValue phi && trivialPhis.TryGetValue(phi, out var next))
+        var root = value;
+        while (root is PhiValue phi && trivialPhis.TryGetValue(phi, out var next))
+            root = next;
+
+        while (value is PhiValue phi &&
+            trivialPhis.TryGetValue(phi, out var next) &&
+            next != root)
+        {
+            trivialPhis[phi] = root;
             value = next;
-        return value;
+        }
+        return root;
     }
 
     /// <summary>
@@ -251,8 +305,13 @@ sealed class SSACleanup(TransformationArgs args) :
     {
         MapBasicBlockValue<PhiValue>((transform, phi) =>
         {
+            // Map each trivial phi to its final replacement: the rewriter
+            // follows chains of replacements with one stack frame per step, and
+            // chains of trivial phis grow with the number of blocks
             var trivialPhis = GetIntermediate(transform.OldMethod);
-            return trivialPhis.TryGetValue(phi, out var same) ? same : phi;
+            return trivialPhis.TryGetValue(phi, out var same)
+                ? Resolve(same, trivialPhis)
+                : phi;
         });
 
         base.OnMap(transform);
