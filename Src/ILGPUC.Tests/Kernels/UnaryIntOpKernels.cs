@@ -96,4 +96,23 @@ static class UnaryIntOpKernels
         result[offset + 5] = XMath.Abs(shorts[index]);
         result[offset + 6] = System.Math.Abs(i);
     }
+
+    /// <summary>
+    /// Integer Abs of values that are the same for all threads: the minimum
+    /// values of the types wrap around to themselves.
+    /// </summary>
+    public static void AbsUniformKernel(
+        Index1D index,
+        sbyte b,
+        short s,
+        int i,
+        long l,
+        ArrayView1D<long, Stride1D.Dense> result)
+    {
+        int offset = index * 4;
+        result[offset + 0] = System.Math.Abs(b);
+        result[offset + 1] = System.Math.Abs(s);
+        result[offset + 2] = System.Math.Abs(i);
+        result[offset + 3] = System.Math.Abs(l);
+    }
 }

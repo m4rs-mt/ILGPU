@@ -493,10 +493,13 @@ sealed class CPUExpressionEmitter(
         from == to ? buffer : $"MemoryMarshal.Cast<{from}, {to}>({buffer}.AsSpan())";
 
     /// <summary>
-    /// Casts a scalar operand to another C# type unless it already has it.
+    /// Casts a scalar operand to another C# type unless it already has it. The
+    /// cast wraps around, as constant operands, such as an unsigned constant
+    /// with its top bit set that is stored as a negative int, would otherwise
+    /// be checked conversions that do not compile.
     /// </summary>
     private static string CastScalar(string operand, string from, string to) =>
-        from == to ? Parenthesize(operand) : $"(({to})({operand}))";
+        from == to ? Parenthesize(operand) : $"unchecked(({to})({operand}))";
 
     /// <summary>
     /// Wraps an inlined operand expression in parentheses unless it is a
@@ -759,6 +762,14 @@ sealed class CPUExpressionEmitter(
         var operand = ResolveOperand(unary.Value);
         var result = context.GetValueName(unary);
 
+        if (unary.Kind == UnaryArithmeticKind.Abs
+            && unary.BasicValueType is BasicValueType.Int8 or BasicValueType.Int16
+                or BasicValueType.Int32 or BasicValueType.Int64)
+        {
+            EmitIntegerAbs(unary, result, operand);
+            return;
+        }
+
         // Bit counting takes the operand's integer type and yields an int.
         var bitCountMethod = unary.Kind switch
         {
@@ -862,6 +873,14 @@ sealed class CPUExpressionEmitter(
             {
                 if (isHalf)
                     expr = $"(System.Half)({expr})";
+                // C# promotes small integer operands to int: truncate the result
+                // back to the storage type, which predeclared variables have.
+                if (unary.BasicValueType is BasicValueType.Int8
+                    or BasicValueType.Int16)
+                {
+                    var storage = GetStorageType(unary.BasicValueType);
+                    expr = $"unchecked(({storage})({expr}))";
+                }
                 context.WriteLine($"{Declare(result)} = {expr};");
                 return;
             }
@@ -931,6 +950,36 @@ sealed class CPUExpressionEmitter(
         var exprEmitter = new ExpressionEmitter(context, typeEmitter);
         var expr2 = exprEmitter.EmitDefinition(unary);
         context.WriteLine($"{result} = {expr2};");
+    }
+
+    /// <summary>
+    /// Emits the absolute value of an integer. It reads the operand with its
+    /// signed type, as Int8 values are stored as byte, and wraps around for
+    /// minimum values like the GPU backends instead of throwing, which also
+    /// keeps inactive lanes holding minimum values from throwing.
+    /// </summary>
+    private void EmitIntegerAbs(
+        UnaryArithmeticValue unary,
+        string result,
+        string operand)
+    {
+        var storageType = GetStorageType(unary.BasicValueType);
+        var signedType = GetSemanticType(
+            unary.BasicValueType.GetArithmeticBasicValueType(false));
+        if (analysis.IsScalar(unary.Value))
+        {
+            var source = CastScalar(operand, storageType, signedType);
+            var abs = CastScalar(
+                $"CPUMathIntrinsics.WrappingAbs({source})",
+                signedType,
+                storageType);
+            context.WriteLine($"{Declare(result)} = {abs};");
+            return;
+        }
+        context.WriteLine(
+            $"CPUMathIntrinsics.WrappingAbs<{signedType}>(" +
+            $"{Reinterpret(result, storageType, signedType)}, " +
+            $"{Reinterpret(operand, storageType, signedType)});");
     }
 
     /// <summary>

@@ -313,4 +313,41 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             ["Kernels.NotEqualKernel"],
             ["0", "1", "0", "1"]);
     }
+
+    [SkippableFact]
+    public async Task UnsignedTopBitConstant_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/UnsignedTopBitConstant.cs",
+            ["Kernels.UnsignedTopBitConstantKernel"],
+            [
+                "-1: 0 1 1 1",
+                "7: 1 0 0 0",
+                "-2147483648: 0 1 0 1",
+                "2147483647: 1 0 0 0",
+            ]);
+    }
+
+    /// <summary>
+    /// ==, != and Equals of the fixed-point types compare their raw values, also
+    /// for negative and boundary raw values and for long raw values that differ
+    /// only in their upper 32 bits. GetHashCode returns the hash code of the raw
+    /// value.
+    /// </summary>
+    [SkippableFact]
+    public async Task FixedPointEquality_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareInt/FixedPointEquality.cs",
+            ["Kernels.FixedPointEqualityKernel"],
+            [
+                "61", "61", "61", "61", "61", "61", "61",
+                "2", "2", "2", "2", "2", "2", "2",
+                "61", "61", "61", "61", "61", "61", "61",
+                "61", "61", "61", "2", "2", "2", "2",
+                "2", "2", "2", "2", "2", "2", "2",
+                "2", "2", "2", "34", "34", "34", "34",
+                "61", "61", "61", "2", "2", "2", "2",
+            ]);
+    }
 }

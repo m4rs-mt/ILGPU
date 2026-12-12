@@ -118,12 +118,6 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task AbsSignedResult_ProducesCorrectOutput()
     {
-        // The CPU backend wraps the absolute value of minimum values and reads
-        // Int8 values as signed in the cpu_small_int_abs change that follows
-        // this one; the review follow-up of that change enables its rows.
-        Skip.If(
-            Backend == BackendType.CPU,
-            "The CPU integer Abs is fixed by the cpu_small_int_abs change.");
         await VerifyProgramOutputAsync(
             "TestPrograms/UnaryIntOp/AbsSignedResult.cs",
             ["Kernels.AbsSignedResultKernel"],
@@ -133,11 +127,6 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task AbsSmallMinValue_ProducesCorrectOutput()
     {
-        // The CPU backend computes lane-wise abs with TensorPrimitives.Abs,
-        // which throws an OverflowException for minimum values like Math.Abs.
-        Skip.If(
-            Backend == BackendType.CPU,
-            "The CPU backend throws on the Abs of a minimum value");
         await VerifyProgramOutputAsync(
             "TestPrograms/UnaryIntOp/AbsSmallMinValue.cs",
             ["Kernels.AbsSmallMinValueKernel"],
@@ -206,5 +195,18 @@ public abstract class UnaryIntOpExecutionTests : ExecutionTestBase
             "TestPrograms/UnaryIntOp/NotLong.cs",
             ["Kernels.NotKernel"],
             ["-1", "-2", "-3", "-4"]);
+    }
+
+    [SkippableFact]
+    public async Task SignedSmallIntegers_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/UnaryIntOp/SignedSmallIntegers.cs",
+            [
+                "Kernels.LaneSByteKernel", "Kernels.UniformSByteKernel",
+                "Kernels.LaneShortKernel", "Kernels.UniformShortKernel",
+                "Kernels.LaneIntKernel", "Kernels.UniformIntKernel",
+            ],
+            ["mismatches 0"]);
     }
 }

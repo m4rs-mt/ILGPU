@@ -1221,6 +1221,37 @@ public static class CPUMathIntrinsics
         => TensorPrimitives.Abs<T>(input, target);
 
     /// <summary>
+    /// Computes the absolute value of a signed integer with wrap-around: the
+    /// absolute value of the minimum value is the minimum value itself, as on
+    /// the GPU backends, instead of an <see cref="OverflowException"/>.
+    /// </summary>
+    /// <typeparam name="T">The signed integer type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <returns>The absolute value.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T WrappingAbs<T>(T value)
+        where T : IBinaryInteger<T>, ISignedNumber<T>
+        => T.IsNegative(value) ? -value : value;
+
+    /// <summary>
+    /// Computes element-wise absolute values of signed integers with
+    /// wrap-around across all lanes into a pre-allocated target (see
+    /// <see cref="WrappingAbs{T}(T)"/>). Unlike
+    /// <see cref="Abs{T}(Span{T}, ReadOnlySpan{T})"/>, it does
+    /// not throw for minimum values, which inactive lanes may hold.
+    /// </summary>
+    /// <typeparam name="T">The signed integer type.</typeparam>
+    /// <param name="target">The destination span to write results into.</param>
+    /// <param name="input">The input values, one per lane.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void WrappingAbs<T>(Span<T> target, ReadOnlySpan<T> input)
+        where T : IBinaryInteger<T>, ISignedNumber<T>
+    {
+        for (int i = 0; i < input.Length; i++)
+            target[i] = WrappingAbs(input[i]);
+    }
+
+    /// <summary>
     /// Computes element-wise values with the magnitude of
     /// <paramref name="x"/> and the sign of <paramref name="sign"/> across
     /// all lanes into a pre-allocated target.

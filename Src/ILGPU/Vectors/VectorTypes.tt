@@ -171,7 +171,13 @@ public readonly record struct <#= typeName #>(
     /// Returns the value one.
     /// </summary>
     public static <#= typeName #> One =>
+<#          if (fixedPrecisionTypes.Contains(type)) { #>
+<#              // The One of the fixed-point type is independent of how its integer
+                // conversions interpret their argument (as a value to scale). #>
+        FromScalar(<#= type.Type #>.One);
+<#          } else { #>
         FromScalar((<#= type.Type #>)<#= type.FormatNumber("1") #>);
+<#          } #>
 
     /// <summary>
     /// Returns the value zero.
@@ -575,6 +581,54 @@ public readonly record struct <#= typeName #>(
         $"<#= string.Join($", ", vectorItemNames
             .Take(vectorLength)
             .Select(t => $"{{{t}.ToString(format, formatProvider)}}")) #>";
+
+    /// <summary>
+    /// Returns true if every element of this vector equals the corresponding element
+    /// of the given vector.
+    /// </summary>
+    /// <param name="other">The other vector.</param>
+    /// <returns>True, if both vectors are equal.</returns>
+    /// <remarks>
+<#          if (fixedPrecisionTypes.Contains(type)) { #>
+    /// The elements are compared by their raw values, like the equality a record
+    /// generates.
+<#          } else if (type.IsFloat) { #>
+    /// The elements are compared with <#= type.Type #>.Equals, like the equality a
+    /// record generates: NaN equals NaN, and positive zero equals negative zero.
+<#          } else { #>
+    /// The elements are compared with <#= type.Type #>.Equals, like the equality a
+    /// record generates.
+<#          } #>
+    /// The operators == and != of this record call this method, which also
+    /// compiles in kernels.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Equals(<#= typeName #> other) =>
+<#          for (int i = 0; i < vectorLength; ++i) { #>
+<#              var element = vectorItemNames[i] + propPostfix; #>
+        <#= element #>.Equals(other.<#= element #>)<#= i + 1 < vectorLength ? " &" : ";" #>
+<#          } #>
+
+    /// <summary>
+    /// Returns the hash code of this vector, which combines the hash codes of its
+    /// elements like the hash code a record generates.
+    /// </summary>
+    /// <remarks>
+    /// The elements of fixed-precision vectors are hashed by their raw values, which
+    /// equals the hash code of the record that wraps them and also compiles in
+    /// kernels.
+    /// </remarks>
+    /// <returns>The hash code of this vector.</returns>
+    public override int GetHashCode()
+    {
+        int hashCode = <#= vectorItemNames[0] + propPostfix #>.GetHashCode();
+<#          for (int i = 1; i < vectorLength; ++i) { #>
+        hashCode = unchecked(
+            hashCode * -1521134295 +
+                <#= vectorItemNames[i] + propPostfix #>.GetHashCode());
+<#          } #>
+        return hashCode;
+    }
 
     /// <summary>
     /// Returns true.
