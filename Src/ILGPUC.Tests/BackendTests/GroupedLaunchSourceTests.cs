@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
@@ -104,6 +105,64 @@ public sealed partial class GroupedLaunchSourceTests(ITestOutputHelper output)
             "new Index3D((int)(launchConfig.GridSize * launchConfig.GroupSize), " +
             "1, 1), new Index3D(launchConfig.GroupSize, 1, 1));",
             wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The CPU launcher rejects negative group sizes before it resolves group
+    /// size 0 to an automatic group size. The other launchers reject them in
+    /// <c>PrepareKernelLaunch</c>.
+    /// </summary>
+    [Fact]
+    public void CPUGroupedLaunch_RejectsNegativeGroupSizes()
+    {
+        var wrapper = GenerateWrapper(
+            BackendType.CPU,
+            nameof(GroupedKernels.KernelIndexKernel),
+            hasKernelIndex: true);
+        int check = wrapper.IndexOf(
+            "if (groupSize < 0)", StringComparison.Ordinal);
+        int resolve = wrapper.IndexOf(
+            "if (config.NeedsAutomaticGrouping)", StringComparison.Ordinal);
+        Assert.True(check >= 0, "missing negative group size check");
+        Assert.True(check < resolve, "negative check after automatic grouping");
+        Assert.Contains(
+            "throw new System.ArgumentOutOfRangeException(" +
+            "\"kernelConfig\", groupSize, ",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The CPU launcher throws the exceptions of <c>PrepareKernelLaunch</c> for
+    /// negative group and grid sizes: the parameter is named kernelConfig, the
+    /// actual value is the offending size, and the message is the text of the
+    /// resource string, with the size interpolated.
+    /// </summary>
+    [Theory]
+    [InlineData("groupSize", "InvalidKernelLaunchNegativeGroupSize")]
+    [InlineData("gridSize", "InvalidKernelLaunchNegativeGridSize")]
+    public void CPUGroupedLaunch_ThrowsTheExceptionOfPrepareKernelLaunch(
+        string size,
+        string resourceName)
+    {
+        var wrapper = GenerateWrapper(
+            BackendType.CPU,
+            nameof(GroupedKernels.NoIndexKernel),
+            hasKernelIndex: false);
+        var resource = (string)typeof(RuntimeErrorMessages)
+            .GetProperty(
+                resourceName,
+                BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetValue(null)!;
+        var message = resource.Replace("{0}", $"{{{size}}}", StringComparison.Ordinal);
+
+        // The indentation and line breaks of the launcher are not compared
+        var compact = Regex.Replace(wrapper, @"\s+", " ");
+        Assert.Contains(
+            $"if ({size} < 0) throw new System.ArgumentOutOfRangeException(" +
+            $"\"kernelConfig\", {size}, $\"{message}\");",
+            compact,
             StringComparison.Ordinal);
     }
 

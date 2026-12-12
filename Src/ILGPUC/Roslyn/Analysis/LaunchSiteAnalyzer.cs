@@ -221,6 +221,8 @@ sealed class LaunchSiteAnalyzer(
                 "Launch" when paramType == "Int64" => LaunchVariant.AutoLong1D,
                 "Launch" when paramType == "Index2D" => LaunchVariant.Auto2D,
                 "Launch" when paramType == "Index3D" => LaunchVariant.Auto3D,
+                "Launch" when paramType == "LongIndex2D" => LaunchVariant.AutoLong2D,
+                "Launch" when paramType == "LongIndex3D" => LaunchVariant.AutoLong3D,
                 "Launch2D" when paramType == "Index2D" =>
                     method.IsGenericMethod
                         ? LaunchVariant.Auto2DStride

@@ -230,4 +230,159 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "noIndex long written 333/333 groups ok",
             ]);
     }
+
+    /// <summary>
+    /// Grouped launches with a negative group size are rejected without running
+    /// a thread, on every launch form; group size 0 stays automatic, and group
+    /// sizes from 1 to the maximum run as given. 2D and 3D groups with a
+    /// negative component are rejected when the configuration is created, also
+    /// when the product of their components is positive; groups with a
+    /// component of 0 are automatic. Negative grid sizes of 1D configurations
+    /// are rejected as well, and the exceptions of all launches name the
+    /// parameter kernelConfig and carry the offending size, on the CPU as on the
+    /// other accelerators.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupedNegativeGroupSize_IsRejected()
+    {
+        string Rejected(string label, string type = "ArgumentOutOfRangeException") =>
+            type == "ArgumentOutOfRangeException"
+                ? $"{label} rejected {type} names size True " +
+                    "param kernelConfig actual True threads 0"
+                : $"{label} rejected {type} names size True threads 0";
+        string GridRejected(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException names grid True " +
+            "param kernelConfig actual True threads 0";
+        string Written(string label) => $"{label} written 1001/1001 group ok";
+        string Created(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException param groupDim names dim True";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/GroupedNegativeGroupSize.cs",
+            [
+                "Kernels.NegativeKernelIndexKernel",
+                "Kernels.NegativeNoIndexKernel",
+                "Kernels.NegativeImplicitKernel",
+            ],
+            [
+                Rejected("kernelIndex min"),
+                Rejected("kernelIndex -1"),
+                Written("kernelIndex 0"),
+                Written("kernelIndex 1"),
+                Written("kernelIndex max"),
+                Rejected("kernelIndex max+1", "InvalidOperationException"),
+                Rejected("noIndex min"),
+                Rejected("noIndex -1"),
+                Written("noIndex 0"),
+                Written("noIndex 1"),
+                Written("noIndex max"),
+                Rejected("noIndex max+1", "InvalidOperationException"),
+                Created("2D (-1, 4)"),
+                Created("2D (-1, -1)"),
+                Created("3D (1, -1, 1)"),
+                Created("3D (-1, -1, 1)"),
+                Created("3D (-1, 2, -1)"),
+                Created("long 2D (-1, -1)"),
+                Created("long 3D (1, -1, -1)"),
+                Created("tuple 2D (-1, -1)"),
+                Written("2D (0, 4)"),
+                Written("tuple 3D (0, 1, 1)"),
+                Written("2D (4, 2)"),
+                GridRejected("grid -1"),
+                GridRejected("grid -1 auto"),
+                GridRejected("grid min"),
+                Rejected("noIndex long -1"),
+                "implicit written 1001/1001",
+                Written("kernelIndex after"),
+            ]);
+    }
+
+    /// <summary>
+    /// The <c>Launch</c> overloads for <c>LongIndex2D</c> and <c>LongIndex3D</c>
+    /// extents give every thread its own index, also for <c>Index2D</c> and
+    /// <c>Index3D</c> extents widened for kernels taking long indices.
+    /// </summary>
+    [SkippableFact]
+    public async Task LongIndexLaunchOverloads_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LongIndexLaunchOverloads.cs",
+            ["Kernels.Long2DOverloadKernel", "Kernels.Long3DOverloadKernel"],
+            [
+                "long 2D mismatches 0 clobbered 0",
+                "long 2D widened mismatches 0 clobbered 0",
+                "long 3D mismatches 0 clobbered 0",
+                "long 3D widened mismatches 0 clobbered 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Long 2D and 3D launches reject an extent beyond <c>int.MaxValue</c> in one
+    /// dimension instead of truncating it. More threads than <c>int.MaxValue</c>
+    /// run on Metal and are rejected on the CPU, whose lane indices are 32-bit.
+    /// </summary>
+    [SkippableFact]
+    public async Task LongIndexLaunchRange_ProducesCorrectOutput()
+    {
+        string[] dimensions =
+        [
+            "2D X rejected extent",
+            "2D Y rejected extent",
+            "3D Z rejected extent",
+            "Launch2D X rejected extent",
+            "Launch3D Y rejected extent",
+            "2D zero rejected numDataElements",
+            "3D negative rejected extent",
+            "rows 0",
+        ];
+        string[] large = Backend == BackendType.CPU
+            ?
+            [
+                "2D large rejected extent",
+                "2D large rows 0 mismatches 65536",
+                "3D large rejected extent",
+                "3D large rows 0 mismatches 1024",
+                "1D large rejected extent",
+            ]
+            :
+            [
+                "2D large launched",
+                "2D large rows 32769 mismatches 0",
+                "3D large launched",
+                "3D large rows 2049 mismatches 0",
+            ];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/LongIndexLaunchRange.cs",
+            [
+                "Kernels.Range2DKernel",
+                "Kernels.Range3DKernel",
+                "Kernels.Range1DKernel",
+            ],
+            [.. dimensions, .. large]);
+    }
+
+    /// <summary>
+    /// 2D and 3D groups whose size exceeds int.MaxValue are rejected when the
+    /// configuration is created, instead of wrapping to an automatic or a
+    /// negative group size; groups up to int.MaxValue keep their size.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupedGroupSizeOverflow_IsRejected()
+    {
+        string Created(string label) =>
+            $"{label} rejected ArgumentOutOfRangeException " +
+            "param groupDim names dim True names max True";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/GroupedGroupSizeOverflow.cs",
+            ["Kernels.OverflowKernelIndexKernel"],
+            [
+                Created("2D (65536, 65536)"),
+                Created("3D (2048, 2048, 1024)"),
+                Created("tuple 3D (65536, 65536, 1)"),
+                Created("2D (46341, 46341)"),
+                Created("long 3D (1291, 1291, 1291)"),
+                "2D (46340, 46340) launch rejected InvalidOperationException threads 0",
+                "2D (4, 2) written 1001/1001 group ok",
+                "3D (65536, 65536, 0) written 1001/1001 group ok",
+            ]);
+    }
 }

@@ -9,8 +9,10 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Util;
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -19,6 +21,25 @@ namespace ILGPU;
 /// <summary>
 /// A single kernel configuration for an explicitly grouped kernel in int32 space.
 /// </summary>
+/// <remarks>
+/// A group size of 0 lets the accelerator choose the group size: the grid size
+/// is then the number of threads to launch, rounded up to whole groups. Negative
+/// group sizes and negative grid sizes are invalid, and launches with them throw
+/// an <see cref="ArgumentOutOfRangeException"/> for the parameter kernelConfig on
+/// every accelerator, whose actual value is the offending size.
+/// <para>
+/// The constructors taking 2D or 3D group dimensions store the group as its size.
+/// They throw an <see cref="ArgumentOutOfRangeException"/> if a group component is
+/// negative, or if the group size (the product of the components) exceeds
+/// <see cref="int.MaxValue"/>. A group with a component of 0 has size 0, so it lets
+/// the accelerator choose the group size, and its other components are not used.
+/// </para>
+/// <para>
+/// The constructors taking 2D or 3D grid dimensions store the grid as its size.
+/// They throw an <see cref="ArgumentOutOfRangeException"/> if a grid component is
+/// negative, even if the product of the components is positive.
+/// </para>
+/// </remarks>
 /// <param name="Dimension">The overall kernel dimension.</param>
 /// <param name="SharedMemoryBytes">
 /// The optional number of bytes to dynamically allocate in shared memory.
@@ -54,11 +75,16 @@ public readonly record struct KernelConfig(
     /// <param name="sharedMemoryBytes">
     /// The dynamic shared memory configuration.
     /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </exception>
     public KernelConfig(
         Index2D gridDim,
         Index2D groupDim,
         int sharedMemoryBytes = 0)
-        : this(gridDim.LongSize, groupDim.Size, sharedMemoryBytes)
+        : this(GetGridSize(gridDim), GetGroupSize(groupDim), sharedMemoryBytes)
     { }
 
     /// <summary>
@@ -69,11 +95,16 @@ public readonly record struct KernelConfig(
     /// <param name="sharedMemoryBytes">
     /// The dynamic shared memory configuration.
     /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </exception>
     public KernelConfig(
         Index3D gridDim,
         Index3D groupDim,
         int sharedMemoryBytes = 0)
-        : this(gridDim.LongSize, groupDim.Size, sharedMemoryBytes)
+        : this(GetGridSize(gridDim), GetGroupSize(groupDim), sharedMemoryBytes)
     { }
 
     /// <summary>
@@ -99,11 +130,16 @@ public readonly record struct KernelConfig(
     /// <param name="sharedMemoryBytes">
     /// The dynamic shared memory configuration.
     /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </exception>
     public KernelConfig(
         LongIndex2D gridDim,
         Index2D groupDim,
         int sharedMemoryBytes = 0)
-        : this(gridDim.Size, groupDim.Size, sharedMemoryBytes)
+        : this(GetGridSize(gridDim), GetGroupSize(groupDim), sharedMemoryBytes)
     { }
 
     /// <summary>
@@ -114,12 +150,142 @@ public readonly record struct KernelConfig(
     /// <param name="sharedMemoryBytes">
     /// The dynamic shared memory configuration.
     /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> or <paramref name="groupDim"/>
+    /// is negative, or the size of <paramref name="groupDim"/> exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </exception>
     public KernelConfig(
         LongIndex3D gridDim,
         Index3D groupDim,
         int sharedMemoryBytes = 0)
-        : this(gridDim.Size, groupDim.Size, sharedMemoryBytes)
+        : this(GetGridSize(gridDim), GetGroupSize(groupDim), sharedMemoryBytes)
     { }
+
+    /// <summary>
+    /// Returns the size of the given grid dimension.
+    /// </summary>
+    /// <param name="gridDim">The grid dimension.</param>
+    /// <returns>The grid size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> is negative.
+    /// </exception>
+    private static long GetGridSize(LongIndex2D gridDim)
+    {
+        if (gridDim.X < 0 || gridDim.Y < 0)
+            throw NegativeGridDimension(gridDim);
+        return gridDim.Size;
+    }
+
+    /// <summary>
+    /// Returns the size of the given grid dimension.
+    /// </summary>
+    /// <param name="gridDim">The grid dimension.</param>
+    /// <returns>The grid size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="gridDim"/> is negative.
+    /// </exception>
+    private static long GetGridSize(LongIndex3D gridDim)
+    {
+        if (gridDim.X < 0 || gridDim.Y < 0 || gridDim.Z < 0)
+            throw NegativeGridDimension(gridDim);
+        return gridDim.Size;
+    }
+
+    /// <summary>
+    /// Creates the exception for a grid dimension with a negative component.
+    /// </summary>
+    /// <param name="gridDim">The grid dimension.</param>
+    /// <returns>The exception to throw.</returns>
+    private static ArgumentOutOfRangeException NegativeGridDimension(
+        object gridDim) =>
+        new(
+            nameof(gridDim),
+            gridDim,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelConfigNegativeGridDimension,
+                gridDim));
+
+    /// <summary>
+    /// Returns the size of the given group dimension.
+    /// </summary>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="groupDim"/> is negative, or the group
+    /// size exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
+    private static int GetGroupSize(Index2D groupDim)
+    {
+        if (groupDim.X < 0 || groupDim.Y < 0)
+            throw NegativeGroupDimension(groupDim);
+        return ToGroupSize((long)groupDim.X * groupDim.Y, groupDim);
+    }
+
+    /// <summary>
+    /// Returns the size of the given group dimension.
+    /// </summary>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case a component of <paramref name="groupDim"/> is negative, or the group
+    /// size exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
+    private static int GetGroupSize(Index3D groupDim)
+    {
+        if (groupDim.X < 0 || groupDim.Y < 0 || groupDim.Z < 0)
+            throw NegativeGroupDimension(groupDim);
+        // X * Y fits into a long, but its product with Z may not
+        long size = (long)groupDim.X * groupDim.Y;
+        if (size > int.MaxValue && groupDim.Z > 0)
+            throw GroupDimensionTooLarge(groupDim);
+        return ToGroupSize(size * groupDim.Z, groupDim);
+    }
+
+    /// <summary>
+    /// Returns the given size of a group dimension as a group size.
+    /// </summary>
+    /// <param name="size">The size of the group dimension.</param>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case <paramref name="size"/> exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
+    private static int ToGroupSize(long size, object groupDim) =>
+        size <= int.MaxValue ? (int)size : throw GroupDimensionTooLarge(groupDim);
+
+    /// <summary>
+    /// Creates the exception for a group dimension with a negative component.
+    /// </summary>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The exception to throw.</returns>
+    private static ArgumentOutOfRangeException NegativeGroupDimension(
+        object groupDim) =>
+        new(
+            nameof(groupDim),
+            groupDim,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelConfigNegativeGroupDimension,
+                groupDim));
+
+    /// <summary>
+    /// Creates the exception for a group dimension whose size exceeds
+    /// <see cref="int.MaxValue"/>.
+    /// </summary>
+    /// <param name="groupDim">The group dimension.</param>
+    /// <returns>The exception to throw.</returns>
+    private static ArgumentOutOfRangeException GroupDimensionTooLarge(
+        object groupDim) =>
+        new(
+            nameof(groupDim),
+            groupDim,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelConfigGroupDimensionTooLarge,
+                groupDim,
+                int.MaxValue));
 
     #endregion
 
@@ -136,9 +302,10 @@ public readonly record struct KernelConfig(
     public int GroupSize => Dimension.GroupSize;
 
     /// <summary>
-    /// Returns true if the current configuration uses dynamic shared memory.
+    /// Returns true if the group size is 0, which lets the accelerator choose the
+    /// group size.
     /// </summary>
-    public bool NeedsAutomaticGrouping => GroupSize < 1;
+    public bool NeedsAutomaticGrouping => GroupSize == 0;
 
     /// <summary>
     /// Returns true if the current configuration uses dynamic shared memory.
@@ -146,7 +313,9 @@ public readonly record struct KernelConfig(
     public bool UsesSharedMemory => SharedMemoryBytes > 0;
 
     /// <summary>
-    /// Returns true if this configuration is a valid launch configuration.
+    /// Returns true if this configuration is a valid launch configuration: a
+    /// positive grid size and a group size that is positive, or 0 for automatic
+    /// grouping.
     /// </summary>
     public bool IsValid => Bitwise.And(GridSize > 0, GroupSize >= 0);
 
@@ -178,7 +347,9 @@ public readonly record struct KernelConfig(
         this with { Dimension = Dimension with { GroupSize = groupSize } };
 
     /// <summary>
-    /// Specializes launch dimensions.
+    /// Specializes launch dimensions: a configuration with group size 0 gets the
+    /// given group size, with its grid size rounded up to whole groups; other
+    /// configurations are returned unchanged.
     /// </summary>
     /// <param name="autoGroupSize">Automatic group size information.</param>
     /// <returns>Specialized launch dimensions for actual kernel dispatch.</returns>

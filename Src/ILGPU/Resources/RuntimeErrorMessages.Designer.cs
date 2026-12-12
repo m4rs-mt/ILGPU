@@ -232,6 +232,39 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Invalid group dimension {0}: the product of its components exceeds {1}.
+        /// </summary>
+        internal static string InvalidKernelConfigGroupDimensionTooLarge
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelConfigGroupDimensionTooLarge", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid group dimension {0}: group dimensions must not have negative components.
+        /// </summary>
+        internal static string InvalidKernelConfigNegativeGroupDimension
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelConfigNegativeGroupDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid grid dimension {0}: grid dimensions must not have negative components.
+        /// </summary>
+        internal static string InvalidKernelConfigNegativeGridDimension
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelConfigNegativeGridDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid grid dimensions {0} (exceeds maximum {1}).
         /// </summary>
         internal static string InvalidKernelLaunchGridDimension
@@ -250,6 +283,28 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("InvalidKernelLaunchGroupDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid grid size {0}: grid sizes must not be negative.
+        /// </summary>
+        internal static string InvalidKernelLaunchNegativeGridSize
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelLaunchNegativeGridSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid group size {0}: group sizes must be positive, or 0 to let the accelerator choose the group size.
+        /// </summary>
+        internal static string InvalidKernelLaunchNegativeGroupSize
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidKernelLaunchNegativeGroupSize", resourceCulture);
             }
         }
 
@@ -635,6 +690,28 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedTemporaryAllocation", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The extent {0} of a dimension of the launch is out of range. 2D and 3D launches support extents from 1 to {1} in each dimension..
+        /// </summary>
+        internal static string LaunchDimensionOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchDimensionOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators..
+        /// </summary>
+        internal static string LaunchExtentOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
             }
         }
     }
