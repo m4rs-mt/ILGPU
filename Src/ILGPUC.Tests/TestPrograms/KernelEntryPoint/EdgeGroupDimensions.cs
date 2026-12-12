@@ -14,14 +14,12 @@
 // group along X. Every thread records its group and grid values at its own element.
 // The host checks that the values describe the launched group size in every group,
 // including partial ones, and sets one error bit per violated invariant. The launched
-// group size is the default group size G, except for a launch of N threads that fits
-// in one group on CUDA, ROCm and OpenCL, which launches one group of N threads: then
-// it is N, which is at most the maximum group size of the kernel. The kernels of this
-// program are small and use no shared memory, so the host expects their limit to be
-// that of the accelerator. Metal and the CPU launch groups of G threads and a partial
-// last group.
+// group size is the automatic group size of the kernel, which is chosen at launch
+// time on every backend, even for a launch of N threads that fits in one group. The
+// kernels of this program are small and use no shared memory, so the host expects
+// the group size to be at most the maximum group size of the accelerator.
 //    1: Group.Dimension differs between threads
-//    2: Group.Dimension != the launched group size
+//    2: Group.Dimension outside [1, maximum group size of the accelerator]
 //    4: Grid.Index * Group.Dimension + Group.Index != index.X, or
 //       Grid.GlobalThreadIndex != index.X
 //    8: Grid.Dimension != ceil(X / launched group size), or Grid.Dimension differs
@@ -94,13 +92,23 @@ static class Program
         int[] v,
         int count,
         int x,
-        int groupSize,
+        int maxGroupSize,
         int mask)
     {
         int unwritten = 0;
         int bits = 0;
         int firstGroupDim = -1;
         int firstGridDim = -1;
+        // The launch chooses the group size, which the first thread reports
+        int groupSize = 1;
+        for (int i = 0; i < count; ++i)
+        {
+            if (v[i * Kernels.Fields] == 1)
+            {
+                groupSize = Math.Max(v[i * Kernels.Fields + 3], 1);
+                break;
+            }
+        }
         int expectedGridDim = (x + groupSize - 1) / groupSize;
         for (int i = 0; i < count; ++i)
         {
@@ -121,7 +129,7 @@ static class Program
                 firstGridDim = gridDim;
             if (groupDim != firstGroupDim)
                 bits |= 1;
-            if (groupDim != groupSize)
+            if (groupDim < 1 || groupDim > maxGroupSize || groupDim != groupSize)
                 bits |= 2;
             if ((long)gridIdx * groupDim + groupIdx != indexX || global != indexX)
                 bits |= 4;
@@ -149,16 +157,7 @@ static class Program
         using var accelerator = context.GetPreferredDevice(preferCPU: true)
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
-        int defaultGroupSize = stream.ComputeKernelConfig(1).GroupSize;
-
-        // CUDA, ROCm and OpenCL launch a launch that fits in one group as one
-        // group of the size of the launch
-        bool singleGroupShortcut = accelerator.AcceleratorType is
-            AcceleratorType.Cuda or AcceleratorType.ROCm or AcceleratorType.OpenCL;
-        int GroupSizeOf(int threads) =>
-            singleGroupShortcut && threads <= accelerator.MaxNumThreadsPerGroup
-                ? threads
-                : defaultGroupSize;
+        int maxGroupSize = accelerator.MaxNumThreadsPerGroup;
 
         int[] sizes = [20, 513, 600, 1000, 1500];
         foreach (int n in sizes)
@@ -167,7 +166,7 @@ static class Program
             stream.Launch((Index1D)n, index => Kernels.EdgeDimensions1DKernel(
                 index, values.View, n));
             stream.Synchronize();
-            Check($"{n}", values.GetAsArray1D(), n, n, GroupSizeOf(n), 31);
+            Check($"{n}", values.GetAsArray1D(), n, n, maxGroupSize, 31);
         }
 
         {
@@ -176,7 +175,7 @@ static class Program
             stream.Launch(new Index2D(X, Y), index => Kernels.EdgeDimensions2DKernel(
                 index, values.View, X, Y));
             stream.Synchronize();
-            Check($"{X}x{Y}", values.GetAsArray1D(), X * Y, X, GroupSizeOf(X * Y), 19);
+            Check($"{X}x{Y}", values.GetAsArray1D(), X * Y, X, maxGroupSize, 19);
         }
 
         {
@@ -190,7 +189,7 @@ static class Program
                 values.GetAsArray1D(),
                 X * Y * Z,
                 X,
-                GroupSizeOf(X * Y * Z),
+                maxGroupSize,
                 19);
         }
     }

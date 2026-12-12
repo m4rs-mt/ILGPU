@@ -147,9 +147,9 @@ public sealed class GroupSizeLimitSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Implicitly grouped launches let the runtime reduce the group size chosen for
-    /// the device to the maximum of the kernel; explicitly grouped launches are
-    /// checked against it.
+    /// Implicitly and explicitly grouped launches resolve their launch configuration
+    /// for the loaded kernel: a group size of 0 becomes the automatic group size of
+    /// the kernel, and other group sizes are checked against its maximum.
     /// </summary>
     [Theory]
     [MemberData(nameof(LaunchedKernels))]
@@ -161,7 +161,7 @@ public sealed class GroupSizeLimitSourceTests(ITestOutputHelper output)
             nameof(ImplicitKernels.Implicit1DKernel),
             EntryPointLaunch.Implicit(1));
         Assert.Contains(
-            $"var launchConfig = stream.PrepareImplicitKernelLaunch({kernel}, config);",
+            $"var launchConfig = stream.PrepareKernelLaunch({kernel}, config);",
             implicitWrapper,
             StringComparison.Ordinal);
 
@@ -177,29 +177,29 @@ public sealed class GroupSizeLimitSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Implicitly grouped 1D launches run small extents in a single group, which
-    /// must not exceed the maximum group size of the kernel.
+    /// Implicitly grouped launchers do not choose a group size themselves: no
+    /// launcher has an implicit launch preparation or a single-group shortcut that
+    /// reads the group limit of the kernel.
     /// </summary>
     [Theory]
-    [InlineData(BackendType.Cuda, "typedKernel")]
-    [InlineData(BackendType.ROCm, "typedKernel")]
-    [InlineData(BackendType.OpenCL, "clKernel")]
-    public void Implicit1DLaunch_SingleGroupFitsKernel(BackendType backend, string kernel)
+    [MemberData(nameof(Backends))]
+    public void ImplicitLaunchers_ResolveGroupSizeInRuntime(BackendType backend)
     {
-        var wrapper = GenerateWrapper(
+        var implicitWrapper = GenerateWrapper(
             backend,
             typeof(ImplicitKernels),
             nameof(ImplicitKernels.Implicit1DKernel),
             EntryPointLaunch.Implicit(1));
-        Assert.Contains(
-            $"int _ilgpuc_maxBlock = {kernel}.MaxNumThreadsPerGroup ?? " +
-                "_ilgpuc_groupSize;",
-            wrapper,
-            StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            "stream.Accelerator?.MaxNumThreadsPerGroup",
-            wrapper,
-            StringComparison.Ordinal);
+        var groupedWrapper = GenerateWrapper(
+            backend,
+            typeof(GroupedKernels),
+            nameof(GroupedKernels.NoSharedMemoryKernel),
+            EntryPointLaunch.Grouped(false));
+        foreach (var wrapper in new[] { implicitWrapper, groupedWrapper })
+        {
+            Assert.DoesNotContain("PrepareImplicit", wrapper, StringComparison.Ordinal);
+            Assert.DoesNotContain("_ilgpuc_maxBlock", wrapper, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

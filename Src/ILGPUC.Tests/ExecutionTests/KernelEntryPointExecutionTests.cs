@@ -59,8 +59,8 @@ public abstract class KernelEntryPointExecutionTests : ExecutionTestBase
     /// Group.Dimension is the launched group size in every group of an implicit
     /// launch, including a single partial group and the partial last group along
     /// X, and Grid.GlobalThreadIndex matches the index there. The launched group
-    /// size is the default group size, except that CUDA, ROCm and OpenCL launch
-    /// one group of exactly the extent when it fits in a group.
+    /// size is the automatic group size of the kernel, which is the same in every
+    /// group and not above the maximum of the accelerator.
     /// </summary>
     [SkippableFact]
     public async Task EdgeGroupDimensions_ProducesCorrectOutput()

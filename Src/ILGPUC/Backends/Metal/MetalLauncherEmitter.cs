@@ -140,9 +140,7 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
         var hidden = GetHiddenArgumentExpressions(ctx);
         if (hidden.Length > 0)
             ctx.WriteLine($"long* _ilgpuc_launch = stackalloc long[{hidden.Length}];");
-        // Group.Dimension reads the dispatched group size on Metal, which is the
-        // automatic group size also for launches that fit in one group
-        BeginLaunches(ctx, "metalKernel", singleBlockWhenFits: false);
+        BeginLaunches(ctx);
         for (int i = 0; i < hidden.Length; ++i)
             ctx.WriteLine($"_ilgpuc_launch[{i}] = {hidden[i]};");
         if (hidden.Length > 0)

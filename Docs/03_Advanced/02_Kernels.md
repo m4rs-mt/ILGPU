@@ -552,15 +552,14 @@ supported in kernels and is reported with an error that names the member.
 ## Implicitly Grouped Kernels
 
 Implicitly grouped kernels allow very convenient high-level kernel programming.
-They are launched with group sizes that ILGPU determines automatically; launch an explicitly grouped kernel with a
-`KernelConfig` to choose the group size.
+They are launched with group sizes that ILGPU determines automatically for the kernel at launch time, never above the
+maximum number of threads per group of the kernel; launch an explicitly grouped kernel with a `KernelConfig` to choose
+the group size.
 
 Such kernels can use shared memory, group barriers and group and warp functions, such as `Group.Barrier()`,
 `Group.AllReduce` or `Warp.Shuffle`.
 The launch splits the extent into groups of the group size:
 - 1D launches run in groups of consecutive indices.
-  On Cuda, ROCm and OpenCL, an extent of at most `MaxNumThreadsPerGroup` threads of the accelerator runs as a single
-  group of exactly the extent.
 - The groups of 2D and 3D launches consist of consecutive elements in row-major order (X fastest): the launch runs as a
   1D launch of `X * Y * Z` threads, and `Group.Index`, `Group.Dimension`, `Grid.Index`, `Grid.Dimension` and the warp
   and lane indices have the same values as in that 1D launch.
@@ -580,8 +579,7 @@ If the extent is no multiple of the group size, the last group is smaller.
 `Group.Dimension` is the group size of the launch in every group, also in that last group, where fewer than
 `Group.Dimension` threads run: a kernel must not expect a thread for every `Group.Index` below `Group.Dimension`,
 for instance when it reads the shared memory element of another thread.
-The one exception are launches that fit in a single group on Cuda, ROCm and OpenCL, where `Group.Dimension` is the
-number of threads of the launch (see below).
+This holds on every backend, also for a launch whose threads fit in one group.
 On Cuda, ROCm, Metal and the CPU, barriers and group and warp functions combine the threads of the group that are part
 of the extent; reading the value of a lane past the extent, for instance with `Warp.Shuffle`, returns an undefined
 value.
@@ -600,9 +598,8 @@ Other OpenCL devices, such as the OpenCL 1.2 implementation of macOS, launch who
 the extent return right away, so group barriers and group functions in the last work-group are undefined behavior by
 the OpenCL specification on them.
 
-Metal launches groups of the automatically determined group size, with a partial last group, and `Group.Dimension` is
-that group size also for a launch whose threads fit in one group. Larger launches have the automatically determined
-group size on every backend.
+On OpenCL, the automatically determined group size is rounded down to a multiple of the preferred work-group size
+multiple of the kernel (`CL_KERNEL_PREFERRED_WORK_GROUP_SIZE_MULTIPLE`) when it is at least that multiple.
 
 ```c#
 class ...

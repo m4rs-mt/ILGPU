@@ -632,11 +632,36 @@ public sealed class CLAccelerator : Accelerator
             clKernel.KernelPtr,
             DeviceId,
             CLKernelWorkGroupInfoType.CL_KERNEL_WORK_GROUP_SIZE);
-        int workGroupSize = workGroupSizeNative.ToInt32();
-        workGroupSize = XMath.Min(workGroupSize, maxGroupSize);
+        var multipleNative = CurrentAPI.GetKernelWorkGroupInfo<IntPtr>(
+            clKernel.KernelPtr,
+            DeviceId,
+            CLKernelWorkGroupInfoType
+                .CL_KERNEL_PREFERRED_WORK_GROUP_SIZE_MULTIPLE);
+        int workGroupSize = RoundToPreferredMultiple(
+            XMath.Min(workGroupSizeNative.ToInt32(), maxGroupSize),
+            multipleNative.ToInt32());
         minGridSize = XMath.DivRoundUp(MaxNumThreads, workGroupSize);
 
         return workGroupSize;
+    }
+
+    /// <summary>
+    /// Rounds the given work-group size down to a multiple of the preferred
+    /// work-group size multiple of a kernel. Sizes below the multiple are kept, as
+    /// are all sizes if the multiple is not positive.
+    /// </summary>
+    /// <param name="workGroupSize">The work-group size to round.</param>
+    /// <param name="preferredMultiple">
+    /// The preferred work-group size multiple of the kernel.
+    /// </param>
+    /// <returns>The rounded work-group size, which is at least 1.</returns>
+    internal static int RoundToPreferredMultiple(
+        int workGroupSize,
+        int preferredMultiple)
+    {
+        if (preferredMultiple < 1 || workGroupSize < preferredMultiple)
+            return XMath.Max(workGroupSize, 1);
+        return workGroupSize - workGroupSize % preferredMultiple;
     }
 
     #endregion

@@ -285,7 +285,11 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
                 StringComparison.Ordinal);
             Assert.Contains(
                 "_CompiledKernel.Launch(_ilgpuc_stream, " +
-                    "_ilgpuc_stream.ComputeKernelConfig(",
+                    "global::ILGPU.KernelConfig.ForThreads(",
+                launch,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "ComputeKernelConfig",
                 launch,
                 StringComparison.Ordinal);
         }
@@ -448,7 +452,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
             "_ilgpuc_extent.X, _ilgpuc_extent.Y)";
         var launch2D = Assert.Single(launches["Launch2D"]);
         Assert.Contains(
-            "ComputeKernelConfig(" + Count2D + "), " + Count2D + ", ",
+            "KernelConfig.ForThreads(" + Count2D + "), " + Count2D + ", ",
             launch2D,
             StringComparison.Ordinal);
 
@@ -457,7 +461,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
             "_ilgpuc_extent.X, _ilgpuc_extent.Y, _ilgpuc_extent.Z)";
         var launch3D = Assert.Single(launches["Launch3D"]);
         Assert.Contains(
-            "ComputeKernelConfig(" + Count3D + "), " + Count3D + ", ",
+            "KernelConfig.ForThreads(" + Count3D + "), " + Count3D + ", ",
             launch3D,
             StringComparison.Ordinal);
     }
