@@ -125,7 +125,15 @@ public class AllocationManager : AcceleratorObject
     }
 
     private readonly object _lock = new();
-    private readonly MemoryBuffer _buffer;
+    private readonly MemoryBuffer1D<byte, Stride1D.Dense> _buffer;
+
+    /// <summary>
+    /// The memory of <see cref="_buffer"/>, from which the views of all allocations
+    /// are created: its buffer is the buffer of the accelerator, which launchers
+    /// resolve to the native buffer (a view of the wrapper <see cref="_buffer"/>
+    /// itself cannot be resolved by every accelerator, such as Metal).
+    /// </summary>
+    private readonly ArrayView<byte> _memory;
     private InlineList<BufferEntry> _entries = InlineList<BufferEntry>.Create(16);
 
     /// <summary>
@@ -137,6 +145,7 @@ public class AllocationManager : AcceleratorObject
         : base(stream.Accelerator)
     {
         _buffer = stream.Allocate1D<byte>(lengthInBytes);
+        _memory = _buffer.View.BaseView;
         _entries.Add(new BufferEntry(0, lengthInBytes));
         LengthInBytes = lengthInBytes;
     }
@@ -194,7 +203,7 @@ public class AllocationManager : AcceleratorObject
     public AllocationScope<T>? Allocate<T>(long length) where T : unmanaged
     {
         // Check for empty allocations
-        if (length < 1L) return new(this, new(_buffer, 0L, 0L), default);
+        if (length < 1L) return new(this, new(_memory.Buffer, 0L, 0L), default);
 
         // Compute total size
         int elementSize = Interop.SizeOf<T>();
@@ -233,8 +242,8 @@ public class AllocationManager : AcceleratorObject
             // the requested length so that it never exposes this extra element.
             var entry = new BufferEntry(matchedEntry.Offset, totalSize);
             long viewOffset = Interop.Align(entry.Offset, elementSize);
-            var view = _buffer
-                .AsArrayView<byte>(viewOffset, entry.EndOffset - viewOffset)
+            var view = _memory
+                .SubView(viewOffset, entry.EndOffset - viewOffset)
                 .Cast<T>()
                 .SubView(0L, length);
             return new(this, view, entry);
