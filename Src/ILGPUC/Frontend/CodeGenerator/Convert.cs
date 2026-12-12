@@ -32,16 +32,25 @@ partial class CodeGenerator
         var convertFlags = ConvertFlags.None;
         if (instructionFlags.HasFlags(ILInstructionFlags.Unsigned))
             convertFlags |= ConvertFlags.SourceUnsigned;
-        if (targetType.IsUnsignedInt())
+        bool isTargetUnsigned = targetType.IsUnsignedInt();
+        if (isTargetUnsigned)
         {
             convertFlags |= ConvertFlags.SourceUnsigned;
             convertFlags |= ConvertFlags.TargetUnsigned;
         }
         var targetTypeNode = ModuleBuilder.CreateType(targetType);
-        Block.Push(CreateConversion(
+        var conversion = CreateConversion(
             value,
             targetTypeNode,
-            convertFlags));
+            convertFlags);
+
+        // The evaluation stack holds byte and ushort values zero-extended to 32
+        // bits, as loads of them do: uses of 8 and 16-bit values on the stack
+        // extend them with their signs, and conversions to the same size, such as
+        // from sbyte to byte, keep the signed value
+        Block.Push(isTargetUnsigned
+            ? LoadOntoEvaluationStack(conversion, ConvertFlags.TargetUnsigned)
+            : conversion);
     }
 
     /// <summary>

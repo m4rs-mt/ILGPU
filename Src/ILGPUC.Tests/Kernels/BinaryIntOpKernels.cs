@@ -102,4 +102,31 @@ static class BinaryIntOpKernels
         result[index * 4 + 2] = System.Math.Min(u64[index], u64[index + 1]);
         result[index * 4 + 3] = System.Math.Max(u64[index], u64[index + 1]);
     }
+
+    /// <summary>
+    /// Min, Max and Clamp of sbyte, short, byte and ushort values with constant
+    /// bounds on either side.
+    /// </summary>
+    public static void SmallIntMinMaxConstantKernel(
+        Index1D index,
+        ArrayView1D<sbyte, Stride1D.Dense> sbytes,
+        ArrayView1D<short, Stride1D.Dense> shorts,
+        ArrayView1D<byte, Stride1D.Dense> bytes,
+        ArrayView1D<ushort, Stride1D.Dense> ushorts,
+        ArrayView1D<int, Stride1D.Dense> result)
+    {
+        int offset = index * 12;
+        result[offset + 0] = System.Math.Min(sbytes[index], (sbyte)50);
+        result[offset + 1] = XMath.Max((sbyte)-50, sbytes[index]);
+        result[offset + 2] = System.Math.Clamp(sbytes[index], (sbyte)-10, (sbyte)50);
+        result[offset + 3] = XMath.Min(shorts[index], (short)-1000);
+        result[offset + 4] = System.Math.Max((short)1000, shorts[index]);
+        result[offset + 5] = XMath.Clamp(shorts[index], (short)-300, (short)200);
+        result[offset + 6] = System.Math.Min(bytes[index], (byte)200);
+        result[offset + 7] = XMath.Max((byte)50, bytes[index]);
+        result[offset + 8] = System.Math.Clamp(bytes[index], (byte)50, (byte)200);
+        result[offset + 9] = XMath.Min(ushorts[index], (ushort)40000);
+        result[offset + 10] = System.Math.Max((ushort)300, ushorts[index]);
+        result[offset + 11] = XMath.Clamp(ushorts[index], (ushort)300, (ushort)40000);
+    }
 }

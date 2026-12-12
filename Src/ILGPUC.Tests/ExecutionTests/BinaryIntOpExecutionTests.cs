@@ -163,6 +163,20 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Math and XMath Min, Max and Clamp of sbyte, short, byte and ushort
+    /// values with constant bounds match .NET.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallIntMinMaxConstants_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BinaryIntOp/SmallIntMinMaxConstants.cs",
+            ["Kernels.SmallIntMinMaxConstantsKernel"],
+            ["mismatches 0",
+                "-128 -50 -10 -32768 1000 -300 0 50 50 0 300 300 -128 -32768"]);
+    }
+
+    /// <summary>
     /// CopySign on sbyte, short, int and long, called directly and through
     /// generic math, matches .NET; the minimum values with a positive sign
     /// wrap around.
