@@ -160,4 +160,80 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "group 130: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
             ]);
     }
+
+    /// <summary>
+    /// Group reductions, all-reduces, scans, predicate barriers and broadcasts,
+    /// each in a loop of 32 calls from one call site whose next input is the
+    /// result of the previous call, in groups of one thread, of one warp, of a
+    /// short last warp and of as many threads as the device allows.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesLoopGroupSizes_ProducesCorrectOutput()
+    {
+        var result = await RunProgramAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesLoopGroupSizes.cs",
+            [
+                "Kernels.GroupReduceLoopKernel",
+                "Kernels.GroupAllReduceLoopKernel",
+                "Kernels.GroupInclusiveScanLoopKernel",
+                "Kernels.GroupExclusiveScanLoopKernel",
+                "Kernels.GroupBarrierPopCountLoopKernel",
+                "Kernels.GroupBarrierAndLoopKernel",
+                "Kernels.GroupBarrierOrLoopKernel",
+                "Kernels.GroupBroadcastLoopKernel",
+            ]);
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+
+        // The program prints the group sizes it ran first, and then the mismatches
+        // of each of them
+        Assert.NotEmpty(result.StdOutLines);
+        Assert.StartsWith("sizes ", result.StdOutLines[0]);
+        var sizes = result.StdOutLines[0]["sizes ".Length..]
+            .Split(' ')
+            .Select(int.Parse)
+            .ToArray();
+        Assert.NotEmpty(sizes);
+        OutputVerifier.Verify(
+            result.StdOutLines[1..],
+            sizes.Select(size =>
+                $"group {size}: reduce 0 all 0 inclusive 0 exclusive 0 " +
+                "popcount 0 and 0 or 0 broadcast 0").ToArray());
+    }
+
+    /// <summary>
+    /// Group all-reduces, scans and predicate barriers in implicitly grouped
+    /// launches whose last group has fewer threads than the others, which keep
+    /// the init of their per-warp slots: a minimum would read the slot of a warp
+    /// beyond the extent otherwise.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesImplicitPartialGroup_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesImplicitPartialGroup.cs",
+            ["Kernels.GroupCollectivesImplicitKernel"],
+            [
+                "extent 37: all 0 min 0 inclusive 0 popcount 0 loop 0",
+                "extent 3109: all 0 min 0 inclusive 0 popcount 0 loop 0",
+                "extent 6117: all 0 min 0 inclusive 0 popcount 0 loop 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Group collectives in an explicitly grouped launch whose threads beyond a
+    /// count return before the collectives, so that whole warps of the last
+    /// group store no per-warp slot: the collectives keep the init of their
+    /// slots, which a minimum would read otherwise.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesGroupedEarlyReturn_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesGroupedEarlyReturn.cs",
+            ["Kernels.GroupCollectivesEarlyReturnKernel"],
+            new[] { "whole warps", "one warp", "partial warp", "no return" }.Select(
+                name => $"{name}: reduce 0 all 0 min 0 inclusive 0 exclusive 0 " +
+                "broadcast 0 popcount 0 loop 0").ToArray());
+    }
 }

@@ -145,6 +145,8 @@ public sealed class GroupCollectiveSlotCountIRTests
         new("Warps16Max1024", 16, 1024, 16),
         // CUDA and Metal: as many warps as lanes
         new("Warps32Max1024", 32, 1024, 32),
+        // The CPU: every group is one warp
+        new("SingleWarp8", 8, 8, 8),
         // A sub-group size unknown at compile time, which the driver picks
         new("UnknownMax512Device8", null, 512, 8),
         new("UnknownMax512Device16", null, 512, 16),
@@ -187,6 +189,18 @@ public sealed class GroupCollectiveSlotCountIRTests
     private static int GetInput(int thread) => (thread * 37 + 11) % 101 - 50;
 
     /// <summary>
+    /// Returns an integer input in the representation of the simulator, as
+    /// <see cref="GetInputs"/> does for the inputs of a group.
+    /// </summary>
+    private static long ToElement(string kernelName, int value) =>
+        GetElementKind(kernelName) switch
+        {
+            ElementKind.Float32 => FromFloat(value / 2.0f),
+            ElementKind.Int64 => value * 3_000_000_011L,
+            _ => value,
+        };
+
+    /// <summary>
     /// Returns the inputs of a group in the representation of the simulator:
     /// floats are halves of small integers, whose sums are exact in any order,
     /// and longs exceed the 32-bit range.
@@ -211,9 +225,11 @@ public sealed class GroupCollectiveSlotCountIRTests
         int max = target.MaxNumThreadsPerGroup;
         int warp = target.DeviceWarpSize;
 
-        // A radix sort runs a scan for every bit, so it simulates fewer sizes
+        // A radix sort runs a scan for every bit, so it simulates fewer sizes. It
+        // still simulates a partial and a single-lane warp, which are the only
+        // partial groups of a target whose largest group is one warp.
         int[] sizes = kernelName == nameof(SlotCountKernels.GroupRadixSort)
-            ? [max, max - warp - 1, 2 * warp + 1]
+            ? [max, max - warp - 1, 2 * warp + 1, warp - 1, 1]
             : [max, max - 1, max - warp - 1, max / 2 + 3, 2 * warp + 1, warp, 1];
         return sizes
             .Where(size => size > 0 && size <= max)
@@ -294,13 +310,15 @@ public sealed class GroupCollectiveSlotCountIRTests
         return result;
     }
 
-    [Theory]
-    [MemberData(nameof(Cases))]
-    public void GroupCollective_ComputesResultsOfGroupsWithManyWarps(
+    /// <summary>
+    /// Lowers the collectives of the given method for the given target and
+    /// returns its specification and the lowered method.
+    /// </summary>
+    private static (ArchitectureSpecification, Method) Lower(
         string kernelName,
-        string targetName)
+        Target target,
+        bool groupedLaunch = false)
     {
-        var target = Targets.Single(t => t.Name == targetName);
         using var helper = new CompilationHelper();
         var kernel = typeof(SlotCountKernels).GetMethod(
             kernelName,
@@ -320,7 +338,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             target.WarpSize,
             new AcceleratorArchitecture(0, 0),
             SupportsViews: false,
-            target.MaxNumThreadsPerGroup);
+            target.MaxNumThreadsPerGroup)
+        {
+            GroupedLaunch = groupedLaunch,
+        };
         var lowered = AssertionRecorder.Run(() =>
         {
             var module = helper.CompileToModule(kernel, properties);
@@ -336,6 +357,17 @@ public sealed class GroupCollectiveSlotCountIRTests
                 method = candidate;
         }
         Assert.NotNull(method);
+        return (specification, method);
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void GroupCollective_ComputesResultsOfGroupsWithManyWarps(
+        string kernelName,
+        string targetName)
+    {
+        var target = Targets.Single(t => t.Name == targetName);
+        var (specification, method) = Lower(kernelName, target);
 
         AssertSimulatedResults(method, kernelName, target, specification);
     }
@@ -375,6 +407,98 @@ public sealed class GroupCollectiveSlotCountIRTests
                         $"group of {groupSize} threads in warps of " +
                         $"{target.DeviceWarpSize}: thread {thread} computed " +
                         $"{actual[thread]} instead of {value}");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the input of a thread in the given call of a collective.
+    /// </summary>
+    private static int GetCallInput(int thread, int call) =>
+        GetInput(thread) + call * 23 - (thread & call) * 7;
+
+    /// <summary>
+    /// Runs every collective twice on the same shared memory, as two iterations
+    /// of a loop around one call site, with no barrier between the end of the
+    /// first call and the start of the second, so that a fast warp starts the
+    /// second call while a slower warp still finishes the first. The shared
+    /// memory starts with values that are no identity of any operation, so a
+    /// slot that a call reads before any thread stored to it changes the result.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void GroupCollective_TwoCallsFromOneCallSite_DoNotRace(
+        string kernelName,
+        string targetName) =>
+        RunTwoCalls(kernelName, targetName, groupedLaunch: false);
+
+    /// <summary>
+    /// Runs every collective of an explicitly grouped launch, whose per-warp
+    /// slots need no initialization, twice on the same shared memory, as
+    /// <see cref="GroupCollective_TwoCallsFromOneCallSite_DoNotRace"/> does. The
+    /// first call reads the slots of the warps beyond the group before any
+    /// thread stored to them.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void GroupCollective_GroupedLaunch_TwoCallsFromOneCallSite_DoNotRace(
+        string kernelName,
+        string targetName) =>
+        RunTwoCalls(kernelName, targetName, groupedLaunch: true);
+
+    private static void RunTwoCalls(
+        string kernelName,
+        string targetName,
+        bool groupedLaunch)
+    {
+        const int Calls = 2;
+        var target = Targets.Single(t => t.Name == targetName);
+        var (specification, method) = Lower(kernelName, target, groupedLaunch);
+
+        foreach (int groupSize in GetGroupSizes(kernelName, target))
+        {
+            var inputs = new long[Calls][];
+            var expected = new long?[Calls][];
+            int origin = groupSize * 2 / 3;
+            for (int call = 0; call < Calls; ++call)
+            {
+                int current = call;
+                inputs[call] = Enumerable.Range(0, groupSize)
+                    .Select(thread => ToElement(
+                        kernelName,
+                        GetCallInput(thread, current)))
+                    .ToArray();
+                expected[call] = GetExpected(kernelName, inputs[call], origin);
+            }
+            foreach (bool reverseWarps in new[] { false, true })
+            {
+                var simulator = new GroupSimulator(
+                    method,
+                    groupSize,
+                    target.DeviceWarpSize,
+                    target.ShortLastWarpDimension,
+                    specification,
+                    reverseWarps)
+                {
+                    Calls = Calls,
+                    PoisonSign = reverseWarps ? -1 : 1,
+                };
+                var actual = simulator.RunCalls(
+                    (call, thread, parameter) =>
+                        parameter == 0 ? inputs[call][thread] : origin);
+                for (int call = 0; call < Calls; ++call)
+                {
+                    for (int thread = 0; thread < groupSize; ++thread)
+                    {
+                        if (expected[call][thread] is not long value)
+                            continue;
+                        Assert.True(
+                            value == actual[call][thread],
+                            $"call {call} of {Calls}, group of {groupSize} threads " +
+                            $"in warps of {target.DeviceWarpSize}: thread {thread} " +
+                            $"computed {actual[call][thread]} instead of {value}");
+                    }
                 }
             }
         }
@@ -628,7 +752,9 @@ public sealed class GroupCollectiveSlotCountIRTests
         private readonly Dictionary<BasicBlock, List<PhiValue>> _phis = [];
         private readonly Dictionary<Global, long[]> _memory = [];
         private readonly Dictionary<Address, Cell> _cells = [];
-        private Func<int, int, long> _parameters = (_, _) => 0;
+        private Func<int, int, int, long> _parameters = (_, _, _) => 0;
+        private int[] _calls = [];
+        private long[][] _callResults = [];
         private int _operation;
 
         public GroupSimulator(
@@ -658,12 +784,37 @@ public sealed class GroupCollectiveSlotCountIRTests
 
         private int NumWarps => (_groupSize + _warpSize - 1) / _warpSize;
 
-        public long[] Run(Func<int, int, long> parameters)
+        /// <summary>
+        /// The number of calls of the method that every thread runs one after
+        /// the other on the same shared memory, with no barrier between them.
+        /// </summary>
+        public int Calls { get; init; } = 1;
+
+        /// <summary>
+        /// If not zero, shared memory starts with large values of alternating
+        /// signs, which start with this sign, instead of zeros, so that no value
+        /// in it is the identity of an operation.
+        /// </summary>
+        public int PoisonSign { get; init; }
+
+        public long[] Run(Func<int, int, long> parameters) =>
+            RunCalls((_, thread, index) => parameters(thread, index))[0];
+
+        /// <summary>
+        /// Runs <see cref="Calls"/> calls of the method in every thread and
+        /// returns the results of every call, given the parameters of a thread
+        /// in a call.
+        /// </summary>
+        public long[][] RunCalls(Func<int, int, int, long> parameters)
         {
             _parameters = parameters;
+            _calls = new int[NumWarps];
+            _callResults = new long[Calls][];
+            for (int call = 0; call < Calls; ++call)
+                _callResults[call] = new long[_groupSize];
 
             // Run the warps between two group barriers, which every warp must
-            // reach, until every warp returns
+            // reach, until every warp returns from its last call
             var positions = Enumerable.Range(0, NumWarps)
                 .Select(_ => (Block: _method.EntryBlock, Index: 0))
                 .ToArray();
@@ -673,29 +824,26 @@ public sealed class GroupCollectiveSlotCountIRTests
             while (true)
             {
                 var barriers = warps
-                    .Select(warp => RunWarp(warp, ref positions[warp]))
+                    .Select(warp => (
+                        Barrier: RunWarp(warp, ref positions[warp]),
+                        Call: _calls[warp]))
                     .ToArray();
                 _cells.Clear();
                 Assert.True(
                     barriers.All(barrier => barrier == barriers[0]),
                     "the warps reach different barriers, or some of them return " +
                     "before a barrier");
-                if (barriers[0] is null)
+                if (barriers[0].Barrier is null)
                     break;
             }
-
-            var results = new long[_groupSize];
-            for (int thread = 0; thread < _groupSize; ++thread)
-            {
-                var block = positions[thread / _warpSize].Block;
-                results[thread] = AsLong(Evaluate(block.TerminationValue!, thread));
-            }
-            return results;
+            return _callResults;
         }
 
         /// <summary>
         /// Runs a warp from its position to the next barrier, which it returns,
-        /// or to its return, for which it returns null.
+        /// or to its return from its last call, for which it returns null. A
+        /// warp that returns from an earlier call starts its next call without a
+        /// barrier.
         /// </summary>
         private Barrier? RunWarp(int warp, ref (BasicBlock Block, int Index) position)
         {
@@ -725,8 +873,27 @@ public sealed class GroupCollectiveSlotCountIRTests
                 switch (block.TerminationKind)
                 {
                     case BlockTerminationKind.Return:
-                        position = (block, index);
-                        return null;
+                        int call = _calls[warp];
+                        foreach (int thread in lanes)
+                        {
+                            _callResults[call][thread] =
+                                AsLong(Evaluate(block.TerminationValue!, thread));
+                        }
+                        if (call + 1 == Calls)
+                        {
+                            position = (block, index);
+                            return null;
+                        }
+
+                        // The next call starts with the state of a new call
+                        _calls[warp] = call + 1;
+                        foreach (int thread in lanes)
+                        {
+                            _results[thread].Clear();
+                            _locals[thread].Clear();
+                        }
+                        block = _method.EntryBlock;
+                        break;
                     case BlockTerminationKind.Unconditional:
                         block = block.Successors[0];
                         break;
@@ -836,6 +1003,8 @@ public sealed class GroupCollectiveSlotCountIRTests
                     : maxThreads,
             };
             memory = new long[length];
+            for (int i = 0; PoisonSign != 0 && i < memory.Length; ++i)
+                memory[i] = (i % 2 == 0 ? PoisonSign : -PoisonSign) * 0x5EEDBAD;
             _memory.Add(global, memory);
             return memory;
         }
@@ -1009,7 +1178,10 @@ public sealed class GroupCollectiveSlotCountIRTests
                         primitive.Float64Value),
                     _ => primitive.Int64Value,
                 },
-                Parameter parameter => _parameters(thread, parameter.Index),
+                Parameter parameter => _parameters(
+                    _calls[thread / _warpSize],
+                    thread,
+                    parameter.Index),
                 GroupIndexValue => (long)thread,
                 GroupDimensionValue => (long)_groupSize,
                 SubGroupLaneIndexValue => (long)(thread % _warpSize),
