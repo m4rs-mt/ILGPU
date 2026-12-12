@@ -1,0 +1,34 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: LibraryCalls.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+// A library whose internals are visible to its friend application calls ILGPU
+// algorithms from internal methods. ILGPUC compiles its calls in the build of the
+// library: the copies of the algorithms are hidden from the friend (no ILGPU1111),
+// and their kernels are named after the library, so the application that calls the
+// same algorithms declares other kernels (no CS0436).
+
+using System.Runtime.CompilerServices;
+using ILGPU;
+using ILGPU.Initialization;
+using ILGPU.Runtime;
+
+[assembly: InternalsVisibleTo("AlgorithmsFriendLibrary")]
+
+namespace AlgorithmsLibrary;
+
+internal static class LibraryCalls
+{
+    internal static void Double(AcceleratorStream stream, ArrayView<int> view) =>
+        stream.Initialize(view, index => (int)index * 2);
+
+    internal static void Seven(AcceleratorStream stream, ArrayView<int> view) =>
+        stream.Initialize(view, 7);
+}

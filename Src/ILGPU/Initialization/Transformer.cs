@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.CodeGeneration;
+using ILGPU.CodeGeneration.Algorithms;
 using ILGPU.Runtime;
 using System;
 using System.Runtime.CompilerServices;
@@ -30,17 +31,27 @@ public static class Transformer
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
     /// <param name="transformer">The transformer function to use.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// <paramref name="target"/> is longer than <paramref name="source"/>.
+    /// </exception>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Transform<TSource, TTarget>(
         this AcceleratorStream stream,
         ArrayView<TSource> source,
         ArrayView<TTarget> target,
         Func<TSource, TTarget> transformer)
         where TSource : unmanaged
-        where TTarget : unmanaged =>
+        where TTarget : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Transformer.Transform");
+        AlgorithmSupport.ThrowIfTargetLonger(
+            source.Length,
+            target.Length,
+            nameof(target));
         stream.Launch(target.Extent, index =>
             target[index] = transformer(source[index]));
+    }
 
     /// <summary>
     /// Transforms input sequences into transformed output sequences.
@@ -53,8 +64,11 @@ public static class Transformer
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
     /// <param name="transformer">The transformer function to use.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// <paramref name="target"/> is longer than <paramref name="source"/>.
+    /// </exception>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Transform<TSource, TSourceStride, TTarget, TTargetStride>(
         this AcceleratorStream stream,
         ArrayView1D<TSource, TSourceStride> source,
@@ -63,7 +77,14 @@ public static class Transformer
         where TSource : unmanaged
         where TTarget : unmanaged
         where TSourceStride : struct, IStride1D
-        where TTargetStride : struct, IStride1D =>
+        where TTargetStride : struct, IStride1D
+    {
+        AlgorithmSupport.ThrowNotCompiled("Transformer.Transform");
+        AlgorithmSupport.ThrowIfTargetLonger(
+            source.Length,
+            target.Length,
+            nameof(target));
         stream.Launch(target.Extent, index =>
             target[index] = transformer(source[index]));
+    }
 }

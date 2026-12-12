@@ -238,6 +238,7 @@ sealed class GenericInstantiationClosure
     private readonly GenericInstantiationLimits _limits;
     private readonly bool _warnOnOpenPublicEntryPoints;
     private readonly bool _isLibrary;
+    private readonly IReadOnlySet<SyntaxTree>? _hiddenTrees;
     private readonly Dictionary<ISymbol, int> _definitionIndices =
         new(GenericContext.DefinitionComparer);
     private readonly List<ISymbol> _definitions = [];
@@ -301,9 +302,11 @@ sealed class GenericInstantiationClosure
         GenericInstantiationLimits limits,
         bool warnOnOpenPublicEntryPoints,
         bool computeSummaries,
-        bool isLibrary)
+        bool isLibrary,
+        IReadOnlySet<SyntaxTree>? hiddenTrees)
     {
         _compilation = compilation;
+        _hiddenTrees = hiddenTrees;
         _models = models;
         _limits = limits;
         _warnOnOpenPublicEntryPoints = warnOnOpenPublicEntryPoints;
@@ -346,6 +349,10 @@ sealed class GenericInstantiationClosure
     /// can call; false for an executable, none of whose methods is externally
     /// visible.
     /// </param>
+    /// <param name="hiddenTrees">
+    /// Syntax trees whose methods other assemblies never call (the copies of ILGPU
+    /// algorithms generated for each call), or null.
+    /// </param>
     public static GenericInstantiationResult Compute(
         CSharpCompilation compilation,
         IReadOnlyList<KernelDescriptor> openSites,
@@ -353,7 +360,8 @@ sealed class GenericInstantiationClosure
         GenericInstantiationLimits limits,
         bool warnOnOpenPublicEntryPoints = false,
         bool computeSummaries = false,
-        bool isLibrary = true)
+        bool isLibrary = true,
+        IReadOnlySet<SyntaxTree>? hiddenTrees = null)
     {
         var closure = new GenericInstantiationClosure(
             compilation,
@@ -361,7 +369,8 @@ sealed class GenericInstantiationClosure
             limits,
             warnOnOpenPublicEntryPoints,
             computeSummaries,
-            isLibrary);
+            isLibrary,
+            hiddenTrees);
         return closure.Run(openSites);
     }
 
@@ -2131,7 +2140,11 @@ sealed class GenericInstantiationClosure
     /// Returns true if other assemblies can call <paramref name="method"/>.
     /// </summary>
     private bool IsExternallyVisible(IMethodSymbol method) =>
-        AssemblyVisibility.IsVisibleOutsideAssembly(method, _compilation, _isLibrary);
+        AssemblyVisibility.IsVisibleOutsideAssembly(
+            method,
+            _compilation,
+            _isLibrary,
+            _hiddenTrees);
 
     /// <summary>
     /// Describes a definition for diagnostics.

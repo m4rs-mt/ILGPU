@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.CodeGeneration;
+using ILGPU.CodeGeneration.Algorithms;
 using ILGPU.Runtime;
 using System;
 using System.Runtime.CompilerServices;
@@ -28,21 +29,27 @@ public static class Reorderer
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
-    /// <param name="mapping">The index mapping transformer to use.</param>
+    /// <param name="mapping">
+    /// The index mapping transformer to use. It must map every index to an index
+    /// within the target view, as the kernel does not check the mapped index.
+    /// </param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reorder<T>(
         this AcceleratorStream stream,
         ArrayView<T> source,
         ArrayView<T> target,
         Func<LongIndex1D, T, LongIndex1D> mapping)
-        where T : unmanaged =>
+        where T : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reorderer.Reorder");
         stream.Launch(target.Extent, index =>
         {
             var sourceValue = source[index];
             var targetIndex = mapping(index, sourceValue);
             target[targetIndex] = sourceValue;
         });
+    }
 
     /// <summary>
     /// Transforms input sequences into transformed output sequences.
@@ -53,9 +60,12 @@ public static class Reorderer
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
-    /// <param name="mapping">The index mapping transformer to use.</param>
+    /// <param name="mapping">
+    /// The index mapping transformer to use. It must map every index to an index
+    /// within the target view, as the kernel does not check the mapped index.
+    /// </param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reorder<T, TSourceStride, TTargetStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TSourceStride> source,
@@ -63,13 +73,16 @@ public static class Reorderer
         Func<LongIndex1D, T, LongIndex1D> mapping)
         where T : unmanaged
         where TSourceStride : struct, IStride1D
-        where TTargetStride : struct, IStride1D =>
+        where TTargetStride : struct, IStride1D
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reorderer.Reorder");
         stream.Launch(target.Extent, index =>
         {
             var sourceValue = source[index];
             var targetIndex = mapping(index, sourceValue);
             target[targetIndex] = sourceValue;
         });
+    }
 
     /// <summary>
     /// Transforms input sequences into transformed output sequences.
@@ -79,10 +92,13 @@ public static class Reorderer
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
-    /// <param name="mapping">The index mapping transformer to use.</param>
+    /// <param name="mapping">
+    /// The index mapping transformer to use. It must map every index to an index
+    /// within the target view, as the kernel does not check the mapped index.
+    /// </param>
     /// <param name="transformer">The transformer function to use.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reorder<TSource, TTarget>(
         this AcceleratorStream stream,
         ArrayView<TSource> source,
@@ -90,13 +106,16 @@ public static class Reorderer
         Func<LongIndex1D, TSource, LongIndex1D> mapping,
         Func<TSource, TTarget> transformer)
         where TSource : unmanaged
-        where TTarget : unmanaged =>
+        where TTarget : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reorderer.Reorder");
         stream.Launch(target.Extent, index =>
         {
             var sourceValue = source[index];
             var targetIndex = mapping(index, sourceValue);
             target[targetIndex] = transformer(sourceValue);
         });
+    }
 
     /// <summary>
     /// Transforms input sequences into transformed output sequences.
@@ -108,10 +127,13 @@ public static class Reorderer
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="source">The source view to read from and to transform.</param>
     /// <param name="target">The target view to initialize.</param>
-    /// <param name="mapping">The index mapping transformer to use.</param>
+    /// <param name="mapping">
+    /// The index mapping transformer to use. It must map every index to an index
+    /// within the target view, as the kernel does not check the mapped index.
+    /// </param>
     /// <param name="transformer">The transformer function to use.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reorder<TSource, TSourceStride, TTarget, TTargetStride>(
         this AcceleratorStream stream,
         ArrayView1D<TSource, TSourceStride> source,
@@ -121,11 +143,14 @@ public static class Reorderer
         where TSource : unmanaged
         where TTarget : unmanaged
         where TSourceStride : struct, IStride1D
-        where TTargetStride : struct, IStride1D =>
+        where TTargetStride : struct, IStride1D
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reorderer.Reorder");
         stream.Launch(target.Extent, index =>
         {
             var sourceValue = source[index];
             var targetIndex = mapping(index, sourceValue);
             target[targetIndex] = transformer(sourceValue);
         });
+    }
 }

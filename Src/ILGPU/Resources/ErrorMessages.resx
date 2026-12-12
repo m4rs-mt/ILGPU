@@ -945,4 +945,8 @@
     <value>Inline PTX assembly '{0}' is only supported by the Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit or CudaAsm.EmitRef</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticUnsupportedAlgorithmOperation" xml:space="preserve">
+    <value>The operation that ILGPU algorithm '{0}' takes as '{1}' is not supported. The algorithm combines values with {2}, whose operation must return one operation of its two operands: one of +, *, &amp;, | and ^, or Math.Min or Math.Max, as in (a, b) =&gt; a + b. Custom operations, including operations on structures, are not supported.</value>
+    <comment/>
+  </data>
 </root>

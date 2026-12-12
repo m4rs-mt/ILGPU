@@ -248,26 +248,4 @@ public static partial class RandomExtensions
         // Load aligned vector
         return span.LoadAlignedVectorUnsafe();
     }
-
-    /// <summary>
-    /// Fills the given array view with uniformly sampled random values.
-    /// </summary>
-    /// <typeparam name="T">The element type.</typeparam>
-    /// <typeparam name="TRandomProvider">The RNG provider type.</typeparam>
-    /// <param name="arrayView">The array view to fill.</param>
-    /// <param name="stream">The accelerator stream.</param>
-    /// <param name="provider">The random range sampler to use.</param>
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
-    public static void FillUniform<T, TRandomProvider>(
-        this AcceleratorStream stream,
-        ArrayView<T> arrayView,
-        RandomRangeProvider<T, TRandomProvider> provider)
-        where T : unmanaged
-        where TRandomProvider : unmanaged, IRandomProvider<TRandomProvider> =>
-        stream.Launch(arrayView.Extent, index =>
-        {
-            var warpProvider = Warp.GetRandom<TRandomProvider>();
-            arrayView[index] = provider(ref warpProvider.RandomProvider);
-            warpProvider.Dispose();
-        });
 }

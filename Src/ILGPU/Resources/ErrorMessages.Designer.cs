@@ -1886,5 +1886,14 @@ namespace ILGPU.Resources {
                 return ResourceManager.GetString("NotSupportedKernelDelegateBind", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The operation that ILGPU algorithm '{0}' takes as '{1}' is not supported. The algorithm combines values with {2}, whose operation must return one operation of its two operands: one of +, *, &amp;, | and ^, or Math.Min or Math.Max, as in (a, b) =&gt; a + b. Custom operations, including operations on structures, are not supported..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedAlgorithmOperation {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedAlgorithmOperation", resourceCulture);
+            }
+        }
     }
 }

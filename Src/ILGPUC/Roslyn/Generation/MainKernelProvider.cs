@@ -13,9 +13,13 @@
 // disable: max_line_length
 using ILGPUC.Backends;
 using ILGPUC.Compilers;
+using ILGPUC.Frontend;
+using ILGPUC.Roslyn.Algorithms;
 using ILGPUC.Roslyn.Analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -130,6 +134,14 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         var kernelsToCompile = new List<KernelCompileJob>();
         var diagnostics = new List<BuildDiagnostic>();
 
+        // Errors and warnings of the kernels of algorithm calls are reported at the
+        // user's code: at the argument that passes an unsupported operation, or at
+        // the call
+        var algorithms = analysis.Algorithms;
+        var algorithmArguments = algorithms is null
+            ? null
+            : GetAlgorithmArguments(compilation, analysis, algorithms);
+
         foreach (var kernel in analysis.UniqueKernels)
         {
             // Resolve MethodInfo from the temp assembly
@@ -174,9 +186,24 @@ sealed class MainKernelProvider : ICompiledKernelProvider
             // The launch must match the stub generator and call-site
             // rewriter so the generated Launch signature agrees with the
             // rewritten call site.
+            var launchSite = kernel.LaunchInfo.Invocation.GetLocation();
+            AlgorithmKernelContext? algorithmContext = null;
+            if (algorithms is not null)
+            {
+                if (algorithms.GetCall(launchSite.SourceTree) is { } call)
+                {
+                    algorithmContext = AlgorithmKernelContext.Create(
+                        call,
+                        key => KernelDelegateTargets.Resolve(tempAssembly, key),
+                        kernel.DelegateKeys ?? [],
+                        algorithmArguments!);
+                }
+                launchSite = algorithms.MapToOriginal(launchSite);
+            }
             kernelsToCompile.Add(new KernelCompileJob(
                 kernel.KernelName, method, paramTypeNames, fieldAccessors,
-                kernel.GetEntryPointLaunch(), kernel));
+                kernel.GetEntryPointLaunch(), kernel, launchSite, algorithmContext,
+                algorithms));
         }
 
         var skippedKernels = new List<string>();
@@ -251,7 +278,47 @@ sealed class MainKernelProvider : ICompiledKernelProvider
         string[]? LaunchParamTypeNames,
         string[]?[]? LaunchParamFieldAccessors,
         EntryPointLaunch Launch,
-        KernelDescriptor Kernel);
+        KernelDescriptor Kernel,
+        Location LaunchSite,
+        AlgorithmKernelContext? Algorithm,
+        AlgorithmInstantiation? Algorithms);
+
+    /// <summary>
+    /// Returns the user arguments that pass delegates to algorithm calls, by the
+    /// keys of their targets, sorted by their original locations.
+    /// </summary>
+    private static Dictionary<string, IReadOnlyList<AlgorithmArgument>>
+        GetAlgorithmArguments(
+            CSharpCompilation compilation,
+            AnalysisResult analysis,
+            AlgorithmInstantiation algorithms)
+    {
+        var arguments = new Dictionary<string, List<AlgorithmArgument>>(
+            StringComparer.Ordinal);
+        foreach (var (syntax, registration) in analysis.DelegateRegistrations)
+        {
+            if (algorithms.AlgorithmTrees.Contains(syntax.SyntaxTree))
+                continue;
+            var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+            var parameter = (model.GetOperation(syntax) as IArgumentOperation)
+                ?.Parameter?.Name ?? syntax.NameColon?.Name.Identifier.ValueText ?? "?";
+            var location = algorithms.MapToOriginal(syntax.Expression.GetLocation());
+            foreach (var key in registration.Keys)
+            {
+                if (!arguments.TryGetValue(key, out var list))
+                    arguments[key] = list = [];
+                list.Add(new AlgorithmArgument(location, parameter));
+            }
+        }
+        return arguments.ToDictionary(
+            entry => entry.Key,
+            entry => (IReadOnlyList<AlgorithmArgument>)[
+                .. entry.Value
+                    .OrderBy(a => a.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                    .ThenBy(a => a.Location.SourceSpan.Start),
+            ],
+            StringComparer.Ordinal);
+    }
 
     /// <summary>
     /// Returns the pre-compiled C# source for <paramref name="kernel"/>.
@@ -326,7 +393,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
             innermost = innermost.InnerException;
         return BuildDiagnostic.Warning(
             BuildDiagnosticCodes.SkippedThrowingInstantiation,
-            job.Kernel.LaunchInfo.Invocation.GetLocation(),
+            job.LaunchSite,
             $"The kernel instantiation " +
             $"'{job.Kernel.KernelMethod?.ToDisplayString() ?? job.Name}' is " +
             $"reached through " +
@@ -355,7 +422,7 @@ sealed class MainKernelProvider : ICompiledKernelProvider
     {
         var sources = new List<BackendKernelSource>();
         var warnings = new List<BuildDiagnostic>();
-        var launchSite = job.Kernel.LaunchInfo.Invocation.GetLocation();
+        var launchSite = job.LaunchSite;
         foreach (var backend in backends)
         {
             ct.ThrowIfCancellationRequested();
@@ -384,9 +451,18 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                 KernelCompilationErrors.TryCreateDiagnostic(
                     exception,
                     launchSite,
-                    out var diagnostic))
+                    out var diagnostic,
+                    job.Algorithm))
             {
-                // Reported as a build error at the offending source location
+                // Reported as a build error at the offending source location, in
+                // the user's original code
+                if (job.Algorithms is { } algorithms)
+                {
+                    diagnostic = diagnostic! with
+                    {
+                        Location = algorithms.MapToOriginal(diagnostic.Location),
+                    };
+                }
                 throw new KernelDiagnosticException(diagnostic!, exception);
             }
             sources.Add(new BackendKernelSource(
@@ -394,7 +470,15 @@ sealed class MainKernelProvider : ICompiledKernelProvider
                 result.ClassName,
                 result.SourceCode));
             foreach (var warning in result.Warnings)
-                warnings.Add(KernelCompilationErrors.CreateWarning(warning, launchSite));
+            {
+                var created = KernelCompilationErrors.CreateWarning(
+                    warning,
+                    launchSite,
+                    job.Algorithm);
+                if (job.Algorithms is { } algorithms && created.Location is { } at)
+                    created = created with { Location = algorithms.MapToOriginal(at) };
+                warnings.Add(created);
+            }
         }
         if (sources.Count == 1)
             return (sources[0].Source, [], warnings);
@@ -494,7 +578,11 @@ sealed class StubCompilationException : InvalidOperationException
     /// Converts the compiler errors into build errors: the first few with their
     /// locations, and a summary that explains the likely causes.
     /// </summary>
-    public IEnumerable<BuildDiagnostic> ToBuildDiagnostics()
+    /// <param name="map">
+    /// Maps the location of an error to the user's original code, or null.
+    /// </param>
+    public IEnumerable<BuildDiagnostic> ToBuildDiagnostics(
+        Func<Location, Location>? map = null)
     {
         var supportedVersion =
             LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString();
@@ -502,7 +590,7 @@ sealed class StubCompilationException : InvalidOperationException
         {
             yield return BuildDiagnostic.Error(
                 BuildDiagnosticCodes.CompilationErrors,
-                error.Location,
+                map is null ? error.Location : map(error.Location),
                 $"{error.Id}: {error.GetMessage(CultureInfo.InvariantCulture)}");
         }
         yield return BuildDiagnostic.Error(

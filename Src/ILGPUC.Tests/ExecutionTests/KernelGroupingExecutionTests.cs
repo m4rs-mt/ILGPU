@@ -82,7 +82,7 @@ public abstract class KernelGroupingExecutionTests : ExecutionTestBase
         await VerifyProgramOutputAsync(
             [
                 "TestPrograms/KernelGrouping/KernelGroupingLimits.cs",
-                "TestPrograms/Algorithms/Shared/AlgorithmKernelLimits.cs",
+                AlgorithmTestSupport.KernelLimitsSource,
             ],
             [],
             [

@@ -76,7 +76,7 @@ public sealed class KernelNotCompiledTests : IDisposable
             "ILGPUC did not compile its launch site.",
             exception.Message,
             StringComparison.Ordinal);
-        Assert.Contains("Initialize", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Initialize", exception.Message, StringComparison.Ordinal);
         Assert.IsAssignableFrom<NotSupportedException>(exception);
     }
 
@@ -155,51 +155,67 @@ public sealed class KernelNotCompiledTests : IDisposable
             isLambda: true);
     }
 
-    [Fact]
-    public void Initialize_ReportsLibraryKernel()
+    /// <summary>
+    /// Asserts that the given call of an ILGPU algorithm, which ILGPUC did not
+    /// compile (this test assembly is not built with ILGPUC), throws the exception
+    /// that names the algorithm, as the first statement of the algorithm, before it
+    /// allocates memory or launches a kernel.
+    /// </summary>
+    private static void AssertAlgorithmNotCompiled(Action call, string algorithm)
     {
-        using var buffer = Stream.Allocate1D<int>(4);
-        AssertNotCompiled(
-            () => Stream.Initialize(buffer.View, 23),
-            "ILGPU.Initialization.Initializer.Initialize");
-    }
-
-    [Fact]
-    public void Initialize_ReportsHowToLaunchTheKernel()
-    {
-        using var buffer = Stream.Allocate1D<int>(4);
-        var exception = Assert.Throws<KernelNotCompiledException>(
-            () => Stream.Initialize(buffer.View, 23));
+        var exception = Assert.Throws<KernelNotCompiledException>(call);
+        Assert.Equal(algorithm, exception.KernelName);
+        Assert.Equal(AcceleratorType.None, exception.AcceleratorType);
         Assert.Equal(
-            "Kernel 'ILGPU.Initialization.Initializer.Initialize' was not compiled " +
-            "for CPU: ILGPUC did not compile its launch site. ILGPUC compiles the " +
-            "stream.Launch calls in the sources of the project it builds, so " +
-            "kernels launched inside ILGPU algorithms (such as Initialize, " +
-            "Sequence, Transform, Reorder, Reduce, Scan, RadixSort, Permute or " +
-            "FillUniform) or inside other assemblies have no compiled kernel. " +
-            "Launch the kernel, or a kernel of your own in place of the ILGPU " +
-            "algorithm, with stream.Launch from the sources of a project built " +
-            "with ILGPUC.",
+            $"The ILGPU algorithm '{algorithm}' was not compiled for this call. " +
+            "ILGPUC compiles each direct call of an ILGPU algorithm in the sources " +
+            "of the projects it builds, as the call site of the algorithm's " +
+            "kernels. This call was made from an assembly that ILGPUC did not " +
+            "build, through reflection, or from source-generated code (warning " +
+            "ILGPU1020).",
             exception.Message);
     }
 
     [Fact]
-    public void Sequence_ReportsLibraryKernel()
+    public void Initialize_ReportsNotCompiledAlgorithm()
     {
-        using var buffer = Stream.Allocate1D<long>(4);
-        AssertNotCompiled(
-            () => Stream.Sequence(buffer.View, index => index),
-            "ILGPU.Initialization.Sequencer.SequenceInternal");
+        using var buffer = Stream.Allocate1D<int>(4);
+        AssertAlgorithmNotCompiled(
+            () => Stream.Initialize(buffer.View, 23),
+            "Initializer.Initialize");
+        AssertAlgorithmNotCompiled(
+            () => Stream.Initialize(buffer.View, index => (int)index),
+            "Initializer.Initialize");
     }
 
     [Fact]
-    public void Transform_ReportsLibraryKernel()
+    public void Sequence_ReportsNotCompiledAlgorithm()
+    {
+        using var buffer = Stream.Allocate1D<long>(4);
+        AssertAlgorithmNotCompiled(
+            () => Stream.Sequence(buffer.View, index => index),
+            "Sequencer.Sequence");
+    }
+
+    [Fact]
+    public void Transform_ReportsNotCompiledAlgorithm()
     {
         using var source = Stream.Allocate1D<int>(4);
-        using var target = Stream.Allocate1D<int>(4);
-        AssertNotCompiled(
+        using var target = Stream.Allocate1D<int>(8);
+
+        // The not-compiled check comes before the length check of the target
+        AssertAlgorithmNotCompiled(
             () => Stream.Transform(source.View, target.View, value => value + 1),
-            "ILGPU.Initialization.Transformer.Transform");
+            "Transformer.Transform");
+    }
+
+    [Fact]
+    public void Reorder_ReportsNotCompiledAlgorithm()
+    {
+        using var buffer = Stream.Allocate1D<int>(4);
+        AssertAlgorithmNotCompiled(
+            () => Stream.Reorder(buffer.View, buffer.View, (index, _) => index),
+            "Reorderer.Reorder");
     }
 
     [Fact]

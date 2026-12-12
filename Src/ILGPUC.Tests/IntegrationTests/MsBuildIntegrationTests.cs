@@ -664,17 +664,17 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
-    // Test 12: LibraryAlgorithms — the app kernel runs, and an ILGPU library
-    // algorithm launching its kernel from inside ILGPU.dll reports that its
-    // kernel was not compiled for the accelerator.
+    // Test 12: LibraryAlgorithms — the app kernel runs, and a call of an ILGPU
+    // library algorithm, which ILGPUC compiles as the call site of the
+    // algorithm's kernel, runs too. Removing the last algorithm call and
+    // building again leaves no generated or rewritten file of it behind.
     // -----------------------------------------------------------------------
 
     public sealed class LibraryAlgorithms(ITestOutputHelper output)
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        public async Task Build_LibraryAlgorithms_ReportsNotCompiledKernel(
-            BackendType backend)
+        public async Task Build_LibraryAlgorithms_RunsTheAlgorithm(BackendType backend)
         {
             await RequireBackendAsync(backend);
 
@@ -686,21 +686,19 @@ public static class MsBuildIntegrationTests
                 Assert.True(build.Succeeded,
                     $"dotnet build failed (exit {build.ExitCode}). " +
                     $"Stderr: {build.StdErr}");
+                Assert.Contains(
+                    project.ListGenerated(),
+                    name => name.StartsWith(
+                        "ILGPUAlgorithm_LibraryAlgorithms_",
+                        StringComparison.Ordinal));
+                Assert.Contains("Program.cs", project.ListRewritten());
 
                 var run = await project.RunAsync();
                 Assert.False(run.TimedOut, "Binary timed out");
                 Assert.Equal(0, run.ExitCode);
-
-                var lines = run.StdOutLines;
-                Assert.Equal(3, lines.Length);
-                Assert.Equal("0 2 4 6", lines[0]);
-                Assert.Equal("KernelNotCompiledException", lines[1]);
-                Assert.StartsWith(
-                    "Kernel 'ILGPU.Initialization.Initializer.Initialize' was not " +
-                    $"compiled for {ExpectedAcceleratorTypeName(backend)}: ILGPUC " +
-                    "did not compile its launch site.",
-                    lines[2],
-                    StringComparison.Ordinal);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0 2 4 6", "23 23 23 23"]);
             }
             catch
             {
@@ -712,8 +710,116 @@ public static class MsBuildIntegrationTests
         [SkippableFact]
         [Trait("Backend", "Metal")]
         [Trait("Category", "Execution")]
-        public Task Metal_LibraryAlgorithms_ReportsNotCompiledKernel() =>
-            Build_LibraryAlgorithms_ReportsNotCompiledKernel(BackendType.Metal);
+        public Task Metal_LibraryAlgorithms_RunsTheAlgorithm() =>
+            Build_LibraryAlgorithms_RunsTheAlgorithm(BackendType.Metal);
+
+        /// <summary>
+        /// A rebuild after the last algorithm call was removed leaves no file of the
+        /// algorithm in the output of ILGPUC.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_RemovedAlgorithmCall_LeavesNoStaleFiles()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "LibraryAlgorithms", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded, $"Stderr: {build.StdErr}");
+                Assert.Contains(
+                    project.ListGenerated(),
+                    name => name.StartsWith("ILGPUAlgorithm_", StringComparison.Ordinal));
+
+                var programPath = Path.Combine(project.WorkingDir, "Program.cs");
+                var program = File.ReadAllText(programPath);
+                File.WriteAllText(
+                    programPath,
+                    program.Replace(
+                        "stream.Initialize(buffer.View, 23);",
+                        string.Empty,
+                        StringComparison.Ordinal));
+                build = await project.BuildAsync();
+                Assert.True(build.Succeeded, $"Stderr: {build.StdErr}");
+                Assert.DoesNotContain(
+                    project.ListGenerated(),
+                    name => name.StartsWith("ILGPUAlgorithm_", StringComparison.Ordinal));
+                Assert.False(Directory.Exists(
+                    Path.Combine(project.GeneratedDir, "Algorithms")));
+                foreach (var file in Directory.GetFiles(
+                    project.RewrittenDir,
+                    "*.cs",
+                    SearchOption.AllDirectories))
+                {
+                    Assert.DoesNotContain(
+                        "ILGPUC_",
+                        File.ReadAllText(file),
+                        StringComparison.Ordinal);
+                }
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0 2 4 6", "0 2 4 6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 12b: AlgorithmsFriendLibrary — a library that makes its internals
+    // visible to its friend application calls ILGPU algorithms from internal
+    // methods, and the application calls them and the same algorithms itself.
+    // Both build with TreatWarningsAsErrors (no ILGPU1111 for the copies of the
+    // algorithms, no CS0436 for their kernels) and give correct results.
+    // -----------------------------------------------------------------------
+
+    public sealed class AlgorithmsFriendLibrary(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        public async Task Build_AlgorithmsFriendLibrary_RunsTheAlgorithms(
+            BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            using var project = new IntegrationProjectFixture(
+                "AlgorithmsFriendLibrary", backend, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("CS0436", combined, StringComparison.Ordinal);
+                Assert.DoesNotContain("ILGPU1111", combined, StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0 2 4 6", "7 7 7 7", "7 7 7 7", "0 1 2 3"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_AlgorithmsFriendLibrary_RunsTheAlgorithms() =>
+            Build_AlgorithmsFriendLibrary_RunsTheAlgorithms(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------

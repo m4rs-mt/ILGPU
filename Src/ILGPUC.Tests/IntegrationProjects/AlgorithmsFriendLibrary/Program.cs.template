@@ -1,0 +1,52 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: Program.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+// AlgorithmsFriendLibrary: the friend application of a library that calls ILGPU
+// algorithms from internal methods calls them and the same algorithms itself, both
+// built with TreatWarningsAsErrors.
+// Expected output: 0 2 4 6, 7 7 7 7, 7 7 7 7, 0 1 2 3
+
+using System;
+using ILGPU;
+using ILGPU.Initialization;
+using ILGPU.Runtime;
+using AlgorithmsLibrary;
+
+namespace AlgorithmsFriendLibrary;
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var buffer = stream.Allocate1D<int>(4);
+        LibraryCalls.Double(stream, buffer.View);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+
+        LibraryCalls.Seven(stream, buffer.View);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+
+        stream.Initialize(buffer.View, 0);
+        stream.Initialize(buffer.View, 7);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+
+        stream.Sequence(buffer.View, index => (int)index);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+    }
+}

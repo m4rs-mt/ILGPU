@@ -86,6 +86,7 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 | `ILGPUBackendOptions` | *(empty)* | Extra backend flags passed to `ilgpuc`. Example: `--simd-width 16` |
 | `ILGPUCompilationOptions` | *(empty)* | Compilation flags passed to `ilgpuc`. Example: `-opt O2` |
 | `ILGPUCompilerTool` | `ilgpuc` | Path to the ILGPUC tool. Override for local dev builds. |
+| `ILGPUCompilerToolFiles` | *(empty)* | Files of an overridden `ILGPUCompilerTool` (semicolon-delimited), such as its `ILGPUC.dll` and `ILGPU.dll`, which rerun the tool when they change. The ILGPU assembly next to the tool holds the sources of the ILGPU algorithms that `ilgpuc` compiles at their calls |
 | `ILGPUCompile` | `false` | Compile the kernels with the native toolchain (nvcc, hipcc, ocloc, xcrun) at build time and embed the binary instead of the source |
 | `ILGPUEmbedSource` | `false` | With `ILGPUCompile`, embed the kernel source next to the binary as well (`--embed-source`). The Metal runtime compiles it again without optimizations when Apple's GPU compiler fails to create the pipeline of a kernel |
 | `ILGPUOutputDir` | `$(IntermediateOutputPath)ilgpu/` | Where to write rewritten + generated files |
@@ -258,6 +259,25 @@ The rewritten launch site calls a generated dispatch class that selects the comp
 kernel for the actual type arguments. One dispatch class serves all launch sites of
 a kernel.
 
+### ILGPU algorithms
+
+The algorithms of ILGPU (`Initialize`, `Sequence`, `Transform`, `Reorder` and
+`FillUniform`, and the algorithms ported to the same scheme) are compiled at each of
+their calls: a direct call such as `stream.Transform(source, target, x => x * 2)` is
+the call site of the algorithm's kernels, completed with the code the call supplies.
+`ilgpuc` copies the algorithm's sources for the call's type arguments into
+`generated/Algorithms/ILGPUAlgorithm_<assembly>_Call<k>.g.cs`, calls the copy
+instead (the file with the call is rewritten), and compiles its kernels like your own.
+Two calls are two call sites with their own kernels. Uses that are not direct calls
+(method groups, delegates, expression trees, conditional access or `dynamic`
+arguments) are error `ILGPU1017`, calls with open type arguments (from a generic
+method) error `ILGPU1016`, calls in source-generated code warning `ILGPU1020`, and
+code generated for a call that does not compile error `ILGPU1018` at the call.
+Calls that `ilgpuc` did not compile throw a `KernelNotCompiledException` before they
+allocate memory or launch a kernel. `ilgpuc` compiles the sources of the ILGPU
+version it ships with; a project that references another ILGPU version gets warning
+`ILGPU1021`.
+
 ### Generic kernels across assemblies
 
 A library can launch kernels from public generic methods, and applications can call
@@ -333,6 +353,6 @@ Use `ilgpuc build --help` for all available options.
 - **No kernels found**: If your source files have no `stream.Launch()` calls marked with `[ReplaceWithLauncher]`, the tool writes an empty manifest and exits cleanly. No files are swapped.
 - **Build errors in rewritten code**: Check `obj/.../ilgpu/rewritten/` to see the rewritten source. The `#line` directives map errors back to original source locations.
 - **Response file contents**: Inspect `obj/.../ilgpu/args.rsp` to see exactly what arguments are passed to `ilgpuc`.
-- **Incremental builds**: The `ILGPUKernelCompile` target is skipped when no source file, reference, generator input, project file or ILGPUC binary changed and the response file is unchanged. The response file is rewritten only when its contents change, so changing a property that `ilgpuc` reads, such as `DefineConstants`, `ILGPUBackend`, `ILGPUBackendOptions` or `ILGPUCompilationOptions`, reruns the tool, also when it is set on the command line with `-p:`.
+- **Incremental builds**: The `ILGPUKernelCompile` target is skipped when no source file, reference, generator input, project file or ILGPUC binary (with the ILGPU assembly next to it, or the files in `ILGPUCompilerToolFiles`) changed and the response file is unchanged. The response file is rewritten only when its contents change, so changing a property that `ilgpuc` reads, such as `DefineConstants`, `ILGPUBackend`, `ILGPUBackendOptions` or `ILGPUCompilationOptions`, reruns the tool, also when it is set on the command line with `-p:`.
 - **`ILGPU1007`, the project does not compile**: `ilgpuc` compiles the project itself to find its kernels. The first errors are reported with their locations. If `csc` builds the project without them, `ilgpuc` sees it differently, for example because the project uses language features newer than the C# version `ilgpuc` supports, or because a source generator could not be run (`ILGPU1009`).
 - **Warnings as errors**: ILGPU's warnings, such as `ILGPU1001` or `ILGPU1210`, are build warnings that `ilgpuc` prints. With `TreatWarningsAsErrors=true` they fail the build, since the targets add their IDs to `MSBuildWarningsAsErrors`; the warnings of other tools stay as they are. `NoWarn` and `WarningsNotAsErrors` apply to them like to compiler warnings. Set `MSBuildTreatWarningsAsErrors` to `false` to keep them as warnings. MSBuild reads these settings when it evaluates the project, before the package's targets have seen a `Directory.Build.targets`: set `TreatWarningsAsErrors` in the project file, a `Directory.Build.props` or on the command line.

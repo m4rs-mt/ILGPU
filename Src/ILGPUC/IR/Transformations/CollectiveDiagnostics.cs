@@ -63,7 +63,28 @@ static class CollectiveDiagnostics
             string.Format(
                 ErrorMessages.KernelDiagnosticUnsupportedCollectiveOperation,
                 GetName(collective)),
-            collective.Location);
+            collective.Location)
+        {
+            UnsupportedOperation = new(
+                GetName(collective),
+                GetOperation(collective)?.Source),
+        };
+
+    /// <summary>
+    /// Returns the method of the custom operation of the given collective, or null
+    /// if it has none.
+    /// </summary>
+    /// <param name="collective">The collective.</param>
+    /// <returns>The operation method, or null.</returns>
+    private static Method? GetOperation(ThreadValue collective) =>
+        collective switch
+        {
+            WarpReduce reduce => reduce.Operation,
+            WarpScan scan => scan.Operation,
+            GroupReduce reduce => reduce.Operation,
+            GroupScan scan => scan.Operation,
+            _ => null,
+        } as Method;
 
     /// <summary>
     /// Creates the error for a collective on a value of a type that it cannot

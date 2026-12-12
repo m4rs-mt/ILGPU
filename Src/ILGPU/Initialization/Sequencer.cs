@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.CodeGeneration;
+using ILGPU.CodeGeneration.Algorithms;
 using ILGPU.Runtime;
 using System;
 using System.Runtime.CompilerServices;
@@ -54,8 +55,8 @@ public static class Sequencer
     /// <param name="sequencer">The basic sequencer to use.</param>
     /// <param name="sequenceBatchLength">The length of a single batch.</param>
     /// <param name="sequenceLength">The length of a single sequence.</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [NotInsideKernel, DelayCodeGeneration]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Sequence<T>(
         this AcceleratorStream stream,
         ArrayView<T> target,
@@ -64,6 +65,7 @@ public static class Sequencer
         long sequenceBatchLength = 1)
         where T : unmanaged
     {
+        AlgorithmSupport.ThrowNotCompiled("Sequencer.Sequence");
         if (sequenceBatchLength < 1)
             throw new ArgumentOutOfRangeException(nameof(sequenceBatchLength));
         if (sequenceLength < 1)
@@ -110,8 +112,8 @@ public static class Sequencer
     /// <param name="sequencer">The basic sequencer to use.</param>
     /// <param name="sequenceBatchLength">The length of a single batch.</param>
     /// <param name="sequenceLength">The length of a single sequence.</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [NotInsideKernel, DelayCodeGeneration]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Sequence<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> target,
@@ -121,6 +123,7 @@ public static class Sequencer
         where T : unmanaged
         where TStride : struct, IStride1D
     {
+        AlgorithmSupport.ThrowNotCompiled("Sequencer.Sequence");
         if (sequenceBatchLength < 1)
             throw new ArgumentOutOfRangeException(nameof(sequenceBatchLength));
         if (sequenceLength < 1)
@@ -164,7 +167,7 @@ public static class Sequencer
     /// <param name="sequenceBatchLength">The length of a single batch.</param>
     /// <param name="sequenceLength">The length of a single sequence.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel]
     internal static void SequenceInternal<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> target,
@@ -172,10 +175,15 @@ public static class Sequencer
         long sequenceLength = long.MaxValue,
         long sequenceBatchLength = 1)
         where T : unmanaged
-        where TStride : struct, IStride1D =>
+        where TStride : struct, IStride1D
+    {
         stream.Launch(target.Extent, index =>
         {
-            long sequenceIndex = index / sequenceBatchLength % sequenceLength;
+            long sequenceIndex = InitializationKernels.GetSequenceIndex(
+                index,
+                sequenceLength,
+                sequenceBatchLength);
             target[index] = sequencer(sequenceIndex);
         });
+    }
 }

@@ -240,6 +240,13 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string GenericPointerId = "ILGPU1222";
 
     /// <summary>
+    /// The operation passed to an ILGPU algorithm is not one that the group or
+    /// warp collectives of the algorithm can compute (reported at the user's
+    /// argument of the algorithm call).
+    /// </summary>
+    public const string UnsupportedAlgorithmOperationId = "ILGPU1223";
+
+    /// <summary>
     /// The call of a kernel in a launch lambda passes an argument that cannot
     /// be bound to a kernel parameter, such as the elements of a
     /// <c>params</c> array.

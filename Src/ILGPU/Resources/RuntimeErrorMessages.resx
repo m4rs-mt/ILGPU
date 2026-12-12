@@ -218,7 +218,7 @@
     <comment/>
   </data>
   <data name="KernelNotCompiledLaunchSite" xml:space="preserve">
-    <value>ILGPUC did not compile its launch site. ILGPUC compiles the stream.Launch calls in the sources of the project it builds, so kernels launched inside ILGPU algorithms (such as Initialize, Sequence, Transform, Reorder, Reduce, Scan, RadixSort, Permute or FillUniform) or inside other assemblies have no compiled kernel. Launch the kernel, or a kernel of your own in place of the ILGPU algorithm, with stream.Launch from the sources of a project built with ILGPUC.</value>
+    <value>ILGPUC did not compile its launch site. ILGPUC compiles the stream.Launch calls in the sources of the project it builds, so kernels launched inside other assemblies have no compiled kernel. Launch the kernel with stream.Launch from the sources of a project built with ILGPUC.</value>
     <comment/>
   </data>
   <data name="KernelNotCompiledOtherAccelerator" xml:space="preserve">
@@ -465,6 +465,10 @@
     <value>Kernel '{0}' was compiled for views in the field '{1}' of the type '{2}', which does not hold a view</value>
     <comment/>
   </data>
+  <data name="KernelNotCompiledAlgorithm" xml:space="preserve">
+    <value>The ILGPU algorithm '{0}' was not compiled for this call. ILGPUC compiles each direct call of an ILGPU algorithm in the sources of the projects it builds, as the call site of the algorithm's kernels. This call was made from an assembly that ILGPUC did not build, through reflection, or from source-generated code (warning ILGPU1020).</value>
+    <comment/>
+  </data>
   <data name="KernelGroupSizeRequestNotSatisfiable" xml:space="preserve">
     <value>Kernel '{0}' cannot be launched with its group-size request: it needs at least {1} threads per group{2}, but the kernel allows at most {3} on this accelerator (device maximum {4}). Lower the minimum of the request, or write the kernel for any group size (read Group.Dimension).</value>
     <comment/>
@@ -483,6 +487,26 @@
   </data>
   <data name="TemporaryBuffersExhausted" xml:space="preserve">
     <value>The configured temporary buffers cannot provide {0} bytes (configured: {1} bytes). Plan each algorithm with its AllocationBuilder method (AddReduceBuffer, AddScanBuffer, AddRadixSortBuffer, AddRadixSortPairsBuffer or AddPermutationBuffer), or do not configure temporary buffers so that each call allocates its own memory (and completes synchronously).</value>
+    <comment/>
+  </data>
+  <data name="AlgorithmStreamWithoutAccelerator" xml:space="preserve">
+    <value>The ILGPU algorithm needs a stream of an accelerator; this stream has none.</value>
+    <comment/>
+  </data>
+  <data name="AlgorithmEmptyView" xml:space="preserve">
+    <value>The view must contain at least one element.</value>
+    <comment/>
+  </data>
+  <data name="AlgorithmTargetLongerThanSource" xml:space="preserve">
+    <value>The target view ({1} elements) is longer than the source view ({0} elements).</value>
+    <comment/>
+  </data>
+  <data name="AlgorithmLengthTooLarge" xml:space="preserve">
+    <value>The view has {0} elements, more than the {1} elements that {2} supports.</value>
+    <comment/>
+  </data>
+  <data name="AlgorithmLengthsDiffer" xml:space="preserve">
+    <value>The view has {1} elements, but {0} were expected.</value>
     <comment/>
   </data>
 </root>

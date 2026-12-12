@@ -91,7 +91,12 @@ var testClasses = new[]
     "MetalAutoreleasePoolExecutionTests",
     "ViewChecksExecutionTests",
     "InteropExecutionTests",
+    "ElementwiseAlgorithmExecutionTests",
     "KernelGroupingExecutionTests",
+    "ReduceAlgorithmExecutionTests",
+    "ScanAlgorithmExecutionTests",
+    "RadixSortAlgorithmExecutionTests",
+    "PermuteAlgorithmExecutionTests",
 };
 
 var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };

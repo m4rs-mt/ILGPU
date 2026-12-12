@@ -19,6 +19,7 @@
 
     <!-- ILGPUC compiler tool invocation -->
     <ILGPUCompilerTool>dotnet "$(ILGPUBinDir)/ILGPUC.dll"</ILGPUCompilerTool>
+    <ILGPUCompilerToolFiles>$(ILGPUBinDir)/ILGPUC.dll;$(ILGPUBinDir)/ILGPU.dll</ILGPUCompilerToolFiles>
 
     <!-- Native compilation: when true, ILGPUC invokes nvcc / hipcc / ocloc /
          xcrun at build time and embeds the resulting binary instead of

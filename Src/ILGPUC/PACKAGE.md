@@ -43,6 +43,7 @@ Set in any `<PropertyGroup>` in the consumer's csproj. All optional.
 | `ILGPUEmbedSource`        | `false` | When `true`, kernels compiled to binaries also embed their source                           |
 | `ILGPUCompilerServices`   | *(empty)* | Semicolon-delimited list of remote `ILGPUC.CompilerService` URLs                           |
 | `ILGPUCompilerTool`       | *(auto)* | Override the resolved tool path. Auto-resolves to a per-RID R2R native exe or a JIT fallback |
+| `ILGPUCompilerToolFiles`  | *(empty)* | Files of an overridden tool (such as its `ILGPUC.dll` and `ILGPU.dll`) that rerun it when they change |
 
 See the kernel build integration (`build/README.md`) for all properties, such as the limits of generic instantiations.
 
