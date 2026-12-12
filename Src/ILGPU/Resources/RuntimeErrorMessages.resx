@@ -222,7 +222,7 @@
     <comment/>
   </data>
   <data name="KernelNotLoaded" xml:space="preserve">
-    <value>Kernel '{0}' is not loaded on {1}: the device does not provide the capabilities it requires or failed to build it</value>
+    <value>Kernel '{0}' is not loaded on {1}: {2}</value>
     <comment/>
   </data>
   <data name="CPUSimdWidthMismatch" xml:space="preserve">
@@ -271,10 +271,6 @@
   </data>
   <data name="NotSupportedNonBlittableType" xml:space="preserve">
     <value>Type '{0}' is not blittable</value>
-    <comment/>
-  </data>
-  <data name="NotSupportedOpenCLCVersion" xml:space="preserve">
-    <value>Not supported OpenCL C version (&gt;= {0} required)</value>
     <comment/>
   </data>
   <data name="NotSupportedPageLock" xml:space="preserve">
@@ -355,6 +351,18 @@
   </data>
   <data name="InvalidKernelLaunchKernelGroupDimension" xml:space="preserve">
     <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3})</value>
+    <comment/>
+  </data>
+  <data name="KernelCapabilitiesNotSupported" xml:space="preserve">
+    <value>the device does not provide the capabilities the kernel requires</value>
+    <comment/>
+  </data>
+  <data name="KernelLoadedWithOtherType" xml:space="preserve">
+    <value>the loaded kernel is a {0} instead of a {1}</value>
+    <comment/>
+  </data>
+  <data name="KernelsNotLoaded" xml:space="preserve">
+    <value>{0} of {1} kernels are not loaded on {2}: {3}</value>
     <comment/>
   </data>
 </root>

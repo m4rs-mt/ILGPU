@@ -124,9 +124,9 @@ public abstract partial class Accelerator : DisposeBase, IDevice
 
         InitGC();
 
-        // NB: LoadKernels() is called by OnAcceleratorCreated() after the
-        // derived constructor has initialized device handles. Calling it
-        // here would use uninitialized handles (base ctor runs first).
+        // NB: Kernels are loaded by OnAcceleratorCreated() after the derived
+        // constructor has initialized device handles. Loading them here would
+        // use uninitialized handles (base ctor runs first).
 
         // NB: Initialized later by derived classes.
         DefaultStream = Utilities.InitNotNullable<AcceleratorStream>();
@@ -176,7 +176,8 @@ public abstract partial class Accelerator : DisposeBase, IDevice
     {
         // Load kernels after the derived constructor has initialized
         // device-specific handles (DeviceHandle, command queues, etc.)
-        LoadKernels();
+        if (Context.Properties.KernelLoadingMode == KernelLoadingMode.Eager)
+            LoadRegisteredKernels();
         Context.OnAcceleratorCreated(this);
     }
 
@@ -787,7 +788,9 @@ public abstract partial class Accelerator : DisposeBase, IDevice
         base.Dispose(disposing);
 
         // The main disposal functionality is locked to avoid parallel dispose
-        // operations that can happen due to a parallel invocation of the .Net GC
+        // operations that can happen due to a parallel invocation of the .Net GC.
+        // Kernel loads acquire the kernel lock before the main lock.
+        lock (_kernelLock)
         lock (_lock)
         {
             // Invoke the disposal event

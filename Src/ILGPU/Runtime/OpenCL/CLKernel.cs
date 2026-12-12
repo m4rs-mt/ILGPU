@@ -283,8 +283,8 @@ public sealed class CLKernel : Kernel
                 Trace.WriteLine(">> No error information available");
             else
                 Trace.WriteLine(errorLog);
+            throw new CLException(errorCode, errorLog);
         }
-        CLException.ThrowIfFailed(errorCode);
     }
 
     #endregion

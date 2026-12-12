@@ -201,6 +201,12 @@ sealed class LauncherEmissionContext
     public string? KernelClassName { get; init; }
 
     /// <summary>
+    /// The expression of the compiled kernel instance that the generated launcher
+    /// passes to the accelerator to get the loaded kernel.
+    /// </summary>
+    public string CompiledKernelInstance { get; init; } = "Instance";
+
+    /// <summary>
     /// The kernel name as a C# string literal, which the generated launcher
     /// reports when the kernel cannot be launched on a stream.
     /// </summary>

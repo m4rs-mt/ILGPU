@@ -83,6 +83,18 @@ public abstract class DisposeBase : IDisposable
     }
 
     /// <summary>
+    /// Runs <see cref="Dispose(bool)"/> without marking this object as disposed, and
+    /// makes later disposals do nothing. This is the state of an object that another
+    /// thread is disposing, and which tests use to check that code that waited for
+    /// the disposal handles it.
+    /// </summary>
+    internal void DisposeWithoutMarkingDisposed()
+    {
+        Interlocked.Exchange(ref _disposeBarrier, 1);
+        Dispose(true);
+    }
+
+    /// <summary>
     /// Frees allocated resources.
     /// </summary>
     /// <param name="disposing">

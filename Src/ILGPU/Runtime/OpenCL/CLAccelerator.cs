@@ -304,15 +304,6 @@ public sealed class CLAccelerator : Accelerator
     {
         var clCompiledKernel = (CLCompiledKernel)compiledKernel;
 
-        // Verify OpenCL C version
-        if (clCompiledKernel.CVersion > CLStdVersion)
-        {
-            throw new NotSupportedException(
-                string.Format(
-                    RuntimeErrorMessages.NotSupportedOpenCLCVersion,
-                    clCompiledKernel.CVersion));
-        }
-
         // Load new compiled program kernel
         return new CLKernel(this, clCompiledKernel);
     }

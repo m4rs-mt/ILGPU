@@ -419,7 +419,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; is not loaded on {1}: the device does not provide the capabilities it requires or failed to build it.
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; is not loaded on {1}: {2}.
         /// </summary>
         internal static string KernelNotLoaded
         {
@@ -547,17 +547,6 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedNonBlittableType", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Not supported OpenCL C version (&gt;= {0} required).
-        /// </summary>
-        internal static string NotSupportedOpenCLCVersion
-        {
-            get
-            {
-                return ResourceManager.GetString("NotSupportedOpenCLCVersion", resourceCulture);
             }
         }
 
@@ -723,6 +712,39 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("InvalidKernelLaunchKernelGroupDimension", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the device does not provide the capabilities the kernel requires.
+        /// </summary>
+        internal static string KernelCapabilitiesNotSupported
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelCapabilitiesNotSupported", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the loaded kernel is a {0} instead of a {1}.
+        /// </summary>
+        internal static string KernelLoadedWithOtherType
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelLoadedWithOtherType", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0} of {1} kernels are not loaded on {2}: {3}.
+        /// </summary>
+        internal static string KernelsNotLoaded
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelsNotLoaded", resourceCulture);
             }
         }
     }

@@ -61,6 +61,8 @@ sealed class CompiledKernelGenerator : DisposeBase
     private readonly int _simdWidth;
     /// <summary>User-facing kernel name for the generated class.</summary>
     private readonly string? _kernelName;
+    /// <summary>The name that errors and load statuses report for the kernel.</summary>
+    private readonly string? _displayName;
     /// <summary>User-facing C# type names for Launch method parameters.</summary>
     private readonly string[]? _launchParamTypeNames;
     /// <summary>User property names per struct param for CPU marshaling.</summary>
@@ -122,6 +124,11 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <see langword="null"/>, it is derived from the entry point's first
     /// parameter.
     /// </param>
+    /// <param name="displayName">
+    /// The name that errors and load statuses report for the kernel, in the scheme
+    /// of the runtime launchers (Type.Method, with the position of an inline
+    /// lambda). When null, the kernel name or the entry point name is reported.
+    /// </param>
     public CompiledKernelGenerator(
         CompiledKernelEmitter compiledKernelEmitter,
         LauncherEmitter launcherEmitter,
@@ -134,7 +141,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         string? kernelName = null,
         string[]? launchParamTypeNames = null,
         string[]?[]? launchParamFieldAccessors = null,
-        EntryPointLaunch? launch = null)
+        EntryPointLaunch? launch = null,
+        string? displayName = null)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -145,6 +153,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
+        _displayName = displayName;
         _launchParamTypeNames = launchParamTypeNames;
         _launchParamFieldAccessors = launchParamFieldAccessors;
         _launch = EntryPointLaunch.Resolve(module, launch);
@@ -163,6 +172,21 @@ sealed class CompiledKernelGenerator : DisposeBase
     }
 
     /// <summary>
+    /// Returns the name of the kernel that errors and load statuses report, as a C#
+    /// string literal.
+    /// </summary>
+    private string KernelNameLiteral => SymbolDisplay.FormatLiteral(
+        _displayName ?? _kernelName ?? _compiled.EntryPointName,
+        quote: true);
+
+    /// <summary>
+    /// Returns the name of the generated class.
+    /// </summary>
+    private string ClassName => _kernelName is not null
+        ? $"{_kernelName}_CompiledKernel"
+        : $"{_compiled.EntryPointName}_CompiledKernel";
+
+    /// <summary>
     /// Generates the complete compiled kernel class.
     /// </summary>
     public CompiledKernelGenerationResult Generate()
@@ -171,9 +195,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         if (entryPoint is null)
             throw new InvalidOperationException("Module has no entry point.");
 
-        var className = _kernelName is not null
-            ? $"{_kernelName}_CompiledKernel"
-            : $"{_compiled.EntryPointName}_CompiledKernel";
+        var className = ClassName;
 
         // Analyze parameters (skip index param for auto-sized launches)
         var parameters = AnalyzeParameters(entryPoint);
@@ -197,12 +219,13 @@ sealed class CompiledKernelGenerator : DisposeBase
             $"new Guid(\"{_kernelGuid}\");");
         WriteLine();
 
-        // 2b. Runtime kernel cache — set once during accelerator init,
-        // accessed at zero cost per launch
-        WriteLine("private static Kernel? _runtimeKernel;");
-        WriteLine(
-            "protected override void OnKernelLoaded(Kernel kernel) " +
-            "=> _runtimeKernel = kernel;");
+        // 2b. The instance that the registrar registers and the launcher passes
+        // to the accelerator, which keeps the loaded kernel of each instance
+        WriteLine($"public static readonly {className} Instance = new();");
+        WriteLine();
+
+        // 2c. The name of the kernel in messages and load statuses
+        WriteLine($"public override string DisplayName => {KernelNameLiteral};");
         WriteLine();
 
         // 3. Emit fallback warning if binary was requested but not available
@@ -1060,9 +1083,8 @@ sealed class CompiledKernelGenerator : DisposeBase
             GetPrimitiveTypeName = GetPrimitiveTypeName,
             GetMarshaledStructName = GetMarshaledStructName,
             KernelClassName = _kernelClassName,
-            KernelNameLiteral = SymbolDisplay.FormatLiteral(
-                _kernelName ?? _compiled.EntryPointName,
-                quote: true),
+            CompiledKernelInstance = $"{ClassName}.Instance",
+            KernelNameLiteral = KernelNameLiteral,
             AcceleratorTypeExpression =
                 $"ILGPU.Runtime.AcceleratorType.{_compiledKernelEmitter.AcceleratorType}",
             SimdWidth = _simdWidth,

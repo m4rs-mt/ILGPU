@@ -1,0 +1,50 @@
+// LateKernelRegistration: creates an accelerator before the runtime initializes a
+// library that registers its own kernel, then launches the kernel of the
+// application and the kernel of the library on it. The accelerator loads the
+// kernel that was registered after it was created when it is launched first.
+// Expected output: registered 1 | app 2 4 6 | library 3 6 9 | registered 2
+
+using System;
+using System.Runtime.CompilerServices;
+using ILGPU;
+using ILGPU.Runtime;
+using LateKernelLibrary;
+
+namespace LateKernelRegistration;
+
+static class Kernels
+{
+    public static void Double(Index1D index, ArrayView1D<int, Stride1D.Dense> data) =>
+        data[index] = data[index] * 2;
+}
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        Console.WriteLine(
+            $"registered {Context.GetNumCompiledKernels(accelerator.AcceleratorType)}");
+
+        using var buffer = stream.Allocate1D(new[] { 1, 2, 3 });
+        var view = buffer.View;
+        stream.Launch((Index1D)3, i => Kernels.Double(i, view));
+        stream.Synchronize();
+        Console.WriteLine($"app {string.Join(" ", buffer.GetAsArray1D())}");
+
+        Console.WriteLine($"library {string.Join(" ", RunLibrary(stream))}");
+        Console.WriteLine(
+            $"registered {Context.GetNumCompiledKernels(accelerator.AcceleratorType)}");
+    }
+
+    /// <summary>
+    /// Uses the library in a method of its own, so that the runtime initializes the
+    /// library when this method is compiled, after the accelerator was created.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int[] RunLibrary(AcceleratorStream stream) =>
+        Tripler.Run(stream, [1, 2, 3]);
+}

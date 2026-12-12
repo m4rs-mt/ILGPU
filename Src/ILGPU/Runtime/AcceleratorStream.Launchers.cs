@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -436,12 +437,16 @@ partial class AcceleratorStream
             RuntimeErrorMessages.KernelNotCompiledLaunchSite);
 
     /// <summary>
-    /// Returns a readable name of the kernel launched by the user. The launcher
-    /// wrappers of this class capture the user kernel in closures, which are
-    /// unwrapped to name the user kernel instead of a wrapper.
+    /// Returns a readable name of the kernel launched by the user, in the scheme of
+    /// <see cref="KernelNames"/>. The launcher wrappers of this class capture the
+    /// user kernel in closures, which are unwrapped to name the user kernel instead
+    /// of a wrapper.
     /// </summary>
     /// <param name="kernel">The kernel passed to a runtime launcher.</param>
-    /// <returns>The kernel name in the form Type.Method.</returns>
+    /// <returns>
+    /// The kernel name in the form Type.Method, with the file and the line of the
+    /// launching statement for lambdas of the calling code.
+    /// </returns>
     private static string GetKernelName(Delegate kernel)
     {
         var current = kernel;
@@ -462,21 +467,182 @@ partial class AcceleratorStream
             current = captured;
         }
 
-        // Lambdas and local functions are named <Method>b__0_0 or
-        // <Method>g__Local|0_0 and live in compiler-generated closure classes
+        // Lambdas are named <Method>b__0_0 and local functions <Method>g__Local|0_0
+        // and live in compiler-generated closure classes
         var method = current.Method;
+        if (GetForwardedMethod(method) is { } forwarded)
+            method = forwarded;
         var methodName = method.Name;
-        int nameEnd = methodName.IndexOf('>', StringComparison.Ordinal);
-        if (methodName.StartsWith('<') && nameEnd > 1)
+        int nameEnd = GetGeneratedNameEnd(methodName);
+        bool isLambda = false;
+        if (nameEnd > 1)
+        {
+            var generated = methodName[(nameEnd + 1)..];
+            isLambda = generated.StartsWith("b__", StringComparison.Ordinal);
+            int localEnd = generated.IndexOf('|', StringComparison.Ordinal);
+            string? localName = generated.StartsWith("g__", StringComparison.Ordinal) &&
+                localEnd > 3
+                ? generated[3..localEnd]
+                : null;
             methodName = methodName[1..nameEnd];
+            if (localName is not null)
+                methodName = $"{methodName}.{localName}";
+        }
 
-        var type = method.DeclaringType;
+        var type = GetUserType(method.DeclaringType);
+        if (type is null)
+            return methodName;
+        var typeName = GetTypeName(type);
+        if (!isLambda || type.Assembly == typeof(AcceleratorStream).Assembly)
+            return KernelNames.Create(typeName, methodName);
+
+        // The file and the line of the launching statement name the lambda
+        var frame = GetLaunchingFrame(type, methodName);
+        return KernelNames.CreateInline(
+            typeName,
+            methodName,
+            frame?.GetFileName(),
+            frame?.GetFileLineNumber() ?? 0);
+    }
+
+    /// <summary>
+    /// Returns the method that a launch lambda only forwards to, such as
+    /// <c>index =&gt; Kernels.K(index, view)</c>, whose body loads its arguments
+    /// and calls one static method, or <see langword="null"/> if the delegate is
+    /// no such lambda. ILGPUC compiles such a launch as the kernel method, so the
+    /// runtime names it like the compiled launch, by the method. The code that the
+    /// compiler emits for a build without optimizations is accepted as well: it
+    /// has <c>nop</c> instructions around the call, and no local, as the kernel
+    /// returns nothing.
+    /// </summary>
+    /// <param name="lambda">The method of the delegate passed to a launcher.</param>
+    private static System.Reflection.MethodInfo? GetForwardedMethod(
+        System.Reflection.MethodInfo lambda)
+    {
+        if (!lambda.Name.Contains(">b__", StringComparison.Ordinal))
+            return null;
+        var il = lambda.GetMethodBody()?.GetILAsByteArray();
+        if (il is null)
+            return null;
+
+        System.Reflection.MethodBase? target = null;
+        for (int i = 0; i < il.Length;)
+        {
+            switch (il[i])
+            {
+                case 0x00:
+                    // nop
+                    i += 1;
+                    break;
+                case 0x02 or 0x03 or 0x04 or 0x05:
+                    // ldarg.0 to ldarg.3
+                    i += 1;
+                    break;
+                case 0x0E:
+                    // ldarg.s
+                    i += 2;
+                    break;
+                case 0x7B:
+                    // ldfld
+                    i += 5;
+                    break;
+                case 0x28 when target is null && i + 5 <= il.Length:
+                    // call
+                    try
+                    {
+                        target = lambda.Module.ResolveMethod(
+                            BitConverter.ToInt32(il, i + 1),
+                            lambda.DeclaringType?.GetGenericArguments(),
+                            null);
+                    }
+                    catch (ArgumentException)
+                    {
+                        return null;
+                    }
+                    i += 5;
+                    break;
+                case 0x2A:
+                    // ret
+                    return i + 1 == il.Length && target is System.Reflection.MethodInfo
+                        {
+                            IsStatic: true,
+                        } forwarded
+                        ? forwarded
+                        : null;
+                default:
+                    return null;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the index of the angle bracket that closes the name of the user method
+    /// in a compiler-generated name, such as <c>&lt;Method&gt;b__0_0</c> or
+    /// <c>&lt;&lt;Main&gt;$&gt;g__Local|0_0</c> for a local function of top-level
+    /// statements, or -1 if the name is not generated.
+    /// </summary>
+    private static int GetGeneratedNameEnd(string name)
+    {
+        int depth = 0;
+        for (int i = 0; i < name.Length && (i < 1 || depth > 0); ++i)
+        {
+            if (name[i] == '<')
+                ++depth;
+            else if (name[i] == '>' && --depth == 0)
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Returns the type that the user declared for the given type: the type itself,
+    /// or the type that contains the compiler-generated classes it is nested in.
+    /// </summary>
+    private static Type? GetUserType(Type? type)
+    {
         while (type?.DeclaringType is { } declaringType &&
             type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
         {
             type = declaringType;
         }
-        return type is null ? methodName : $"{GetTypeName(type)}.{methodName}";
+        return type;
+    }
+
+    /// <summary>
+    /// Returns the frame of the code that called the runtime launcher: the first
+    /// frame that is not part of this assembly, if it runs code of the method that
+    /// declares the lambda. The frame of a method that the JIT inlined into its
+    /// caller is missing, and the frame found then belongs to the caller, whose
+    /// position does not name the lambda.
+    /// </summary>
+    /// <param name="type">The user type that declares the lambda.</param>
+    /// <param name="methodName">The name of the method that declares the lambda.</param>
+    private static StackFrame? GetLaunchingFrame(Type type, string methodName)
+    {
+        var frames = new StackTrace(fNeedFileInfo: true).GetFrames();
+        foreach (var frame in frames)
+        {
+            var method = frame.GetMethod();
+            if (method?.DeclaringType?.Assembly == typeof(AcceleratorStream).Assembly)
+                continue;
+
+            // The method itself, a lambda or local function of it, or the state
+            // machine of an async method or an iterator
+            var frameMethod = method?.Name;
+            if (frameMethod == "MoveNext")
+                frameMethod = method!.DeclaringType?.Name;
+            int nameEnd = frameMethod is null || frameMethod == methodName
+                ? -1
+                : GetGeneratedNameEnd(frameMethod);
+            if (nameEnd > 1)
+                frameMethod = frameMethod![1..nameEnd];
+            return frameMethod == methodName &&
+                GetUserType(method?.DeclaringType) == type
+                ? frame
+                : null;
+        }
+        return null;
     }
 
     /// <summary>
@@ -598,10 +764,12 @@ partial class AcceleratorStream
 
     /// <summary>
     /// Returns the runtime kernel of a kernel compiled by ILGPUC for the given
-    /// accelerator type to launch it on this stream.
+    /// accelerator type to launch it on this stream. The accelerator of this stream
+    /// loads the kernel when it is launched first, unless it has tried to load it
+    /// before.
     /// </summary>
     /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
-    /// <param name="kernel">The loaded runtime kernel, if any.</param>
+    /// <param name="compiledKernel">The compiled kernel to launch.</param>
     /// <param name="kernelName">The name of the compiled kernel.</param>
     /// <param name="acceleratorType">
     /// The accelerator type the kernel was compiled for.
@@ -610,27 +778,21 @@ partial class AcceleratorStream
     /// <exception cref="KernelNotCompiledException">
     /// The kernel was compiled for a different accelerator type.
     /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// The kernel is not loaded on the accelerator of this stream.
+    /// <exception cref="KernelLoadException">
+    /// The accelerator of this stream could not load the kernel.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [NotInsideKernel, MustNotBeCalledByClient]
     public TKernel GetCompiledKernel<TKernel>(
-        Kernel? kernel,
+        CompiledKernel compiledKernel,
         string kernelName,
         AcceleratorType acceleratorType)
         where TKernel : Kernel
     {
+        if (compiledKernel is null)
+            throw new ArgumentNullException(nameof(compiledKernel));
         VerifyCompiledKernel(kernelName, acceleratorType);
-        if (kernel is not TKernel typedKernel)
-        {
-            throw new InvalidOperationException(string.Format(
-                CultureInfo.CurrentCulture,
-                RuntimeErrorMessages.KernelNotLoaded,
-                kernelName,
-                AcceleratorType));
-        }
-        return typedKernel;
+        return Accelerator.AsNotNull().GetKernel<TKernel>(compiledKernel);
     }
 
     /// <summary>

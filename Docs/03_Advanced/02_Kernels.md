@@ -560,6 +560,84 @@ another width when it loads it, with an error that names the kernel, both widths
 kernel is not compatible with that device. Compile the kernels with the width of the device (for example
 `--simd-width 16` for `b.CPU(16)` or `CPUDevice.Emulated(16)`), or create the CPU device with the width of the kernels.
 
+## When Accelerators Load Kernels
+
+ILGPUC compiles the kernels of a project when the project is built and embeds them in its assembly.
+The assembly registers its kernels when the .NET runtime initializes it.
+An accelerator then loads a kernel for its device: the CPU accelerator only wraps the generated code, Cuda loads the
+PTX module (the driver compiles it for the GPU), Metal builds the compute pipeline (and compiles the Metal source unless
+the kernel was compiled with `--compile`), and OpenCL builds the program.
+
+By default, an accelerator loads each kernel when it is launched first (`KernelLoadingMode.Lazy`, similar to the lazy
+module loading of Cuda).
+Creating an accelerator is cheap, kernels that are never launched are never built, and kernels of libraries that the
+runtime initializes after the accelerator was created are loaded like all others.
+The first launch of each kernel includes the time to load it.
+If several threads launch a kernel first at the same time, the accelerator loads it once.
+
+On Cuda, loading a module may synchronize the context, as with the lazy module loading of the Cuda driver.
+Programs whose kernels rely on running at the same time as other kernels, such as a kernel that waits for a flag that
+another kernel sets, should load all kernels at startup with `accelerator.LoadKernels().EnsureAllLoaded()` or use
+`KernelLoadingMode.Eager`.
+
+```c#
+// Load all registered kernels when an accelerator is created
+using var context = Context.Create(builder => builder.Default().KernelLoading(KernelLoadingMode.Eager));
+```
+
+With `KernelLoadingMode.Eager`, every accelerator loads all registered kernels when it is created, and kernels
+registered later when they are launched first.
+
+Every accelerator keeps the kernels it loaded itself, so several accelerators can launch the same kernel, and disposing
+one accelerator does not affect the kernels of another one.
+
+### Kernels That Cannot Be Loaded
+
+An accelerator does not fail because one of its kernels cannot be loaded: a kernel for a newer device than the one of
+the accelerator, or a kernel that the driver cannot build, only fails when it is launched.
+The accelerator keeps the status of each kernel it tried to load and never tries to load a kernel again that it could
+not load, unless the load failed for a transient reason: a lack of memory or resources (an `OutOfMemoryException`,
+`CUDA_ERROR_OUT_OF_MEMORY`, `CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES`, `hipErrorOutOfMemory`, `CL_OUT_OF_RESOURCES`,
+`CL_OUT_OF_HOST_MEMORY` or `CL_MEM_OBJECT_ALLOCATION_FAILURE`).
+After a transient failure, the launch throws, the kernel stays `NotLoaded`, and the next launch or `LoadKernels` tries
+to load it again, for example after the application has freed memory.
+Launching such a kernel throws a `KernelLoadException`, an `InvalidOperationException` whose message gives the reason,
+such as the capability the device lacks or the error of the driver, and whose inner exception is the exception that
+the accelerator caught while loading the kernel.
+
+| `KernelLoadState` | Meaning |
+|---|---|
+| `NotLoaded` | The accelerator has not tried to load the kernel yet, or the last try failed for a transient reason |
+| `Loaded` | The kernel is loaded and can be launched |
+| `Incompatible` | The device cannot run the kernel, for example because it lacks a capability the kernel requires |
+| `Failed` | Loading the kernel failed, for example because the driver could not build it |
+
+To fail early instead, load all registered kernels and check the result:
+
+```c#
+// Throws a KernelLoadException that lists every kernel that is not loaded
+KernelLoadReport report = accelerator.LoadKernels().EnsureAllLoaded();
+
+// Or inspect the status of each kernel
+foreach (var status in accelerator.LoadKernels().Kernels)
+    Console.WriteLine($"{status.KernelName}: {status.State} {status.Reason}");
+
+// Query a single kernel by its name without loading it
+KernelLoadStatus? status = accelerator.GetKernelStatus("MyApp.Kernels.MyKernel");
+```
+
+Errors and load statuses name a kernel in one way, whether the launch site was compiled or not:
+`Namespace.Type.Method` for a kernel method, `Namespace.Type.Method.Local` for a local function, and
+`Namespace.Type.Method (Program.cs:12)` for an inline lambda in the method `Method`, followed by the file and the
+line of the statement that launches it.
+Two lambdas that are launched on the same line share a name.
+For a launch that ILGPUC did not compile, the runtime reads the file and the line from the debug information of the
+launching method: without it, or if the JIT inlined that method into its caller, the name of a lambda has no position.
+
+`LoadKernels` never throws for a kernel that cannot be loaded, and it only loads the kernels that the accelerator has
+not tried to load before or could not load for a transient reason.
+It is also the way to warm up an accelerator: call it before you measure the time of your first launches.
+
 ## Loading and Launching Kernels
 
 Kernels have to be loaded by an accelerator first before they can be executed.

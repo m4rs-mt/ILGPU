@@ -546,7 +546,10 @@ public static unsafe partial class MetalAPI
     /// <param name="device">The Metal device handle.</param>
     /// <param name="source">The Metal source string (NSString).</param>
     /// <param name="options">Compile options (or IntPtr.Zero).</param>
-    /// <param name="error">Output NSError handle (zero if no error).</param>
+    /// <param name="error">
+    /// Output NSError handle (zero if no error). The error is autoreleased: callers
+    /// must not release it.
+    /// </param>
     /// <returns>Handle to the compiled library.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr NewLibraryWithSource(
@@ -584,7 +587,10 @@ public static unsafe partial class MetalAPI
     /// </summary>
     /// <param name="device">The Metal device handle.</param>
     /// <param name="data">The metallib binary data.</param>
-    /// <param name="error">Output NSError handle (zero if no error).</param>
+    /// <param name="error">
+    /// Output NSError handle (zero if no error). The error is autoreleased: callers
+    /// must not release it.
+    /// </param>
     /// <returns>Handle to the loaded library.</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static IntPtr NewLibraryWithData(
@@ -639,7 +645,10 @@ public static unsafe partial class MetalAPI
     /// </summary>
     /// <param name="device">The Metal device handle.</param>
     /// <param name="function">The compute function handle.</param>
-    /// <param name="error">Output NSError handle (zero if no error).</param>
+    /// <param name="error">
+    /// Output NSError handle (zero if no error). The error is autoreleased: callers
+    /// must not release it.
+    /// </param>
     /// <returns>Handle to the compute pipeline state.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr NewComputePipelineState(

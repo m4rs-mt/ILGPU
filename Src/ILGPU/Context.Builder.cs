@@ -84,6 +84,17 @@ partial class Context
         }
 
         /// <summary>
+        /// Specifies when accelerators load the kernels compiled by ILGPUC.
+        /// </summary>
+        /// <param name="mode">The kernel loading mode to use.</param>
+        /// <returns>The current builder instance.</returns>
+        public Builder KernelLoading(KernelLoadingMode mode)
+        {
+            KernelLoadingMode = mode;
+            return this;
+        }
+
+        /// <summary>
         /// Turns on profiling of all streams.
         /// </summary>
         /// <returns>The current builder instance.</returns>

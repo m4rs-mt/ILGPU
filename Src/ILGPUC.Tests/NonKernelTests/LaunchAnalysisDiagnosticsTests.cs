@@ -189,9 +189,12 @@ public sealed class LaunchAnalysisDiagnosticsTests
         var stub = Assert.Single(analysis.DispatchStubs);
         var source = DispatchStubGenerator.GenerateDispatchStub(stub);
 
-        // Only the name of the kernel method, without its type parameters and
-        // parameter list, followed by the type arguments
-        Assert.Contains("$\"Kernel2<{typeof(T)}>\"", source, StringComparison.Ordinal);
+        // The name of the kernel method as the runtime reports it, without its
+        // type parameters and parameter list, followed by the type arguments
+        Assert.Contains(
+            "$\"Kernels.Kernel2<{typeof(T)}>\"",
+            source,
+            StringComparison.Ordinal);
         Assert.DoesNotContain("Index1D, ", source[source.IndexOf(
             "CreateKernelNotSpecializedException",
             StringComparison.Ordinal)..], StringComparison.Ordinal);
