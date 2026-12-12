@@ -2149,10 +2149,13 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     private Emitted EmitPredicateBarrier(PredicateBarrier barrier)
     {
         var predicate = Emit(barrier.Predicate).Text;
-        var text = IntrinsicEmitter.EmitPredicateBarrier(
-            predicate,
-            barrier.Kind,
-            barrier.PredicateKind);
+        var text = barrier.Kind == PredicateBarrierKind.WarpLevel &&
+            !barrier.IsUserBarrier
+            ? IntrinsicEmitter.EmitWarpVote(predicate, barrier.PredicateKind)
+            : IntrinsicEmitter.EmitPredicateBarrier(
+                predicate,
+                barrier.Kind,
+                barrier.PredicateKind);
         return new Emitted(text, Prec.Postfix);
     }
 

@@ -24,12 +24,17 @@ partial class BasicBlockBuilder
     /// <param name="kind">The barrier kind.</param>
     /// <param name="predicate">The barrier predicate.</param>
     /// <param name="predicateKind">The predicate barrier kind.</param>
+    /// <param name="isUserBarrier">
+    /// True for the warp predicate barriers of the program, false (the default) for
+    /// the warp-level votes that the compiler creates.
+    /// </param>
     /// <returns>A node that represents the barrier.</returns>
     public BarrierOperation? CreateBarrier(
         Location location,
         PredicateBarrierKind kind,
         Value? predicate,
-        PredicateBarrierPredicateKind predicateKind)
+        PredicateBarrierPredicateKind predicateKind,
+        bool isUserBarrier = false)
     {
         if (predicate is null) return null;
 
@@ -39,7 +44,8 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             kind,
             predicate,
-            predicateKind));
+            predicateKind,
+            isUserBarrier));
     }
 
     /// <summary>

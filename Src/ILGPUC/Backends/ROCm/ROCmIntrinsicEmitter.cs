@@ -415,18 +415,24 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
     /// <inheritdoc/>
     public override string EmitMemoryFence() => "__threadfence()";
 
+    /// <summary>
+    /// The steps of the warp barrier: the wave barrier itself orders no memory, so
+    /// wavefront-scope release and acquire fences surround it.
+    /// </summary>
+    private static readonly string[] WarpBarrierSteps =
+    [
+        "__builtin_amdgcn_fence(__ATOMIC_RELEASE, \"wavefront\")",
+        "__builtin_amdgcn_wave_barrier()",
+        "__builtin_amdgcn_fence(__ATOMIC_ACQUIRE, \"wavefront\")",
+    ];
+
     /// <inheritdoc/>
     /// <remarks>
-    /// The wave barrier itself orders no memory, so wavefront-scope release and
-    /// acquire fences surround it. This is the body of HIP's own
-    /// <c>__syncwarp()</c> (ROCm 7.0 and later), emitted directly so that kernels
-    /// also compile with ROCm 6.x headers and when
-    /// <c>HIP_DISABLE_WARP_SYNC_BUILTINS</c> is defined.
+    /// This is the body of HIP's own <c>__syncwarp()</c> (ROCm 7.0 and later),
+    /// emitted directly so that kernels also compile with ROCm 6.x headers and
+    /// when <c>HIP_DISABLE_WARP_SYNC_BUILTINS</c> is defined.
     /// </remarks>
-    public override string EmitWarpBarrier() =>
-        "__builtin_amdgcn_fence(__ATOMIC_RELEASE, \"wavefront\"); " +
-        "__builtin_amdgcn_wave_barrier(); " +
-        "__builtin_amdgcn_fence(__ATOMIC_ACQUIRE, \"wavefront\")";
+    public override string EmitWarpBarrier() => string.Join("; ", WarpBarrierSteps);
 
     /// <inheritdoc/>
     public override string EmitMemoryFence(MemoryBarrierKind kind) =>
@@ -438,24 +444,38 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
         };
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// HIP's <c>__syncthreads_count/_and/_or</c> neither fence nor synchronize a
+    /// work-group of a single wavefront, so the group forms put the group barrier
+    /// in front of them. The warp votes order no memory either, so the warp forms
+    /// put the steps of the warp barrier in front of them.
+    /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
         PredicateBarrierKind kind,
-        PredicateBarrierPredicateKind predicateKind) =>
-        (kind, predicateKind) switch
+        PredicateBarrierPredicateKind predicateKind)
+    {
+        if (kind == PredicateBarrierKind.GroupLevel)
         {
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.PopCount) =>
-                $"__syncthreads_count({predicate})",
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.And) =>
-                $"(__syncthreads_and({predicate}) != 0)",
-            (PredicateBarrierKind.GroupLevel, _) =>
-                $"(__syncthreads_or({predicate}) != 0)",
-            (_, PredicateBarrierPredicateKind.PopCount) =>
+            var groupVote = predicateKind switch
+            {
+                PredicateBarrierPredicateKind.PopCount =>
+                    $"__syncthreads_count({predicate})",
+                PredicateBarrierPredicateKind.And =>
+                    $"(__syncthreads_and({predicate}) != 0)",
+                _ => $"(__syncthreads_or({predicate}) != 0)",
+            };
+            return $"({EmitBarrier()}, {groupVote})";
+        }
+        var vote = predicateKind switch
+        {
+            PredicateBarrierPredicateKind.PopCount =>
                 $"(int)__popcll(__ballot({predicate}))",
-            (_, PredicateBarrierPredicateKind.And) =>
-                $"(__all({predicate}) != 0)",
+            PredicateBarrierPredicateKind.And => $"(__all({predicate}) != 0)",
             _ => $"(__any({predicate}) != 0)",
         };
+        return $"({string.Join(", ", WarpBarrierSteps)}, {vote})";
+    }
 
     #endregion
 

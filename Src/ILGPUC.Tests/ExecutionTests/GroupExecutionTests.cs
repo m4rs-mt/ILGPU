@@ -83,6 +83,25 @@ public abstract class GroupExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Unused Group.BarrierOr, Group.BarrierAnd and Group.BarrierPopCount calls
+    /// publish the shared memory writes of a group to a lane of another warp of
+    /// the group, in a full launch and in a launch with a partially filled group.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupPredicateBarrierExchange_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.PredicateBarriers);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupPredicateBarrierExchange.cs",
+            [
+                "Kernels.GroupPredicateBarrierOrExchangeKernel",
+                "Kernels.GroupPredicateBarrierPopCountExchangeKernel",
+                "Kernels.GroupPredicateBarrierAndExchangeKernel",
+            ],
+            ["0", "0", "0", "0", "0", "0"]);
+    }
+
+    /// <summary>
     /// Group and warp predicate barriers in helper methods that are not inlined,
     /// with per-thread and uniform predicates.
     /// </summary>
@@ -197,5 +216,19 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             "TestPrograms/Group/GroupPermute.cs",
             ["Kernels.GroupPermuteKernel"],
             ["permutation mismatches 0", "moved True"]);
+    }
+
+    /// <summary>
+    /// Group.Broadcast of a FirstThreadValue yields the value of the first thread of
+    /// each group, and of a LastThreadValue the value of the last thread, for several
+    /// group sizes.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupBroadcastFirstLast_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupBroadcastFirstLast.cs",
+            ["Kernels.GroupBroadcastFirstLastKernel"],
+            ["first mismatches 0", "last mismatches 0"]);
     }
 }

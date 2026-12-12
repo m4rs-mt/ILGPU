@@ -55,16 +55,23 @@ sealed partial class PredicateBarrier : BarrierOperation
     /// <param name="kind">The operation kind.</param>
     /// <param name="predicate">The predicate value.</param>
     /// <param name="predicateKind">The predicate operation kind.</param>
+    /// <param name="isUserBarrier">
+    /// True if this is a warp predicate barrier of the program (see
+    /// <see cref="IsUserBarrier"/>).
+    /// </param>
     public PredicateBarrier(
         in BasicBlockValueInitializer initializer,
         PredicateBarrierKind kind,
         Value predicate,
-        PredicateBarrierPredicateKind predicateKind)
+        PredicateBarrierPredicateKind predicateKind,
+        bool isUserBarrier = false)
         : base(initializer, GetType(initializer, predicateKind))
     {
         Location.Assert(predicate.BasicValueType == BasicValueType.Int1);
+        Location.Assert(!isUserBarrier || kind == PredicateBarrierKind.WarpLevel);
         Kind = kind;
         PredicateKind = predicateKind;
+        IsUserBarrier = isUserBarrier;
 
         Seal(predicate);
     }
@@ -74,13 +81,22 @@ sealed partial class PredicateBarrier : BarrierOperation
     /// </summary>
     public Value Predicate => GetValue<Value>(0);
 
+    /// <summary>
+    /// Returns true if this warp-level barrier is a <c>Warp</c> predicate barrier of
+    /// the program, which every lane of the warp calls. Returns false for the
+    /// warp-level votes that the compiler creates while lowering other operations:
+    /// only the active lanes may execute them, and they need not order memory.
+    /// </summary>
+    public bool IsUserBarrier { get; }
+
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
         rewriter.Builder.CreateBarrier(
             Location,
             Kind,
             rewriter.Rewrite(Predicate),
-            PredicateKind);
+            PredicateKind,
+            IsUserBarrier);
 
     /// <summary cref="Value.ToPrefixString"/>
     protected override string ToPrefixString() => $"barrier.{Kind}.{PredicateKind}";

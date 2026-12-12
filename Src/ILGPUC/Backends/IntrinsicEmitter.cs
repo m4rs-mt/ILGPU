@@ -450,6 +450,19 @@ abstract class IntrinsicEmitter
         throw new NotSupportedException(
             $"{kind} predicate barriers are not supported by this backend");
 
+    /// <summary>
+    /// Emits a warp-level vote that the compiler created while lowering another
+    /// operation, not a <c>Warp</c> predicate barrier of the program: only the
+    /// active lanes of the warp may execute it, and it need not order memory. The
+    /// default is the warp predicate barrier.
+    /// </summary>
+    /// <param name="predicate">The bool predicate expression.</param>
+    /// <param name="predicateKind">The combination of the predicate.</param>
+    public virtual string EmitWarpVote(
+        string predicate,
+        PredicateBarrierPredicateKind predicateKind) =>
+        EmitPredicateBarrier(predicate, PredicateBarrierKind.WarpLevel, predicateKind);
+
     #endregion
 
     #region Warp/Wave Primitives

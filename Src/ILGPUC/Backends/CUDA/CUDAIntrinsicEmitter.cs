@@ -439,23 +439,59 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         };
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The warp votes synchronize the lanes but do not order memory, so the warp
+    /// forms put the warp barrier in front of the vote. Every lane of the warp
+    /// calls a <c>Warp</c> predicate barrier, so after <c>__syncwarp()</c> every
+    /// lane that has not exited executes the vote, and the vote names the lanes of
+    /// the warp that exist in the block (see <see cref="WarpMask"/>) instead of
+    /// the lanes that <c>__activemask()</c> reports as converged. The votes that
+    /// the compiler creates go through <see cref="EmitWarpVote"/>.
+    /// </remarks>
     public override string EmitPredicateBarrier(
         string predicate,
         PredicateBarrierKind kind,
-        PredicateBarrierPredicateKind predicateKind) =>
-        (kind, predicateKind) switch
+        PredicateBarrierPredicateKind predicateKind)
+    {
+        if (kind == PredicateBarrierKind.GroupLevel)
         {
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.PopCount) =>
-                $"__syncthreads_count({predicate})",
-            (PredicateBarrierKind.GroupLevel, PredicateBarrierPredicateKind.And) =>
-                $"(__syncthreads_and({predicate}) != 0)",
-            (PredicateBarrierKind.GroupLevel, _) =>
-                $"(__syncthreads_or({predicate}) != 0)",
-            (_, PredicateBarrierPredicateKind.PopCount) =>
+            return predicateKind switch
+            {
+                PredicateBarrierPredicateKind.PopCount =>
+                    $"__syncthreads_count({predicate})",
+                PredicateBarrierPredicateKind.And =>
+                    $"(__syncthreads_and({predicate}) != 0)",
+                _ => $"(__syncthreads_or({predicate}) != 0)",
+            };
+        }
+        var vote = predicateKind switch
+        {
+            PredicateBarrierPredicateKind.PopCount =>
                 $"__popc(__ballot_sync({WarpMask}, {predicate}))",
-            (_, PredicateBarrierPredicateKind.And) =>
+            PredicateBarrierPredicateKind.And =>
                 $"(__all_sync({WarpMask}, {predicate}) != 0)",
             _ => $"(__any_sync({WarpMask}, {predicate}) != 0)",
+        };
+        return $"({EmitWarpBarrier()}, {vote})";
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The compiler also votes in partial warps and over the lanes that execute
+    /// the lowered operation, so its votes name the lanes of <c>__activemask()</c>:
+    /// a full-warp mask is undefined if a lane that has not exited does not execute
+    /// the vote. The votes order no memory, so no warp barrier comes first.
+    /// </remarks>
+    public override string EmitWarpVote(
+        string predicate,
+        PredicateBarrierPredicateKind predicateKind) =>
+        predicateKind switch
+        {
+            PredicateBarrierPredicateKind.PopCount =>
+                $"__popc(__ballot_sync(__activemask(), {predicate}))",
+            PredicateBarrierPredicateKind.And =>
+                $"(__all_sync(__activemask(), {predicate}) != 0)",
+            _ => $"(__any_sync(__activemask(), {predicate}) != 0)",
         };
 
     #endregion

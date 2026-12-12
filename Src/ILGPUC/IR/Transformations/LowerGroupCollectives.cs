@@ -168,7 +168,8 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Lowers a group-level <see cref="PredicateBarrier"/> on backends without
     /// a native group vote (Metal) to a group all-reduce over the predicate,
-    /// which ends with a barrier.
+    /// which ends with a barrier. A predicate barrier whose result is unused is
+    /// lowered to the barrier alone.
     /// </summary>
     private Value? LowerPredicateBarrier(
         BasicBlockTransform transform,
@@ -181,6 +182,15 @@ sealed class LowerGroupCollectives(
         }
 
         var location = barrier.Location;
+        if (!barrier.HasUses)
+        {
+            // A discarded result needs only the barrier
+            transform.CreateBarrier(location, BarrierKind.GroupLevel);
+            return barrier.PredicateKind == PredicateBarrierPredicateKind.PopCount
+                ? transform.CreatePrimitiveValue(location, 0)
+                : transform.CreatePrimitiveValue(location, false);
+        }
+
         var predicate = transform.Rewrite(barrier.Predicate).AsNotNull();
         var one = transform.CreatePrimitiveValue(location, 1);
         var zero = transform.CreatePrimitiveValue(location, 0);
