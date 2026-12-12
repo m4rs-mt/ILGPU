@@ -170,7 +170,7 @@ sealed partial class MethodEmitter(
         if (isEntryPoint)
         {
             foreach (var builtIn in
-                context.LanguageConfig.GetKernelBuiltInParameters())
+                context.LanguageConfig.GetEntryPointBuiltInParameters(method))
             {
                 if (!first) context.Write(", ");
                 first = false;

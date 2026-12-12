@@ -485,4 +485,80 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "3D (65536, 65536, 0) written 1001/1001 group ok",
             ]);
     }
+
+    /// <summary>
+    /// Metal launches respect a compute pipeline that allows fewer threads per
+    /// threadgroup than the device: implicitly grouped launches run in groups
+    /// that fit it, and larger explicit groups are rejected.
+    /// </summary>
+    [SkippableFact]
+    public async Task PipelineGroupLimit_ProducesCorrectOutput()
+    {
+        Skip.If(Backend != BackendType.Metal, "Loads a Metal compute pipeline");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/PipelineGroupLimit.cs",
+            [
+                "Kernels.ImplicitCountKernel",
+                "Kernels.Implicit2DCountKernel",
+                "Kernels.GroupedCountKernel",
+            ],
+            [
+                "limit 256 max 256 auto 256",
+                "implicit 5000 threads 5000 group 256",
+                "implicit 2D 3000 threads 3000 group 256",
+                "explicit 256 threads 2048 group 256",
+                "Invalid group dimensions 512 (exceeds maximum 256 of kernel " +
+                    "'LimitedCountKernel' on this accelerator, whose maximum is 1024)",
+                "explicit 512 rejected True",
+                "explicit 512 threads 0 group 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Launches respect the group size a kernel's shared memory is sized for when
+    /// it is below the limit of the device.
+    /// </summary>
+    [SkippableFact]
+    public async Task CompiledGroupLimit_ProducesCorrectOutput()
+    {
+        Skip.If(Backend != BackendType.Metal, "Loads a Metal compute pipeline");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/CompiledGroupLimit.cs",
+            ["Kernels.ImplicitCountKernel", "Kernels.GroupedCountKernel"],
+            [
+                "max 128 auto 128",
+                "implicit 5000 threads 5000 group 128",
+                "explicit 128 threads 1024 group 128",
+                "Invalid group dimensions 256 (exceeds maximum 128 of kernel " +
+                    "'SmallGroupCountKernel' on this accelerator, whose maximum is 1024)",
+                "explicit 256 rejected True",
+                "explicit 256 threads 0 group 0",
+            ]);
+    }
+
+    /// <summary>
+    /// The resources of a register-heavy kernel can limit its groups to fewer
+    /// threads than the device allows. On every backend, the loaded kernel
+    /// reports a limit within the limit of the device, which equals the limit the
+    /// driver reports for the loaded function on Cuda, ROCm and OpenCL (and is below
+    /// the limit of the device on Cuda for this kernel), implicitly grouped
+    /// launches fit it and larger explicit groups are rejected.
+    /// </summary>
+    [SkippableFact]
+    public async Task KernelGroupLimit_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/KernelGroupLimit.cs",
+            ["Kernels.HeavyImplicitKernel", "Kernels.HeavyGroupedKernel"],
+            [
+                "limit ok",
+                "driver limit ok",
+                "function limit ok",
+                "auto ok",
+                "implicit 4096 threads 4096 group ok",
+                "grouped driver limit ok",
+                "explicit limit threads ok",
+                "explicit above limit rejected ok",
+            ]);
+    }
 }

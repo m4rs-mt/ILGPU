@@ -173,8 +173,11 @@ public sealed class PredicateBarrierSourceTests
 
     /// <summary>
     /// Metal has no threadgroup vote, so group predicate barriers are lowered to
-    /// SIMD-group reductions, and group barriers separate the per-warp reduction,
-    /// the per-group reduction and the next execution of the same call site.
+    /// SIMD-group reductions, and group barriers separate the per-warp reduction
+    /// and the per-group reduction and follow the publishing of its result. Metal
+    /// launches have exact group sizes, so no barrier follows an init of the
+    /// per-warp slots, and the next execution of the same call site stores to the
+    /// slots only after barriers that follow every load of them.
     /// </summary>
     [Theory]
     [InlineData(GroupPopCount, "simd_sum(")]
@@ -185,7 +188,7 @@ public sealed class PredicateBarrierSourceTests
         string reduction)
     {
         var source = GenerateSource(BackendType.Metal, kernelName);
-        Assert.True(Count(source, MetalGroupBarrier) >= 3);
+        Assert.Equal(2, Count(source, MetalGroupBarrier));
         Assert.Equal(2, Count(source, reduction));
         AssertNoSelfAssignment(source);
     }

@@ -19,6 +19,7 @@ using ILGPU.Runtime.ROCm;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
@@ -249,6 +250,7 @@ public sealed class GroupCollectiveBarrierIRTests
         int warpSize = 32,
         int maxNumThreadsPerGroup = 1024,
         bool groupedLaunch = false,
+        bool exactGroupThreadCount = false,
         bool ssa = false)
     {
         using var helper = new CompilationHelper();
@@ -280,6 +282,7 @@ public sealed class GroupCollectiveBarrierIRTests
             maxNumThreadsPerGroup)
         {
             GroupedLaunch = groupedLaunch,
+            ExactGroupThreadCount = exactGroupThreadCount,
         };
         var transformer = Transformer.Create(
             args => new LowerGroupCollectives(args, specification));
@@ -434,6 +437,64 @@ public sealed class GroupCollectiveBarrierIRTests
         Assert.Equal(
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+    }
+
+    /// <summary>
+    /// On a target with an exact group thread count, such as Metal, every
+    /// thread that the group thread count counts reaches the collective in an
+    /// implicitly grouped launch too, so the init of the slots and its barrier
+    /// are left out, and the group thread count, not the group dimension,
+    /// bounds the warps whose slots the loads keep. Without it, an implicitly
+    /// grouped launch keeps the init and reads no group thread count.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupBarrierPopCountKernel), 2)]
+    [InlineData(nameof(RegressionKernels.GroupRadixSortKernel), 48)]
+    public void GroupCollective_ExactGroupThreadCount_HasNoInitBarrier(
+        string kernelName,
+        int barriers)
+    {
+        var values = LowerKernel(
+            kernelName,
+            new MetalAcceleratorCapabilities(),
+            exactGroupThreadCount: true);
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.True(
+            GetPureValues(values).Any(value => value is GroupThreadCountValue),
+            "expected the warps to be bounded by the group thread count");
+
+        var implicitValues = LowerKernel(kernelName, new MetalAcceleratorCapabilities());
+        Assert.Equal(
+            barriers + 1,
+            implicitValues.Count(
+                value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.DoesNotContain(
+            GetPureValues(implicitValues),
+            value => value is GroupThreadCountValue);
+    }
+
+    /// <summary>
+    /// Returns the values that the given values reach through their operands
+    /// within their method.
+    /// </summary>
+    private static HashSet<Value> GetPureValues(List<Value> values)
+    {
+        var visited = new HashSet<Value>();
+        var worklist = new Stack<Value>(values);
+        while (worklist.TryPop(out var current))
+        {
+            if (current is Method || !visited.Add(current))
+                continue;
+            foreach (var operand in current.Values)
+                worklist.Push(operand);
+        }
+        return visited;
     }
 
     /// <summary>

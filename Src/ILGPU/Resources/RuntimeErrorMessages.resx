@@ -353,4 +353,8 @@
     <value>Invalid group dimension {0}: the product of its components exceeds {1}</value>
     <comment/>
   </data>
+  <data name="InvalidKernelLaunchKernelGroupDimension" xml:space="preserve">
+    <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3})</value>
+    <comment/>
+  </data>
 </root>

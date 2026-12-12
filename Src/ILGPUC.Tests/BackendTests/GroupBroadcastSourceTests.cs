@@ -76,7 +76,7 @@ public sealed class GroupBroadcastSourceTests
         BackendType.OpenCL =>
             @"work_group_broadcast\(\(int\)get_local_id\(0\), " +
             @"\(int\)get_enqueued_local_size\(0\) - 1\)",
-        _ => @"== \(int\)threads_per_threadgroup\.x - 1 \?",
+        _ => @"== \(int\)dispatch_threads_per_threadgroup\.x - 1 \?",
     };
 
     [Theory]

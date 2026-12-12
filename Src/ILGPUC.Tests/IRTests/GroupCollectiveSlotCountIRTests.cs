@@ -379,7 +379,8 @@ public sealed class GroupCollectiveSlotCountIRTests
     private static (ArchitectureSpecification, Method) Lower(
         string kernelName,
         Target target,
-        bool groupedLaunch = false)
+        bool groupedLaunch = false,
+        bool exactGroupThreadCount = false)
     {
         using var helper = new CompilationHelper();
         var kernel = typeof(SlotCountKernels).GetMethod(
@@ -403,6 +404,7 @@ public sealed class GroupCollectiveSlotCountIRTests
             target.MaxNumThreadsPerGroup)
         {
             GroupedLaunch = groupedLaunch,
+            ExactGroupThreadCount = exactGroupThreadCount,
         };
         var lowered = AssertionRecorder.Run(() =>
         {
@@ -509,14 +511,39 @@ public sealed class GroupCollectiveSlotCountIRTests
         string targetName) =>
         RunTwoCalls(kernelName, targetName, groupedLaunch: true);
 
+    /// <summary>
+    /// Runs every collective of the last group of an implicitly grouped launch on
+    /// a target with an exact group thread count, such as Metal, whose per-warp
+    /// slots need no initialization, twice on the same shared memory, as
+    /// <see cref="GroupCollective_TwoCallsFromOneCallSite_DoNotRace"/> does. The
+    /// group has fewer threads than its group dimension, which is the largest
+    /// group of the target, so a bound of the warps by the group dimension reads
+    /// the slots of warps that the group does not have.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void GroupCollective_ExactGroupThreadCount_TwoCallsFromOneCallSite_DoNotRace(
+        string kernelName,
+        string targetName) =>
+        RunTwoCalls(
+            kernelName,
+            targetName,
+            groupedLaunch: false,
+            exactGroupThreadCount: true);
+
     private static void RunTwoCalls(
         string kernelName,
         string targetName,
-        bool groupedLaunch)
+        bool groupedLaunch,
+        bool exactGroupThreadCount = false)
     {
         const int Calls = 2;
         var target = Targets.Single(t => t.Name == targetName);
-        var (specification, method) = Lower(kernelName, target, groupedLaunch);
+        var (specification, method) = Lower(
+            kernelName,
+            target,
+            groupedLaunch,
+            exactGroupThreadCount);
 
         foreach (int groupSize in GetGroupSizes(kernelName, target))
         {
@@ -545,6 +572,9 @@ public sealed class GroupCollectiveSlotCountIRTests
                 {
                     Calls = Calls,
                     PoisonSign = reverseWarps ? -1 : 1,
+                    GroupDimension = exactGroupThreadCount
+                        ? target.MaxNumThreadsPerGroup
+                        : groupSize,
                 };
                 var actual = simulator.RunCalls(
                     (call, thread, parameter) =>
@@ -950,6 +980,12 @@ public sealed class GroupCollectiveSlotCountIRTests
         public int Calls { get; init; } = 1;
 
         /// <summary>
+        /// The group dimension, which is larger than the number of threads of
+        /// the group in the last group of an implicitly grouped Metal launch.
+        /// </summary>
+        public int GroupDimension { get; init; }
+
+        /// <summary>
         /// If not zero, shared memory starts with large values of alternating
         /// signs, which start with this sign, instead of zeros, so that no value
         /// in it is the identity of an operation.
@@ -1350,7 +1386,8 @@ public sealed class GroupCollectiveSlotCountIRTests
                     thread,
                     parameter.Index),
                 GroupIndexValue => (long)thread,
-                GroupDimensionValue => (long)_groupSize,
+                GroupDimensionValue => (long)Math.Max(GroupDimension, _groupSize),
+                GroupThreadCountValue => (long)_groupSize,
                 SubGroupLaneIndexValue => (long)(thread % _warpSize),
                 SubGroupIndexValue => (long)(thread / _warpSize),
                 SubGroupDimensionValue => GetWarpDimension(thread),

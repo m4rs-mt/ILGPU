@@ -356,6 +356,22 @@ public sealed class CudaAccelerator : Accelerator
         return new CudaKernel(this, cudaCompiledKernel);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The registers and other resources a function uses can limit its blocks to
+    /// fewer threads than the device allows. A launch with larger blocks fails.
+    /// </remarks>
+    protected override int GetKernelMaxNumThreadsPerGroup(Kernel kernel)
+    {
+        if (kernel is not CudaKernel cudaKernel)
+            throw new NotSupportedException(RuntimeErrorMessages.NotSupportedKernel);
+
+        int functionMax = CurrentAPI.GetFunctionAttribute(
+            FunctionAttributeKind.CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK,
+            cudaKernel.FunctionPtr);
+        return Math.Min(functionMax, MaxNumThreadsPerGroup);
+    }
+
     /// <summary>
     /// Create a Cuda stream with the specified flags.
     /// </summary>

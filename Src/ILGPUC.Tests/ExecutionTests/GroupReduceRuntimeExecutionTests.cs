@@ -233,9 +233,9 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
 
     /// <summary>
     /// Group all-reduces, scans and predicate barriers in implicitly grouped
-    /// launches whose last group has fewer threads than the others, which keep
-    /// the init of their per-warp slots: a minimum would read the slot of a warp
-    /// beyond the extent otherwise.
+    /// launches whose last group has fewer threads than the others: a minimum
+    /// would read the slot of a warp beyond the extent if the warps of the
+    /// group were bounded by the group dimension without the init of the slots.
     /// </summary>
     [SkippableFact]
     public async Task GroupCollectivesImplicitPartialGroup_ProducesCorrectOutput()
@@ -265,5 +265,29 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
             new[] { "whole warps", "one warp", "partial warp", "no return" }.Select(
                 name => $"{name}: reduce 0 all 0 min 0 inclusive 0 exclusive 0 " +
                 "broadcast 0 popcount 0 loop 0").ToArray());
+    }
+
+    /// <summary>
+    /// Group reductions, exclusive and inclusive scans, radix sorts, predicate
+    /// barriers and two all-reduces from one call site in a helper that is not
+    /// inlined, in implicitly grouped 1D and 2D launches whose last group of a
+    /// row has fewer threads than the others.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesImplicitPartialGroupAll_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupCollectivesImplicitPartialGroupAll.cs",
+            [
+                "Kernels.GroupCollectivesImplicitAllKernel",
+                "Kernels.GroupCollectivesImplicit2DKernel",
+            ],
+            [
+                .. new[] { 37, 3109, 6117 }.Select(extent =>
+                    $"extent {extent}: reduce 0 exclusive 0 exclusivemax 0 " +
+                    "inclusivemax 0 sort 0 and 0 or 0 helper 0"),
+                "extent 37x3: min 0 exclusive 0 helper 0",
+                "extent 1101x2: min 0 exclusive 0 helper 0",
+            ]);
     }
 }

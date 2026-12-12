@@ -55,7 +55,10 @@ namespace ILGPUC.IR.Transformations;
 /// (<see cref="GroupDivergence"/>), every warp of the group stores its slot,
 /// so the init and its barrier are left out, and the loads replace the slots of
 /// the warps beyond the group by the identity (see
-/// <see cref="PrepareWarpSlots"/>): 2 barriers.
+/// <see cref="PrepareWarpSlots"/>): 2 barriers. On targets with an
+/// <see cref="ArchitectureSpecification.ExactGroupThreadCount"/>, such as Metal,
+/// the number of threads of the group bounds the warps, which is smaller than
+/// the group dimension in the last group of an implicitly grouped launch.
 /// </para>
 /// <para>
 /// A group can have more warps than a warp has lanes, such as 1024 threads in
@@ -191,6 +194,13 @@ sealed class LowerGroupCollectives(
     /// The divergence analysis of <see cref="_entryPoint"/>, created on demand.
     /// </summary>
     private GroupDivergence? _divergence;
+
+    /// <summary>
+    /// True if the number of threads of the current group bounds the warps of
+    /// the group instead of the group dimension (see
+    /// <see cref="ArchitectureSpecification.ExactGroupThreadCount"/>).
+    /// </summary>
+    private readonly bool _countsGroupThreads = specification.ExactGroupThreadCount;
 
     /// <summary>
     /// Returns the number of lanes of a warp that combine the per-warp slots.
@@ -948,6 +958,10 @@ sealed class LowerGroupCollectives(
 
         // The next round, if the warps of the group need it:
         // first + warpDim < ceil(groupDim / warpDim)
+        // The bound is the group dimension, while PrepareWarpSlots counts the
+        // warps by the group thread count of an implicit launch. This is
+        // consistent: a slot that a round reaches beyond the threads of the
+        // group is masked and holds the identity, so it does not change a result.
         var warpDim = loop.CreateSubGroupDimensionValue(location);
         var nextFirst = loop.CreateArithmetic(
             location,
@@ -1063,21 +1077,24 @@ sealed class LowerGroupCollectives(
             return null;
         }
 
-        // ceil(groupDim / warpDim): the first warp has the full warp dimension,
-        // and only its results are complete
+        // ceil(groupThreads / warpDim): the first warp has the full warp
+        // dimension, and only its results are complete
         var warpDim = _loopsOverRounds
             ? transform.CreateSubGroupDimensionValue(location)
             : transform.CreatePrimitiveValue(location, _lanes);
-        var groupDimPlusWarp = transform.CreateArithmetic(
+        var groupThreads = _countsGroupThreads
+            ? transform.CreateGroupThreadCountValue(location)
+            : transform.CreateGroupDimensionValue(location);
+        var groupThreadsPlusWarp = transform.CreateArithmetic(
             location,
-            transform.CreateGroupDimensionValue(location),
+            groupThreads,
             warpDim,
             BinaryArithmeticKind.Add).AsNotNull();
         return transform.CreateArithmetic(
             location,
             transform.CreateArithmetic(
                 location,
-                groupDimPlusWarp,
+                groupThreadsPlusWarp,
                 transform.CreatePrimitiveValue(location, 1),
                 BinaryArithmeticKind.Sub).AsNotNull(),
             warpDim,

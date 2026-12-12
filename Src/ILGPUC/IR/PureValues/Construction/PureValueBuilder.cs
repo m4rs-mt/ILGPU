@@ -174,6 +174,15 @@ abstract partial class PureValueBuilder(Generation generation, Location location
         Append(new GroupDimensionValue(GetInitializer(location)));
 
     /// <summary>
+    /// Creates a node that represents the number of threads of the current group
+    /// (see <see cref="GroupThreadCountValue"/>).
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <returns>A reference to the requested value.</returns>
+    public PureValue CreateGroupThreadCountValue(Location location) =>
+        Append(new GroupThreadCountValue(GetInitializer(location)));
+
+    /// <summary>
     /// Creates a node that represents of a <see cref="Warp.Dimension"/> property.
     /// </summary>
     /// <param name="location">The current location.</param>

@@ -359,14 +359,33 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     }
 
     /// <summary>
+    /// The largest optimal group size of an OpenCL device, which is the number of
+    /// threads per group the compiler sizes the shared memory of OpenCL kernels for.
+    /// </summary>
+    internal const int MaxOptimalGroupSize = 1024;
+
+    /// <summary>
     /// Init optimal kernel size
     /// </summary>
     private void InitOptimalKernelSize() =>
+        OptimalKernelSize = ComputeOptimalKernelSize(MaxNumThreadsPerGroup);
+
+    /// <summary>
+    /// Computes the optimal kernel size of a device with the given maximum number of
+    /// threads per group. CPU runtimes report groups of more than 1024 threads, which
+    /// kernels with shared memory cannot use, so the optimal group size is at most
+    /// <see cref="MaxOptimalGroupSize"/>.
+    /// </summary>
+    /// <param name="maxNumThreadsPerGroup">
+    /// The maximum number of threads per group of the device.
+    /// </param>
+    /// <returns>The optimal kernel size of the device.</returns>
+    internal static KernelSize ComputeOptimalKernelSize(int maxNumThreadsPerGroup) =>
         // OpenCL does not report maximum grid sizes, MaxGridSize value is consistent
         // with the CPU accelerator and values returned by CUDA accelerators.
         // MaxGridSize is ultimately constrained by system and device memory and how
         // each kernel manages memory.
-        OptimalKernelSize = new(int.MaxValue, MaxNumThreadsPerGroup);
+        new(int.MaxValue, Math.Min(maxNumThreadsPerGroup, MaxOptimalGroupSize));
 
     /// <summary>
     /// Init memory information.
