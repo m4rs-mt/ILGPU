@@ -212,6 +212,11 @@ abstract class Backend(
             VerifyNoExternalFunctions(finalModule);
         if (!LanguageConfiguration.SupportsFeature(LanguageFeature.GenericAddressSpace))
             VerifyNoGenericAddressSpaces(finalModule);
+        else if (!LanguageConfiguration.SupportsFeature(
+            LanguageFeature.GenericLocalAtomics))
+        {
+            VerifyNoGenericLocalAtomics(finalModule);
+        }
         if (!LanguageConfiguration.SupportsFeature(LanguageFeature.Recursion))
             VerifyNoRecursion(finalModule);
         ArrayBufferVerifier.Verify(finalModule);
@@ -270,6 +275,45 @@ abstract class Backend(
                 cycle.FormatMethodNames(),
                 BackendType),
             cycle.Calls[0].Location);
+    }
+
+    /// <summary>
+    /// Rejects atomic operations on generic pointers that can point to thread-local
+    /// memory, which this backend has no atomic instructions for: atomic operations
+    /// on pointers into the local address space have been lowered to plain
+    /// read-modify-write operations (see <see cref="LowerLocalAtomics"/>), but a
+    /// pointer that can point to local and other memory, such as the reference
+    /// parameter of a helper method that is called with both, remains generic.
+    /// </summary>
+    /// <param name="module">The final module after all transformations.</param>
+    private void VerifyNoGenericLocalAtomics(Module module)
+    {
+        AddressSpaceResults? results = null;
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+            method.ForEachValue<AtomicValue>(atomic =>
+            {
+                if (atomic.TargetAddressSpace != MemoryAddressSpace.Generic)
+                    return;
+                results ??= PointerAddressSpaces.AnalyzeModule(
+                    module.EntryPoint,
+                    PointerAddressSpaces.AnalysisFlags.IgnoreGenericAddressSpace);
+                if ((results.Value[atomic.Target].Flags & AddressSpaceFlags.Local) ==
+                    AddressSpaceFlags.None)
+                {
+                    return;
+                }
+                throw new KernelCompilationException(
+                    KernelDiagnostic.UnsupportedConstructId,
+                    string.Format(
+                        ErrorMessages.KernelDiagnosticGenericLocalAtomic,
+                        GetDisplayName(method),
+                        BackendType),
+                    atomic.Location);
+            });
+        }
     }
 
     /// <summary>

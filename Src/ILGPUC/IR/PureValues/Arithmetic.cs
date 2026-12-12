@@ -42,6 +42,14 @@ enum ArithmeticFlags
     /// overflow check is based on unsigned semantics.
     /// </summary>
     OverflowUnsigned = 3,
+
+    /// <summary>
+    /// The operation wraps around on overflow. Backends whose language leaves the
+    /// overflow of signed integer additions undefined emit it on the unsigned type
+    /// (see the atomics on thread-local memory and the compare-and-swap loops of
+    /// atomics).
+    /// </summary>
+    Wrap = 4,
 }
 
 /// <summary>
@@ -73,6 +81,11 @@ abstract class ArithmeticValue(
     /// </summary>
     public bool IsUnsigned => (Flags & ArithmeticFlags.Unsigned) ==
         ArithmeticFlags.Unsigned;
+
+    /// <summary>
+    /// Returns true if the operation wraps around on overflow.
+    /// </summary>
+    public bool IsWrapping => (Flags & ArithmeticFlags.Wrap) == ArithmeticFlags.Wrap;
 
     /// <summary>
     /// Returns true if the operation works on floats.

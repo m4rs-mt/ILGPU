@@ -139,6 +139,23 @@ public sealed class MetalSourceTests
     }
 
     /// <summary>
+    /// Interlocked.Read is a 64-bit atomic, which Metal does not have.
+    /// </summary>
+    [Fact]
+    public void InterlockedRead_ReportsError()
+    {
+        var kernel = typeof(InterlockedKernels)
+            .GetMethod(nameof(InterlockedKernels.InterlockedReadKernel))!;
+        using var helper = new CompilationHelper(BackendType.Metal);
+
+        var exception = Assert.ThrowsAny<Exception>(
+            () => helper.GenerateBackendCode(kernel, BackendType.Metal));
+        Assert.Contains(
+            "Atomic compare-exchange on 64-bit type Int64 is not supported by Metal",
+            Flatten(exception));
+    }
+
+    /// <summary>
     /// Metal cannot pass buffers of pointers: views of pointers are passed as
     /// byte pointers and converted in the kernel prologue.
     /// </summary>

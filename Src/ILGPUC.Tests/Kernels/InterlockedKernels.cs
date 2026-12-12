@@ -92,4 +92,17 @@ static class InterlockedKernels
         h[index + 2] = Interlocked.Exchange(ref h[index + 3], shortValue);
         u[index + 2] = Interlocked.Exchange(ref u[index + 3], (ushort)shortValue);
     }
+
+    /// <summary>
+    /// Interlocked.Read of 64-bit values, an atomic load.
+    /// </summary>
+    [RequiresCapability(BackendCapability.Int64Atomics)]
+    public static void InterlockedReadKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> l,
+        ArrayView1D<ulong, Stride1D.Dense> u)
+    {
+        l[index + 1] = Interlocked.Read(ref l[index]);
+        u[index + 1] = Interlocked.Read(ref u[index]);
+    }
 }

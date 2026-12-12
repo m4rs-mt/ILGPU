@@ -987,6 +987,23 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < addresses.Length; i++)
         {
             if (mask[i])
+                addresses[i] = (nint)((byte*)view.Ptr + (long)indices[i] * elementSize);
+        }
+    }
+
+    /// <inheritdoc cref="ComputeViewAddresses{T}(Span{nint}, CPURuntimeView{T},
+    /// ReadOnlySpan{int}, int, ReadOnlySpan{bool})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void ComputeViewAddresses<T>(
+        Span<nint> addresses,
+        CPURuntimeView<T> view,
+        ReadOnlySpan<long> indices,
+        int elementSize,
+        ReadOnlySpan<bool> mask) where T : unmanaged
+    {
+        for (int i = 0; i < addresses.Length; i++)
+        {
+            if (mask[i])
                 addresses[i] = (nint)((byte*)view.Ptr + indices[i] * elementSize);
         }
     }
@@ -1000,6 +1017,27 @@ public static class CPUVectorIntrinsics
         Span<nint> addresses,
         CPURuntimeView<T> view,
         ReadOnlySpan<int> indices,
+        int elementSize,
+        ReadOnlySpan<bool> mask,
+        int laneStride) where T : unmanaged
+    {
+        for (int i = 0; i < addresses.Length; i++)
+        {
+            if (mask[i])
+            {
+                long element = (long)i * laneStride + indices[i];
+                addresses[i] = (nint)((byte*)view.Ptr + element * elementSize);
+            }
+        }
+    }
+
+    /// <inheritdoc cref="ComputeLaneViewAddresses{T}(Span{nint}, CPURuntimeView{T},
+    /// ReadOnlySpan{int}, int, ReadOnlySpan{bool}, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void ComputeLaneViewAddresses<T>(
+        Span<nint> addresses,
+        CPURuntimeView<T> view,
+        ReadOnlySpan<long> indices,
         int elementSize,
         ReadOnlySpan<bool> mask,
         int laneStride) where T : unmanaged

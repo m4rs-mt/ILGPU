@@ -485,7 +485,8 @@ partial class CodeGenerator
         // generator fast path in CreateCall.
         TrySynthesizeIntrinsicBody(method);
 
-        // Push a null IntPtr placeholder — the real value is the closure pointer
+        // Push a null IntPtr placeholder — the delegate handle is made from the
+        // closure pointer below it (see MakeNewDelegate)
         Block.Push(Builder.CreateNull(Location, ModuleBuilder.IntPointerType));
     }
 
@@ -583,7 +584,8 @@ partial class CodeGenerator
         for (int i = numArgs - 1; i >= 0; i--)
             savedArgs[i] = Block.Pop();
 
-        // Pop the delegate handle (the closure pointer)
+        // Pop the delegate handle (the closure pointer converted to the delegate
+        // type, see MakeNewDelegate)
         var delegateHandle = Block.Pop();
 
         // Resolve lambda body via static devirtualization

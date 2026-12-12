@@ -1663,6 +1663,15 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to &apos;{0}&apos; applies an atomic operation to a pointer or reference that can point to thread-local memory, which {1} has no atomic instructions for. Make the reference point into a single address space, for example by using separate helper methods for thread-local and for global or shared memory..
+        /// </summary>
+        internal static string KernelDiagnosticGenericLocalAtomic {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticGenericLocalAtomic", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Delegates bound with KernelDelegates.Bind can only be used in kernels compiled by ILGPUC.
         /// </summary>
         internal static string NotSupportedKernelDelegateBind {

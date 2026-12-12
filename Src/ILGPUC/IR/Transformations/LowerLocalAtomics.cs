@@ -15,118 +15,158 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
+using System.Runtime.CompilerServices;
 
 namespace ILGPUC.IR.Transformations;
 
 /// <summary>
-/// Lowers atomic operations on thread-local memory into plain loads and stores.
+/// Lowers atomic operations on thread-local memory into plain read-modify-write
+/// sequences that yield the old value.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Local memory is private to a thread, so no other thread can observe or race on an
-/// atomic operation on it, and a plain read-modify-write has the same effect. Targets
-/// have no atomics on such memory: Metal defines atomic functions on the device and
-/// threadgroup address spaces only, and the atomics of the other targets operate on
-/// global or shared memory. All backends therefore see the same code for atomics on
-/// local memory.
+/// Memory in the <see cref="MemoryAddressSpace.Local"/> address space is private
+/// to one thread, so nothing can interleave with an atomic operation on it and a
+/// load, an operation and a store are equivalent. The accelerators have no atomic
+/// instructions on such memory: nvcc compiles an atomic on a local address to a
+/// trap, and Metal rejects atomics on pointers to <c>thread</c> memory. Lowering
+/// them once in the IR gives every backend the same semantics and keeps the
+/// backends free of special cases.
 /// </para>
 /// <para>
-/// The pass runs after the address spaces of the pointers are known and the custom
-/// atomics have been lowered to compare-and-swap loops, whose compare-and-swap
-/// operations on local memory it lowers like any other, so the loop succeeds in
-/// its first iteration. Atomics on pointers into the generic address space stay
-/// untouched, as the memory they address is not known.
+/// A compare-exchange stores the new value if the old value equals the
+/// comparison value. Floating-point values are compared by their bits, like the
+/// compare-and-swap instructions of the accelerators do.
+/// </para>
+/// <para>
+/// The pass runs after the arrays and custom atomics have been lowered and the
+/// address spaces have been inferred, so that it sees the address space of every
+/// element address of a local array. An atomic on a generic pointer stays an
+/// atomic operation.
 /// </para>
 /// </remarks>
 /// <param name="args">The transformation args.</param>
 sealed class LowerLocalAtomics(TransformationArgs args) : Transformation(args)
 {
+    /// <summary>
+    /// Returns true if the given module contains an atomic operation on
+    /// thread-local memory.
+    /// </summary>
+    /// <param name="module">The module to test.</param>
+    public static bool HasLocalAtomics(Module module) =>
+        HasAtomic(module, MemoryAddressSpace.Local);
+
+    /// <summary>
+    /// Returns true if the given module contains an atomic operation on a generic
+    /// pointer.
+    /// </summary>
+    /// <param name="module">The module to test.</param>
+    public static bool HasGenericAtomics(Module module) =>
+        HasAtomic(module, MemoryAddressSpace.Generic);
+
+    /// <summary>
+    /// Returns true if the given module contains an atomic operation on a pointer
+    /// of the given address space.
+    /// </summary>
+    private static bool HasAtomic(Module module, MemoryAddressSpace addressSpace)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block.Values)
+                {
+                    if (value is GenericAtomic or AtomicCAS &&
+                        ((AtomicValue)value).TargetAddressSpace == addressSpace)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if the given value is an atomic operation on thread-local
+    /// memory that this pass lowers.
+    /// </summary>
+    private static bool IsLocalAtomic(Value value) =>
+        value is GenericAtomic or AtomicCAS &&
+        ((AtomicValue)value).TargetAddressSpace == MemoryAddressSpace.Local;
+
     /// <inheritdoc/>
     protected override void OnMap(ModuleTransform transform)
     {
         base.OnMap(transform);
 
-        // The lowering emits several values, a load, the operation and a store, whose
-        // order relative to the neighbouring values must be kept
+        // The load, the operation and the store are a sequence of memory accesses
+        // with an order of their own
         DeferBlockValueMapping = true;
-        MapBasicBlockValue<GenericAtomic>(LowerGeneric);
-        MapBasicBlockValue<AtomicCAS>(LowerCAS);
+        MapBasicBlockValue<GenericAtomic>(Lower);
+        MapBasicBlockValue<AtomicCAS>(Lower);
     }
 
     /// <summary>
-    /// Returns true if the given atomic operates on thread-local memory.
+    /// Lowers a generic atomic operation on thread-local memory.
     /// </summary>
-    private static bool IsLocal(AtomicValue atomic) =>
-        atomic.TargetAddressSpace == MemoryAddressSpace.Local;
-
-    /// <summary>
-    /// Lowers a generic atomic to a load of the previous value, the operation and a
-    /// store of its result.
-    /// </summary>
-    private static Value? LowerGeneric(
-        BasicBlockTransform transform,
-        GenericAtomic atomic)
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static Value? Lower(BasicBlockTransform transform, GenericAtomic atomic)
     {
-        if (!IsLocal(atomic))
+        if (!IsLocalAtomic(atomic))
             return atomic;
 
         var location = atomic.Location;
         var target = transform.Rewrite(atomic.Target).AsNotNull();
         var value = transform.Rewrite(atomic.Value).AsNotNull();
+        var old = transform.CreateLoad(location, target).AsNotNull();
 
-        var previous = (Value)transform.CreateLoad(location, target).AsNotNull();
         var result = LowerAtomicSites.ComputeGenericAtomicValue(
             transform,
             location,
             atomic,
-            previous,
+            old,
             value);
         transform.CreateStore(location, target, result);
-        return previous;
+        return old;
     }
 
     /// <summary>
-    /// Lowers a compare-and-swap to a load of the previous value and a store of the
-    /// new value if the previous value equals the comparison value.
+    /// Lowers an atomic compare-exchange on thread-local memory.
     /// </summary>
-    private static Value? LowerCAS(
-        BasicBlockTransform transform,
-        AtomicCAS atomic)
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static Value? Lower(BasicBlockTransform transform, AtomicCAS cas)
     {
-        if (!IsLocal(atomic))
-            return atomic;
+        if (!IsLocalAtomic(cas))
+            return cas;
 
-        var location = atomic.Location;
-        var target = transform.Rewrite(atomic.Target).AsNotNull();
-        var value = transform.Rewrite(atomic.Value).AsNotNull();
-        var compare = transform.Rewrite(atomic.Compare).AsNotNull();
+        var location = cas.Location;
+        var target = transform.Rewrite(cas.Target).AsNotNull();
+        var value = transform.Rewrite(cas.Value).AsNotNull();
+        var compare = transform.Rewrite(cas.Compare).AsNotNull();
+        var old = transform.CreateLoad(location, target).AsNotNull();
 
-        var previous = (Value)transform.CreateLoad(location, target).AsNotNull();
-
-        // Compare floating-point values by their bits, like the hardware does
-        Value previousBits = previous;
+        // Compare floating-point values by their bits
+        Value oldBits = old;
         Value compareBits = compare;
-        if (atomic.BasicValueType.IsFloat())
+        if (cas.BasicValueType.IsFloat())
         {
-            previousBits = transform.CreateFloatAsIntCast(
-                location,
-                previous).AsNotNull();
+            oldBits = transform.CreateFloatAsIntCast(location, old).AsNotNull();
             compareBits = transform.CreateFloatAsIntCast(
                 location,
                 compare).AsNotNull();
         }
         var matches = transform.CreateCompare(
             location,
-            previousBits,
+            oldBits,
             compareBits,
-            CompareKind.Equal,
-            CompareFlags.None).AsNotNull();
+            CompareKind.Equal).AsNotNull();
         var result = transform.CreatePredicate(
             location,
             matches,
             value,
-            previous).AsNotNull();
+            old).AsNotNull();
         transform.CreateStore(location, target, result);
-        return previous;
+        return old;
     }
 }

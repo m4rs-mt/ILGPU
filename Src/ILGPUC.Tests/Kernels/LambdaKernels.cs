@@ -142,4 +142,67 @@ static class LambdaKernels
             data[index] = f(index);
         }
     }
+
+    private static int Apply2(Func<int, int> f, Func<int, int> g, int x) =>
+        f(x) * 100 + g(x);
+
+    private static int Apply3(
+        Func<int, int> f,
+        Func<int, int> g,
+        Func<int, int> h,
+        int x) =>
+        (f(x) * 100 + g(x)) * 100 + h(x);
+
+    private static int Twice(int x) => 2 * x;
+
+    /// <summary>
+    /// Two lambdas capturing the same parameter, which share one closure object,
+    /// are passed to a helper together. Each delegate keeps its own lambda.
+    /// </summary>
+    public static void SharedClosureTwoLambdasKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data, int k)
+    {
+        data[index] = Apply2(x => x + k, x => x * k, index.X);
+    }
+
+    /// <summary>
+    /// Three lambdas on the closures of two nested scopes: the first one on the
+    /// outer closure, the other two on the inner closure, which refers to the
+    /// outer one.
+    /// </summary>
+    public static void SharedClosureNestedScopesKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data, int k)
+    {
+        int scale = k * 2;
+        if (index.X >= 0)
+        {
+            int bias = index.X + 1;
+            data[index] = Apply3(
+                x => x + scale,
+                x => x * bias,
+                x => x + bias + scale,
+                index.X);
+        }
+    }
+
+    /// <summary>
+    /// A static method group passed with two lambdas sharing one closure.
+    /// </summary>
+    public static void SharedClosureMethodGroupKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data, int k)
+    {
+        data[index] = Apply3(Twice, x => x + k, x => x * k, index.X);
+    }
+
+    /// <summary>
+    /// Two local functions converted to delegates and a lambda, all capturing the
+    /// same parameter and sharing one closure object.
+    /// </summary>
+    public static void SharedClosureLocalFunctionsKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data, int k)
+    {
+        int Add(int x) => x + k;
+        int Mul(int x) => x * k;
+        data[index] = Apply3(Add, Mul, x => x - k + 10, index.X);
+    }
 }

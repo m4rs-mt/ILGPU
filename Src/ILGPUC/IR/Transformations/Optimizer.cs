@@ -180,15 +180,29 @@ static class Optimizer
         // Accelerators without generic pointers need the pointers into local
         // arrays that the lowering casts back to generic ones (such as the
         // element references of c ? ref a[1] : ref a[2], which flow into a
-        // phi) in local memory
-        if (specification.AcceleratorType is AcceleratorType.Metal
-            or AcceleratorType.OpenCL)
+        // phi) in local memory. The other accelerators (except the CPU, whose
+        // atomics work on any memory) need them for atomic operations on such
+        // pointers, which are only recognized as operations on thread-local
+        // memory, and lowered below, in the local address space.
+        if (specification.AcceleratorType != AcceleratorType.CPU)
         {
-            builder.Add(static args =>
-                LowerArrays.CastsElementAddressesToGeneric(args.Module)
+            bool hasGenericPointers = specification.AcceleratorType is
+                not (AcceleratorType.Metal or AcceleratorType.OpenCL);
+            builder.Add(args =>
+                LowerArrays.CastsElementAddressesToGeneric(args.Module) &&
+                (!hasGenericPointers ||
+                LowerLocalAtomics.HasGenericAtomics(args.Module))
                     ? new InferAddressSpaces(args)
                     : null);
         }
+
+        // Atomic operations on thread-local memory, which no other thread can
+        // access, are plain read-modify-write operations: no accelerator has
+        // atomic instructions on such memory
+        builder.Add(static args =>
+            LowerLocalAtomics.HasLocalAtomics(args.Module)
+                ? new LowerLocalAtomics(args)
+                : null);
 
         // Validate and lower GCInit nodes (managed-object markers)
         builder.Add(static args => new LowerGCInit(args));
@@ -204,10 +218,6 @@ static class Optimizer
             new LowerGroupCollectives(args, specification));
         builder.Add(args =>
             new LowerWarpCollectives(args, specification));
-
-        // Atomics on thread-local memory, whose address space is known by now,
-        // become plain loads and stores, as no target has atomics on it
-        builder.Add(static args => new LowerLocalAtomics(args));
 
         // Promote closure and array storage to SSA values, so no closure
         // survives to backend code generation. SSAConstruction's

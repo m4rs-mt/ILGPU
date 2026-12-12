@@ -731,6 +731,25 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 isUnsigned: false));
         }
 
+        // Signed additions that must wrap around are computed on the unsigned type,
+        // as the overflow of signed integers is undefined in C-family languages
+        if (binary.IsWrapping &&
+            binary.Kind == BinaryArithmeticKind.Add &&
+            binary.ArithmeticBasicValueType is
+                ArithmeticBasicValueType.Int32 or ArithmeticBasicValueType.Int64 &&
+            context.LanguageConfig is not CPU.CPULanguageConfiguration)
+        {
+            var signedType = binary.ArithmeticBasicValueType;
+            var unsignedType = binary.BasicValueType.GetArithmeticBasicValueType(true);
+            var sum = EmitBinaryArithmetic(
+                binary.Kind,
+                EmitUnsignedCast(left, unsignedType),
+                EmitUnsignedCast(right, unsignedType),
+                unsignedType,
+                isUnsigned: true);
+            return EmitUnsignedCast(sum, signedType);
+        }
+
         return EmitBinaryArithmetic(
             binary.Kind,
             left,

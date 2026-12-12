@@ -201,7 +201,8 @@ ref struct InvocationContext
         if (methodBase.GetParameterOffset() == 0)
             return (method, null);
 
-        // The handle is the closure pointer (see CodeGenerator.MakeNewDelegate)
+        // The handle is the closure pointer converted to the delegate type (see
+        // CodeGenerator.MakeNewDelegate)
         var closureType = ModuleBuilder.CreateThisType(
             methodBase.DeclaringType.AsNotNull());
         var closure = handle.Type == closureType

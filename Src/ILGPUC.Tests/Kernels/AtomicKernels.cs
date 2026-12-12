@@ -374,6 +374,149 @@ static class AtomicKernels
             (ref double target, double compare, double value) =>
                 Atomic.CompareExchange(ref target, compare, value));
     }
+
+    /// <summary>
+    /// Every 32-bit signed atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    public static void AtomicLongIndexIntKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> d,
+        ArrayView1D<int, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        int v = index.X;
+        old[i] = Atomic.Add(ref d[i], v + 1);
+        old[i + n] = Atomic.Add(ref d[i + n], -(v + 1));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 2 * v - 5);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 2 * v - 5);
+        old[i + 4 * n] = Atomic.And(ref d[i + 4 * n], ~(1 << index.X));
+        old[i + 5 * n] = Atomic.Or(ref d[i + 5 * n], v);
+        old[i + 6 * n] = Atomic.Xor(ref d[i + 6 * n], v);
+        old[i + 7 * n] = Atomic.Exchange(ref d[i + 7 * n], 7 * v);
+        old[i + 8 * n] = Atomic.CompareExchange(ref d[i + 8 * n], v, 1000 + v);
+        Atomic.Add(ref d[9 * n], 1);
+    }
+
+    /// <summary>
+    /// Every 32-bit unsigned atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    public static void AtomicLongIndexUIntKernel(
+        Index1D index,
+        ArrayView1D<uint, Stride1D.Dense> d,
+        ArrayView1D<uint, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        uint v = (uint)index.X;
+        old[i] = Atomic.Add(ref d[i], v + 1u);
+        old[i + n] = Atomic.Add(ref d[i + n], 0u - (v + 1u));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 0x80000000u + v);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 0x80000000u + v);
+        old[i + 4 * n] = Atomic.And(ref d[i + 4 * n], ~(1u << index.X));
+        old[i + 5 * n] = Atomic.Or(ref d[i + 5 * n], v);
+        old[i + 6 * n] = Atomic.Xor(ref d[i + 6 * n], v);
+        old[i + 7 * n] = Atomic.Exchange(ref d[i + 7 * n], 7u * v);
+        old[i + 8 * n] = Atomic.CompareExchange(ref d[i + 8 * n], v, 1000u + v);
+        Atomic.Add(ref d[9 * n], 1u);
+    }
+
+    /// <summary>
+    /// Every float atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    public static void AtomicLongIndexFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> d,
+        ArrayView1D<float, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        float v = index.X;
+        old[i] = Atomic.Add(ref d[i], 0.5f * (v + 1));
+        old[i + n] = Atomic.Add(ref d[i + n], -0.5f * (v + 1));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 1.5f * v - 2.5f);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 1.5f * v - 2.5f);
+        old[i + 4 * n] = Atomic.Exchange(ref d[i + 4 * n], 0.5f * v);
+        old[i + 5 * n] = Atomic.CompareExchange(ref d[i + 5 * n], v, 1000.5f + v);
+        Atomic.Add(ref d[6 * n], 0.5f);
+    }
+
+    /// <summary>
+    /// Every 64-bit signed atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    [RequiresCapability(
+        BackendCapability.Int64Atomics | BackendCapability.Int64AtomicMinMax)]
+    public static void AtomicLongIndexLongKernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> d,
+        ArrayView1D<long, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        long v = (long)index.X;
+        old[i] = Atomic.Add(ref d[i], v + 1L);
+        old[i + n] = Atomic.Add(ref d[i + n], -(v + 1L));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 2 * v - 5);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 2 * v - 5);
+        old[i + 4 * n] = Atomic.And(ref d[i + 4 * n], ~(1L << index.X));
+        old[i + 5 * n] = Atomic.Or(ref d[i + 5 * n], v);
+        old[i + 6 * n] = Atomic.Xor(ref d[i + 6 * n], v);
+        old[i + 7 * n] = Atomic.Exchange(ref d[i + 7 * n], 7L * v);
+        old[i + 8 * n] = Atomic.CompareExchange(ref d[i + 8 * n], v, 1000L + v);
+        Atomic.Add(ref d[9 * n], 1L);
+    }
+
+    /// <summary>
+    /// Every 64-bit unsigned atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    [RequiresCapability(
+        BackendCapability.Int64Atomics | BackendCapability.Int64AtomicMinMax)]
+    public static void AtomicLongIndexULongKernel(
+        Index1D index,
+        ArrayView1D<ulong, Stride1D.Dense> d,
+        ArrayView1D<ulong, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        ulong v = (ulong)index.X;
+        old[i] = Atomic.Add(ref d[i], v + 1UL);
+        old[i + n] = Atomic.Add(ref d[i + n], 0UL - (v + 1UL));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 0x8000000000000000UL + v);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 0x8000000000000000UL + v);
+        old[i + 4 * n] = Atomic.And(ref d[i + 4 * n], ~(1UL << index.X));
+        old[i + 5 * n] = Atomic.Or(ref d[i + 5 * n], v);
+        old[i + 6 * n] = Atomic.Xor(ref d[i + 6 * n], v);
+        old[i + 7 * n] = Atomic.Exchange(ref d[i + 7 * n], 7UL * v);
+        old[i + 8 * n] = Atomic.CompareExchange(ref d[i + 8 * n], v, 1000UL + v);
+        Atomic.Add(ref d[9 * n], 1UL);
+    }
+
+    /// <summary>
+    /// Every double atomic on view elements addressed by a 64-bit index that
+    /// differs per thread, and by a uniform 64-bit index.
+    /// </summary>
+    [RequiresCapability(BackendCapability.Float64Atomics)]
+    public static void AtomicLongIndexDoubleKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> d,
+        ArrayView1D<double, Stride1D.Dense> old,
+        long n)
+    {
+        long i = index.X;
+        double v = index.X;
+        old[i] = Atomic.Add(ref d[i], 0.5 * (v + 1));
+        old[i + n] = Atomic.Add(ref d[i + n], -0.5 * (v + 1));
+        old[i + 2 * n] = Atomic.Min(ref d[i + 2 * n], 1.5 * v - 2.5);
+        old[i + 3 * n] = Atomic.Max(ref d[i + 3 * n], 1.5 * v - 2.5);
+        old[i + 4 * n] = Atomic.Exchange(ref d[i + 4 * n], 0.5 * v);
+        old[i + 5 * n] = Atomic.CompareExchange(ref d[i + 5 * n], v, 1000.5 + v);
+        Atomic.Add(ref d[6 * n], 0.5);
+    }
 }
 
 /// <summary>
