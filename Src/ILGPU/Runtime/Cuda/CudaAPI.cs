@@ -707,6 +707,21 @@ unsafe partial class CudaAPI
         cuModuleGetFunction(out kernelFunction, kernelModule, functionName);
 
     /// <summary>
+    /// Resolves the value of the given attribute of a kernel function.
+    /// </summary>
+    /// <param name="attribute">The function attribute.</param>
+    /// <param name="kernelFunction">The function.</param>
+    /// <returns>The resolved value.</returns>
+    public int GetFunctionAttribute(
+        FunctionAttributeKind attribute,
+        IntPtr kernelFunction)
+    {
+        CudaException.ThrowIfFailed(
+            cuFuncGetAttribute(out int value, attribute, kernelFunction));
+        return value;
+    }
+
+    /// <summary>
     /// Launches the given kernel function.
     /// </summary>
     /// <param name="stream">The current stream.</param>

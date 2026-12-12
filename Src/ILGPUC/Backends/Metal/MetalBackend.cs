@@ -54,6 +54,10 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
     /// Apple GPUs flush float denormals to zero in every math mode: the Metal
     /// compiler marks every library with <c>air.compile.denorms_disable</c> and
     /// has no option to keep them (measured on an Apple M4 Max).
+    /// Implicitly grouped launches dispatch exactly their extent
+    /// (<c>dispatchThreads</c>), and <c>[[threads_per_threadgroup]]</c> is the
+    /// size of the last, smaller threadgroup, so the group thread count is
+    /// exact.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -70,7 +74,10 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             // builds a library with a program-scope constant table of 8 MB). The
             // constant address space is also the only place the tables can go
             MaxConstantMemoryBytes: null,
-            AlwaysFlushesToZero: true);
+            AlwaysFlushesToZero: true)
+        {
+            ExactGroupThreadCount = true,
+        };
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

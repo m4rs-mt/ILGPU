@@ -167,6 +167,11 @@
         <Parameter Name="module" Type="IntPtr" />
         <Parameter Name="functionName" Type="string" />
     </Import>
+    <Import Name="cuFuncGetAttribute">
+        <Parameter Name="value" Type="int" Flags="Out" />
+        <Parameter Name="attribute" Type="FunctionAttributeKind" />
+        <Parameter Name="function" Type="IntPtr" />
+    </Import>
     <Import Name="cuLaunchKernel">
         <Parameter Name="function" Type="IntPtr" />
         <Parameter Name="gridDimX" Type="int" />

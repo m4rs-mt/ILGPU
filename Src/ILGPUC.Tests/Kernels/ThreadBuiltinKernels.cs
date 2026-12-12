@@ -36,7 +36,7 @@ static class ThreadBuiltinKernels
         // In the Metal entry point they map to:
         //   Group.Index     -> thread_position_in_threadgroup.x
         //   Grid.Index      -> threadgroup_position_in_grid.x
-        //   Group.Dimension -> threads_per_threadgroup.x
+        //   Group.Dimension -> dispatch_threads_per_threadgroup.x
         //   Grid.Dimension  -> threadgroups_per_grid.x
         int groupIdx = Group.Index;
         int gridIdx  = (int)Grid.Index;

@@ -82,8 +82,11 @@ partial class Accelerator
     {
         var kernel = LoadKernel(compiledKernel);
 
-        // The kernel may run fewer threads per group than the device
+        // The kernel may run fewer threads per group than the device, and its
+        // shared memory may be sized for fewer threads
         int maxGroupSize = GetKernelMaxNumThreadsPerGroup(kernel);
+        if (compiledKernel.MaxNumThreadsPerGroup is int compiledMaxGroupSize)
+            maxGroupSize = Math.Min(maxGroupSize, compiledMaxGroupSize);
         kernel.MaxNumThreadsPerGroup = maxGroupSize;
 
         int autoGroupSize = EstimateGroupSize(kernel, 0, maxGroupSize, out int _);
@@ -160,11 +163,10 @@ partial class Accelerator
         int maxGroupSize = kernel.MaxNumThreadsPerGroup ?? MaxNumThreadsPerGroup;
         if (launchConfig.Dimension.GroupSize > maxGroupSize)
         {
-            throw new InvalidOperationException(string.Format(
-                CultureInfo.CurrentCulture,
-                RuntimeErrorMessages.InvalidKernelLaunchGroupDimension,
+            throw CreateInvalidGroupSizeException(
+                kernel,
                 launchConfig.Dimension.GroupSize,
-                maxGroupSize));
+                maxGroupSize);
         }
 
         // Bind accelerator to make sure we have a valid execution context
@@ -172,6 +174,30 @@ partial class Accelerator
 
         return launchConfig;
     }
+
+    /// <summary>
+    /// Creates the exception reporting a group size above the maximum of a kernel.
+    /// </summary>
+    /// <param name="kernel">The kernel to launch.</param>
+    /// <param name="groupSize">The group size of the launch.</param>
+    /// <param name="maxGroupSize">The maximum group size of the kernel.</param>
+    private InvalidOperationException CreateInvalidGroupSizeException(
+        Kernel kernel,
+        int groupSize,
+        int maxGroupSize) =>
+        new(maxGroupSize < MaxNumThreadsPerGroup
+            ? string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelLaunchKernelGroupDimension,
+                groupSize,
+                maxGroupSize,
+                kernel.CompiledKernel.KernelName,
+                MaxNumThreadsPerGroup)
+            : string.Format(
+                CultureInfo.CurrentCulture,
+                RuntimeErrorMessages.InvalidKernelLaunchGroupDimension,
+                groupSize,
+                MaxNumThreadsPerGroup));
 
     /// <summary>
     /// Prepares an implicitly grouped kernel launch, whose group size was chosen for

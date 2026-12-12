@@ -25,9 +25,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
             $"_runtimeKernel, {ctx.KernelNameLiteral}, " +
             $"{ctx.AcceleratorTypeExpression});");
         ctx.WriteLine("var clStream = (CLStream)stream;");
-        ctx.WriteLine(
-            "var launchConfig = stream.PrepareKernelLaunch(" +
-            "clKernel, config);");
+        EmitPrepareKernelLaunch(ctx, "clKernel");
         ctx.WriteLine(
             "launchConfig = clKernel" +
             ".GetCombinedSharedMemoryConfig(launchConfig);");
@@ -111,7 +109,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
         }
 
         ctx.WriteLine("");
-        EmitLaunchDimensions(ctx);
+        EmitLaunchDimensions(ctx, "clKernel");
         ctx.WriteLine("");
         if (extents.Length > 0)
         {

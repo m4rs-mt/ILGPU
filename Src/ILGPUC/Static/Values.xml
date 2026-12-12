@@ -148,6 +148,7 @@
         <Value Type="SubGroupLaneIndex" Implementation="SubGroupLaneIndexValue" />
         <Value Type="GridDimension" Implementation="GridDimensionValue" />
         <Value Type="GroupDimension" Implementation="GroupDimensionValue" />
+        <Value Type="GroupThreadCount" Implementation="GroupThreadCountValue" />
         <Value Type="SubGroupDimension" Implementation="SubGroupDimensionValue" />
     </Group>
     <Group Name="AcceleratorConstants" Namespace="PureValues" BuilderType="PureValueBuilder"

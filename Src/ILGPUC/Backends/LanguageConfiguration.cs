@@ -593,6 +593,16 @@ abstract class LanguageConfiguration
     public virtual IEnumerable<string> GetKernelBuiltInParameters() => [];
 
     /// <summary>
+    /// Returns the built-in parameter declarations of the given kernel entry point:
+    /// those of <see cref="GetKernelBuiltInParameters"/>, which helper methods
+    /// receive as well, and those that only the kernel function itself reads.
+    /// </summary>
+    /// <param name="entryPoint">The kernel entry point.</param>
+    public virtual IEnumerable<string> GetEntryPointBuiltInParameters(
+        Method entryPoint) =>
+        GetKernelBuiltInParameters();
+
+    /// <summary>
     /// Returns the kernel built-in parameters as parameters of helper methods,
     /// which receive them from their callers: the declaration of each built-in
     /// parameter without its attribute qualifier, and its name as the argument.

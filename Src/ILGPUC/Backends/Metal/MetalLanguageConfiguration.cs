@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -348,7 +349,29 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     public override bool IsFileScopeAddressSpace(MemoryAddressSpace addressSpace) =>
         addressSpace == MemoryAddressSpace.Constant;
 
-    public override IEnumerable<string> GetKernelBuiltInParameters()
+    public override IEnumerable<string> GetKernelBuiltInParameters() =>
+        GetBuiltInParameters(readsGroupThreadCount: false);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Declares <c>threads_per_threadgroup</c> only if the kernel function reads
+    /// the number of threads of its group (see
+    /// <see cref="MetalIntrinsicEmitter.EmitGroupThreadCount(int)"/>). Only the
+    /// group collectives of the kernel function itself read it: those of helper
+    /// methods keep the init of their slots, so helpers do not receive it.
+    /// </remarks>
+    public override IEnumerable<string> GetEntryPointBuiltInParameters(
+        Method entryPoint) =>
+        GetBuiltInParameters(ReadsGroupThreadCount(entryPoint));
+
+    /// <summary>
+    /// Returns the built-in parameter declarations of a kernel.
+    /// </summary>
+    /// <param name="readsGroupThreadCount">
+    /// True if the kernel reads the number of threads of its group.
+    /// </param>
+    private static IEnumerable<string> GetBuiltInParameters(
+        bool readsGroupThreadCount)
     {
         yield return
             "uint3 thread_position_in_grid [[thread_position_in_grid]]";
@@ -356,8 +379,18 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "uint3 thread_position_in_threadgroup [[thread_position_in_threadgroup]]";
         yield return
             "uint3 threadgroup_position_in_grid [[threadgroup_position_in_grid]]";
+        // Group.Dimension (see EmitBlockDim); MSL requires it to have the type of
+        // thread_position_in_threadgroup
         yield return
-            "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
+            "uint3 dispatch_threads_per_threadgroup " +
+            "[[dispatch_threads_per_threadgroup]]";
+        // The number of threads of a group, which is smaller in the last
+        // threadgroup of an implicitly grouped launch
+        if (readsGroupThreadCount)
+        {
+            yield return
+                "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
+        }
         yield return
             "uint3 threadgroups_per_grid [[threadgroups_per_grid]]";
         // SIMD/warp builtins
@@ -367,5 +400,15 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "uint simdgroup_index_in_threadgroup [[simdgroup_index_in_threadgroup]]";
         yield return
             "uint threads_per_simdgroup [[threads_per_simdgroup]]";
+    }
+
+    /// <summary>
+    /// Returns true if the given method reads the number of threads of its group.
+    /// </summary>
+    private static bool ReadsGroupThreadCount(Method method)
+    {
+        bool reads = false;
+        method.ForEachValue<GroupThreadCountValue>(_ => reads = true);
+        return reads;
     }
 }
