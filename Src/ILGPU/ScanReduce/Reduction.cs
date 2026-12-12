@@ -9,23 +9,51 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
-using System;
-using System.Runtime.CompilerServices;
 using ILGPU.CodeGeneration;
+using ILGPU.CodeGeneration.Algorithms;
 using ILGPU.Initialization;
 using ILGPU.Runtime;
+using System;
+using System.Runtime.CompilerServices;
 
 namespace ILGPU.ScanReduce;
 
 /// <summary>
 /// Reduce functionality for accelerators.
 /// </summary>
+/// <remarks>
+/// ILGPUC compiles each call of a reduction as the call site of its kernels,
+/// completed with the operations of the call. The operation <c>apply</c> must return
+/// one operation of its two operands: +, *, &amp;, |, ^, Math.Min or Math.Max, as in
+/// <c>(a, b) =&gt; a + b</c>. The reduction combines the values of each group with
+/// a group collective, which supports no other operation; ILGPUC reports other
+/// operations, and operations on structures that the collectives cannot treat as
+/// one scalar value, as error ILGPU1223.
+/// </remarks>
 public static class Reduction
 {
+    #region Planning
+
+    /// <summary>
+    /// Adds the temporary buffer of one reduction that returns its value
+    /// (<see cref="Reduce{T}(AcceleratorStream, ArrayView{T}, T, Func{T, T, T},
+    /// AtomicApplyAction{T})"/>) to the given builder, for example to the builder of
+    /// <see cref="AcceleratorStream.ConfigureTemporaryBuffers"/>. The reductions that
+    /// write into an output view need no temporary buffer.
+    /// </summary>
+    /// <typeparam name="T">The element type of the reduction.</typeparam>
+    /// <param name="builder">The allocation builder.</param>
+    [NotInsideKernel]
+    public static void AddReduceBuffer<T>(this AllocationBuilder builder)
+        where T : unmanaged =>
+        builder.AddBuffer<T>(1);
+
+    #endregion
+
     #region Lambda-Based Entry Points
 
     /// <summary>
-    /// Performs a reduction using lambda operations.
+    /// Reduces the elements of the input to one value and returns it.
     /// </summary>
     /// <typeparam name="T">The underlying type of the reduction.</typeparam>
     /// <param name="stream">The accelerator stream.</param>
@@ -35,26 +63,52 @@ public static class Reduction
     /// reduction combines it with the elements several times, so any other value
     /// gives unspecified results.
     /// </param>
-    /// <param name="apply">The binary reduction operation.</param>
-    /// <param name="atomicApply">The atomic reduction operation.</param>
+    /// <param name="apply">
+    /// The binary reduction operation: one operation of the two operands: +, *, &amp;,
+    /// |, ^, Math.Min or Math.Max, as in <c>(a, b) =&gt; a + b</c>. The algorithm
+    /// combines values with group and warp collectives, which support no other
+    /// operation; ILGPUC reports other operations, and operations on structures
+    /// that the collectives cannot treat as one scalar value, as error ILGPU1223.
+    /// </param>
+    /// <param name="atomicApply">
+    /// The atomic form of <paramref name="apply"/>, such as
+    /// <c>(ref int target, int value) =&gt; Atomic.Add(ref target, value)</c>.
+    /// </param>
     /// <returns>The reduced value.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [NotInsideKernel]
+    /// <remarks>
+    /// The call waits for the result. It takes a temporary buffer of one element
+    /// from the temporary buffers of the stream
+    /// (<see cref="AcceleratorStream.ConfigureTemporaryBuffers"/>; plan it with
+    /// <see cref="AddReduceBuffer{T}(AllocationBuilder)"/>). Without configured
+    /// temporary buffers, the call allocates its own memory and completes
+    /// synchronously.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="input"/> is empty.
+    /// </exception>
+    /// <exception cref="OutOfMemoryException">
+    /// The configured temporary buffers of the stream are exhausted.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static T Reduce<T>(
         this AcceleratorStream stream,
         ArrayView<T> input,
         T identity,
         Func<T, T, T> apply,
         AtomicApplyAction<T> atomicApply)
-        where T : unmanaged =>
-        stream.Reduce<T, Stride1D.Dense>(
+        where T : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reduction.Reduce");
+        return stream.Reduce<T, Stride1D.Dense>(
             input.AsDense(),
             identity,
             apply,
             atomicApply);
+    }
 
     /// <summary>
-    /// Performs a reduction using lambda operations.
+    /// Reduces the elements of the input to one value and returns it.
     /// </summary>
     /// <typeparam name="T">The underlying type of the reduction.</typeparam>
     /// <typeparam name="TStride">The 1D stride of the input view.</typeparam>
@@ -65,11 +119,34 @@ public static class Reduction
     /// reduction combines it with the elements several times, so any other value
     /// gives unspecified results.
     /// </param>
-    /// <param name="apply">The binary reduction operation.</param>
-    /// <param name="atomicApply">The atomic reduction operation.</param>
+    /// <param name="apply">
+    /// The binary reduction operation: one operation of the two operands: +, *, &amp;,
+    /// |, ^, Math.Min or Math.Max, as in <c>(a, b) =&gt; a + b</c>. The algorithm
+    /// combines values with group and warp collectives, which support no other
+    /// operation; ILGPUC reports other operations, and operations on structures
+    /// that the collectives cannot treat as one scalar value, as error ILGPU1223.
+    /// </param>
+    /// <param name="atomicApply">
+    /// The atomic form of <paramref name="apply"/>, such as
+    /// <c>(ref int target, int value) =&gt; Atomic.Add(ref target, value)</c>.
+    /// </param>
     /// <returns>The reduced value.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    [NotInsideKernel]
+    /// <remarks>
+    /// The call waits for the result. It takes a temporary buffer of one element
+    /// from the temporary buffers of the stream
+    /// (<see cref="AcceleratorStream.ConfigureTemporaryBuffers"/>; plan it with
+    /// <see cref="AddReduceBuffer{T}(AllocationBuilder)"/>). Without configured
+    /// temporary buffers, the call allocates its own memory and completes
+    /// synchronously.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="input"/> is empty.
+    /// </exception>
+    /// <exception cref="OutOfMemoryException">
+    /// The configured temporary buffers of the stream are exhausted.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static T Reduce<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> input,
@@ -79,6 +156,8 @@ public static class Reduction
         where T : unmanaged
         where TStride : struct, IStride1D
     {
+        AlgorithmSupport.ThrowNotCompiled("Reduction.Reduce");
+        AlgorithmSupport.ThrowIfEmpty(input.Extent.Size, nameof(input));
         using var output = stream.AllocateTemporary<T>(1);
         stream.Reduce(input, output.View, identity, apply, atomicApply);
 
@@ -88,20 +167,39 @@ public static class Reduction
     }
 
     /// <summary>
-    /// Performs a reduction using lambda operations.
+    /// Reduces the elements of the input to one value in the first element of the
+    /// output.
     /// </summary>
     /// <typeparam name="T">The underlying type of the reduction.</typeparam>
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
-    /// <param name="output">The output view to store the reduced value.</param>
+    /// <param name="output">
+    /// The output view, whose first element receives the reduced value.
+    /// </param>
     /// <param name="identity">
     /// The neutral element of the operation, such as 0 for an addition. The
     /// reduction combines it with the elements several times, so any other value
     /// gives unspecified results.
     /// </param>
-    /// <param name="apply">The binary reduction operation.</param>
-    /// <param name="atomicApply">The atomic reduction operation.</param>
-    [NotInsideKernel]
+    /// <param name="apply">
+    /// The binary reduction operation: one operation of the two operands: +, *, &amp;,
+    /// |, ^, Math.Min or Math.Max, as in <c>(a, b) =&gt; a + b</c>. The algorithm
+    /// combines values with group and warp collectives, which support no other
+    /// operation; ILGPUC reports other operations, and operations on structures
+    /// that the collectives cannot treat as one scalar value, as error ILGPU1223.
+    /// </param>
+    /// <param name="atomicApply">
+    /// The atomic form of <paramref name="apply"/>, such as
+    /// <c>(ref int target, int value) =&gt; Atomic.Add(ref target, value)</c>.
+    /// </param>
+    /// <remarks>
+    /// The call needs no temporary buffer and runs asynchronously on the stream.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="input"/> or <paramref name="output"/> is empty.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reduce<T>(
         this AcceleratorStream stream,
         ArrayView<T> input,
@@ -109,31 +207,55 @@ public static class Reduction
         T identity,
         Func<T, T, T> apply,
         AtomicApplyAction<T> atomicApply)
-        where T : unmanaged =>
+        where T : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Reduction.Reduce");
         stream.Reduce<T, Stride1D.Dense>(
             input.AsDense(),
             output,
             identity,
             apply,
             atomicApply);
+    }
 
     /// <summary>
-    /// Performs a reduction using lambda operations.
+    /// Reduces the elements of the input to one value in the first element of the
+    /// output.
     /// </summary>
     /// <typeparam name="T">The underlying type of the reduction.</typeparam>
     /// <typeparam name="TStride">The 1D stride of the input view.</typeparam>
     /// <param name="stream">The accelerator stream.</param>
     /// <param name="input">The input elements to reduce.</param>
-    /// <param name="output">The output view to store the reduced value.</param>
+    /// <param name="output">
+    /// The output view, whose first element receives the reduced value.
+    /// </param>
     /// <param name="identity">
     /// The neutral element of the operation, such as 0 for an addition. The
     /// reduction combines it with the elements several times, so any other value
     /// gives unspecified results.
     /// </param>
-    /// <param name="apply">The binary reduction operation.</param>
-    /// <param name="atomicApply">The atomic reduction operation.</param>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    [NotInsideKernel, DelayCodeGeneration]
+    /// <param name="apply">
+    /// The binary reduction operation: one operation of the two operands: +, *, &amp;,
+    /// |, ^, Math.Min or Math.Max, as in <c>(a, b) =&gt; a + b</c>. The algorithm
+    /// combines values with group and warp collectives, which support no other
+    /// operation; ILGPUC reports other operations, and operations on structures
+    /// that the collectives cannot treat as one scalar value, as error ILGPU1223.
+    /// </param>
+    /// <param name="atomicApply">
+    /// The atomic form of <paramref name="apply"/>, such as
+    /// <c>(ref int target, int value) =&gt; Atomic.Add(ref target, value)</c>.
+    /// </param>
+    /// <remarks>
+    /// The call needs no temporary buffer and runs asynchronously on the stream. It
+    /// initializes the first element of the output with the identity and launches
+    /// one kernel with a number of groups that depends only on the input length and
+    /// the device; the launch chooses the group size that fits the kernel.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="input"/> or <paramref name="output"/> is empty.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Reduce<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> input,
@@ -144,29 +266,19 @@ public static class Reduction
         where T : unmanaged
         where TStride : struct, IStride1D
     {
-        if (input.Length < 1)
-            throw new ArgumentOutOfRangeException(nameof(input));
-        if (output.Length < 1)
-            throw new ArgumentOutOfRangeException(nameof(output));
+        AlgorithmSupport.ThrowNotCompiled("Reduction.Reduce");
+        AlgorithmSupport.ThrowIfEmpty(input.Extent.Size, nameof(input));
+        AlgorithmSupport.ThrowIfEmpty(output.Length, nameof(output));
 
-        // Ensure a single element in the output view
-        output = output.SubView(0, 1);
-        stream.Initialize(output, identity);
+        // The first element of the output starts with the identity
+        var target = output.SubView(0, 1);
+        stream.Initialize(target, identity);
 
-        // Launch reduction kernel
-        var kernelConfig = stream.ComputeGridStrideKernelConfig(
-            input.Length,
-            out int numIterationsPerGroup);
-        stream.Launch(kernelConfig, index =>
-        {
-            var value = identity;
-            Grid.GridStrideLoop(numIterationsPerGroup, globalIndex =>
-            {
-                var inputValue = input[globalIndex];
-                value = apply(value, inputValue);
-            });
-            atomicApply(ref output[0], value);
-        });
+        // Groups of any size: the kernel loops over all elements of the input (its
+        // extent, which is less than its length for strides above one)
+        int numGroups = AlgorithmSupport.GetDefaultNumGroups(stream, input.Extent.Size);
+        stream.Launch(KernelConfig.ForGroups(numGroups), index =>
+            ReductionKernels.Reduce(input, target, identity, apply, atomicApply));
     }
 
     #endregion
