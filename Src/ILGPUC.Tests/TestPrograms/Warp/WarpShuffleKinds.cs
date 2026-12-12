@@ -81,10 +81,10 @@ static class Program
             for (int lane = 0; lane < warpSize; ++lane)
             {
                 int offset = lane * 9;
-                // Lanes shuffled from outside the warp are left undefined
-                if (lane < warpSize - 1 && values[offset] != lane + 1)
+                // Lanes shuffled from outside the warp keep their own values
+                if (values[offset] != (lane < warpSize - 1 ? lane + 1 : lane))
                     ++mismatches;
-                if (lane > 0 && values[offset + 1] != lane - 1)
+                if (values[offset + 1] != (lane > 0 ? lane - 1 : lane))
                     ++mismatches;
                 if (values[offset + 2] != (lane ^ 1) ||
                     values[offset + 3] != (lane + 1) % warpSize ||

@@ -47,6 +47,9 @@ public static class CPUVectorIntrinsics
 
     /// <summary>
     /// Shuffles values across lanes (generic shuffle).
+    /// A lane whose source index lies outside the warp keeps the default value.
+    /// Compiled kernels never observe this value: the lowering of the shuffles selects
+    /// the own value of such a lane.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] Shuffle<T>(ReadOnlySpan<T> source, ReadOnlySpan<int> indices)
@@ -62,7 +65,10 @@ public static class CPUVectorIntrinsics
     }
 
     /// <summary>
-    /// Shuffle down: each lane receives value from lane (i + delta).
+    /// Shuffle down: each lane receives value from lane (i + delta), or a default
+    /// value if that lane lies outside the warp.
+    /// Compiled kernels never observe this value: the lowering of the shuffles selects
+    /// the own value of such a lane.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleDown<T>(ReadOnlySpan<T> source, int delta)
@@ -72,13 +78,18 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i + delta;
-            res[i] = srcIndex < source.Length ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : default;
         }
         return res;
     }
 
     /// <summary>
-    /// Shuffle up: each lane receives value from lane (i - delta).
+    /// Shuffle up: each lane receives value from lane (i - delta), or a default
+    /// value if that lane lies outside the warp.
+    /// Compiled kernels never observe this value: the lowering of the shuffles selects
+    /// the own value of such a lane.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleUp<T>(ReadOnlySpan<T> source, int delta)
@@ -88,13 +99,18 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i - delta;
-            res[i] = srcIndex >= 0 ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : default;
         }
         return res;
     }
 
     /// <summary>
-    /// Shuffle XOR: each lane receives value from lane (i XOR delta).
+    /// Shuffle XOR: each lane receives value from lane (i XOR delta), or a default
+    /// value if that lane lies outside the warp.
+    /// Compiled kernels never observe this value: the lowering of the shuffles selects
+    /// the own value of such a lane.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T[] ShuffleXor<T>(ReadOnlySpan<T> source, int delta)
@@ -104,7 +120,9 @@ public static class CPUVectorIntrinsics
         for (int i = 0; i < source.Length; i++)
         {
             int srcIndex = i ^ delta;
-            res[i] = srcIndex < source.Length ? source[srcIndex] : default;
+            res[i] = (uint)srcIndex < (uint)source.Length
+                ? source[srcIndex]
+                : default;
         }
         return res;
     }

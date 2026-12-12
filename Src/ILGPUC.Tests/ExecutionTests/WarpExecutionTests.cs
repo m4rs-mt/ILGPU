@@ -125,6 +125,31 @@ public abstract class WarpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Warp.ShuffleDown, Warp.ShuffleUp, Warp.ShuffleXor and Warp.Shuffle return
+    /// the own value of a lane whose source lane lies outside the warp.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpShuffleOutOfRange_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpShuffleOutOfRange.cs",
+            [
+                "Kernels.WarpShuffleOutOfRangeKernel",
+                "Kernels.WarpShuffleXorLaneOutOfRangeKernel",
+            ],
+            [
+                "int mismatches 0",
+                "long mismatches 0",
+                "float mismatches 0",
+                "struct mismatches 0",
+                "xor and lane int mismatches 0",
+                "xor and lane long mismatches 0",
+                "xor and lane float mismatches 0",
+                "xor and lane struct mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// Warp shuffles of 64-bit integers.
     /// </summary>
     [SkippableFact]

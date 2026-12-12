@@ -172,7 +172,20 @@ public static partial class Warp
     /// The value of the variable in the scope of the desired lane.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Note that all threads in a warp should participate in the shuffle operation.
+    /// </para>
+    /// <para>
+    /// A lane whose <paramref name="sourceLane"/> lies outside the warp, the range
+    /// [0, <see cref="Dimension"/> - 1], gets its own value of
+    /// <paramref name="variable"/>. This holds on all accelerators for every
+    /// <paramref name="sourceLane"/>; source lanes do not wrap around.
+    /// </para>
+    /// <para>
+    /// This covers full warps only. In the last warp of a group whose size is not
+    /// a multiple of the warp size, a lane whose source lane lies past the last
+    /// thread of the group gets an unspecified value.
+    /// </para>
     /// </remarks>
     [WarpIntrinsic]
     public static T Shuffle<T>(T variable, int sourceLane)
@@ -195,7 +208,22 @@ public static partial class Warp
     /// The value of the variable in the scope of the desired lane.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Note that all threads in a warp should participate in the shuffle operation.
+    /// </para>
+    /// <para>
+    /// A lane whose source lane, the current lane + <paramref name="delta"/>, lies
+    /// outside the warp gets its own value of <paramref name="variable"/>: the
+    /// upper <paramref name="delta"/> lanes keep their values, as source lanes do
+    /// not wrap around. This holds on all accelerators for a
+    /// <paramref name="delta"/> in the range [0, <see cref="Dimension"/> - 1]; the
+    /// results of other deltas are unspecified.
+    /// </para>
+    /// <para>
+    /// This covers full warps only. In the last warp of a group whose size is not
+    /// a multiple of the warp size, a lane whose source lane lies past the last
+    /// thread of the group gets an unspecified value.
+    /// </para>
     /// </remarks>
     [WarpIntrinsic]
     public static T ShuffleDown<T>(T variable, int delta) where T : unmanaged =>
@@ -217,7 +245,22 @@ public static partial class Warp
     /// The value of the variable in the scope of the desired lane.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Note that all threads in a warp should participate in the shuffle operation.
+    /// </para>
+    /// <para>
+    /// A lane whose source lane, the current lane - <paramref name="delta"/>, lies
+    /// outside the warp gets its own value of <paramref name="variable"/>: the
+    /// lower <paramref name="delta"/> lanes keep their values, as source lanes do
+    /// not wrap around. This holds on all accelerators for a
+    /// <paramref name="delta"/> in the range [0, <see cref="Dimension"/> - 1]; the
+    /// results of other deltas are unspecified.
+    /// </para>
+    /// <para>
+    /// This covers full warps only. In the last warp of a group whose size is not
+    /// a multiple of the warp size, a lane whose source lane lies past the last
+    /// thread of the group gets an unspecified value.
+    /// </para>
     /// </remarks>
     [WarpIntrinsic]
     public static T ShuffleUp<T>(T variable, int delta) where T : unmanaged =>
@@ -239,7 +282,22 @@ public static partial class Warp
     /// The value of the variable in the scope of the desired lane.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Note that all threads in a warp should participate in the shuffle operation.
+    /// </para>
+    /// <para>
+    /// A lane whose source lane, the current lane xor <paramref name="mask"/>,
+    /// lies outside the warp, the range [0, <see cref="Dimension"/> - 1], gets its
+    /// own value of <paramref name="variable"/>. This holds on all accelerators
+    /// for every <paramref name="mask"/>. For a warp size that is a power of two,
+    /// this applies to every lane if <paramref name="mask"/> lies outside
+    /// [0, <see cref="Dimension"/> - 1] and to no lane otherwise.
+    /// </para>
+    /// <para>
+    /// This covers full warps only. In the last warp of a group whose size is not
+    /// a multiple of the warp size, a lane whose source lane lies past the last
+    /// thread of the group gets an unspecified value.
+    /// </para>
     /// </remarks>
     [WarpIntrinsic]
     public static T ShuffleXor<T>(T variable, int mask) where T : unmanaged =>

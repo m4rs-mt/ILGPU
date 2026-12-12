@@ -169,8 +169,10 @@ static class Optimizer
         // Place the read-only tables of static arrays in the memory of the target
         builder.Add(args => new LowerStaticTables(args, specification));
 
-        // Specialize accelerator properties, arrays, and views
-        builder.Add(static args => new LowerThreadIntrinsics(args));
+        // Specialize accelerator properties, arrays, and views. The lowering
+        // makes shuffles from outside the warp return the own value of a lane
+        // on every accelerator, before the collectives create their shuffles.
+        builder.Add(args => new LowerThreadIntrinsics(args, specification));
         builder.Add(args => new LowerArrays(
             args,
             LowerStaticTables.UsesPointerViewsOfTables(specification)));
