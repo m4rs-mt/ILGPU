@@ -789,18 +789,18 @@ sealed partial class StructureType : ObjectType
             int numFields = GetNumFields(type);
             var nestedSpan = new FieldSpan(index, numFields);
 
-            // Check whether we can include the whole direct field
-            if (nestedSpan.Contains(span))
-            {
-                // This must be a nested structure
-                type.AsNotNullCast<StructureType>().SliceRecursive(
-                    ref builder,
-                    ref index,
-                    span);
-            }
-            else if (span.Contains(nestedSpan))
+            if (span.Contains(nestedSpan))
             {
                 builder.Add(type);
+            }
+            else if (nestedSpan.Overlaps(span))
+            {
+                // Advance the outer cursor once, after processing the whole field.
+                int nestedIndex = index;
+                type.AsNotNullCast<StructureType>().SliceRecursive(
+                    ref builder,
+                    ref nestedIndex,
+                    span);
             }
 
             // Skip parts
