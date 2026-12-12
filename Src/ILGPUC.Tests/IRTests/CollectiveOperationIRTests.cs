@@ -16,6 +16,7 @@ using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Tests.BackendTests;
 using ILGPUC.Tests.Framework;
 using System;
 using System.IO;
@@ -264,6 +265,25 @@ public sealed class CollectiveOperationIRTests
         typeof(CollectiveOperationKernels).GetMethod(
             kernelName,
             BindingFlags.Public | BindingFlags.Static)!;
+
+    /// <summary>
+    /// Generates the source of the given kernel without the guard of an
+    /// implicitly grouped kernel against its launch extent.
+    /// </summary>
+    /// <remarks>
+    /// The guard compares the int index as unsigned on CUDA, ROCm and OpenCL, so
+    /// the signedness of the collective operation is checked on the remaining
+    /// source, whatever the signedness of the kernel's element type.
+    /// </remarks>
+    private static string GenerateSourceWithoutExtentGuard(
+        string kernelName,
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(GetKernel(kernelName), backend)
+            .SourceCode;
+        return ImplicitIndexGuardSourceTests.GuardPattern.Replace(source, string.Empty);
+    }
 
     /// <summary>
     /// A recognized operation keeps the unsigned flag of an unsigned minimum or
@@ -688,9 +708,7 @@ public sealed class CollectiveOperationIRTests
         BackendType backend,
         string expected)
     {
-        using var helper = new CompilationHelper(backend);
-        var source = helper.GenerateBackendCode(GetKernel(kernelName), backend)
-            .SourceCode;
+        var source = GenerateSourceWithoutExtentGuard(kernelName, backend);
         Assert.Contains(expected, source, StringComparison.Ordinal);
     }
 
@@ -702,10 +720,9 @@ public sealed class CollectiveOperationIRTests
     [InlineData(BackendType.ROCm, "unsigned")]
     public void SignedOperation_IsEmittedSigned(BackendType backend, string unexpected)
     {
-        using var helper = new CompilationHelper(backend);
-        var source = helper.GenerateBackendCode(
-            GetKernel(nameof(CollectiveOperationKernels.MaxKernel)),
-            backend).SourceCode;
+        var source = GenerateSourceWithoutExtentGuard(
+            nameof(CollectiveOperationKernels.MaxKernel),
+            backend);
         Assert.DoesNotContain(unexpected, source, StringComparison.Ordinal);
     }
 }

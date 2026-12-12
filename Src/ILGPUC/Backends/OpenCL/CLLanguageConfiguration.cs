@@ -246,17 +246,26 @@ sealed class CLLanguageConfiguration(CLVendor vendor = CLVendor.Intel)
             return kernelIndex.ToString().TrimEnd();
         }
 
+        // Multi-dim index (Index2D / Index3D): the NDRange is 1D over all
+        // work-items of the extent, so the index is rebuilt from the linear
+        // global id.
         if (indexType is StructureType structType)
         {
-            var lines = new System.Text.StringBuilder();
-            lines.AppendLine($"  {typeName} {paramName};");
-            for (int i = 0; i < structType.NumFields && i < 3; i++)
-                lines.AppendLine($"  {paramName}.Field{i} = (int)get_global_id({i});");
-            return lines.ToString().TrimEnd();
+            return EmitLinearIndexRebuild(
+                typeName,
+                paramName,
+                structType,
+                "(ulong)get_global_id(0)",
+                guarded: true,
+                wide: true);
         }
 
         return $"  {typeName} {paramName} = ({typeName})get_global_id(0);";
     }
+
+    /// <inheritdoc/>
+    protected override string EmitUnsignedMultiplyHigh(string left, string right) =>
+        $"mul_hi({left}, {right})";
 
     /// <inheritdoc/>
     public override IEnumerable<string> GetPragmas(Module module)

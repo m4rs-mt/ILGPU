@@ -287,7 +287,7 @@ public sealed class CpuSourceTests
             launcher);
         Assert.Contains(
             "int maxGroupSize = Math.Min(simdWidth, " +
-            "stream.Accelerator?.MaxNumThreadsPerGroup ?? groupSize);",
+            "stream.Accelerator?.MaxNumThreadsPerGroup ?? simdWidth);",
             launcher);
         // One call per group: there are no chunks of a group
         Assert.Contains("for (long _group = 0; _group < gridSize; ++_group)", launcher);

@@ -890,6 +890,27 @@ public static unsafe partial class MetalAPI
     }
 
     /// <summary>
+    /// Dispatches an exact number of threads in a 1D grid for compute execution.
+    /// Uses non-uniform threadgroup sizes so the last threadgroup may have
+    /// fewer threads. Requires Apple GPU Family 4+ (non-uniform threadgroups).
+    /// </summary>
+    /// <param name="encoder">The compute command encoder handle.</param>
+    /// <param name="totalThreads">
+    /// The total number of threads, at most <see cref="uint.MaxValue"/>.
+    /// </param>
+    /// <param name="groupSize">The number of threads per threadgroup.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void DispatchThreads(
+        IntPtr encoder,
+        long totalThreads,
+        int groupSize) =>
+        ObjcMsgSendDispatch(
+            encoder,
+            SelDispatchThreads,
+            new MTLSize((ulong)totalThreads, 1, 1),
+            new MTLSize((ulong)groupSize, 1, 1));
+
+    /// <summary>
     /// Ends encoding on the compute command encoder.
     /// </summary>
     /// <param name="encoder">The compute command encoder handle.</param>

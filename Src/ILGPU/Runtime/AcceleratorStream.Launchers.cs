@@ -11,6 +11,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using ILGPU.CodeGeneration;
 using ILGPU.Resources;
@@ -543,6 +544,60 @@ partial class AcceleratorStream
             kernelName,
             AcceleratorType,
             RuntimeErrorMessages.KernelNotCompiledTypeArguments);
+
+    /// <summary>
+    /// Returns the number of threads of an implicitly grouped 2D or 3D launch,
+    /// which the CUDA, ROCm, OpenCL and Metal launchers run as a 1D grid of
+    /// that many threads.
+    /// </summary>
+    /// <param name="extent">The launch extent (Z is 1 for 2D launches).</param>
+    /// <param name="maxThreadCount">
+    /// The largest number of threads of a launch on the accelerator.
+    /// </param>
+    /// <returns>The product of all dimensions.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A dimension is negative or the number of threads exceeds
+    /// <paramref name="maxThreadCount"/>.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public static long GetLaunchThreadCount(Index3D extent, long maxThreadCount)
+    {
+        var threadCount = (Int128)extent.X * extent.Y * extent.Z;
+        if (extent.X < 0 || extent.Y < 0 || extent.Z < 0 ||
+            threadCount > maxThreadCount)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(extent),
+                threadCount,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.InvalidKernelLaunchGridDimension,
+                    threadCount,
+                    maxThreadCount));
+        }
+        return (long)threadCount;
+    }
+
+    /// <summary>
+    /// Returns the magic number <c>m</c> (low 32 bits) and shift <c>s</c> (high 32
+    /// bits) with which implicitly grouped 2D and 3D kernels divide a 32-bit
+    /// thread id <c>n</c> by an extent <c>d</c> of the launch:
+    /// <c>n / d = (mulhi(n, m) + n) &gt;&gt; s</c>, with the sum in 33 bits.
+    /// </summary>
+    /// <param name="divisor">The extent, at least 1.</param>
+    /// <returns>The packed magic number and shift.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public static long GetLaunchDivisorMagic(int divisor)
+    {
+        if (divisor <= 1)
+            return 1L;
+        int shift = 32 - BitOperations.LeadingZeroCount((uint)(divisor - 1));
+        ulong magic = ((1UL << 32) * ((1UL << shift) - (ulong)divisor)) /
+            (ulong)divisor + 1;
+        return (long)((ulong)shift << 32 | (uint)magic);
+    }
 
     /// <summary>
     /// Throws the exception reporting that a kernel compiled for another accelerator

@@ -86,6 +86,13 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
         new ROCmIntrinsicEmitter();
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The launcher rejects implicitly grouped launches whose 1D grid has more
+    /// than <see cref="uint.MaxValue"/> work-items.
+    /// </remarks>
+    protected override bool HasWideLinearGrid => false;
+
+    /// <inheritdoc/>
     /// <remarks>HIP exposes block index built-ins as
     /// <c>hipBlockIdx_x</c> / <c>hipBlockIdx_y</c> / <c>hipBlockIdx_z</c>
     /// rather than the CUDA member-access form <c>blockIdx.x</c>.</remarks>

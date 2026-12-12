@@ -282,6 +282,22 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
+    /// Metal dispatches exactly the requested number of threads, so 1D
+    /// launches need no extent. Implicitly grouped 2D and 3D launches
+    /// dispatch a 1D grid over all threads of the extent, and the kernel turns
+    /// its linear position back into the index with the extent.
+    /// </remarks>
+    public override int GetNumLaunchExtents(EntryPointLaunch launch) =>
+        launch.IsImplicit && launch.IndexDimensions >= 2
+            ? launch.NumLaunchArguments
+            : 0;
+
+    /// <inheritdoc/>
+    public override string EmitLaunchExtentParam(string paramName, int bufferIndex) =>
+        $"constant long& {paramName} [[buffer({bufferIndex})]]";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Metal dispatches exactly the requested number of threads
     /// (<c>dispatchThreads</c> with non-uniform threadgroups), so the global
     /// position comes from <c>thread_position_in_grid</c>. Deriving it from
@@ -309,19 +325,18 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             return lines.ToString().TrimEnd();
         }
 
-        // For struct index types (Index2D/Index3D), take each field from
-        // the corresponding axis of the grid position
+        // Struct index types (Index2D/Index3D): the dispatch is a 1D grid of
+        // exactly the threads of the extent, so the index is rebuilt from the
+        // linear grid position, which is a uint.
         if (indexType is StructureType structType)
         {
-            string[] axes = ["x", "y", "z"];
-            var lines = new StringBuilder();
-            lines.AppendLine($"  {typeName} {paramName};");
-            for (int i = 0; i < structType.NumFields && i < 3; i++)
-            {
-                lines.AppendLine(
-                    $"  {paramName}.Field{i} = (int)thread_position_in_grid.{axes[i]};");
-            }
-            return lines.ToString().TrimEnd();
+            return EmitLinearIndexRebuild(
+                typeName,
+                paramName,
+                structType,
+                "thread_position_in_grid.x",
+                guarded: false,
+                wide: false);
         }
 
         // 1D: the linear grid position

@@ -674,7 +674,7 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// </summary>
     private int GetNumLaunchExtents() =>
         _launcherEmitter.PassesLaunchExtents && _launch.IsImplicit
-            ? _launch.IndexDimensions
+            ? _launch.NumLaunchArguments
             : 0;
 
     /// <summary>

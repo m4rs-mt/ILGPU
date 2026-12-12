@@ -15,7 +15,6 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
-using System.Collections.Generic;
 
 namespace ILGPUC.Backends;
 
@@ -147,13 +146,15 @@ sealed partial class MethodEmitter(
         // launches (see LanguageConfiguration.LaunchExtentTypeName).
         if (UsesLaunchExtents(method))
         {
-            var extentType = context.LanguageConfig.LaunchExtentTypeName;
-            for (int i = 0; i < context.Launch.IndexDimensions; ++i)
+            int numExtents = context.LanguageConfig.GetNumLaunchExtents(
+                context.Launch);
+            for (int i = 0; i < numExtents; ++i)
             {
                 if (!first) context.Write(", ");
                 first = false;
-                context.Write(
-                    $"{extentType} {EntryPointLaunch.GetExtentParameterName(i)}");
+                context.Write(context.LanguageConfig.EmitLaunchExtentParam(
+                    EntryPointLaunch.GetExtentParameterName(i),
+                    bufferIndex++));
             }
         }
 
@@ -214,32 +215,40 @@ sealed partial class MethodEmitter(
     private bool UsesLaunchExtents(Method method) =>
         method == context.Module.EntryPoint
         && context.LanguageConfig.SkipsIndexParameter
-        && context.LanguageConfig.LaunchExtentTypeName is not null
-        && context.Launch.IsImplicit;
+        && context.LanguageConfig.GetNumLaunchExtents(context.Launch) > 0;
 
     /// <summary>
-    /// Emits the early return for threads outside the launch extent.
+    /// Emits the early return for threads outside the launch extent. 2D and 3D
+    /// indices are rebuilt from the linear thread id, which their computation
+    /// already compares with the extent.
     /// </summary>
     private void EmitExtentGuard(string indexName, TypeValue indexType)
     {
-        var conditions = new List<string>();
-        if (indexType is StructureType structType)
-        {
-            int dimensions = System.Math.Min(
-                structType.NumFields, context.Launch.IndexDimensions);
-            for (int i = 0; i < dimensions; ++i)
-            {
-                conditions.Add(
-                    $"{indexName}.{StructureType.GetFieldName(i)} >= " +
-                    EntryPointLaunch.GetExtentParameterName(i));
-            }
-        }
-        else
-        {
-            conditions.Add(
-                $"{indexName} >= {EntryPointLaunch.GetExtentParameterName(0)}");
-        }
-        context.WriteLine($"  if ({string.Join(" || ", conditions)}) return;");
+        if (indexType is StructureType)
+            return;
+        context.WriteLine($"  if ({EmitExtentCondition(indexName, indexType)}) return;");
+    }
+
+    /// <summary>
+    /// Returns the condition that the given 1D index lies outside the launch
+    /// extent.
+    /// </summary>
+    /// <remarks>
+    /// A 32-bit index holds the thread id narrowed to int. The threads that
+    /// fill the last group of an extent close to <see cref="int.MaxValue"/> have
+    /// ids of 2^31 and more, which are negative in int and would pass a signed
+    /// comparison. The index is compared as unsigned instead: the thread ids of
+    /// these launches stay below 2^32, so this compares the thread id itself, with
+    /// a zero extension in place of the sign extension.
+    /// </remarks>
+    private string EmitExtentCondition(string index, TypeValue type)
+    {
+        var extent = EntryPointLaunch.GetExtentParameterName(0);
+        if (type is not PrimitiveType { BasicValueType: BasicValueType.Int32 })
+            return $"{index} >= {extent}";
+        var unsignedType = context.LanguageConfig.GetPrimitiveTypeName(
+            ArithmeticBasicValueType.UInt32);
+        return $"({unsignedType}){index} >= {extent}";
     }
 
     /// <summary>

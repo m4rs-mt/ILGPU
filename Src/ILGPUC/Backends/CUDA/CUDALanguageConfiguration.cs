@@ -274,6 +274,13 @@ class CudaLanguageConfiguration : LanguageConfiguration
     /// </remarks>
     public override string? LaunchExtentTypeName => "long long";
 
+    /// <summary>
+    /// True if the 1D grid of an implicitly grouped launch may have more than
+    /// <see cref="uint.MaxValue"/> threads, so that 2D and 3D indices need a
+    /// 64-bit rebuild for such extents.
+    /// </summary>
+    protected virtual bool HasWideLinearGrid => true;
+
     /// <inheritdoc/>
     public override string? EmitIndexComputation(
         string typeName,
@@ -296,22 +303,19 @@ class CudaLanguageConfiguration : LanguageConfiguration
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // Multi-dim index (Index2D / Index3D) — derive each field from the
-        // corresponding axis built-ins.
+        // Multi-dim index (Index2D / Index3D): the launch is a 1D grid over
+        // all threads of the extent, so the index is rebuilt from the linear
+        // thread id.
         if (indexType is StructureType structType)
         {
-            string[] axes = ["x", "y", "z"];
-            var lines = new System.Text.StringBuilder();
-            lines.AppendLine($"  {typeName} {paramName};");
-            for (int i = 0; i < structType.NumFields && i < 3; i++)
-            {
-                char a = axes[i][0];
-                lines.AppendLine(
-                    $"  {paramName}.Field{i} = (int)(" +
-                    $"{GetBlockIndexExpr(a)} * {GetBlockDimExpr(a)} + " +
-                    $"{GetThreadIndexExpr(a)});");
-            }
-            return lines.ToString().TrimEnd();
+            return EmitLinearIndexRebuild(
+                typeName,
+                paramName,
+                structType,
+                $"(unsigned long long){GetBlockIndexExpr(xAxis)} * " +
+                $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}",
+                guarded: true,
+                wide: HasWideLinearGrid);
         }
 
         // 1D scalar index — compute a linear thread id on the x axis in 64
@@ -320,6 +324,10 @@ class CudaLanguageConfiguration : LanguageConfiguration
             $"(long long){GetBlockIndexExpr(xAxis)} * {GetBlockDimExpr(xAxis)} + " +
             $"{GetThreadIndexExpr(xAxis)});";
     }
+
+    /// <inheritdoc/>
+    protected override string EmitUnsignedMultiplyHigh(string left, string right) =>
+        $"__umulhi({left}, {right})";
 
     /// <inheritdoc/>
     public override IntrinsicEmitter CreateIntrinsicEmitter() => new
