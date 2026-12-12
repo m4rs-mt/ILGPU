@@ -32,6 +32,9 @@ public sealed class MetalKernel : Kernel
         MetalCompiledKernel compiledKernel)
         : base(accelerator, compiledKernel)
     {
+        // Releases the strings, errors and driver objects Metal autoreleases while
+        // building the kernel, which would otherwise live until the thread exits
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         var deviceHandle = accelerator.DeviceHandle;
 
         if (GetNullSafeLocalsWarning(compiledKernel, accelerator.Name) is
@@ -185,6 +188,11 @@ public sealed class MetalKernel : Kernel
     /// <inheritdoc/>
     protected override void DisposeAcceleratorObject(bool disposing)
     {
+        // Releases the objects Metal autoreleases while deallocating the pipeline
+        // state, such as an allocator of the driver of the Apple Paravirtual device
+        // (macOS virtual machines); kernels are disposed after the pool of the
+        // accelerator
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         if (PipelineState != IntPtr.Zero)
         {
             MetalAPI.Release(PipelineState);

@@ -89,7 +89,8 @@ namespace ILGPUC.IR.Transformations;
 /// or radix sort is the warp collective. On the CPU, it is followed by one
 /// group barrier, so that the kernel still synchronizes its groups. In a GPU
 /// warp, a group reduction or scan has no barrier, and orders no memory; a
-/// predicate barrier keeps its group barrier.
+/// predicate barrier keeps its group barrier. A group broadcast of a GPU warp
+/// is a warp broadcast, without shared memory and barriers.
 /// </para>
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
@@ -189,6 +190,15 @@ sealed class LowerGroupCollectives(
     /// </summary>
     private readonly bool _singleWarpCollectiveBarriers =
         specification.AcceleratorType == AcceleratorType.CPU;
+
+    /// <summary>
+    /// True if a group broadcast is a warp broadcast: in the single-warp
+    /// variants of GPU kernels, whose groups are one warp. The CPU emits its
+    /// group broadcasts natively.
+    /// </summary>
+    private readonly bool _warpBroadcasts =
+        specification.SingleWarpGroups &&
+        specification.AcceleratorType != AcceleratorType.CPU;
 
     /// <summary>
     /// True if every thread of a group starts the kernel, so that every warp of
@@ -409,19 +419,24 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Returns true if a group-level <see cref="Broadcast"/> needs lowering:
-    /// on backends without a native group broadcast (CUDA, ROCm and Metal).
+    /// on backends without a native group broadcast (CUDA, ROCm and Metal), and
+    /// in groups of one GPU warp (see <see cref="_warpBroadcasts"/>).
     /// </summary>
     private bool LowersBroadcast(Broadcast broadcast) =>
         broadcast.Kind == BroadcastKind.GroupLevel &&
-        specification.AcceleratorType is AcceleratorType.Cuda or
-            AcceleratorType.ROCm or AcceleratorType.Metal;
+        (_warpBroadcasts ||
+            specification.AcceleratorType is AcceleratorType.Cuda or
+                AcceleratorType.ROCm or AcceleratorType.Metal);
 
     /// <summary>
     /// Lowers a group-level <see cref="Broadcast"/> on backends without a
     /// native group broadcast (CUDA, ROCm and Metal): the origin thread stores
     /// its value to the first of two slots, the other threads store theirs to
     /// the second slot, which nobody reads, and after a barrier all threads read
-    /// the first slot.
+    /// the first slot. In a group of one GPU warp, whose thread indices are the
+    /// indices of its lanes, it is a warp broadcast from the lane of the origin,
+    /// which uses no shared memory and needs no barrier: it synchronizes no
+    /// threads and orders no memory accesses.
     /// </summary>
     private Value? LowerBroadcast(
         BasicBlockTransform transform,
@@ -433,6 +448,15 @@ sealed class LowerGroupCollectives(
         var location = broadcast.Location;
         var variable = transform.Rewrite(broadcast.Variable).AsNotNull();
         var origin = transform.Rewrite(broadcast.Origin).AsNotNull();
+        if (_warpBroadcasts)
+        {
+            return transform.CreateBroadcast(
+                location,
+                variable,
+                origin,
+                BroadcastKind.WarpLevel);
+        }
+
         var zero = transform.CreatePrimitiveValue(location, 0);
         var one = transform.CreatePrimitiveValue(location, 1);
 
