@@ -57,6 +57,13 @@
          kernel. Meant for libraries; off by default. -->
     <ILGPUWarnOnOpenPublicEntryPoints Condition="'$(ILGPUWarnOnOpenPublicEntryPoints)' == ''">false</ILGPUWarnOnOpenPublicEntryPoints>
 
+    <!-- User-configurable: when false, ILGPUC compiles no single-warp variants:
+         the variants of explicitly grouped CUDA, ROCm and Metal kernels with
+         group reductions, scans or radix sorts for groups of at most one warp,
+         which their launchers run for such groups. On by default; turning it off
+         saves the code of the variants. -->
+    <ILGPUSingleWarpVariants Condition="'$(ILGPUSingleWarpVariants)' == ''">true</ILGPUSingleWarpVariants>
+
     <!-- Tool path. When unset (default), auto-resolve against the package's
          tools/ layout below. Override for local dev builds, e.g.:
            <ILGPUCompilerTool>dotnet "$(ILGPU_REPO)/Bin/Debug/net10.0/ILGPUC.dll" </ILGPUCompilerTool>
@@ -241,6 +248,10 @@
       <_ILGPURspLines Include="$(AssemblyName)" />
       <_ILGPURspLines Include="--warn-open-public-entry-points"
                       Condition="'$(ILGPUWarnOnOpenPublicEntryPoints)' == 'true'" />
+      <_ILGPURspLines Include="--single-warp-variants"
+                      Condition="'$(ILGPUSingleWarpVariants)' == 'false'" />
+      <_ILGPURspLines Include="false"
+                      Condition="'$(ILGPUSingleWarpVariants)' == 'false'" />
       <!-- Source generators run in ILGPUC too, so that it sees the same code
            as csc -->
       <_ILGPURspLines Include="--analyzers"

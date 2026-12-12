@@ -1,0 +1,580 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: SingleWarpVariantSourceTests.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+using ILGPU;
+using ILGPU.RadixSort;
+using ILGPU.Runtime;
+using ILGPUC.Backends;
+using ILGPUC.Backends.ROCm;
+using ILGPUC.IR.Transformations;
+using ILGPUC.Tests.Framework;
+using System;
+using System.CommandLine;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Xunit;
+using Xunit.Abstractions;
+using Group = ILGPU.Group;
+
+namespace ILGPUC.Tests.BackendTests;
+
+/// <summary>
+/// Checks the single-warp variants of explicitly grouped kernels with group
+/// collectives on CUDA, ROCm and Metal: the kernel for groups of at most one warp,
+/// whose group collectives are warp collectives, and which leaves the code of the
+/// kernel itself unchanged.
+/// </summary>
+public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper output)
+{
+    /// <summary>
+    /// Kernels launched with an explicit <c>KernelConfig</c>. Declared outside the
+    /// <c>ILGPUC.Tests.Kernels</c> namespace so that <c>KernelRegistry</c> does not
+    /// discover them as implicitly grouped kernels.
+    /// </summary>
+    private static class GroupedKernels
+    {
+        public static void ReduceKernel(ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int value = Group.Reduce(data[Grid.GlobalThreadIndex], 0, (a, b) => a + b);
+            if (Group.Index == 0)
+                data[Grid.Index] = value;
+        }
+
+        public static void AllReduceKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.AllReduce(
+                data[Grid.GlobalThreadIndex],
+                int.MinValue,
+                XMath.Max);
+
+        public static void InclusiveScanKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.InclusiveScan(
+                data[Grid.GlobalThreadIndex],
+                0,
+                (a, b) => a + b);
+
+        public static void ExclusiveScanKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.ExclusiveScan(
+                data[Grid.GlobalThreadIndex],
+                int.MaxValue,
+                XMath.Min);
+
+        public static void RadixSortKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.RadixSort<int, AscendingInt32>(
+                data[Grid.GlobalThreadIndex]);
+
+        public static void BarrierPopCountKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.BarrierPopCount(
+                data[Grid.GlobalThreadIndex] != 0);
+
+        public static void BroadcastKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.Broadcast(
+                data[Grid.GlobalThreadIndex],
+                1);
+
+        public static void BarrierKernel(ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int value = data[Grid.GlobalThreadIndex];
+            Group.Barrier();
+            data[Grid.GlobalThreadIndex] = value + 1;
+        }
+
+        public static void SharedPerThreadKernel(ArrayView1D<int, Stride1D.Dense> data)
+        {
+            var shared = Group.GetSharedMemoryPerThread<int>();
+            shared[Group.Index] = data[Grid.GlobalThreadIndex];
+            Group.Barrier();
+            data[Grid.GlobalThreadIndex] = shared[(Group.Index + 1) % Group.Dimension];
+        }
+
+        public static void NoCollectiveKernel(ArrayView1D<int, Stride1D.Dense> data) =>
+            data[Grid.GlobalThreadIndex] = Group.Dimension;
+
+        public static void KernelIndexAllReduceKernel(
+            KernelIndex index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            int offset)
+        {
+            int thread = (int)index.GridIndex * Group.Dimension + index.GroupIndex;
+            data[thread] = Group.AllReduce(data[thread], 0, (a, b) => a + b) + offset;
+        }
+    }
+
+    /// <summary>
+    /// Implicitly grouped kernels.
+    /// </summary>
+    private static class ImplicitKernels
+    {
+        public static void ImplicitAllReduceKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Group.AllReduce(data[index], 0, (a, b) => a + b);
+    }
+
+    /// <summary>
+    /// The backends with single-warp variants and the warp size of the targets
+    /// that <see cref="CompilationHelper"/> compiles for: CUDA, ROCm (gfx1100,
+    /// wave32) and Metal.
+    /// </summary>
+    private static readonly (BackendType Backend, int WarpSize)[] VariantBackends =
+    [
+        (BackendType.Cuda, 32),
+        (BackendType.ROCm, 32),
+        (BackendType.Metal, 32),
+    ];
+
+    /// <summary>
+    /// The kernels with a single-warp variant on every backend with variants.
+    /// </summary>
+    private static readonly string[] VariantKernels =
+    [
+        nameof(GroupedKernels.ReduceKernel),
+        nameof(GroupedKernels.AllReduceKernel),
+        nameof(GroupedKernels.InclusiveScanKernel),
+        nameof(GroupedKernels.ExclusiveScanKernel),
+        nameof(GroupedKernels.RadixSortKernel),
+    ];
+
+    public static TheoryData<BackendType, string, int> VariantCases()
+    {
+        var data = new TheoryData<BackendType, string, int>();
+        foreach (var (backend, warpSize) in VariantBackends)
+        {
+            foreach (var kernel in VariantKernels)
+                data.Add(backend, kernel, warpSize);
+        }
+
+        // Metal lowers predicate barriers to group all-reductions
+        data.Add(BackendType.Metal, nameof(GroupedKernels.BarrierPopCountKernel), 32);
+        return data;
+    }
+
+    public static TheoryData<BackendType, string> NoVariantCases()
+    {
+        var data = new TheoryData<BackendType, string>();
+        foreach (var (backend, _) in VariantBackends)
+        {
+            data.Add(backend, nameof(GroupedKernels.BroadcastKernel));
+            data.Add(backend, nameof(GroupedKernels.BarrierKernel));
+            data.Add(backend, nameof(GroupedKernels.SharedPerThreadKernel));
+            data.Add(backend, nameof(GroupedKernels.NoCollectiveKernel));
+        }
+
+        // CUDA and ROCm have native group votes
+        data.Add(BackendType.Cuda, nameof(GroupedKernels.BarrierPopCountKernel));
+        data.Add(BackendType.ROCm, nameof(GroupedKernels.BarrierPopCountKernel));
+
+        // Groups that synchronize are one warp on the CPU, and the warp size of
+        // OpenCL is not known at compile time
+        foreach (var backend in new[] { BackendType.CPU, BackendType.OpenCL })
+        {
+            foreach (var kernel in VariantKernels)
+                data.Add(backend, kernel);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// Generates the code and the launcher wrapper of a grouped kernel.
+    /// </summary>
+    private (CodeGenerationResult Compiled, string Wrapper) Generate(
+        BackendType backend,
+        Type kernels,
+        string kernelName,
+        EntryPointLaunch? launch = null,
+        CompilationProperties? properties = null)
+    {
+        var kernel = kernels.GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(backend);
+        var result = AssertionRecorder.Run(() => helper.GenerateLauncher(
+            kernel,
+            backend,
+            launch ?? EntryPointLaunch.Grouped(false),
+            properties));
+        output.WriteLine($"// ----- {backend} {kernelName} -----");
+        output.WriteLine(result.Compiled.SourceCode);
+        if (result.Compiled.SingleWarpVariant is { } variant)
+        {
+            output.WriteLine($"// ----- {backend} {kernelName} (single warp) -----");
+            output.WriteLine(variant.Code.SourceCode);
+        }
+        return result;
+    }
+
+    [GeneratedRegex(@"(?<=_)\d+(?![0-9])")]
+    private static partial Regex IdRegex();
+
+    /// <summary>
+    /// Numbers the ids in the names of the given generated code in the order of
+    /// their first appearance, as every compilation numbers the values of its
+    /// modules from a counter of the process.
+    /// </summary>
+    private static string NormalizeIds(string code)
+    {
+        var ids = new System.Collections.Generic.Dictionary<string, int>();
+        return IdRegex().Replace(code, match =>
+        {
+            if (!ids.TryGetValue(match.Value, out int id))
+                ids.Add(match.Value, id = ids.Count);
+            return $"ID{id}";
+        });
+    }
+
+    /// <summary>
+    /// Explicitly grouped kernels with group reductions, scans or radix sorts, and
+    /// with predicate barriers on Metal, get a single-warp variant, which is sized
+    /// for groups of one warp and reports this group size as its limit.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(VariantCases))]
+    public void GroupCollectiveKernel_HasSingleWarpVariant(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        var (compiled, _) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var variant = Assert.IsType<SingleWarpVariant>(compiled.SingleWarpVariant);
+        Assert.Equal(warpSize, variant.GroupSize);
+        Assert.Equal(warpSize, variant.Code.MaxNumThreadsPerGroup);
+        Assert.Equal(1024, compiled.MaxNumThreadsPerGroup);
+        Assert.NotEqual(compiled.SourceCode, variant.Code.SourceCode);
+        Assert.Null(variant.Code.SingleWarpVariant);
+    }
+
+    /// <summary>
+    /// The single-warp variant of a wave64 ROCm target is sized for 64 lanes.
+    /// </summary>
+    [Fact]
+    public void Wave64Kernel_HasSingleWarpVariantOf64Threads()
+    {
+        var kernel = typeof(GroupedKernels).GetMethod(
+            nameof(GroupedKernels.AllReduceKernel))!;
+        using var helper = new CompilationHelper(BackendType.ROCm);
+        var properties = new CompilationProperties();
+        var module = helper.CompileToModule(kernel, properties);
+        module = properties.OptimizationLevel.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            module);
+        var compiled = new ROCmBackend("gfx90a").GenerateCode(
+            properties,
+            helper.TypeManager,
+            module,
+            EntryPointLaunch.Grouped(false));
+        var variant = Assert.IsType<SingleWarpVariant>(compiled.SingleWarpVariant);
+        Assert.Equal(64, variant.GroupSize);
+        Assert.Equal(64, variant.Code.MaxNumThreadsPerGroup);
+    }
+
+    /// <summary>
+    /// Kernels that take a <c>KernelIndex</c> get a variant as well.
+    /// </summary>
+    [Fact]
+    public void KernelIndexKernel_HasSingleWarpVariant()
+    {
+        var (compiled, _) = Generate(
+            BackendType.Metal,
+            typeof(GroupedKernels),
+            nameof(GroupedKernels.KernelIndexAllReduceKernel),
+            EntryPointLaunch.Grouped(true));
+        Assert.NotNull(compiled.SingleWarpVariant);
+    }
+
+    /// <summary>
+    /// The code of a kernel with a single-warp variant is the code of the kernel
+    /// compiled without variants: launches of groups of more than one warp run the
+    /// same code as before.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(VariantCases))]
+    public void GroupCollectiveKernel_KeepsItsCode(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        _ = warpSize;
+        var (withVariant, _) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var (withoutVariant, wrapper) = Generate(
+            backend,
+            typeof(GroupedKernels),
+            kernelName,
+            properties: new CompilationProperties { EnableSingleWarpVariants = false });
+        Assert.Null(withoutVariant.SingleWarpVariant);
+        Assert.Equal(
+            NormalizeIds(withoutVariant.SourceCode),
+            NormalizeIds(withVariant.SourceCode));
+        Assert.Equal(
+            withoutVariant.MaxNumThreadsPerGroup,
+            withVariant.MaxNumThreadsPerGroup);
+        Assert.DoesNotContain("SingleWarp", wrapper, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Kernels whose code would not change in groups of one warp get no variant:
+    /// group broadcasts and barriers, shared memory per thread, CUDA and ROCm
+    /// predicate barriers, and every kernel on the CPU and on OpenCL.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NoVariantCases))]
+    public void Kernel_HasNoSingleWarpVariant(BackendType backend, string kernelName)
+    {
+        var (compiled, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+        Assert.Null(compiled.SingleWarpVariant);
+        Assert.DoesNotContain("SingleWarp", wrapper, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Implicitly grouped kernels get no variant: their groups have at most one warp
+    /// only if the whole launch has.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.Metal)]
+    public void ImplicitKernel_HasNoSingleWarpVariant(BackendType backend)
+    {
+        var (compiled, wrapper) = Generate(
+            backend,
+            typeof(ImplicitKernels),
+            nameof(ImplicitKernels.ImplicitAllReduceKernel),
+            EntryPointLaunch.Implicit(1));
+        Assert.Null(compiled.SingleWarpVariant);
+        Assert.DoesNotContain("SingleWarp", wrapper, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"\[\[buffer\(\d+\)\]\]")]
+    private static partial Regex MetalBufferRegex();
+
+    /// <summary>
+    /// In the Metal variant, a group reduction or scan is a SIMD-group function
+    /// without a barrier, a predicate barrier keeps its group barrier, and a radix
+    /// sort has two barriers per 2-bit digit, while the kernel itself keeps its
+    /// barriers for groups of several SIMD-groups.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(GroupedKernels.ReduceKernel), 0)]
+    [InlineData(nameof(GroupedKernels.AllReduceKernel), 0)]
+    [InlineData(nameof(GroupedKernels.InclusiveScanKernel), 0)]
+    [InlineData(nameof(GroupedKernels.ExclusiveScanKernel), 0)]
+    [InlineData(nameof(GroupedKernels.BarrierPopCountKernel), 1)]
+    [InlineData(nameof(GroupedKernels.RadixSortKernel), 32)]
+    public void MetalSingleWarpVariant_HasBarriersOfOneWarp(
+        string kernelName,
+        int barriers)
+    {
+        static int CountBarriers(string source) =>
+            source.Split('\n').Count(line =>
+                line.Contains("threadgroup_barrier(", StringComparison.Ordinal) &&
+                !line.TrimStart().StartsWith('#'));
+
+        var (compiled, _) = Generate(
+            BackendType.Metal,
+            typeof(GroupedKernels),
+            kernelName);
+        var variant = compiled.SingleWarpVariant!.Code.SourceCode;
+        Assert.Equal(barriers, CountBarriers(variant));
+        Assert.True(CountBarriers(compiled.SourceCode) > barriers);
+        Assert.Contains("simd_", variant, StringComparison.Ordinal);
+        if (kernelName != nameof(GroupedKernels.RadixSortKernel))
+            Assert.DoesNotContain("threadgroup int", variant, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The variant takes the parameters of the kernel, so that one launcher passes
+    /// the arguments to both: on Metal, the same buffers at the same indices. The
+    /// built-in parameters, which Metal binds by their attributes, can differ: the
+    /// group lowering of the kernel also reads the threads per threadgroup.
+    /// </summary>
+    [Fact]
+    public void SingleWarpVariant_TakesTheParametersOfTheKernel()
+    {
+        var (compiled, _) = Generate(
+            BackendType.Metal,
+            typeof(GroupedKernels),
+            nameof(GroupedKernels.KernelIndexAllReduceKernel),
+            EntryPointLaunch.Grouped(true));
+        var variant = compiled.SingleWarpVariant!.Code;
+
+        static string[] GetSignature(string source)
+        {
+            var line = source.Split('\n').Single(
+                line => line.StartsWith("kernel void ", StringComparison.Ordinal));
+            return NormalizeIds(line[line.IndexOf('(', StringComparison.Ordinal)..])
+                .Split(", ");
+        }
+        static string[] GetBuffers(string[] signature)
+        {
+            Assert.All(
+                signature,
+                parameter => Assert.Contains("[[", parameter, StringComparison.Ordinal));
+            return [.. signature.Where(
+                parameter => parameter.Contains("[[buffer(", StringComparison.Ordinal))];
+        }
+        var signature = GetSignature(compiled.SourceCode);
+        Assert.Equal(
+            GetBuffers(signature),
+            GetBuffers(GetSignature(variant.SourceCode)));
+        Assert.Equal(
+            MetalBufferRegex().Matches(compiled.SourceCode).Select(m => m.Value),
+            MetalBufferRegex().Matches(variant.SourceCode).Select(m => m.Value));
+        Assert.True(signature.Length > 3);
+    }
+
+    /// <summary>
+    /// The variants are on by default and turned off with the option
+    /// <c>--single-warp-variants false</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(new string[0], true)]
+    [InlineData(new[] { "--single-warp-variants" }, true)]
+    [InlineData(new[] { "--single-warp-variants", "false" }, false)]
+    [InlineData(new[] { "--single-warp-variants=false" }, false)]
+    public void CommandLine_SelectsSingleWarpVariants(string[] args, bool expected)
+    {
+        Assert.True(new CompilationProperties().EnableSingleWarpVariants);
+
+        var command = new Command("compile");
+        var options = new Program.CompilationPropertiesOptions(command);
+        var result = command.Parse(args);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(
+            expected,
+            options.GetProperties(result).EnableSingleWarpVariants);
+    }
+
+    /// <summary>
+    /// The variants compile with the native compiler of their backend.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(VariantCases))]
+    public async Task SingleWarpVariant_CompilesNatively(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        _ = warpSize;
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(backend),
+            $"Native compiler for {backend} is not available");
+
+        var kernel = typeof(GroupedKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(backend);
+        var result = await helper.CompileSingleWarpVariantToNativeAsync(
+            kernel,
+            backend,
+            EntryPointLaunch.Grouped(false));
+
+        Assert.NotNull(result);
+        Assert.True(
+            result!.Success,
+            $"Native compilation failed: {result.StdErr}");
+    }
+
+    [GeneratedRegex(
+        @"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
+    private static partial Regex GuidRegex();
+
+    /// <summary>
+    /// Returns the given wrapper with its ids and kernel GUIDs numbered in the
+    /// order of their first appearance.
+    /// </summary>
+    private static string NormalizeWrapper(string wrapper) =>
+        NormalizeIds(GuidRegex().Replace(wrapper, "GUID"));
+
+    /// <summary>
+    /// Returns the names of the base classes of the generated compiled kernels.
+    /// </summary>
+    private static string GetBaseClassName(BackendType backend) =>
+        backend switch
+        {
+            BackendType.Cuda => "CudaCompiledKernel",
+            BackendType.ROCm => "ROCmCompiledKernel",
+            _ => "MetalCompiledKernel",
+        };
+
+    /// <summary>
+    /// The generated compiled kernel holds its variant as a nested class with its
+    /// own id, code and group size limit, and the launcher runs the variant for
+    /// groups of 1 to one warp of threads.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(VariantCases))]
+    public void GroupCollectiveKernel_LauncherSelectsSingleWarpVariant(
+        BackendType backend,
+        string kernelName,
+        int warpSize)
+    {
+        var (compiled, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var variant = compiled.SingleWarpVariant!;
+        Assert.Contains(
+            $"internal sealed class SingleWarp : {GetBaseClassName(backend)}",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "public override CompiledKernel? SingleWarpVariant => SingleWarp.Instance;",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override int? SingleWarpGroupSize => {warpSize};",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override int? MaxNumThreadsPerGroup => {warpSize};",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"public override string DisplayName => \"{compiled.EntryPointName} " +
+            "(single warp)\";",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"\"{variant.Code.EntryPointName}\",",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
+        Assert.Contains(
+            $"(uint)(config.GroupSize - 1) < {warpSize}u",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "? stream.GetCompiledKernelVariant<",
+            wrapper,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "_CompiledKernel.SingleWarp.Instance, ",
+            wrapper,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Kernels without a variant have the launcher of a build without variants.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NoVariantCases))]
+    public void Kernel_WithoutSingleWarpVariant_KeepsItsLauncher(
+        BackendType backend,
+        string kernelName)
+    {
+        var (_, wrapper) = Generate(backend, typeof(GroupedKernels), kernelName);
+        var (_, wrapperWithoutVariants) = Generate(
+            backend,
+            typeof(GroupedKernels),
+            kernelName,
+            properties: new CompilationProperties { EnableSingleWarpVariants = false });
+        Assert.Equal(
+            NormalizeWrapper(wrapperWithoutVariants),
+            NormalizeWrapper(wrapper));
+    }
+}

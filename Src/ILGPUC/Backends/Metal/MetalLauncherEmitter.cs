@@ -20,10 +20,7 @@ sealed class MetalLauncherEmitter : PerArgumentLauncherEmitter
 
     protected override void EmitPreamble(LauncherEmissionContext ctx)
     {
-        ctx.WriteLine(
-            "var metalKernel = stream.GetCompiledKernel<MetalKernel>(" +
-            $"{ctx.CompiledKernelInstance}, {ctx.KernelNameLiteral}, " +
-            $"{ctx.AcceleratorTypeExpression});");
+        EmitGetCompiledKernel(ctx, "MetalKernel", "metalKernel");
         ctx.WriteLine("var metalStream = (MetalStream)stream;");
         EmitPrepareKernelLaunch(ctx, "metalKernel");
         ctx.WriteLine(

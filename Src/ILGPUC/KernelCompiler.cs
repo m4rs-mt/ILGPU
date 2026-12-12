@@ -432,51 +432,51 @@ sealed class KernelCompiler
             module,
             dumpWriter,
             dump.Format,
-            launch);
+            launch,
+            () => BuildBackendDumpWriter(dump, backend, module, ".single-warp"));
+        var singleWarpVariant = compiled.SingleWarpVariant;
 
         // Print GPU source to console
         if (dump.PrintToConsole)
         {
-            var sep = new string('=', 58);
-            await Console.Out.WriteLineAsync().ConfigureAwait(false);
-            await Console.Out.WriteLineAsync($"// {sep}").ConfigureAwait(false);
-            await Console.Out.WriteLineAsync(
-                $"// GPU Source: {backend.BackendType} | {compiled.EntryPointName}")
-                .ConfigureAwait(false);
-            await Console.Out.WriteLineAsync($"// {sep}").ConfigureAwait(false);
-            await Console.Out.WriteLineAsync(compiled.SourceCode).ConfigureAwait(false);
+            await PrintSourceToConsoleAsync(backend, compiled).ConfigureAwait(false);
+            if (singleWarpVariant is not null)
+            {
+                await PrintSourceToConsoleAsync(backend, singleWarpVariant.Code)
+                    .ConfigureAwait(false);
+            }
         }
 
         // Optionally compile source to binary
         byte[]? compiledBinary = null;
+        byte[]? singleWarpBinary = null;
         if (compilerManager is not null)
         {
-            var compilationResult = await backend
-                .CompileSourceAsync(compiled, compilerManager, _properties, ct)
-                .ConfigureAwait(false);
-            if (compilationResult is { Success: true, Output: not null })
+            compiledBinary = await CompileSourceAsync(
+                backend,
+                compiled,
+                compilerManager,
+                ct).ConfigureAwait(false);
+
+            // The variant is compiled like the kernel, and a failure of the native
+            // compiler is a compiler error as well
+            if (singleWarpVariant is not null)
             {
-                compiledBinary = Convert.FromBase64String(compilationResult.Output);
-            }
-            else if (compilationResult is { Success: false })
-            {
-                await Console.Error.WriteLineAsync(
-                    $"Error: {backend.BackendType} binary compilation failed " +
-                    $"(exit code {compilationResult.ExitCode}).")
-                    .ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(compilationResult.StdErr))
+                try
                 {
-                    await Console.Error.WriteLineAsync(compilationResult.StdErr)
-                        .ConfigureAwait(false);
+                    singleWarpBinary = await CompileSourceAsync(
+                        backend,
+                        singleWarpVariant.Code,
+                        compilerManager,
+                        ct).ConfigureAwait(false);
                 }
-                if (!string.IsNullOrWhiteSpace(compilationResult.StdOut))
+                catch (InvalidOperationException exception)
                 {
-                    await Console.Error.WriteLineAsync(compilationResult.StdOut)
-                        .ConfigureAwait(false);
+                    throw backend.CreateSingleWarpVariantException(
+                        kernelName ?? compiled.EntryPointName,
+                        exception.Message,
+                        exception);
                 }
-                throw new InvalidOperationException(
-                    $"{backend.BackendType} binary compilation failed " +
-                    $"(exit code {compilationResult.ExitCode}).");
             }
         }
 
@@ -506,13 +506,73 @@ sealed class KernelCompiler
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
-            displayName: displayName);
+            displayName: displayName,
+            singleWarpBinary: singleWarpBinary);
         var genResult = compiledKernelGen.Generate();
 
         return new KernelCompilationResult(
             genResult.ClassName,
             genResult.SourceCode,
             genResult.AcceleratorType);
+    }
+
+    /// <summary>
+    /// Prints the generated source of a kernel to <see cref="Console.Out"/> with a
+    /// banner header.
+    /// </summary>
+    private static async Task PrintSourceToConsoleAsync(
+        Backend backend,
+        CodeGenerationResult compiled)
+    {
+        var sep = new string('=', 58);
+        await Console.Out.WriteLineAsync().ConfigureAwait(false);
+        await Console.Out.WriteLineAsync($"// {sep}").ConfigureAwait(false);
+        await Console.Out.WriteLineAsync(
+            $"// GPU Source: {backend.BackendType} | {compiled.EntryPointName}")
+            .ConfigureAwait(false);
+        await Console.Out.WriteLineAsync($"// {sep}").ConfigureAwait(false);
+        await Console.Out.WriteLineAsync(compiled.SourceCode).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Compiles the generated source of a kernel with the native compiler of the
+    /// backend and returns the binary, if the compiler produced one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The native compiler rejected the source.
+    /// </exception>
+    private async Task<byte[]?> CompileSourceAsync(
+        Backend backend,
+        CodeGenerationResult compiled,
+        ICompilerManager compilerManager,
+        CancellationToken ct)
+    {
+        var compilationResult = await backend
+            .CompileSourceAsync(compiled, compilerManager, _properties, ct)
+            .ConfigureAwait(false);
+        if (compilationResult is { Success: true, Output: not null })
+            return Convert.FromBase64String(compilationResult.Output);
+        if (compilationResult is { Success: false })
+        {
+            await Console.Error.WriteLineAsync(
+                $"Error: {backend.BackendType} binary compilation failed " +
+                $"(exit code {compilationResult.ExitCode}).")
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(compilationResult.StdErr))
+            {
+                await Console.Error.WriteLineAsync(compilationResult.StdErr)
+                    .ConfigureAwait(false);
+            }
+            if (!string.IsNullOrWhiteSpace(compilationResult.StdOut))
+            {
+                await Console.Error.WriteLineAsync(compilationResult.StdOut)
+                    .ConfigureAwait(false);
+            }
+            throw new InvalidOperationException(
+                $"{backend.BackendType} binary compilation failed " +
+                $"(exit code {compilationResult.ExitCode}).");
+        }
+        return null;
     }
 
     /// <summary>
@@ -549,12 +609,14 @@ sealed class KernelCompiler
     /// <see cref="IRDumpPoint.AfterBackendTransforms"/> stage, routing output to a
     /// file, <see cref="Console.Out"/>, or both, depending on
     /// <paramref name="dump"/> settings. Returns <see langword="null"/> when neither
-    /// destination is active.
+    /// destination is active. The file name of the dump ends with the given
+    /// suffix, such as <c>.single-warp</c> for the single-warp variant of a kernel.
     /// </summary>
     private static TextWriter? BuildBackendDumpWriter(
         IRDumpSettings dump,
         Backend backend,
-        IR.ModuleValues.Module module)
+        IR.ModuleValues.Module module,
+        string suffix = "")
     {
         bool toFile = dump.HasPoint(IRDumpPoint.AfterBackendTransforms)
                          && dump.Directory is not null;
@@ -573,7 +635,7 @@ sealed class KernelCompiler
                 dump.Directory!, "backend", backend.BackendType.ToString());
             Directory.CreateDirectory(dir);
             fileWriter = new StreamWriter(
-                Path.Combine(dir, $"{kernelName}.ir"), append: false);
+                Path.Combine(dir, $"{kernelName}{suffix}.ir"), append: false);
         }
 
         if (toFile && toConsole)

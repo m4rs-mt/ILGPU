@@ -98,12 +98,22 @@ sealed record class ArchitectureSpecification(
     public AcceleratorType AcceleratorType => Capabilities.AcceleratorType;
 
     /// <summary>
-    /// Returns true if every group of the target is one warp, whose lanes run in
-    /// lockstep, such as the SIMD lanes of one call of a kernel on the CPU, so
-    /// that a group collective is a warp collective.
+    /// Returns true if every group of the target is one warp, such as the SIMD
+    /// lanes of one call of a kernel on the CPU, so that a group collective is a
+    /// warp collective.
     /// </summary>
     public bool SingleWarpGroups =>
         WarpSize is int warpSize && MaxNumThreadsPerGroup <= warpSize;
+
+    /// <summary>
+    /// Returns true if the lanes of a warp run in lockstep, as the SIMD lanes of
+    /// one call of a kernel on the CPU do, so that every lane has run an
+    /// operation before any lane runs the next one. The lanes of a GPU warp do
+    /// not: they can be scheduled independently, and a warp collective orders no
+    /// memory accesses of the lanes around it, so that shared memory that one
+    /// lane writes and another one reads needs a group barrier in between.
+    /// </summary>
+    public bool LockstepWarps => AcceleratorType == AcceleratorType.CPU;
 
     /// <summary>
     /// True if the kernel is launched with an explicit group configuration, in

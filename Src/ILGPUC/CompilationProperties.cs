@@ -300,6 +300,13 @@ public enum ArrayMode
 /// loaded on a device known to place locals at address 0; the other backends do
 /// not warn.
 /// </param>
+/// <param name="EnableSingleWarpVariants">
+/// True if explicitly grouped CUDA, ROCm and Metal kernels with group
+/// reductions, scans or radix sorts also get a variant for groups of at most one
+/// warp, which their launchers run for such groups. This is the default setting
+/// (<c>--single-warp-variants</c>); turning it off saves the code of the
+/// variants.
+/// </param>
 public sealed record class CompilationProperties(
     DebugSymbolsMode DebugSymbolsMode = DebugSymbolsMode.Default,
     bool EnableAssertions = true,
@@ -313,7 +320,8 @@ public sealed record class CompilationProperties(
     StaticFieldMode StaticFieldMode = StaticFieldMode.Default,
     ArrayMode ArrayMode = ArrayMode.Default,
     int ConstantEvaluationBudget = CompilationProperties.DefaultConstantEvaluationBudget,
-    bool EnableMetalNullSafeLocals = true)
+    bool EnableMetalNullSafeLocals = true,
+    bool EnableSingleWarpVariants = true)
 {
     /// <summary>
     /// The default of <see cref="ConstantEvaluationBudget"/>.

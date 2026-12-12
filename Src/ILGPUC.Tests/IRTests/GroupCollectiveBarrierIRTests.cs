@@ -15,6 +15,7 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.OpenCL;
 using ILGPU.Runtime.ROCm;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
@@ -208,7 +209,7 @@ public sealed class GroupCollectiveBarrierIRTests
     /// Returns the capabilities of the GPU backend with the given name: CUDA, ROCm
     /// or Metal.
     /// </summary>
-    private static AcceleratorCapabilities GetGpuCapabilities(string backend) =>
+    private static AcceleratorCapabilities GetBackendCapabilities(string backend) =>
         backend switch
         {
             "Cuda" => CudaAcceleratorCapabilities.FromArchitecture(
@@ -367,7 +368,7 @@ public sealed class GroupCollectiveBarrierIRTests
         string backend,
         int barriers)
     {
-        var values = LowerKernel(kernelName, GetGpuCapabilities(backend));
+        var values = LowerKernel(kernelName, GetBackendCapabilities(backend));
         Assert.Equal(
             barriers,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
@@ -511,7 +512,7 @@ public sealed class GroupCollectiveBarrierIRTests
     {
         var values = LowerKernel(
             nameof(RegressionKernels.GroupBroadcastKernel),
-            GetGpuCapabilities(backend));
+            GetBackendCapabilities(backend));
         Assert.Equal(
             2,
             values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
@@ -550,5 +551,117 @@ public sealed class GroupCollectiveBarrierIRTests
             Assert.Equal(GlobalArrayScale.GroupThreads, Assert.Single(shared).ArrayScale);
         else
             Assert.Empty(shared);
+    }
+
+    /// <summary>
+    /// Returns the capabilities of a GPU target of the given name.
+    /// </summary>
+    private static AcceleratorCapabilities GetGpuCapabilities(string target) =>
+        target switch
+        {
+            "Cuda" => CudaAcceleratorCapabilities.FromArchitecture(
+                new AcceleratorArchitecture(7, 0)),
+            "Metal" => new MetalAcceleratorCapabilities(),
+            "Rocm64" => ROCmAcceleratorCapabilities.FromArchitectureString("gfx90a"),
+            _ => ROCmAcceleratorCapabilities.FromArchitectureString("gfx1030"),
+        };
+
+    /// <summary>
+    /// The GPU targets with groups of one warp: CUDA and Metal with 32 lanes, and
+    /// ROCm with wavefronts of 64 and 32 lanes.
+    /// </summary>
+    private static readonly (string Name, int WarpSize)[] GpuSingleWarpTargets =
+    [
+        ("Cuda", 32),
+        ("Metal", 32),
+        ("Rocm64", 64),
+        ("Rocm32", 32),
+    ];
+
+    public static TheoryData<string, string, int> GpuSingleWarpCases()
+    {
+        var data = new TheoryData<string, string, int>();
+        foreach (var (target, warpSize) in GpuSingleWarpTargets)
+        {
+            data.Add(nameof(RegressionKernels.GroupReduceKernel), target, warpSize);
+            data.Add(nameof(RegressionKernels.GroupAllReduceKernel), target, warpSize);
+            data.Add(
+                nameof(RegressionKernels.GroupInclusiveScanKernel),
+                target,
+                warpSize);
+            data.Add(
+                nameof(RegressionKernels.GroupExclusiveScanKernel),
+                target,
+                warpSize);
+            data.Add(nameof(RegressionKernels.GroupRadixSortKernel), target, warpSize);
+        }
+        // Predicate barriers are lowered on Metal only
+        data.Add(nameof(RegressionKernels.GroupBarrierPopCountKernel), "Metal", 32);
+        return data;
+    }
+
+    /// <summary>
+    /// If every group of a GPU target is one warp, as in the single-warp variants
+    /// of kernels, a group reduction, all-reduce and scan are the warp collective
+    /// without a barrier, a predicate barrier on Metal is the warp collective and
+    /// one group barrier, and they use no shared memory. The lanes of a GPU warp
+    /// do not run in lockstep, so a group radix sort has a group barrier before
+    /// the scatter of every 2-bit digit, which orders it after the read-backs of
+    /// the previous digit or call, in addition to the barrier after every
+    /// scatter: 32 barriers for a 32-bit key.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GpuSingleWarpCases))]
+    public void GroupCollective_GpuSingleWarpSpec_LowersToWarpCollective(
+        string kernelName,
+        string target,
+        int warpSize)
+    {
+        var values = LowerKernel(
+            kernelName,
+            GetGpuCapabilities(target),
+            warpSize: warpSize,
+            maxNumThreadsPerGroup: warpSize,
+            groupedLaunch: true);
+        bool radixSort = kernelName == nameof(RegressionKernels.GroupRadixSortKernel);
+        int barriers = kernelName switch
+        {
+            nameof(RegressionKernels.GroupRadixSortKernel) => 32,
+            nameof(RegressionKernels.GroupBarrierPopCountKernel) => 1,
+            _ => 0,
+        };
+        Assert.Equal(
+            barriers,
+            values.Count(value => value is Barrier { Kind: BarrierKind.GroupLevel }));
+        Assert.Contains(values, value => value is WarpReduce or WarpScan);
+        Assert.DoesNotContain(
+            values,
+            value => value is GroupReduce or GroupScan or PredicateBarrier);
+        var shared = GetSharedGlobals(values);
+        if (radixSort)
+            Assert.Equal(GlobalArrayScale.GroupThreads, Assert.Single(shared).ArrayScale);
+        else
+            Assert.Empty(shared);
+    }
+
+    /// <summary>
+    /// Only the SIMD lanes of the CPU run in lockstep; the lanes of the warps of
+    /// every GPU accelerator are scheduled independently.
+    /// </summary>
+    [Fact]
+    public void LockstepWarps_OnlyOnTheCpu()
+    {
+        static bool IsLockstep(AcceleratorCapabilities capabilities) =>
+            new ArchitectureSpecification(
+                capabilities,
+                32,
+                new AcceleratorArchitecture(0, 0),
+                SupportsViews: false,
+                32).LockstepWarps;
+
+        Assert.True(IsLockstep(CPUAcceleratorCapabilities.Default));
+        foreach (var (target, _) in GpuSingleWarpTargets)
+            Assert.False(IsLockstep(GetGpuCapabilities(target)), target);
+        Assert.False(IsLockstep(new CLAcceleratorCapabilities()));
     }
 }

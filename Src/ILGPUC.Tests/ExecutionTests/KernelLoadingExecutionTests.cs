@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -111,5 +112,50 @@ public abstract class KernelLoadingExecutionTests : ExecutionTestBase
             "TestPrograms/KernelLoading/ParallelFirstLaunch.cs",
             ["Kernels.ScaleKernel"],
             ["before NotLoaded", "threads 8 correct 8", "after Loaded"]);
+    }
+
+    /// <summary>
+    /// Explicitly grouped kernels with group collectives run their single-warp
+    /// variants on CUDA, ROCm and Metal for groups of at most one warp, which the
+    /// accelerator loads at the first such launch, or when it is created if it
+    /// loads kernels eagerly, and the kernels themselves for larger groups. Both
+    /// give the results of the host. The CPU and OpenCL have no variants.
+    /// </summary>
+    [SkippableFact]
+    public async Task GroupCollectivesSingleWarpVariant_ProducesCorrectOutput()
+    {
+        bool variants = Backend is BackendType.Cuda or BackendType.ROCm or
+            BackendType.Metal;
+        static string Group(int size) =>
+            $"group {size}: all 0 min 0 reduce 0 inclusive 0 exclusive 0 " +
+            "popcount 0 sort 0 sortf 0";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/SingleWarpVariant/GroupCollectivesSingleWarpVariant.cs",
+            [
+                "Kernels.AllReduceAddKernel",
+                "Kernels.AllReduceMinKernel",
+                "Kernels.ReduceKernel",
+                "Kernels.InclusiveScanKernel",
+                "Kernels.ExclusiveScanKernel",
+                "Kernels.PopCountKernel",
+                "Kernels.RadixSortIntKernel",
+                "Kernels.RadixSortFloatKernel",
+            ],
+            [
+                Group(64),
+                $"after 64 {(variants ? "NotLoaded" : "none")}",
+                Group(32),
+                $"after 32 {(variants ? "Loaded" : "none")}",
+                .. new[] { 1, 5, 16, 31, 33, 256, 1024 }.Select(Group),
+                // CUDA and ROCm emit predicate barriers natively
+                Backend switch
+                {
+                    BackendType.Metal => "report optional 8 loaded 8",
+                    BackendType.Cuda or BackendType.ROCm => "report optional 7 loaded 7",
+                    _ => "report optional 0 loaded 0",
+                },
+                $"eager {(variants ? "Loaded" : "none")}",
+                Group(32),
+            ]);
     }
 }

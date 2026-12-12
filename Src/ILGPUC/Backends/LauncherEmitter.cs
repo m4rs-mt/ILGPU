@@ -289,6 +289,20 @@ sealed class LauncherEmissionContext
     /// The optional device features the generated device code of the kernel uses.
     /// </summary>
     public KernelFeatures RequiredFeatures { get; init; }
+
+    /// <summary>
+    /// The expression of the compiled single-warp variant of the kernel, which the
+    /// generated launcher runs for groups of at most
+    /// <see cref="SingleWarpGroupSize"/> threads, or <see langword="null"/> if the
+    /// kernel has no variant.
+    /// </summary>
+    public string? SingleWarpVariantInstance { get; init; }
+
+    /// <summary>
+    /// The number of threads of a warp, which the kernel and its single-warp
+    /// variant assume, or 0 if the kernel has no variant.
+    /// </summary>
+    public int SingleWarpGroupSize { get; init; }
 }
 
 /// <summary>
@@ -355,6 +369,45 @@ abstract class LauncherEmitter
     /// </summary>
     protected virtual string MaxImplicitThreadCount =>
         "(long)int.MaxValue * _ilgpuc_groupSize";
+
+    /// <summary>
+    /// Emits the statement that gets the loaded kernel of the given kernel type
+    /// from the stream. A kernel with a single-warp variant gets the variant for
+    /// groups of 1 to <see cref="LauncherEmissionContext.SingleWarpGroupSize"/>
+    /// threads; automatic (0) and invalid group sizes take the kernel, whose
+    /// launch preparation handles them.
+    /// </summary>
+    /// <param name="ctx">The emission context.</param>
+    /// <param name="kernelType">The accelerator-specific kernel type.</param>
+    /// <param name="kernel">The variable of the loaded kernel.</param>
+    protected static void EmitGetCompiledKernel(
+        LauncherEmissionContext ctx,
+        string kernelType,
+        string kernel)
+    {
+        var arguments =
+            $"{ctx.CompiledKernelInstance}, {ctx.KernelNameLiteral}, " +
+            $"{ctx.AcceleratorTypeExpression})";
+        if (ctx.SingleWarpVariantInstance is not { } variant)
+        {
+            ctx.WriteLine(
+                $"var {kernel} = stream.GetCompiledKernel<{kernelType}>(" +
+                arguments + ";");
+            return;
+        }
+
+        ctx.WriteLine(
+            "// Groups of at most one warp run the single-warp variant");
+        ctx.WriteLine(
+            $"var {kernel} = (uint)(config.GroupSize - 1) < " +
+            $"{ctx.SingleWarpGroupSize}u");
+        ctx.IncrementIndent();
+        ctx.WriteLine(
+            $"? stream.GetCompiledKernelVariant<{kernelType}>({variant}, " +
+            arguments);
+        ctx.WriteLine($": stream.GetCompiledKernel<{kernelType}>(" + arguments + ";");
+        ctx.DecrementIndent();
+    }
 
     /// <summary>
     /// Emits the statement that resolves the launch configuration of the given

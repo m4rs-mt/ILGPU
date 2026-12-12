@@ -117,15 +117,100 @@ public sealed partial class KernelLoadingTests
     }
 
     /// <summary>
+    /// A CPU compiled kernel with a single-warp variant, as ILGPUC generates for
+    /// explicitly grouped kernels with group collectives, that counts how often an
+    /// accelerator loads it, and optionally fails to load.
+    /// </summary>
+    private sealed class TestCPUKernelWithVariant(
+        CompiledKernel variant,
+        Func<Exception>? failure = null) :
+        CPUCompiledKernel(
+            Guid.NewGuid(),
+            "KernelEntryPoint",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            8,
+            "TestCPUKernel")
+    {
+        private int _numLoads;
+
+        /// <summary>
+        /// Returns how often an accelerator loaded this kernel.
+        /// </summary>
+        public int NumLoads => Volatile.Read(ref _numLoads);
+
+        public override string DisplayName => "TestCPUKernel";
+
+        public override CompiledKernel? SingleWarpVariant => variant;
+
+        /// <summary>
+        /// Read once by every load of the kernel.
+        /// </summary>
+        public override int? MaxNumThreadsPerGroup
+        {
+            get
+            {
+                Interlocked.Increment(ref _numLoads);
+                if (failure is not null)
+                    throw failure();
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The single-warp variant of a CPU compiled kernel for groups of up to 8
+    /// threads, which counts how often an accelerator loads it, and optionally
+    /// fails to load.
+    /// </summary>
+    private sealed class TestCPUVariant(Func<Exception>? failure = null) :
+        CPUCompiledKernel(
+            Guid.NewGuid(),
+            "KernelEntryPoint",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            8,
+            "TestCPUKernel")
+    {
+        private int _numLoads;
+
+        /// <summary>
+        /// Returns how often an accelerator loaded this kernel.
+        /// </summary>
+        public int NumLoads => Volatile.Read(ref _numLoads);
+
+        public override string DisplayName => "TestCPUKernel (single warp)";
+
+        public override int? SingleWarpGroupSize => 8;
+
+        /// <summary>
+        /// Read once by every load of the kernel.
+        /// </summary>
+        public override int? MaxNumThreadsPerGroup
+        {
+            get
+            {
+                Interlocked.Increment(ref _numLoads);
+                if (failure is not null)
+                    throw failure();
+                return 8;
+            }
+        }
+    }
+
+    /// <summary>
     /// A Metal compiled kernel that counts how often an accelerator loads it, and
-    /// optionally provides a precompiled library that Metal tries to load first.
+    /// optionally provides a precompiled library that Metal tries to load first,
+    /// a single-warp variant, or is the single-warp variant of another kernel.
     /// </summary>
     private sealed class TestMetalKernel(
         string source,
         MetalGPUFamily gpuFamily,
         int loadDelay = 0,
         byte[]? binary = null,
-        Guid? id = null) :
+        Guid? id = null,
+        CompiledKernel? variant = null,
+        int? singleWarpGroupSize = null) :
         MetalCompiledKernel(
             id ?? Guid.NewGuid(),
             "FillKernel",
@@ -144,6 +229,10 @@ public sealed partial class KernelLoadingTests
 
         public override ReadOnlyMemory<byte> GetCompiledBinary() =>
             binary ?? base.GetCompiledBinary();
+
+        public override CompiledKernel? SingleWarpVariant => variant;
+
+        public override int? SingleWarpGroupSize => singleWarpGroupSize;
 
         /// <summary>
         /// Read once by every load of the kernel, after Metal has built it.
@@ -169,6 +258,20 @@ public sealed partial class KernelLoadingTests
         CompiledKernel compiledKernel)
         where TKernel : Kernel =>
         stream.GetCompiledKernel<TKernel>(
+            compiledKernel,
+            compiledKernel.DisplayName,
+            stream.AcceleratorType);
+
+    /// <summary>
+    /// Returns the loaded single-warp variant of the given compiled kernel on the
+    /// given stream, as the generated launchers do for groups of one warp.
+    /// </summary>
+    private static TKernel GetVariant<TKernel>(
+        AcceleratorStream stream,
+        CompiledKernel compiledKernel)
+        where TKernel : Kernel =>
+        stream.GetCompiledKernelVariant<TKernel>(
+            compiledKernel.SingleWarpVariant!,
             compiledKernel,
             compiledKernel.DisplayName,
             stream.AcceleratorType);
@@ -804,5 +907,204 @@ public sealed partial class KernelLoadingTests
             GetKernel<MetalKernel>(first.DefaultStream, compiledKernel));
         Assert.False(firstKernel.IsDisposed);
         Assert.NotEqual(IntPtr.Zero, firstKernel.PipelineState);
+    }
+
+    /// <summary>
+    /// The single-warp variant of a kernel is loaded at its first launch only, and
+    /// its status is optional.
+    /// </summary>
+    [Fact]
+    public void SingleWarpVariant_IsLoadedAtItsFirstLaunch()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var variant = new TestCPUVariant();
+        var compiledKernel = new TestCPUKernelWithVariant(variant);
+
+        var kernel = GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel);
+        var notLoaded = accelerator.GetKernelStatus(variant);
+        Assert.Equal(KernelLoadState.NotLoaded, notLoaded.State);
+        Assert.Equal("TestCPUKernel (single warp)", notLoaded.KernelName);
+        Assert.True(notLoaded.IsOptional);
+        Assert.False(accelerator.GetKernelStatus(compiledKernel).IsOptional);
+        Assert.Equal(0, variant.NumLoads);
+
+        var variantKernel = GetVariant<CPUKernel>(
+            accelerator.DefaultStream,
+            compiledKernel);
+        Assert.NotSame(kernel, variantKernel);
+        Assert.Same(variant, variantKernel.CompiledKernel);
+        Assert.Equal(8, variantKernel.MaxNumThreadsPerGroup);
+        var loaded = accelerator.GetKernelStatus(variant);
+        Assert.Equal(KernelLoadState.Loaded, loaded.State);
+        Assert.True(loaded.IsOptional);
+        Assert.Same(
+            variantKernel,
+            GetVariant<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(1, variant.NumLoads);
+        Assert.Equal(1, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// Launches of a single-warp variant that cannot be loaded run the kernel
+    /// itself, and the variant keeps its failure and is not loaded again.
+    /// </summary>
+    [Fact]
+    public void FailedSingleWarpVariant_RunsKernelAndIsNotRetried()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var variant = new TestCPUVariant(
+            () => new InvalidOperationException("the driver rejected the variant"));
+        var compiledKernel = new TestCPUKernelWithVariant(variant);
+
+        var kernels = Enumerable.Range(0, 3)
+            .Select(_ => GetVariant<CPUKernel>(
+                accelerator.DefaultStream,
+                compiledKernel))
+            .ToArray();
+        Assert.All(
+            kernels,
+            kernel => Assert.Same(compiledKernel, kernel.CompiledKernel));
+        Assert.All(kernels, kernel => Assert.Same(kernels[0], kernel));
+        Assert.Same(
+            kernels[0],
+            GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(1, variant.NumLoads);
+        Assert.Equal(1, compiledKernel.NumLoads);
+
+        var status = accelerator.GetKernelStatus(variant);
+        Assert.Equal(KernelLoadState.Failed, status.State);
+        Assert.Equal("the driver rejected the variant", status.Reason);
+        Assert.True(status.IsOptional);
+        Assert.Equal(
+            KernelLoadState.Loaded,
+            accelerator.GetKernelStatus(compiledKernel).State);
+    }
+
+    /// <summary>
+    /// A single-warp launch of a kernel whose variant and kernel cannot be loaded
+    /// reports the reason of the kernel.
+    /// </summary>
+    [Fact]
+    public void FailedKernelAndSingleWarpVariant_ReportReasonOfKernel()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var variant = new TestCPUVariant(
+            () => new InvalidOperationException("the driver rejected the variant"));
+        var compiledKernel = new TestCPUKernelWithVariant(
+            variant,
+            () => new InvalidOperationException("the driver rejected the kernel"));
+
+        var exception = Assert.Throws<KernelLoadException>(
+            () => GetVariant<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal("TestCPUKernel", exception.Status!.KernelName);
+        Assert.Equal("the driver rejected the kernel", exception.Status.Reason);
+        Assert.Throws<KernelLoadException>(
+            () => GetVariant<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(1, variant.NumLoads);
+        Assert.Equal(1, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// A single-warp variant runs its groups although its kernel cannot be loaded.
+    /// </summary>
+    [Fact]
+    public void SingleWarpVariant_RunsAlthoughKernelFails()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var variant = new TestCPUVariant();
+        var compiledKernel = new TestCPUKernelWithVariant(
+            variant,
+            () => new InvalidOperationException("the driver rejected the kernel"));
+
+        var variantKernel = GetVariant<CPUKernel>(
+            accelerator.DefaultStream,
+            compiledKernel);
+        Assert.Same(variant, variantKernel.CompiledKernel);
+        Assert.Throws<KernelLoadException>(
+            () => GetKernel<CPUKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Equal(1, variant.NumLoads);
+        Assert.Equal(1, compiledKernel.NumLoads);
+    }
+
+    /// <summary>
+    /// Each accelerator loads its own single-warp variant, which it keeps after
+    /// another accelerator that loaded the same variant was disposed, also when
+    /// it runs the kernel instead of a variant that it could not load.
+    /// </summary>
+    [Fact]
+    public void Accelerators_LaunchTheirOwnSingleWarpVariants()
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var first = CreateCPUAccelerator(context);
+        var variant = new TestCPUVariant();
+        var compiledKernel = new TestCPUKernelWithVariant(variant);
+        var failingVariant = new TestCPUVariant(
+            () => new InvalidOperationException("the driver rejected the variant"));
+        var fallbackKernel = new TestCPUKernelWithVariant(failingVariant);
+
+        var firstVariant = GetVariant<CPUKernel>(first.DefaultStream, compiledKernel);
+        var firstFallback = GetVariant<CPUKernel>(first.DefaultStream, fallbackKernel);
+        using (var second = CreateCPUAccelerator(context))
+        {
+            var secondVariant = GetVariant<CPUKernel>(
+                second.DefaultStream,
+                compiledKernel);
+            var secondFallback = GetVariant<CPUKernel>(
+                second.DefaultStream,
+                fallbackKernel);
+            Assert.Same(second, secondVariant.Accelerator);
+            Assert.NotSame(firstVariant, secondVariant);
+            Assert.Same(fallbackKernel, secondFallback.CompiledKernel);
+            Assert.NotSame(firstFallback, secondFallback);
+        }
+        Assert.Same(
+            firstVariant,
+            GetVariant<CPUKernel>(first.DefaultStream, compiledKernel));
+        Assert.Same(
+            firstFallback,
+            GetVariant<CPUKernel>(first.DefaultStream, fallbackKernel));
+        Assert.False(firstVariant.IsDisposed);
+        Assert.False(firstFallback.IsDisposed);
+        Assert.Equal(2, variant.NumLoads);
+        Assert.Equal(2, failingVariant.NumLoads);
+    }
+
+    /// <summary>
+    /// Single-warp launches of a Metal kernel whose variant the Metal compiler
+    /// rejects run the pipeline of the kernel, and Metal builds the variant once.
+    /// </summary>
+    [SkippableFact]
+    public void Metal_InvalidSingleWarpVariant_RunsKernel()
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var family = accelerator.Device.GPUFamily;
+        var variant = new TestMetalKernel(
+            BrokenMetalSource,
+            family,
+            singleWarpGroupSize: 32);
+        var compiledKernel = new TestMetalKernel(MetalSource, family, variant: variant);
+
+        var kernel = GetVariant<MetalKernel>(accelerator.DefaultStream, compiledKernel);
+        Assert.Same(compiledKernel, kernel.CompiledKernel);
+        Assert.NotEqual(IntPtr.Zero, kernel.PipelineState);
+        var status = accelerator.GetKernelStatus(variant);
+        Assert.Equal(KernelLoadState.Failed, status.State);
+        Assert.True(status.IsOptional);
+        Assert.StartsWith(
+            "Failed to compile Metal library: ",
+            status.Reason,
+            StringComparison.Ordinal);
+        Assert.IsType<MetalException>(status.Exception);
+
+        Assert.Same(
+            kernel,
+            GetVariant<MetalKernel>(accelerator.DefaultStream, compiledKernel));
+        Assert.Same(status, accelerator.GetKernelStatus(variant));
+        Assert.Equal(1, compiledKernel.NumLoads);
     }
 }

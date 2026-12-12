@@ -116,6 +116,11 @@ partial class Accelerator
         {
             if (compiledKernel.DisplayName == kernelName)
                 return GetKernelStatus(compiledKernel);
+            if (compiledKernel.SingleWarpVariant is { } variant &&
+                variant.DisplayName == kernelName)
+            {
+                return GetKernelStatus(variant);
+            }
         }
         foreach (var compiledKernel in compiledKernels)
         {
@@ -161,23 +166,39 @@ partial class Accelerator
             AcceleratorType,
             KernelLoadState.NotLoaded,
             null,
-            null);
+            null)
+        {
+            IsOptional = IsOptional(compiledKernel),
+        };
     }
 
     /// <summary>
-    /// Loads all kernels registered for the type of this accelerator, the most
-    /// specific kernels first. A kernel that cannot be loaded keeps its status and
-    /// reason, and launching it throws a <see cref="KernelLoadException"/>.
+    /// Returns true if the given compiled kernel is optional: a single-warp
+    /// variant, whose launches run the kernel itself if it cannot be loaded.
     /// </summary>
-    /// <returns>The status of each registered kernel.</returns>
+    private static bool IsOptional(CompiledKernel compiledKernel) =>
+        compiledKernel.SingleWarpGroupSize is not null;
+
+    /// <summary>
+    /// Loads all kernels registered for the type of this accelerator, the most
+    /// specific kernels first, each followed by its single-warp variant. A kernel
+    /// that cannot be loaded keeps its status and reason, and launching it throws a
+    /// <see cref="KernelLoadException"/>; launches of a variant that cannot be
+    /// loaded run its kernel.
+    /// </summary>
+    /// <returns>The status of each registered kernel and variant.</returns>
     private ImmutableArray<KernelLoadStatus> LoadRegisteredKernels()
     {
         var compiledKernels = GetRegisteredKernels();
         var statuses = ImmutableArray.CreateBuilder<KernelLoadStatus>(
             compiledKernels.Length);
         foreach (var compiledKernel in compiledKernels)
+        {
             statuses.Add(GetOrLoadKernelStatus(compiledKernel));
-        return statuses.MoveToImmutable();
+            if (compiledKernel.SingleWarpVariant is { } variant)
+                statuses.Add(GetOrLoadKernelStatus(variant));
+        }
+        return statuses.ToImmutable();
     }
 
     /// <summary>
@@ -256,6 +277,73 @@ partial class Accelerator
     }
 
     /// <summary>
+    /// Returns the loaded single-warp variant of a compiled kernel and loads it on
+    /// first use. If the variant cannot be loaded, it returns the loaded kernel
+    /// itself, which runs every group, and later launches of the variant run the
+    /// kernel without trying to load the variant again. This holds for a transient
+    /// failure, such as a lack of memory, too: only <see cref="LoadKernels"/> tries
+    /// to load the variant again.
+    /// </summary>
+    /// <typeparam name="TKernel">The accelerator-specific kernel type.</typeparam>
+    /// <param name="variant">The single-warp variant to launch.</param>
+    /// <param name="compiledKernel">The compiled kernel of the variant.</param>
+    /// <returns>The loaded variant, or the loaded kernel.</returns>
+    /// <exception cref="KernelLoadException">
+    /// Neither the variant nor the kernel could be loaded on this accelerator.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal TKernel GetKernelVariant<TKernel>(
+        CompiledKernel variant,
+        CompiledKernel compiledKernel)
+        where TKernel : Kernel
+    {
+        var kernels = _kernelTable;
+        int slot = variant.Slot;
+        if ((uint)slot < (uint)kernels.Length && kernels[slot] is TKernel kernel)
+            return kernel;
+        return LoadKernelVariantOnFirstUse<TKernel>(variant, compiledKernel);
+    }
+
+    /// <summary>
+    /// Loads the given single-warp variant unless this accelerator has tried to load
+    /// it before, and returns it, or the loaded kernel if the variant is not loaded.
+    /// The loaded kernel stays in the slot of the variant also after a transient
+    /// failure, so that later launches do not try to load the variant again;
+    /// <see cref="LoadKernels"/> does.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private TKernel LoadKernelVariantOnFirstUse<TKernel>(
+        CompiledKernel variant,
+        CompiledKernel compiledKernel)
+        where TKernel : Kernel
+    {
+        int slot = variant.Slot;
+        if (GetOrLoadKernelStatus(variant).IsLoaded)
+        {
+            var kernels = _kernelTable;
+            if (slot < kernels.Length && kernels[slot] is TKernel loaded)
+                return loaded;
+        }
+
+        // The kernel runs the groups of the variant, and launches of the variant
+        // find it in the slot of the variant, whose status stays the one of the
+        // variant. The kernel was loaded under the kernel lock and is disposed with
+        // the other kernels; if the kernels were disposed since, the slot must not
+        // keep it
+        var kernel = GetKernel<TKernel>(compiledKernel);
+        lock (_kernelLock)
+        {
+            if (_kernelsDisposed)
+                throw new ObjectDisposedException(GetType().Name);
+            var kernels = _kernelTable;
+            if (slot < kernels.Length && kernels[slot] is TKernel current)
+                return current;
+            SetKernelTableEntry_Locked(slot, kernel);
+        }
+        return kernel;
+    }
+
+    /// <summary>
     /// Returns the load status of the given compiled kernel and loads it unless this
     /// accelerator has tried to load it before.
     /// </summary>
@@ -300,7 +388,10 @@ partial class Accelerator
                 AcceleratorType,
                 KernelLoadState.Loaded,
                 null,
-                null);
+                null)
+            {
+                IsOptional = IsOptional(compiledKernel),
+            };
         }
         catch (Exception exception)
         {
@@ -314,7 +405,10 @@ partial class Accelerator
                     ? KernelLoadState.Incompatible
                     : KernelLoadState.Failed,
                 exception.Message,
-                exception);
+                exception)
+            {
+                IsOptional = IsOptional(compiledKernel),
+            };
             Trace.WriteLine(
                 $"Kernel '{compiledKernel.DisplayName}' is not loaded on " +
                 $"{KernelLoadTargetName}: {exception.Message}" +
@@ -348,6 +442,14 @@ partial class Accelerator
             return;
 
         _kernels.Add(kernel);
+        SetKernelTableEntry_Locked(slot, kernel);
+    }
+
+    /// <summary>
+    /// Stores the kernel that launches of a kernel slot run.
+    /// </summary>
+    private void SetKernelTableEntry_Locked(int slot, Kernel kernel)
+    {
         var kernels = _kernelTable;
         if (slot < kernels.Length)
         {
@@ -355,7 +457,7 @@ partial class Accelerator
         }
         else
         {
-            var newKernels = new Kernel?[_kernelStatuses.Length];
+            var newKernels = new Kernel?[Math.Max(slot + 1, _kernelStatuses.Length)];
             Array.Copy(kernels, newKernels, kernels.Length);
             newKernels[slot] = kernel;
             _kernelTable = newKernels;
@@ -470,7 +572,10 @@ partial class Accelerator
                     AcceleratorType,
                     KernelLoadState.Loaded,
                     null,
-                    null));
+                    null)
+                {
+                    IsOptional = IsOptional(compiledKernel),
+                });
             return kernel;
         }
     }

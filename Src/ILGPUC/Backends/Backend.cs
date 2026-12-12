@@ -135,20 +135,100 @@ abstract class Backend(
     /// <returns>The transformer to be used.</returns>
     public Transformer CreateBackendTransformer(
         CompilationProperties properties,
-        EntryPointLaunch? launch = null)
+        EntryPointLaunch? launch = null) =>
+        CreateBackendTransformer(GetLaunchSpecification(launch));
+
+    /// <summary>
+    /// Returns the architecture specification of this backend for the given
+    /// launch.
+    /// </summary>
+    private ArchitectureSpecification GetLaunchSpecification(
+        EntryPointLaunch? launch) =>
+        GetArchitectureSpecification() with
+        {
+            GroupedLaunch = launch?.IsGrouped ?? false,
+        };
+
+    /// <summary>
+    /// Creates a backend transformer for the given specification.
+    /// </summary>
+    private static Transformer CreateBackendTransformer(
+        ArchitectureSpecification specification)
     {
         var builder = Transformer.CreateBuilder();
 
         // Specialize for this accelerator and launch
-        builder.AddAcceleratorSpecializer(GetArchitectureSpecification() with
-        {
-            GroupedLaunch = launch?.IsGrouped ?? false,
-        });
+        builder.AddAcceleratorSpecializer(specification);
 
         // Add general optimizations
         builder.AddBasicOptimizations();
 
         return builder.ToTransformer();
+    }
+
+    /// <summary>
+    /// Returns the specification of the single-warp variant of a kernel, which
+    /// the generated launcher runs for groups of at most one warp: the
+    /// specification of the launch with groups of at most one warp, so that the
+    /// group collectives of the variant are warp collectives and its shared
+    /// memory is sized for one warp. Only explicitly grouped kernels with a
+    /// group reduction, scan or radix sort, or a group-level predicate barrier
+    /// on Metal, get a variant, on the backends whose warp size is known at
+    /// compile time and whose groups can have more than one warp: CUDA, ROCm
+    /// and Metal.
+    /// </summary>
+    /// <param name="specification">The specification of the launch.</param>
+    /// <param name="module">The module before the backend transforms.</param>
+    /// <returns>
+    /// The specification of the variant, or <see langword="null"/> if the
+    /// kernel gets no variant.
+    /// </returns>
+    private static ArchitectureSpecification? GetSingleWarpVariantSpecification(
+        ArchitectureSpecification specification,
+        Module module)
+    {
+        if (specification.AcceleratorType is not (
+                AcceleratorType.Cuda or AcceleratorType.ROCm or AcceleratorType.Metal) ||
+            !specification.GroupedLaunch ||
+            specification.WarpSize is not int warpSize ||
+            specification.SingleWarpGroups ||
+            !HasSingleWarpGroupCollectives(specification, module))
+        {
+            return null;
+        }
+        return specification with { MaxNumThreadsPerGroup = warpSize };
+    }
+
+    /// <summary>
+    /// Returns true if the given module has a group collective whose lowering
+    /// differs in groups of one warp: a group reduction, scan or radix sort, or
+    /// a group-level predicate barrier on Metal, which lowers it to a group
+    /// all-reduce. Group broadcasts and barriers are lowered the same way in
+    /// groups of one warp.
+    /// </summary>
+    private static bool HasSingleWarpGroupCollectives(
+        ArchitectureSpecification specification,
+        Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+            foreach (var block in method.Blocks)
+            {
+                foreach (var entry in block)
+                {
+                    switch (entry.Value)
+                    {
+                        case GroupReduce or GroupScan or GroupRadixSort:
+                        case PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel }
+                            when specification.AcceleratorType == AcceleratorType.Metal:
+                            return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -193,18 +273,85 @@ abstract class Backend(
     /// How the entry point is launched; derived from the entry point's first
     /// parameter when <see langword="null"/>.
     /// </param>
+    /// <param name="singleWarpDumpWriter">
+    /// Optional factory of the writer that receives the normalized IR dump of
+    /// the single-warp variant of the kernel after backend-specific transforms,
+    /// called only if the kernel has a variant.
+    /// </param>
     /// <returns>The generated code.</returns>
+    /// <exception cref="KernelCompilationException">
+    /// The kernel cannot be compiled for this backend.
+    /// </exception>
+    /// <exception cref="InternalCompilerException">
+    /// The single-warp variant of the kernel cannot be generated although the
+    /// kernel can.
+    /// </exception>
     public CodeGenerationResult GenerateCode(
         CompilationProperties properties,
         TypeInformationManager typeInformationManager,
         Module module,
         TextWriter? dumpWriter,
         IRPrinterFormat dumpFormat = IRPrinterFormat.ILGPU,
-        EntryPointLaunch? launch = null)
+        EntryPointLaunch? launch = null,
+        Func<TextWriter?>? singleWarpDumpWriter = null)
     {
         var entryPointLaunch = EntryPointLaunch.Resolve(module, launch);
-        var transformer = CreateBackendTransformer(properties, entryPointLaunch);
-        var finalModule = transformer.Apply(properties, typeInformationManager, module);
+        var specification = GetLaunchSpecification(entryPointLaunch);
+        var result = GenerateCode(
+            properties,
+            typeInformationManager,
+            module,
+            specification,
+            entryPointLaunch,
+            dumpWriter,
+            dumpFormat,
+            out var finalModule);
+
+        // The variant is generated from the same module after the kernel, so
+        // that the code of the kernel does not depend on it
+        if (!properties.EnableSingleWarpVariants ||
+            GetSingleWarpVariantSpecification(specification, module) is not
+                { } variantSpecification)
+        {
+            return result;
+        }
+        var variant = GenerateSingleWarpVariant(
+            properties,
+            typeInformationManager,
+            module,
+            variantSpecification,
+            entryPointLaunch,
+            singleWarpDumpWriter,
+            dumpFormat,
+            finalModule);
+
+        // A variant without differences to the kernel is of no use, as when its
+        // collectives are removed later
+        return variant.SourceCode == result.SourceCode
+            ? result
+            : result with
+            {
+                SingleWarpVariant = new(
+                    variant,
+                    variantSpecification.MaxNumThreadsPerGroup),
+            };
+    }
+
+    /// <summary>
+    /// Generates the code of the given module for the given specification.
+    /// </summary>
+    private CodeGenerationResult GenerateCode(
+        CompilationProperties properties,
+        TypeInformationManager typeInformationManager,
+        Module module,
+        ArchitectureSpecification specification,
+        EntryPointLaunch launch,
+        TextWriter? dumpWriter,
+        IRPrinterFormat dumpFormat,
+        out Module finalModule)
+    {
+        var transformer = CreateBackendTransformer(specification);
+        finalModule = transformer.Apply(properties, typeInformationManager, module);
 
         if (dumpWriter is not null)
         {
@@ -230,27 +377,141 @@ abstract class Backend(
             VerifyNoRecursion(finalModule);
         ArrayBufferVerifier.Verify(finalModule);
 
-        var result = GenerateCode(finalModule, entryPointLaunch);
+        var result = GenerateCode(finalModule, launch);
         return result with
         {
-            MaxNumThreadsPerGroup = GetMaxNumThreadsPerGroup(finalModule),
+            MaxNumThreadsPerGroup = GetMaxNumThreadsPerGroup(
+                finalModule,
+                specification),
         };
     }
 
     /// <summary>
-    /// Returns the maximum number of threads per group of the architecture if the
-    /// given module uses shared memory, which can be sized for every thread or
-    /// every warp of the largest group (group-wide collectives and
+    /// Generates the code of the single-warp variant of a kernel. The variant
+    /// runs for the groups of at most one warp, so it reports this group size as
+    /// its maximum even without shared memory, and it must take the parameters of
+    /// the kernel, whose launcher passes the arguments to both.
+    /// </summary>
+    /// <exception cref="InternalCompilerException">
+    /// The variant cannot be generated, or its parameters differ from the ones of
+    /// the kernel.
+    /// </exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "Every failure of the variant is a compiler error")]
+    private CodeGenerationResult GenerateSingleWarpVariant(
+        CompilationProperties properties,
+        TypeInformationManager typeInformationManager,
+        Module module,
+        ArchitectureSpecification specification,
+        EntryPointLaunch launch,
+        Func<TextWriter?>? dumpWriter,
+        IRPrinterFormat dumpFormat,
+        Module kernelModule)
+    {
+        var kernelName = module.EntryPoint?.Name ?? string.Empty;
+        CodeGenerationResult result;
+        Module finalModule;
+        try
+        {
+            using var writer = dumpWriter?.Invoke();
+            result = GenerateCode(
+                properties,
+                typeInformationManager,
+                module,
+                specification,
+                launch,
+                writer,
+                dumpFormat,
+                out finalModule);
+        }
+        catch (Exception exception)
+        {
+            throw CreateSingleWarpVariantException(
+                kernelName,
+                exception.Message,
+                exception);
+        }
+        if (!HaveSameParameters(kernelModule, finalModule))
+        {
+            throw CreateSingleWarpVariantException(
+                kernelName,
+                "its parameters differ from the parameters of the kernel",
+                null);
+        }
+        return result with
+        {
+            MaxNumThreadsPerGroup = specification.MaxNumThreadsPerGroup,
+        };
+    }
+
+    /// <summary>
+    /// Creates the exception reporting that the single-warp variant of a kernel
+    /// cannot be generated or compiled.
+    /// </summary>
+    /// <param name="kernelName">The name of the kernel.</param>
+    /// <param name="reason">Why the variant cannot be generated or compiled.</param>
+    /// <param name="innerException">The exception of the failure, if any.</param>
+    internal InternalCompilerException CreateSingleWarpVariantException(
+        string kernelName,
+        string reason,
+        Exception? innerException)
+    {
+        var message = string.Format(
+            CultureInfo.InvariantCulture,
+            "The single-warp variant of kernel '{0}' for {1} cannot be compiled, " +
+            "although the kernel can: {2} This is a compiler error. Compile " +
+            "without single-warp variants (--single-warp-variants false, or the " +
+            "ILGPUSingleWarpVariants MSBuild property) to work around it.",
+            kernelName,
+            BackendType,
+            reason.TrimEnd('.') + ".");
+        return innerException is null
+            ? new InternalCompilerException(message)
+            : new InternalCompilerException(message, innerException);
+    }
+
+    /// <summary>
+    /// Returns true if the entry points of both modules take parameters of the
+    /// same types, so that one launcher passes the arguments to both.
+    /// </summary>
+    private static bool HaveSameParameters(Module first, Module second)
+    {
+        var firstEntryPoint = first.EntryPoint;
+        var secondEntryPoint = second.EntryPoint;
+        if (firstEntryPoint is null || secondEntryPoint is null)
+            return firstEntryPoint == secondEntryPoint;
+        if (firstEntryPoint.NumParameters != secondEntryPoint.NumParameters)
+            return false;
+        for (int i = 0; i < firstEntryPoint.NumParameters; ++i)
+        {
+            if (!firstEntryPoint.Parameters[i].Type.Equals(
+                secondEntryPoint.Parameters[i].Type))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Returns the maximum number of threads per group of the given specification
+    /// if the given module uses shared memory, which can be sized for every thread
+    /// or every warp of the largest group (group-wide collectives and
     /// <c>Group.GetSharedMemoryPerThread</c>, for example), or
     /// <see langword="null"/> otherwise.
     /// </summary>
     /// <param name="module">The final module after all transformations.</param>
-    private int? GetMaxNumThreadsPerGroup(Module module)
+    /// <param name="specification">The specification of the module.</param>
+    private static int? GetMaxNumThreadsPerGroup(
+        Module module,
+        ArchitectureSpecification specification)
     {
         foreach (var global in module.Globals)
         {
             if (global.AddressSpace == MemoryAddressSpace.Shared)
-                return GetArchitectureSpecification().MaxNumThreadsPerGroup;
+                return specification.MaxNumThreadsPerGroup;
         }
         return null;
     }
