@@ -207,6 +207,28 @@ sealed partial class Program
         };
 
         /// <summary>
+        /// Diagnostics the project suppresses, as in its <c>NoWarn</c> property.
+        /// </summary>
+        readonly Option<string[]> _noWarnOption = new("--no-warn")
+        {
+            Description = "Diagnostic IDs the project suppresses (its NoWarn)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+
+        /// <summary>
+        /// Warnings the project reports as warnings, as in its
+        /// <c>WarningsNotAsErrors</c> property.
+        /// </summary>
+        readonly Option<string[]> _warningsNotAsErrorsOption =
+            new("--warnings-not-as-errors")
+        {
+            Description =
+                "Warning IDs the project reports as warnings, including errors by " +
+                "default such as experimental APIs (its WarningsNotAsErrors)",
+            AllowMultipleArgumentsPerToken = true,
+        };
+
+        /// <summary>
         /// The name of the assembly being built, which identifies its dispatch code
         /// for the builds of other assemblies.
         /// </summary>
@@ -342,6 +364,8 @@ sealed partial class Program
                 _defineConstantsOption,
                 _langVersionOption,
                 _optimizeOption,
+                _noWarnOption,
+                _warningsNotAsErrorsOption,
                 _maxGenericTypeDepthOption,
                 _maxGenericInstantiationsPerDefinitionOption,
                 _maxGenericInstantiationsOption,
@@ -368,18 +392,27 @@ sealed partial class Program
         /// Creates the Roslyn compilation options of the project's sources. With
         /// <c>--optimize</c>, the sources are compiled at the Release optimization
         /// level, like the project's optimized builds, and at the Debug level
-        /// otherwise. Other options of the project's compiler are not passed on.
+        /// otherwise. The warning settings that turn errors into warnings or
+        /// suppress them are applied, so that the compilation has no errors that the
+        /// C# build does not have. WarningsAsErrors is not applied: csc reports the
+        /// warnings it turns into errors itself, and this compilation reports
+        /// warnings that csc does not, for example nullable annotations outside a
+        /// nullable context (CS8632, of the nullable group). Other options of the
+        /// project's compiler are not passed on.
         /// </summary>
         /// <param name="parseResult">The command-line parse result.</param>
         /// <returns>The compilation options to use.</returns>
         internal CSharpCompilationOptions CreateCompilationOptions(
             ParseResult parseResult) =>
-            new(
+            new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: parseResult.GetValue(_optimizeOption)
                     ? RoslynOptimizationLevel.Release
                     : RoslynOptimizationLevel.Debug,
-                allowUnsafe: true);
+                allowUnsafe: true,
+                specificDiagnosticOptions: GetSpecificDiagnosticOptions(
+                    parseResult.GetValue(_noWarnOption) ?? [],
+                    parseResult.GetValue(_warningsNotAsErrorsOption) ?? []));
 
         /// <summary>
         /// Parses source files, analyzes kernel launch sites, compiles kernels via
@@ -677,6 +710,57 @@ sealed partial class Program
                 $"output -> {outputDir}");
 
             return 0;
+        }
+
+        /// <summary>
+        /// Returns the diagnostic options of the given warning settings. They are
+        /// passed to the C# command-line parser as the switches the C# build passes
+        /// to csc, so that numeric IDs, the <c>nullable</c> group and the precedence
+        /// of the settings are the same.
+        /// </summary>
+        /// <param name="noWarn">The suppressed diagnostic IDs.</param>
+        /// <param name="warningsNotAsErrors">
+        /// The warning IDs reported as warnings.
+        /// </param>
+        /// <param name="reportParseDiagnostic">
+        /// Receives the errors and warnings that the parser reports for the
+        /// settings, such as an invalid warning number. They are written to the
+        /// standard error output if not specified.
+        /// </param>
+        /// <returns>The severity of each diagnostic ID.</returns>
+        internal static IEnumerable<KeyValuePair<string, ReportDiagnostic>>
+            GetSpecificDiagnosticOptions(
+                IEnumerable<string> noWarn,
+                IEnumerable<string> warningsNotAsErrors,
+                Action<string>? reportParseDiagnostic = null)
+        {
+            var arguments = new List<string>();
+            void AddSwitch(string name, IEnumerable<string> ids)
+            {
+                var value = string.Join(",", ids);
+                if (!string.IsNullOrWhiteSpace(value))
+                    arguments.Add(name + value);
+            }
+            AddSwitch("/warnaserror-:", warningsNotAsErrors);
+            AddSwitch("/nowarn:", noWarn);
+            if (arguments.Count == 0)
+                return [];
+
+            var parsed = CSharpCommandLineParser.Default.Parse(
+                arguments,
+                Environment.CurrentDirectory,
+                sdkDirectory: null);
+            reportParseDiagnostic ??= message => Console.Error.WriteLine(message);
+            foreach (var diagnostic in parsed.Errors)
+            {
+                // The parse has no source files and output name on purpose
+                if (diagnostic.Id is "CS2008" or "CS1562")
+                    continue;
+                reportParseDiagnostic(
+                    "ILGPU build: warning: Invalid diagnostic setting " +
+                    $"{diagnostic.Id}: {diagnostic.GetMessage()}");
+            }
+            return parsed.CompilationOptions.SpecificDiagnosticOptions;
         }
 
         /// <summary>

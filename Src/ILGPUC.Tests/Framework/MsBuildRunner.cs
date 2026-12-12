@@ -65,6 +65,34 @@ static class MsBuildRunner
         return RunDotnetAsync(args, projectPath, timeout, ct);
     }
 
+    /// <summary>
+    /// Evaluates a project with <c>dotnet msbuild -getProperty</c> and returns the
+    /// value of the given property, without building it. A project that does not
+    /// use an SDK need not be restored.
+    /// </summary>
+    public static async Task<string> GetPropertyAsync(
+        string projectPath,
+        string property,
+        CancellationToken ct = default)
+    {
+        var args = new List<string>
+        {
+            "msbuild",
+            $"\"{projectPath}\"",
+            $"-getProperty:{property}",
+            "-nologo",
+        };
+        var result = await RunDotnetAsync(args, projectPath, default, ct)
+            .ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                $"Evaluating {projectPath} failed (exit {result.ExitCode}): " +
+                result.FullStdOut + result.StdErr);
+        }
+        return result.FullStdOut.Trim();
+    }
+
     public static Task<MsBuildResult> CleanAsync(
         string projectPath,
         string configuration = "Debug",
@@ -151,6 +179,28 @@ static class MsBuildRunner
         };
         if (noBuild)
             args.Add("--no-build");
+        AppendProperties(args, properties);
+        return RunDotnetAsync(args, projectPath, timeout, ct);
+    }
+
+    /// <summary>
+    /// Runs <c>dotnet msbuild</c> with the given target on a project, which need
+    /// not be restored when it does not use an SDK.
+    /// </summary>
+    public static Task<MsBuildResult> RunTargetAsync(
+        string projectPath,
+        string target,
+        IDictionary<string, string>? properties = null,
+        TimeSpan timeout = default,
+        CancellationToken ct = default)
+    {
+        var args = new List<string>
+        {
+            "msbuild",
+            $"\"{projectPath}\"",
+            $"-t:{target}",
+            "-nologo",
+        };
         AppendProperties(args, properties);
         return RunDotnetAsync(args, projectPath, timeout, ct);
     }

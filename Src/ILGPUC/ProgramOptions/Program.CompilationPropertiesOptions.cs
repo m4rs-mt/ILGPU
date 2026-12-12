@@ -38,17 +38,23 @@ sealed partial class Program
             DefaultValueFactory = static _ => OptimizationLevel.O1
         };
 
-        /// <summary>Enables or disables runtime assertions in the generated kernel.</summary>
+        /// <summary>
+        /// Keeps or removes assertions in the kernel IR. No backend checks assertions in
+        /// kernels yet, so kept assertions are not emitted into the generated kernel.
+        /// </summary>
         readonly Option<bool> _assertionsOption = new("-assert", "--assertions")
         {
-            Description = "Enables or disables assertions",
+            Description =
+                "Keeps assertions in the kernel IR (not checked in kernels on any " +
+                "backend yet; kernels with assertions are reported with warning " +
+                "ILGPU1221)",
             DefaultValueFactory = static _ => false
         };
 
         /// <summary>Enables or disables I/O operations (e.g., printf) in the generated kernel.</summary>
         readonly Option<bool> _ioOperationsOption = new("-io", "--io-operations")
         {
-            Description = "Enables or disables assertions",
+            Description = "Enables or disables I/O operations (e.g., printf)",
             DefaultValueFactory = static _ => false
         };
 
@@ -107,7 +113,9 @@ sealed partial class Program
         /// </summary>
         readonly Option<bool> _debugOption = new("-d", "--debug")
         {
-            Description = "Enables all debug-related settings (like assertions and IO)",
+            Description =
+                "Enables all debug-related settings (like assertions and IO; " +
+                "assertions are not checked in kernels yet)",
             DefaultValueFactory = static _ => false
         };
 

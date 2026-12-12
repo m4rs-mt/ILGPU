@@ -150,8 +150,17 @@ limits throws a `NotSupportedException`. The limits only count type arguments
 that reach a kernel launch. The build passes the project's `DefineConstants` and
 `LangVersion` on, so `#if` blocks select the same launch sites as the C# build, and
 its `Optimize` setting, so kernels are compiled at the optimization level of the
-project's build. Other `csc` options, such as `CheckForOverflowUnderflow`, are not
-passed on.
+project's build. It also passes `NoWarn` and `WarningsNotAsErrors` on, so
+code that uses an `[Experimental]` API builds when the project suppresses its
+diagnostic. It does not pass `WarningsAsErrors` on, since the C# compiler reports
+those errors itself. ILGPU's own warnings, such as `ILGPU1001`, are build warnings
+that `NoWarn` suppresses. `WarningsAsErrors` turns them into errors in a build that
+runs `ilgpuc`. A build that skips `ilgpuc` because none of its inputs changed does not
+report the warnings of the earlier build again. Changing how ILGPU's warnings are
+promoted to errors, through `TreatWarningsAsErrors`, `WarningsAsErrors`,
+`MSBuildWarningsAsErrors` or `MSBuildTreatWarningsAsErrors`, does count as a changed
+input, so such a build runs `ilgpuc` again. Other `csc` options, such as
+`CheckForOverflowUnderflow`, are not passed on.
 
 Inline lambda kernels and local functions used as kernels in generic methods and
 classes are compiled the same way, once for each instantiation of the code that
@@ -266,3 +275,4 @@ Use `ilgpuc build --help` for all available options.
 - **Response file contents**: Inspect `obj/.../ilgpu/args.rsp` to see exactly what arguments are passed to `ilgpuc`.
 - **Incremental builds**: The `ILGPUKernelCompile` target is skipped when no source file, reference, generator input, project file or ILGPUC binary changed and the response file is unchanged. The response file is rewritten only when its contents change, so changing a property that `ilgpuc` reads, such as `DefineConstants` or `ILGPUBackend`, reruns the tool.
 - **`ILGPU1007`, the project does not compile**: `ilgpuc` compiles the project itself to find its kernels. The first errors are reported with their locations. If `csc` builds the project without them, `ilgpuc` sees it differently, for example because the project uses language features newer than the C# version `ilgpuc` supports, or because a source generator could not be run (`ILGPU1009`).
+- **Warnings as errors**: ILGPU's warnings, such as `ILGPU1001` or `ILGPU1210`, are build warnings that `ilgpuc` prints. With `TreatWarningsAsErrors=true` they fail the build, since the targets add their IDs to `MSBuildWarningsAsErrors`; the warnings of other tools stay as they are. `NoWarn` and `WarningsNotAsErrors` apply to them like to compiler warnings. Set `MSBuildTreatWarningsAsErrors` to `false` to keep them as warnings. MSBuild reads these settings when it evaluates the project, before the package's targets have seen a `Directory.Build.targets`: set `TreatWarningsAsErrors` in the project file, a `Directory.Build.props` or on the command line.

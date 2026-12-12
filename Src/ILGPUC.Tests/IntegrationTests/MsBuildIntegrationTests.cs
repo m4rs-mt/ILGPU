@@ -1136,6 +1136,331 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 22: ExperimentalKernels — a kernel calls an experimental API, which
+    // is an error by default. The project suppresses it with NoWarn, which the
+    // response file passes on, so ILGPU compiles the project as csc does.
+    // WarningsAsErrors is not passed on, so nullable annotations, which ILGPU's
+    // compilation reports as warnings, do not fail it.
+    // -----------------------------------------------------------------------
+
+    public sealed class ExperimentalKernels(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        [InlineData(BackendType.Metal)]
+        public async Task Build_NoWarn_CompilesKernelsThatUseExperimentalApis(
+            BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            using var project = new IntegrationProjectFixture(
+                "ExperimentalKernels", backend, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("EXP0001:", combined, StringComparison.Ordinal);
+                var responseFile = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains("--no-warn\n", responseFile, StringComparison.Ordinal);
+                Assert.Contains("\nEXP0001\n", responseFile, StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(run.StdOutLines, expected: ["2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// WarningsAsErrors=nullable fails the build only on warnings that csc
+        /// reports. ILGPUC's compilation has no nullable context, so it reports the
+        /// nullable annotations in the sources (CS8632, of the nullable group) and
+        /// must not make them errors. NoWarn is set as well, so that the build
+        /// also fails when ILGPUC ignores the warning settings of the project,
+        /// as it did before they were passed to it.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_WarningsAsErrorsNullable_CompilesNullableAnnotations()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "ExperimentalKernels", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["NoWarn"] = "EXP0001",
+                        ["WarningsAsErrors"] = "nullable",
+                    });
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("ILGPU1007", combined, StringComparison.Ordinal);
+                Assert.DoesNotContain("CS8632", combined, StringComparison.Ordinal);
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(run.StdOutLines, expected: ["2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 23: TreatWarningsAsErrors — the project's TreatWarningsAsErrors turns
+    // ILGPU's warnings into errors, on every build until the cause is fixed.
+    // NoWarn and WarningsNotAsErrors still apply to them, and an explicit
+    // MSBuildTreatWarningsAsErrors=false keeps them as warnings. The C# compiler's
+    // warnings in WarningsNotAsErrors stay warnings.
+    // -----------------------------------------------------------------------
+
+    public sealed class TreatWarningsAsErrors(ITestOutputHelper output)
+    {
+        private const string OpenSiteWarning = "Program.cs(60,9): warning ILGPU1001";
+        private const string OpenSiteError = "Program.cs(60,9): error ILGPU1001";
+
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrors_FailsOnIlgpuWarningsAgain()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var properties = new Dictionary<string, string>
+                {
+                    ["TreatWarningsAsErrors"] = "true",
+                };
+                // The second build must not skip ILGPUC after the failed one
+                for (int i = 0; i < 2; ++i)
+                {
+                    var build = await project.BuildAsync(properties);
+                    Assert.False(build.Succeeded,
+                        $"Build {i + 1} with TreatWarningsAsErrors succeeded.");
+                    var combined = build.FullStdOut + "\n" + build.StdErr;
+                    Assert.Contains(OpenSiteError, combined, StringComparison.Ordinal);
+                    Assert.DoesNotContain(
+                        OpenSiteWarning, combined, StringComparison.Ordinal);
+                }
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// ILGPU's warnings are only reported when ILGPUC runs. After a build that
+        /// succeeded with the warning, a build that promotes it to an error, through
+        /// TreatWarningsAsErrors, WarningsAsErrors or MSBuildWarningsAsErrors on the
+        /// command line, must therefore run ILGPUC again instead of skipping it, and
+        /// so must the build that follows when the setting is dropped again.
+        /// </summary>
+        [SkippableTheory]
+        [InlineData("TreatWarningsAsErrors", "true")]
+        [InlineData("WarningsAsErrors", "ILGPU1001")]
+        [InlineData("MSBuildWarningsAsErrors", "ILGPU1001")]
+        public async Task Build_PromotionAfterSuccessfulBuild_RunsIlgpucAgain(
+            string property,
+            string value)
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var first = await project.BuildAsync();
+                Assert.True(first.Succeeded,
+                    $"dotnet build failed (exit {first.ExitCode}). " +
+                    $"Stderr: {first.StdErr}");
+                Assert.Contains(
+                    OpenSiteWarning,
+                    first.FullStdOut + "\n" + first.StdErr,
+                    StringComparison.Ordinal);
+
+                var strict = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        [property] = value,
+                    });
+                Assert.False(strict.Succeeded,
+                    $"Build with {property}={value} after a build that " +
+                    "succeeded with the warning succeeded.");
+                Assert.Contains(
+                    OpenSiteError,
+                    strict.FullStdOut + "\n" + strict.StdErr,
+                    StringComparison.Ordinal);
+
+                var relaxed = await project.BuildAsync();
+                Assert.True(relaxed.Succeeded,
+                    $"dotnet build failed (exit {relaxed.ExitCode}). " +
+                    $"Stderr: {relaxed.StdErr}");
+                Assert.Contains(
+                    OpenSiteWarning,
+                    relaxed.FullStdOut + "\n" + relaxed.StdErr,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableTheory]
+        [InlineData("WarningsNotAsErrors", "ILGPU1001", true)]
+        [InlineData("NoWarn", "ILGPU1001", false)]
+        [InlineData("MSBuildTreatWarningsAsErrors", "false", true)]
+        public async Task Build_TreatWarningsAsErrors_HonoursWarningSettings(
+            string property, string value, bool warns)
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["TreatWarningsAsErrors"] = "true",
+                        [property] = value,
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain(OpenSiteError, combined, StringComparison.Ordinal);
+                Assert.Equal(
+                    warns,
+                    combined.Contains(OpenSiteWarning, StringComparison.Ordinal));
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// MSBuild reads TreatWarningsAsErrors when it evaluates the project, so
+        /// it applies to ILGPU's warnings when it is set in a Directory.Build.props.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrorsInDirectoryBuildProps_Fails()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "NestedGenericLaunch", BackendType.CPU, output);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "Directory.Build.props"),
+                    """
+                    <Project>
+                      <PropertyGroup>
+                        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Build with TreatWarningsAsErrors in Directory.Build.props " +
+                    "succeeded.");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.Contains(OpenSiteError, combined, StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// The C# compiler keeps the warnings in WarningsNotAsErrors as warnings,
+        /// also when they are named by the nullable group or by a number, which
+        /// MSBuild cannot match against the compiler's IDs. A project without
+        /// ILGPU warnings must therefore build as it does without ILGPU.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_TreatWarningsAsErrors_KeepsCompilerWarningsNotAsErrors()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "Directory.Build.props"),
+                    """
+                    <Project>
+                      <PropertyGroup>
+                        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                        <WarningsNotAsErrors>nullable;618</WarningsNotAsErrors>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                // Warnings CS8600, CS8602 and CS0618
+                File.WriteAllText(
+                    Path.Combine(project.WorkingDir, "CompilerWarnings.cs"),
+                    """
+                    namespace HelloKernel;
+
+                    static class CompilerWarnings
+                    {
+                        [System.Obsolete("Old")]
+                        static void Old() { }
+
+                        public static int Length()
+                        {
+                            string s = null;
+                            Old();
+                            return s.Length;
+                        }
+                    }
+                    """);
+                var build = await project.BuildAsync();
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.DoesNotContain("error CS", combined, StringComparison.Ordinal);
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stderr: {build.StdErr}");
+                Assert.Contains("warning CS8600", combined, StringComparison.Ordinal);
+                Assert.Contains("warning CS8602", combined, StringComparison.Ordinal);
+                Assert.Contains("warning CS0618", combined, StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 

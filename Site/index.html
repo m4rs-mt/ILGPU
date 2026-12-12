@@ -360,8 +360,11 @@ extras-js: index/extras-js.html
                                     class="bx bx-chevron-up icon-close"></i></a>
                         <div id="faq-list-2" class="collapse" data-bs-parent=".faq-list">
                             <p>
-                                Debug assertions are supported on all accelerators and can be enabled via one of the
-                                Context flags.
+                                Debug assertions in kernels are not checked yet on any accelerator, including the CPU
+                                accelerator: a failing assertion neither stops the kernel nor reports an error. The
+                                bounds checks of array views are performed in host code only. Check the results of a
+                                kernel on the host instead. Kernels that contain assertions are reported with warning
+                                ILGPU1221.
                             </p>
                         </div>
                     </li>

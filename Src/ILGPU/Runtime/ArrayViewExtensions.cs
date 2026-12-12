@@ -101,10 +101,11 @@ public static partial class ArrayViewExtensions
     /// <summary>
     /// Ensures that the array view is aligned to the specified alignment in bytes
     /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This enables the
-    /// generation of debug assertions and guides the internal vectorization analysis
-    /// to assume the given alignment even though it might not be able to prove that
-    /// the given alignment is valid.
+    /// operation in the ILGPU IR that preserves these semantics. This guides the
+    /// internal vectorization analysis to assume the given alignment even though it
+    /// might not be able to prove that the given alignment is valid. The alignment is
+    /// checked with an assertion in host code only; kernels do not check it, so a
+    /// wrongly assumed alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>
@@ -122,10 +123,11 @@ public static partial class ArrayViewExtensions
     /// <summary>
     /// Ensures that the array view is aligned to the specified alignment in bytes
     /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This enables the
-    /// generation of debug assertions and guides the internal vectorization analysis
-    /// to assume the given alignment even though it might not be able to prove that
-    /// the given alignment is valid.
+    /// operation in the ILGPU IR that preserves these semantics. This guides the
+    /// internal vectorization analysis to assume the given alignment even though it
+    /// might not be able to prove that the given alignment is valid. The alignment is
+    /// checked with an assertion in host code only; kernels do not check it, so a
+    /// wrongly assumed alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>

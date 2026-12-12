@@ -18,6 +18,7 @@
     <ILGPUOutputDir>$(IntermediateOutputPath)ilgpu/</ILGPUOutputDir>
     <ILGPUManifest>$(ILGPUOutputDir)manifest.txt</ILGPUManifest>
     <ILGPUResponseFile>$(ILGPUOutputDir)args.rsp</ILGPUResponseFile>
+    <ILGPUWarningsAsErrorsFile>$(ILGPUOutputDir)warnings-as-errors.txt</ILGPUWarningsAsErrorsFile>
 
     <!-- User-configurable: which backend to compile for -->
     <ILGPUBackend Condition="'$(ILGPUBackend)' == ''">CPU</ILGPUBackend>
@@ -60,6 +61,58 @@
          tools/ layout below. Override for local dev builds, e.g.:
            <ILGPUCompilerTool>dotnet "$(ILGPU_REPO)/Bin/Debug/net10.0/ILGPUC.dll" </ILGPUCompilerTool>
     -->
+  </PropertyGroup>
+
+  <!-- ILGPU's warnings are build warnings that ILGPUC prints. TreatWarningsAsErrors
+       only applies to the C# compiler, and MSBuild turns the warnings of other
+       tasks into errors only if MSBuildWarningsAsErrors lists them. With
+       TreatWarningsAsErrors, list ILGPU's warnings there, except the ones in
+       WarningsNotAsErrors, so that they fail such builds too. NoWarn still
+       suppresses them, and MSBuildTreatWarningsAsErrors=false keeps them as
+       warnings. MSBuildTreatWarningsAsErrors=true is not used: it would also turn
+       the C# compiler's warnings that WarningsNotAsErrors keeps as warnings into
+       errors, since MSBuild cannot match the nullable group or a numeric ID
+       against them, and the warnings of all other tasks.
+       MSBuild reads the property when it has evaluated the project, so
+       TreatWarningsAsErrors must be set before these targets are imported: in the
+       project file, a Directory.Build.props or on the command line, not in a
+       Directory.Build.targets. The list holds every warning that ILGPUC reports
+       (WarningsAsErrorsTargetsTests checks it). -->
+  <PropertyGroup
+    Condition="'$(TreatWarningsAsErrors)' == 'true' and '$(MSBuildTreatWarningsAsErrors)' != 'false'">
+    <_ILGPUWarningsNotAsErrors>$([System.Text.RegularExpressions.Regex]::Replace('$(WarningsNotAsErrors)', '[\s,;]+', ';'))</_ILGPUWarningsNotAsErrors>
+    <_ILGPUWarningsNotAsErrors>;$(_ILGPUWarningsNotAsErrors.ToUpperInvariant());</_ILGPUWarningsNotAsErrors>
+    <_ILGPUWarningsAsErrors />
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1001;'))">$(_ILGPUWarningsAsErrors);ILGPU1001</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1002;'))">$(_ILGPUWarningsAsErrors);ILGPU1002</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1003;'))">$(_ILGPUWarningsAsErrors);ILGPU1003</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1004;'))">$(_ILGPUWarningsAsErrors);ILGPU1004</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1005;'))">$(_ILGPUWarningsAsErrors);ILGPU1005</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1006;'))">$(_ILGPUWarningsAsErrors);ILGPU1006</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1008;'))">$(_ILGPUWarningsAsErrors);ILGPU1008</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1009;'))">$(_ILGPUWarningsAsErrors);ILGPU1009</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1010;'))">$(_ILGPUWarningsAsErrors);ILGPU1010</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1014;'))">$(_ILGPUWarningsAsErrors);ILGPU1014</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1015;'))">$(_ILGPUWarningsAsErrors);ILGPU1015</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1210;'))">$(_ILGPUWarningsAsErrors);ILGPU1210</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1221;'))">$(_ILGPUWarningsAsErrors);ILGPU1221</_ILGPUWarningsAsErrors>
+    <!-- The SDK copies WarningsAsErrors into an empty MSBuildWarningsAsErrors -->
+    <MSBuildWarningsAsErrors
+      Condition="'$(MSBuildWarningsAsErrors)' == ''">$(WarningsAsErrors)</MSBuildWarningsAsErrors>
+    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors)$(_ILGPUWarningsAsErrors)</MSBuildWarningsAsErrors>
   </PropertyGroup>
 
   <!-- =================================================================
@@ -122,6 +175,13 @@
       <_ILGPUCompilerServiceItem Include="$(ILGPUCompilerServices)" />
     </ItemGroup>
 
+    <!-- Split the warning settings into their IDs, without the whitespace of
+         properties that span several lines -->
+    <ItemGroup>
+      <_ILGPUNoWarnItem Include="$(NoWarn)" />
+      <_ILGPUWarningsNotAsErrorsItem Include="$(WarningsNotAsErrors)" />
+    </ItemGroup>
+
     <!-- Write response file -->
     <ItemGroup>
       <_ILGPURspLines Include="build" />
@@ -154,6 +214,17 @@
                       Condition="'$(LangVersion)' != ''" />
       <!-- Kernels are compiled from the IL of the project's configuration -->
       <_ILGPURspLines Include="--optimize" Condition="'$(Optimize)' == 'true'" />
+      <!-- Its warning settings that suppress diagnostics or keep them as
+           warnings, so that the sources have no errors that the C# build does
+           not have, such as uses of suppressed experimental APIs. Not
+           WarningsAsErrors: csc reports those errors itself, and ILGPUC's
+           compilation has warnings that csc does not have. -->
+      <_ILGPURspLines Include="--no-warn"
+                      Condition="'@(_ILGPUNoWarnItem)' != ''" />
+      <_ILGPURspLines Include="@(_ILGPUNoWarnItem)" />
+      <_ILGPURspLines Include="--warnings-not-as-errors"
+                      Condition="'@(_ILGPUWarningsNotAsErrorsItem)' != ''" />
+      <_ILGPURspLines Include="@(_ILGPUWarningsNotAsErrorsItem)" />
       <_ILGPURspLines Include="--max-generic-type-depth"
                       Condition="'$(ILGPUMaxGenericTypeDepth)' != ''" />
       <_ILGPURspLines Include="$(ILGPUMaxGenericTypeDepth)"
@@ -192,6 +263,21 @@
       Overwrite="true"
       WriteOnlyWhenDifferent="true" />
 
+    <!-- How MSBuild promotes warnings to errors is not in the response file,
+         since ILGPUC does not read it, but its warnings are only reported when
+         it runs. The effective state is an input of ILGPUKernelCompile, so that
+         a build with a different state, such as TreatWarningsAsErrors,
+         WarningsAsErrors or MSBuildWarningsAsErrors set on the command line
+         after a successful build, runs ILGPUC again. The target reads the
+         properties after the SDK copied WarningsAsErrors into
+         MSBuildWarningsAsErrors and after the targets above added ILGPU's
+         warnings to it. -->
+    <WriteLinesToFile
+      File="$(ILGPUWarningsAsErrorsFile)"
+      Lines="warnings-as-errors:$(MSBuildWarningsAsErrors)|$(MSBuildTreatWarningsAsErrors)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true" />
+
     <!-- The tool itself, when it was resolved from the package layout -->
     <ItemGroup>
       <_ILGPUToolFile Include="$(_ILGPUNativeExe)"
@@ -210,13 +296,22 @@
   <Target Name="ILGPUKernelCompile"
           BeforeTargets="CoreCompile"
           DependsOnTargets="_ILGPUWriteResponseFile"
-          Inputs="@(Compile);@(ReferencePath);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);$(ILGPUResponseFile);$(MSBuildAllProjects);@(_ILGPUToolFile)"
+          Inputs="@(Compile);@(ReferencePath);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);$(ILGPUResponseFile);$(ILGPUWarningsAsErrorsFile);$(MSBuildAllProjects);@(_ILGPUToolFile)"
           Outputs="$(ILGPUManifest)">
 
     <!-- Run the ILGPUC build command -->
     <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot; $(ILGPUBackendOptions) $(ILGPUCompilationOptions)"
           ConsoleToMsBuild="true" />
 
+    <!-- ILGPUC writes the manifest even when MSBuild turns one of its warnings
+         into an error. Delete it then, so that the next build runs ILGPUC again
+         and fails the same way instead of skipping this target. -->
+    <OnError ExecuteTargets="_ILGPUDeleteManifest" />
+
+  </Target>
+
+  <Target Name="_ILGPUDeleteManifest">
+    <Delete Files="$(ILGPUManifest)" />
   </Target>
 
   <!-- =================================================================
