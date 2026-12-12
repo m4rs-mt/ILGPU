@@ -27,6 +27,7 @@ sealed class LowerArrays(TransformationArgs args) : LowerTypes<ArrayType>(args)
     protected override void OnMap(ModuleTransform transform)
     {
         base.OnMap(transform);
+        DeferPureValueMapping = true;
 
         MapPureValue<ArrayValue>(Lower);
         MapPureValue<GetArrayLength>(Lower);

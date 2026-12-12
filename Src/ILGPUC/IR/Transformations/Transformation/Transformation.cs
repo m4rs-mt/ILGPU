@@ -244,6 +244,12 @@ abstract partial class Transformation(TransformationArgs args)
     internal bool DeferBlockValueMapping { get; set; }
 
     /// <summary>
+    /// Apply pure-value converters when an operand is first rewritten. Type
+    /// lowering can reach a load through a phi before visiting its defining block.
+    /// </summary>
+    internal bool DeferPureValueMapping { get; set; }
+
+    /// <summary>
     /// Returns true if this transformation uses mappings of pure values.
     /// </summary>
     public bool UsesPureValueMapping { get; private set; }
@@ -272,7 +278,7 @@ abstract partial class Transformation(TransformationArgs args)
     /// </param>
     /// <returns>True if the value was rewritten.</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private bool TryRewrite<TTransform>(
+    internal bool TryRewrite<TTransform>(
         TTransform transform,
         Value value,
         out Value? rewritten)
@@ -474,10 +480,11 @@ abstract partial class Transformation(TransformationArgs args)
         }
 
         // Map all blocks
-        ValueSet<Method, PureValue> visited = UsesPureValueMapping
+        bool mapPureValues = UsesPureValueMapping && !DeferPureValueMapping;
+        ValueSet<Method, PureValue> visited = mapPureValues
             ? transform.OldMethod.CreateSet<PureValue>()
             : default;
-        if (UsesBlockValueMapping || UsesPureValueMapping)
+        if (UsesBlockValueMapping || mapPureValues)
         {
             void MapPureValue(Value value)
             {
@@ -487,7 +494,10 @@ abstract partial class Transformation(TransformationArgs args)
                 // Visit children first (bottom-up) so that converters for
                 // child values have already run before a parent converter
                 // tries to rewrite them via transform.Rewrite(child).
-                pureValue.VisitDFS(MapPureValue);
+                // Recurse only through immediate operands. MapPureValue's
+                // visited set prunes shared subexpressions before descending.
+                foreach (var child in pureValue.Values)
+                    MapPureValue(child);
                 Rewrite(transform, pureValue);
             }
 
@@ -505,7 +515,7 @@ abstract partial class Transformation(TransformationArgs args)
                     Rewrite(blockTransform, block);
 
                 // Check for basic block values or pure values
-                if (UsesBlockValueMapping || UsesPureValueMapping)
+                if (UsesBlockValueMapping || mapPureValues)
                 {
                     foreach (var (bbValue, _) in block.BasicBlockValues)
                     {
@@ -513,7 +523,7 @@ abstract partial class Transformation(TransformationArgs args)
                             Rewrite(blockTransform, bbValue);
 
                         // Map all pure values if necessary
-                        if (UsesPureValueMapping)
+                        if (mapPureValues)
                         {
                             foreach (var childValue in bbValue.Values)
                                 MapPureValue(childValue);
@@ -523,7 +533,7 @@ abstract partial class Transformation(TransformationArgs args)
                     // Also visit pure values reachable only via the termination
                     // condition (e.g. a CompareValue used by br.cond). These are NOT
                     // in the block.Values chain and would otherwise be missed.
-                    if (UsesPureValueMapping && block.TerminationValue is { } termValue)
+                    if (mapPureValues && block.TerminationValue is { } termValue)
                         MapPureValue(termValue);
                 }
             }

@@ -78,6 +78,14 @@ sealed class ModuleTransform : ModuleBuilder, IModuleRewriter, ITransform, IType
     /// <inheritdoc/>
     ModuleBuilder ITypeRewriter.ModuleBuilder => this;
 
+    internal bool TryRewritePureValue(
+        MethodTransform transform, PureValue value, out Value? rewritten)
+    {
+        rewritten = null;
+        return _parent.DeferPureValueMapping &&
+            _parent.TryRewrite(transform, value, out rewritten);
+    }
+
     internal Value? TryApplyBlockValueConverter(ITransform transform, Value value) =>
         _parent.DeferBlockValueMapping
             ? _parent.TryApplyConverter(transform, value)
