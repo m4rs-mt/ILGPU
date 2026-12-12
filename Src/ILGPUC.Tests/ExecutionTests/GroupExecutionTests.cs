@@ -148,15 +148,13 @@ public abstract class GroupExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
-    public async Task GroupIdx_ProducesOutput()
+    public async Task GroupIdx_ProducesCorrectOutput()
     {
-        var result = await RunProgramAsync(
+        // Four threads form a single group on every backend.
+        await VerifyProgramOutputAsync(
             "TestPrograms/Group/GroupIdx.cs",
-            ["Kernels.GroupIdxKernel"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.False(result.TimedOut, "Process timed out");
-        Assert.Equal(4, result.StdOutLines.Length);
+            ["Kernels.GroupIdxKernel"],
+            ["0", "1", "2", "3"]);
     }
 
     /// <summary>

@@ -31,6 +31,11 @@ sealed class LowerThreadIntrinsics(TransformationArgs args) : Transformation(arg
     {
         base.OnMap(transform);
 
+        // A lowered value is a pure value, such as a structure of the lowered
+        // fields or the narrowing of a widened value, whose operands are the new
+        // collectives: only a deferred mapping places them in the block
+        DeferBlockValueMapping = true;
+
         // Register value mappings for thread values that need lowering
         MapBasicBlockValue<Broadcast>(LowerBroadcast);
         MapBasicBlockValue<Shuffle>(LowerShuffle);

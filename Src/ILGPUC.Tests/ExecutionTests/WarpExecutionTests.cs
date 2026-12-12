@@ -45,15 +45,14 @@ public abstract class WarpExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
-    public async Task WarpLaneIdx_ProducesOutput()
+    public async Task WarpLaneIdx_ProducesCorrectOutput()
     {
-        var result = await RunProgramAsync(
+        // 20 threads: data[0..3] = 0 1 2 3, then the number of i with
+        // data[i] != i % Warp.Dimension.
+        await VerifyProgramOutputAsync(
             "TestPrograms/Warp/WarpLaneIdx.cs",
-            ["Kernels.WarpLaneIdxKernel"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.False(result.TimedOut, "Process timed out");
-        Assert.Equal(4, result.StdOutLines.Length);
+            ["Kernels.WarpLaneIdxKernel"],
+            ["0", "1", "2", "3", "0"]);
     }
 
     /// <summary>

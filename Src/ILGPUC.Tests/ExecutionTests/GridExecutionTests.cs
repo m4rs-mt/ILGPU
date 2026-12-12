@@ -23,28 +23,22 @@ public abstract class GridExecutionTests : ExecutionTestBase
         : base(output, backend) { }
 
     [SkippableFact]
-    public async Task GridDimension_ProducesOutput()
+    public async Task GridDimension_ProducesCorrectOutput()
     {
-        // Grid.Dimension value depends on CPU runtime grouping strategy.
-        // With LoadAutoGroupedStreamKernel(4, ...) on CPU, typically 1 grid block.
-        var result = await RunProgramAsync(
+        // Four threads form a single group on every backend.
+        await VerifyProgramOutputAsync(
             "TestPrograms/Grid/GridDimension.cs",
-            ["Kernels.GridDimensionKernel"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.False(result.TimedOut, "Process timed out");
-        Assert.Equal(4, result.StdOutLines.Length);
+            ["Kernels.GridDimensionKernel"],
+            ["1", "1", "1", "1"]);
     }
 
     [SkippableFact]
-    public async Task GridIndex_ProducesOutput()
+    public async Task GridIndex_ProducesCorrectOutput()
     {
-        var result = await RunProgramAsync(
+        // Four threads form a single group on every backend.
+        await VerifyProgramOutputAsync(
             "TestPrograms/Grid/GridIndex.cs",
-            ["Kernels.GridIndexKernel"]);
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.False(result.TimedOut, "Process timed out");
-        Assert.Equal(4, result.StdOutLines.Length);
+            ["Kernels.GridIndexKernel"],
+            ["0", "0", "0", "0"]);
     }
 }

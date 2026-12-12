@@ -10,8 +10,9 @@
 // ---------------------------------------------------------------------------------------
 
 // Test program: GroupIdx
-// Kernel stores Group.Index into data.
-// Expected output depends on CPU runtime grouping strategy.
+// Kernel stores Group.Index into data. Four threads fit into one group on every
+// backend.
+// Expected output: 0 1 2 3
 
 using System;
 using ILGPU;
