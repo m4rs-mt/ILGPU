@@ -19,6 +19,7 @@ using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -245,9 +246,13 @@ partial class CodeGenerator
         {
             if (Properties.ArrayMode < ArrayMode.InlineMutableStaticArrays)
             {
-                throw Location.GetNotSupportedException(
-                    ErrorMessages.NotSupportedLoadFromStaticArray,
-                    FormatField(field));
+                throw new KernelCompilationException(
+                    KernelDiagnostic.UnsupportedConstructId,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        ErrorMessages.NotSupportedLoadFromStaticArray,
+                        FormatField(field)),
+                    Location);
             }
             return CreateStaticArrayValue(field, fieldValue as Array);
         }
@@ -462,76 +467,136 @@ partial class CodeGenerator
         || fieldType.IsImmutableArray(out var elementType) && elementType.IsDelegate();
 
     /// <summary>
-    /// The maximum number of elements of a static array that is inlined into a
-    /// kernel. Every load of the array stores all of its elements.
-    /// </summary>
-    private const int MaxNumStaticArrayElements = 1024;
-
-    /// <summary>
-    /// Creates a local array that holds the current contents of the static array
-    /// in <paramref name="field"/>.
+    /// Creates the array value of a static array. Kernels read the contents the array
+    /// has at compile time from a read-only table that the module holds once, instead
+    /// of from a copy that every thread (or every load of the array) creates. The
+    /// table is placed in the memory of the target by
+    /// <see cref="ILGPUC.IR.Transformations.LowerStaticTables"/>, which also rejects
+    /// stores to the elements of the table.
     /// </summary>
     /// <param name="field">The static field.</param>
     /// <param name="array">The array it holds.</param>
-    /// <returns>The created array.</returns>
+    /// <returns>The array value.</returns>
     private ArrayValue CreateStaticArrayValue(FieldInfo field, Array? array)
     {
         if (array is null)
         {
-            throw Location.GetNotSupportedException(
-                ErrorMessages.NotSupportedNullStaticArray,
-                FormatField(field));
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.NotSupportedNullStaticArray,
+                    FormatField(field)),
+                Location);
         }
-        if (array.Length > MaxNumStaticArrayElements)
-        {
-            throw Location.GetNotSupportedException(
-                ErrorMessages.NotSupportedStaticArrayTooLarge,
-                FormatField(field),
-                array.Length,
-                MaxNumStaticArrayElements);
-        }
-
         // The same type that loads of the field and calls on it expect
         var arrayType = (ArrayType)ModuleBuilder.CreateType(array.GetType());
         var elementType = arrayType.ElementType;
+
+        // Keep the non-zero lengths of the other dimensions of empty arrays
+        var lengths = new int[array.Rank];
+        for (int i = 0; i < lengths.Length; ++i)
+            lengths[i] = array.GetLength(i);
         if (array.Length < 1)
-        {
-            // Keep the non-zero lengths of the other dimensions of empty arrays
-            var lengths = new int[array.Rank];
-            for (int i = 0; i < lengths.Length; ++i)
-                lengths[i] = array.GetLength(i);
             return Builder.CreateEmptyArray(Location, arrayType, lengths);
+
+        var table = ModuleBuilder.GetStaticTable(
+            Location,
+            array,
+            elementType,
+            () => CreateStaticTableData(field, array, elementType));
+        return Builder.CreateStaticTableArray(Location, arrayType, table, lengths);
+    }
+
+    /// <summary>
+    /// Creates the constant contents of the table of a static array: the primitive
+    /// values of all fields of all elements, in row-major order.
+    /// </summary>
+    /// <param name="field">The static field.</param>
+    /// <param name="array">The array it holds.</param>
+    /// <param name="elementType">The IR element type.</param>
+    private StaticTableData CreateStaticTableData(
+        FieldInfo field,
+        Array array,
+        TypeValue elementType)
+    {
+        int valuesPerElement = elementType is StructureType structureType
+            ? structureType.NumFields
+            : 1;
+        long numValues = (long)array.Length * valuesPerElement;
+        if (numValues > Array.MaxLength)
+        {
+            throw new KernelCompilationException(
+                KernelDiagnostic.UnsupportedConstructId,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    ErrorMessages.NotSupportedStaticArrayTooLarge,
+                    FormatField(field),
+                    array.Length),
+                Location);
         }
 
-        var arrayBuilder = Builder.CreateNewArray(Location, arrayType);
-        for (int i = 0; i < array.Rank; ++i)
-            arrayBuilder.Add(Builder.CreatePrimitiveValue(Location, array.GetLength(i)));
-        var arrayValue = arrayBuilder.Seal();
-
-        // Store every element, in row-major order
-        var indices = new int[array.Rank];
-        for (int element = 0; element < array.Length; ++element)
+        var values = new PrimitiveValueBox[numValues];
+        int offset = 0;
+        foreach (var element in array)
         {
-            var laeaBuilder = Builder.CreateLoadArrayElementAddress(
-                Location,
-                arrayValue);
-            foreach (int index in indices)
-                laeaBuilder.Add(Builder.CreatePrimitiveValue(Location, index));
-            var value = array.GetValue(indices);
-            CreateStore(
-                laeaBuilder.Seal(),
-                value is null
-                    ? Builder.CreateNull(Location, elementType)
-                    : Builder.CreateObjectValue(Location, value));
-
-            for (int i = array.Rank - 1; i >= 0; --i)
+            var value = element is null
+                ? Builder.CreateNull(Location, elementType)
+                : Builder.CreateObjectValue(Location, element);
+            int start = offset;
+            AddTableValues(field, value, values, ref offset);
+            if (offset - start != valuesPerElement)
             {
-                if (++indices[i] < array.GetLength(i))
-                    break;
-                indices[i] = 0;
+                throw Location.GetNotSupportedException(
+                    ErrorMessages.NotSupportedStaticTableElement,
+                    FormatField(field),
+                    TypeDisplay.Format(array.GetType().GetElementType()!));
             }
         }
-        return arrayValue;
+        return new StaticTableData(
+            FormatField(field),
+            array.Length,
+            valuesPerElement,
+            values);
+    }
+
+    /// <summary>
+    /// Adds the primitive values of all fields of the given element value.
+    /// </summary>
+    private void AddTableValues(
+        FieldInfo field,
+        Value value,
+        PrimitiveValueBox[] values,
+        ref int offset)
+    {
+        switch (value)
+        {
+            case PrimitiveValue primitive:
+                values[offset++] = primitive.Box;
+                break;
+            case NullValue { Type: StructureType nullStructure }:
+                foreach (var fieldType in nullStructure.Fields)
+                {
+                    values[offset++] = new PrimitiveValueBox(
+                        fieldType.BasicValueType,
+                        0);
+                }
+                break;
+            case NullValue { Type: PrimitiveType primitiveType }:
+                values[offset++] = new PrimitiveValueBox(
+                    primitiveType.BasicValueType,
+                    0);
+                break;
+            case StructureValue structure:
+                foreach (var fieldValue in structure.Values)
+                    AddTableValues(field, fieldValue, values, ref offset);
+                break;
+            default:
+                throw Location.GetNotSupportedException(
+                    ErrorMessages.NotSupportedStaticTableElement,
+                    FormatField(field),
+                    TypeDisplay.Format(value.Type.GetType()));
+        }
     }
 
     /// <summary>

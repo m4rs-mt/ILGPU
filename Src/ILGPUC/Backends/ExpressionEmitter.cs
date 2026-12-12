@@ -547,11 +547,19 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// Literals never depend on the current culture, whose negative sign may be
     /// the Unicode minus sign U+2212 (e.g. sv-SE) that no native compiler reads.
     /// </remarks>
-    private Emitted EmitPrimitive(PrimitiveValue primitive)
+    private Emitted EmitPrimitive(PrimitiveValue primitive) =>
+        new(FormatPrimitive(primitive.Box), Prec.Atom);
+
+    /// <summary>
+    /// Formats a primitive constant (bool, int, float, etc.) as a literal of the
+    /// target language, which is also used for the contents of read-only tables.
+    /// </summary>
+    /// <param name="primitive">The constant.</param>
+    public string FormatPrimitive(in PrimitiveValueBox primitive)
     {
         if (context.LanguageConfig.FormatPrimitive(primitive) is string formatted)
-            return new Emitted(formatted, Prec.Atom);
-        var text = primitive.BasicValueType switch
+            return formatted;
+        return primitive.BasicValueType switch
         {
             BasicValueType.Int1 => primitive.Int1Value ? "true" : "false",
             BasicValueType.Int8 =>
@@ -576,7 +584,6 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             BasicValueType.Float64 => FormatFloat(primitive.Float64Value),
             _ => "0"
         };
-        return new Emitted(text, Prec.Atom);
     }
 
     /// <summary>

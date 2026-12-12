@@ -196,7 +196,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 
 | Diagnostic | Rejected kernel code |
 |---|---|
-| `ILGPU1200` | Other constructs kernels do not support. Examples are `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`. Expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, are rejected as well. So are arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)). Structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields are rejected too (see [General Information](#general-information)). |
+| `ILGPU1200` | Other constructs kernels do not support. Examples are `Expression<Func<...>>` or `object`, and `DynamicInvoke`, whose argument array is an `object[]`. Static arrays that cannot be read at compile time (a load from a mutable static array without `--arrays InlineMutableStaticArrays`, a `null` array, a jagged static array and an array with too many elements) are rejected as well. Expressions nested too deeply for the stack of the compiling thread, such as unrolled chains of thousands of operations, are rejected as well. So are arrays that the calls of a helper method that is not inlined or the iterations of a loop would share (see [General Information](#general-information)), static arrays of more than 16 KiB that a GPU target would have to copy for every thread, and stores to static arrays and addresses of them that the compiler cannot follow (see the static arrays above). Structures whose `StructLayout` `Pack` or `Size` changes the natural layout of their fields are rejected too (see [General Information](#general-information)). |
 | `ILGPU1201` | Null tests and comparisons of delegates (`f?.Invoke(x)`, `f != null`, `f == null`, `f == g`, `Equals`), casts and type tests to delegate types, and delegate members other than `Invoke`, such as `+=`/`Delegate.Combine`, `Method` or `Target` |
 | `ILGPU1202` | Invoking a delegate, or passing it to a method, that cannot be traced to a lambda or a static method in kernel code, such as a delegate returned from a method |
 | `ILGPU1203` | Delegate variables passed as `ref`, `out` or `in` arguments, or used through a reference |
@@ -290,7 +290,103 @@ static void Kernel(Index1D index, ArrayView<int> output) =>
 The elements of a plain array can change while the program runs, so reading a static `T[]` (or a multidimensional
 array) is an error by default. Compiling with `--arrays InlineMutableStaticArrays` (for example
 `<ILGPUCompilationOptions>--arrays InlineMutableStaticArrays</ILGPUCompilationOptions>`) uses the contents the array has
-at compile time instead. Inlined tables are limited to 1024 elements; pass larger data to the kernel in an `ArrayView`.
+at compile time instead.
+
+The contents of a static array or `ImmutableArray` are emitted once per kernel as read-only data of the target, instead
+of being copied by every thread: the kernel indexes the table directly, and `Length` and `GetLength` are compile-time
+constants. The element type can be a primitive type, an enum or a structure of them, and the table can have any number
+of dimensions and elements. A table that kernels only index and measure is placed as follows:
+
+| Target | Where the table lives |
+| --- | --- |
+| CPU | A `static readonly` array of the generated kernel class |
+| Cuda, ROCm | `__constant__` memory, as long as all tables of the kernel fit into its 64 KiB (smallest tables first); the remaining tables are `__device__` arrays in global memory |
+| OpenCL | `constant` memory, as long as all tables fit into the 64 KiB that OpenCL guarantees; the remaining tables are `global` arrays at program scope. These need OpenCL C 2.x, which ILGPU requires of OpenCL devices; for kernels compiled for OpenCL C 1.x or 3.0 (where program-scope globals are optional), the remaining tables are initialized copies in the memory of every thread |
+| Metal | The `constant` address space, which has no size limit that the compiler enforces |
+
+Arrays of `Half` need a conversion call to initialize on OpenCL, which cannot initialize read-only data, so OpenCL
+creates the table in local memory of every thread, as for the next case. Cuda and ROCm hold the bit patterns of the
+values as 16-bit integers and view them as `Half` values. Tables of structures with `Half` fields cannot do this on
+Cuda, ROCm and OpenCL and follow the next case.
+
+A table can also be passed to methods that the compiler does not inline, which stays read-only data on the CPU, Cuda and
+ROCm as long as the compiler can prove that these methods, and all methods they pass the table to, only read it, also
+through the arrays and references that they return. The CPU passes the table as it is. The generic pointers of Cuda and
+ROCm accept pointers into constant and global memory, so these targets pass a view of the read-only data that has the
+type of the arrays that the method takes, and the address of an element to a `ref` or `in` parameter: the table is not
+copied, however large it is. Metal and OpenCL type every pointer with its address space, so a method cannot take a
+table there. These targets, and tables with other uses on every target, such as merging two arrays in a conditional,
+passing the address of an element to a method on the CPU, Metal and OpenCL, or storing the array, follow the type of
+local arrays (a method without implementation does not take a table: an address of one that is passed to it is an
+error, see below). Every thread then holds a copy of the table in local memory that is initialized from the read-only
+data. Every GPU target (Cuda, ROCm, Metal and OpenCL) rejects a copy of more than
+16 KiB (16,384 bytes) per table with error `ILGPU1200` at the use of the table. The message names the reason: a method
+that is not inlined, a merged or escaping array, half values, or a table over the constant memory on OpenCL C versions
+without program-scope arrays in global memory. The CPU does not limit its copies: the copies of a table of up to 16 KiB
+live on the stack of the thread, and the copies of larger tables, which the lanes of the CPU would not fit on the stack,
+live in a buffer on the heap that the thread reuses. Index large tables directly, or pass
+the data to the kernel in an `ArrayView`.
+A method that returns a table or a reference to one of its elements follows the same rules: Cuda and ROCm return a view of the
+read-only data, whereas Metal and OpenCL return a copy, which cannot be expressed for a reference to an element: a method
+that returns a reference to an element of a static array is rejected there with error `ILGPU1200`, at the returned
+reference.
+
+Kernels must not write to static arrays, since all threads share the table. The compiler decides this with a
+whole-program, flow-insensitive and field-sensitive may-point-to analysis over all methods that the kernel reaches. It
+marks every value that may hold the table: the arrays that load the field, the addresses of their elements, and views
+and pointers of them. Marks follow calls in both directions (the arguments to the parameters of the callee, and the
+returned values to the results of every call of the method, also if the method loads the table itself), returns, `out`
+and `ref` parameters, address-taken variables, merges of arrays in conditionals and loops, and casts to pointers and
+address spaces. Structures, tuples and closures are followed field by field: a structure that holds a table and the
+output `ArrayView` of the kernel marks the field of the table only, so writing the view is not a store to the table.
+The same holds in memory: a value that a kernel loads from a field of memory that a marked value was stored to is
+marked, and the other fields of that memory are not. A store, an atomic operation (`Interlocked.Add(ref Table[0], 1)`)
+or another write through a marked value is a compile error (`ILGPU1200`) at the store, on every target, also through a
+`ref` or a pointer to an element, in methods that are not inlined (the message names the call of the kernel that passes
+the table), in recursive methods, through a merged array (`var values = c ? Table : new int[3]; values[0] = 1;`) and
+through the table field of a structure, tuple or closure. Reads of elements and of their fields are unaffected.
+
+An address that leaves these edges cannot be followed, so using it in one of the following ways is a compile error
+(`ILGPU1200`) at the use, also if the kernel only reads through it afterwards:
+- converting the address of a table, or of an element, to an integer or to another value that is not a pointer
+  (`(long)p`, `(nint)p`, a `double` or `BitConverter` round trip, the difference `p - q` of two pointers, or an integer
+  field of a structure);
+- passing it to inline assembly (`CudaAsm`) or to a method without implementation (an external method such as
+  `CudaLibDevice.Frexp(x, out Table[1])`), which may write through it or keep it;
+- storing it to memory that the compiler cannot follow: memory that the views of the kernel parameters may alias, since
+  the host can pass views of one buffer, and memory that inline assembly or a method without implementation can read
+  (`a[i] = new PtrBox { P = p }` with a view `a`, or a structure of a local whose address is passed to `CudaAsm`). The
+  classes of memory are not field-sensitive for values, so a local array or structure that one structure, tuple or
+  closure holds together with a view of a kernel parameter counts as memory of the parameters (a known false
+  rejection, for example `new Env { B = &localBox, Out = view }`: pass the view separately);
+- reading it from memory as a value that is not a pointer through a reinterpreted address, that is an address made by
+  a cast to a type with other kinds of fields (`Unsafe.As<int[], long>(ref array)`, `Unsafe.As<PP, VV>`, a view cast,
+  an array of another rank such as `int[]` and `int[,]`),
+  by pointer arithmetic that leaves the field that the address points to (`Unsafe.Add(ref outer.Inner, 1)`), by
+  converting an integer to a pointer, or an address that a kernel loads from memory or that a method without
+  implementation returns.
+
+The message names the reason. With this, every address of a table is either followed or an error. Comparing an address
+with another address (`p == q`, `p == null`) is allowed and yields a `bool` only: what a kernel could infer about the
+address from many comparisons is not followed. An imprecise address is never an error by itself: two addresses of
+different fields that meet in a conditional, a `ref` helper parameter or a result (`Inc(ref counter.Count);
+Inc(ref local);`, `ref int r = ref (c ? ref a.X : ref a.Y);`) have the type of the field that they point to, so a kernel
+that never uses the address of the table compiles even if the structure holds one.
+
+The analysis is conservative, so it rejects some valid kernels. A variable or a helper parameter that ever holds a table
+counts as the table everywhere, and so does an element of an array of structures (all elements share their fields);
+only the other fields of a structure stay unmarked. A store to a local array is reported if the array is read from an
+address-taken variable that also held a table (`GetOut(Table, out var a); a = new int[3]; a[0] = 1;`, or a `ref` swap
+of a table and a local array), if it is passed to an `out` or `ref` helper that a kernel also calls with a table, if it
+is the result of a helper that is also called with a table (`Identity(local)[0] = 1` next to `Identity(Table)[1]`), or
+if it is the element of an array of structures next to an element that holds a table. A reference or pointer that a
+kernel loads from memory, or that a method without implementation returns, may point to any field, as may an address
+made by pointer arithmetic on the field of a structure or by a cast to a type with other kinds of fields: reading an
+integer through it is reported as reading an address when the memory of its class also holds a table address. Use a
+separate variable or helper for the local array, or an `ArrayView` for data that kernels write. The analysis visits
+every value of the kernel once per field and table, and every (class of memory, field) pair that a table is stored to
+once per reader of the class, so its cost is the number of tables times the size of the IR plus the number of fields
+stored to times the loads of their class.
 Static fields holding delegates, also in arrays and lookup tables, cannot be read by kernels (`ILGPU1206`). Arrays
 and lookup tables inside structures held by static fields are rejected with `ILGPU1214`; store each table in its own
 `static readonly` field instead.

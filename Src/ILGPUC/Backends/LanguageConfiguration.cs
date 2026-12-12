@@ -150,13 +150,42 @@ abstract class LanguageConfiguration
     /// Formats a constant in the target language, or returns null to use the
     /// default C-style literal syntax.
     /// </summary>
-    public virtual string? FormatPrimitive(PrimitiveValue value) => null;
+    public virtual string? FormatPrimitive(in PrimitiveValueBox value) => null;
+
+    /// <summary>
+    /// Returns the storage keyword of the declaration of the given global, such as
+    /// <c>__constant__</c> or <c>constant</c>. Defaults to the address space keyword.
+    /// </summary>
+    /// <param name="global">The global to declare.</param>
+    public virtual string GetGlobalStorageKeyword(Global global) =>
+        GetAddressSpaceKeyword(global.AddressSpace);
 
     /// <summary>
     /// Formats the address of a global in the target language, or returns null
     /// to use the name of the global.
     /// </summary>
     public virtual string? FormatGlobalAddress(Global global, string name) => null;
+
+    /// <summary>
+    /// Returns true if the read-only tables of half values in constant or global
+    /// memory hold the bit patterns of the values as 16-bit integers (the half
+    /// literals of the language are calls, which cannot initialize program data).
+    /// The address of such a table is cast to a pointer to half values, see
+    /// <see cref="FormatGlobalAddress"/>.
+    /// </summary>
+    public virtual bool StoresHalfTablesAsBits => false;
+
+    /// <summary>
+    /// Returns true if the given global is a read-only table of half values whose
+    /// declaration holds the bit patterns of the values, see
+    /// <see cref="StoresHalfTablesAsBits"/>.
+    /// </summary>
+    /// <param name="global">The global to test.</param>
+    public bool HoldsHalfTableAsBits(Global global) =>
+        StoresHalfTablesAsBits &&
+        global.IsTable &&
+        global.AddressSpace != MemoryAddressSpace.Local &&
+        global.AllocType is PrimitiveType { BasicValueType: BasicValueType.Float16 };
 
     /// <summary>
     /// Returns true if thread-local arrays and allocations must not start at

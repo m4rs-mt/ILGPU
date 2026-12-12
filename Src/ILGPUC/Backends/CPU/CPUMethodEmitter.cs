@@ -643,21 +643,12 @@ sealed partial class CPUMethodEmitter(
     /// </summary>
     private void EmitGlobalDeclarations()
     {
-        var config = (CPULanguageConfiguration)context.LanguageConfig;
         bool hasGlobals = false;
 
         foreach (var global in context.Module.Globals)
         {
-            var elemSize = global.AllocType.Size;
             var arrayLen = global.ArrayLength?.Int32Value ?? 1;
-            var totalSize = arrayLen * elemSize;
-            // Local arrays are private to each lane: allocate one copy per
-            // lane (shared memory stays a single copy for all lanes).
-            var storageSize = global.AddressSpace == MemoryAddressSpace.Local
-                ? $"SIMDWidth * {totalSize}"
-                : $"{totalSize}";
             var name = context.GetValueName(global);
-            var storageName = $"_gstorage_{global.Id}";
             var elemType = GetGlobalElementType(global);
 
             if (!hasGlobals)
@@ -666,9 +657,50 @@ sealed partial class CPUMethodEmitter(
                 hasGlobals = true;
             }
 
-            // Allocate raw storage on the stack
-            context.WriteLine(
-                $"Span<byte> {storageName} = stackalloc byte[{storageSize}];");
+            // Read-only tables in memory shared by all lanes are views over their
+            // pinned static arrays
+            if (global.IsTable && global.AddressSpace != MemoryAddressSpace.Local)
+            {
+                context.WriteLine($"CPURuntimeView<{elemType}> {name};");
+                context.WriteLine(
+                    $"fixed ({elemType}* _gptr_{global.Id} = " +
+                    $"{GetTableName(global)})");
+                context.WriteLine(
+                    $"    {name} = new CPURuntimeView<{elemType}>(" +
+                    $"_gptr_{global.Id}, {arrayLen});");
+                continue;
+            }
+
+            var elemSize = global.AllocType.Size;
+            var totalSize = arrayLen * elemSize;
+            // Local arrays are private to each lane: allocate one copy per
+            // lane (shared memory stays a single copy for all lanes).
+            var storageSize = global.AddressSpace == MemoryAddressSpace.Local
+                ? $"SIMDWidth * {totalSize}"
+                : $"{totalSize}";
+            var storageName = $"_gstorage_{global.Id}";
+
+            if (UsesHeapCopies(global))
+            {
+                // The copies of a large table do not fit the stack: every thread
+                // keeps a pinned buffer of the copies, which all launches of the
+                // thread reuse
+                var copies = GetTableCopiesName(global);
+                context.WriteLine(
+                    $"if ({copies} is null || {copies}.Length < {storageSize})");
+                context.WriteLine(
+                    $"    {copies} = GC.AllocateUninitializedArray<byte>(" +
+                    $"{storageSize}, pinned: true);");
+                context.WriteLine(
+                    $"Span<byte> {storageName} = " +
+                    $"new Span<byte>({copies}, 0, {storageSize});");
+            }
+            else
+            {
+                // Allocate raw storage on the stack
+                context.WriteLine(
+                    $"Span<byte> {storageName} = stackalloc byte[{storageSize}];");
+            }
             // Wrap in CPURuntimeView<T> via fixed pointer
             context.WriteLine(
                 $"CPURuntimeView<{elemType}> {name};");
@@ -678,16 +710,66 @@ sealed partial class CPUMethodEmitter(
             context.WriteLine(
                 $"    {name} = new CPURuntimeView<{elemType}>(" +
                 $"_gptr_{global.Id}, {arrayLen});");
+
+            // Every lane starts with its own copy of the contents of a table
+            if (global.IsTable)
+            {
+                context.WriteLine(
+                    "for (int _lane = 0; _lane < SIMDWidth; ++_lane)");
+                context.WriteLine(
+                    $"    {GetTableName(global)}.AsSpan().CopyTo(" +
+                    $"new Span<{elemType}>(({elemType}*){name}.Ptr + " +
+                    $"_lane * {arrayLen}, {arrayLen}));");
+            }
         }
         if (hasGlobals)
             context.WriteLine();
     }
 
     /// <summary>
+    /// Returns the name of the static array that holds the contents of a table.
+    /// </summary>
+    internal static string GetTableName(Global global) => $"_table_{global.Id}";
+
+    /// <summary>
+    /// The size in bytes above which the per-lane copy of a table of a lane does
+    /// not live on the stack, which the copies of all lanes would overflow: a
+    /// table of up to 16 KiB is copied to the stack for every lane.
+    /// </summary>
+    internal const int MaxStackTableBytesPerLane = 16 * 1024;
+
+    /// <summary>
+    /// Returns true if the per-lane copies of the given table live in a buffer
+    /// on the heap, since a copy of the table for every lane is too large for the
+    /// stack.
+    /// </summary>
+    internal static bool UsesHeapCopies(Global global) =>
+        global.IsTable &&
+        global.AddressSpace == MemoryAddressSpace.Local &&
+        (long)(global.ArrayLength?.Int32Value ?? 1) * global.AllocType.Size >
+        MaxStackTableBytesPerLane;
+
+    /// <summary>
+    /// Returns the name of the thread static buffer that holds the per-lane
+    /// copies of a large table.
+    /// </summary>
+    internal static string GetTableCopiesName(Global global) =>
+        $"_tablecopies_{global.Id}";
+
+    /// <summary>
     /// Returns the element type of the view over the backing storage of a
     /// global.
     /// </summary>
     private string GetGlobalElementType(Global global) =>
+        GetGlobalElementType(context, global);
+
+    /// <summary>
+    /// Returns the element type of the view over the backing storage of a
+    /// global.
+    /// </summary>
+    internal static string GetGlobalElementType(
+        GenerationContext context,
+        Global global) =>
         global.AllocType switch
         {
             PrimitiveType pt => ((CPULanguageConfiguration)context.LanguageConfig)

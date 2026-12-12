@@ -58,6 +58,7 @@ sealed class CPUCodeGenerator(
         context.OpenScope();
         context.WriteLine($"public const int SIMDWidth = {vectorWidth};");
         context.WriteLine();
+        EmitTables(context);
 
         // The launcher runs one group per call and publishes the launch
         // geometry, which helper methods read as well. It is thread-static
@@ -93,6 +94,55 @@ sealed class CPUCodeGenerator(
             KernelClassName: className,
             EntryPointParamTypeNames: GetEntryPointParamTypeNames(context),
             EntryPointIndexTypeName: GetEntryPointIndexTypeName(context));
+    }
+
+    /// <summary>
+    /// Emits the read-only tables of static arrays once as static readonly arrays,
+    /// which are pinned, so that the views over them stay valid.
+    /// </summary>
+    private void EmitTables(GenerationContext context)
+    {
+        bool any = false;
+        foreach (var global in module.Globals)
+        {
+            if (global.TableData is not { } table)
+                continue;
+            var elemType = CPUMethodEmitter.GetGlobalElementType(context, global);
+            context.Write(
+                $"private static readonly {elemType}[] " +
+                $"{CPUMethodEmitter.GetTableName(global)} = PinTable(new {elemType}[] ");
+            GlobalTableEmitter.WriteInitializer(
+                context,
+                global,
+                table,
+                leadingZeroElement: false);
+            context.Write(");");
+            context.WriteLine();
+            if (CPUMethodEmitter.UsesHeapCopies(global))
+            {
+                // Every thread allocates its own buffer when it first needs it
+                context.WriteLine("#pragma warning disable CS8618");
+                context.WriteLine("[System.ThreadStatic]");
+                context.WriteLine(
+                    "private static byte[] " +
+                    $"{CPUMethodEmitter.GetTableCopiesName(global)};");
+                context.WriteLine("#pragma warning restore CS8618");
+            }
+            any = true;
+        }
+        if (!any)
+            return;
+        context.WriteLine();
+        context.WriteLine(
+            "private static T[] PinTable<T>(T[] values) where T : unmanaged");
+        context.OpenScope();
+        context.WriteLine(
+            "var pinned = " +
+            "GC.AllocateUninitializedArray<T>(values.Length, pinned: true);");
+        context.WriteLine("values.CopyTo(pinned, 0);");
+        context.WriteLine("return pinned;");
+        context.CloseScope();
+        context.WriteLine();
     }
 
     /// <summary>

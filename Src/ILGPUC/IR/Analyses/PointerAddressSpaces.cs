@@ -46,6 +46,9 @@ enum AddressSpaceFlags : int
 
     /// <summary cref="MemoryAddressSpace.Local"/>
     Local = 1 << MemoryAddressSpace.Local,
+
+    /// <summary cref="MemoryAddressSpace.Constant"/>
+    Constant = 1 << MemoryAddressSpace.Constant,
 }
 
 /// <summary>
@@ -144,6 +147,8 @@ readonly struct AddressSpaceInfo(AddressSpaceFlags flags) : IEquatable<AddressSp
         ? MemoryAddressSpace.Shared
         : HasFlags(AddressSpaceFlags.Local)
         ? MemoryAddressSpace.Local
+        : HasFlags(AddressSpaceFlags.Constant)
+        ? MemoryAddressSpace.Constant
         : MemoryAddressSpace.Generic;
 
     /// <summary>

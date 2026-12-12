@@ -58,7 +58,13 @@ sealed class MetalBackend(MetalTargetOS targetOS, MetalGPUFamily gpuFamily) :
             SupportsViews: false,
             MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
             // Apple GPUs provide 32 KB of threadgroup memory
-            MaxStaticSharedMemoryBytes: 32 * 1024);
+            MaxStaticSharedMemoryBytes: 32 * 1024,
+            // The tables of static arrays have no fallback: Metal has no program-scope
+            // device variables, and program-scope constant data has no limit that the
+            // Metal Shading Language or the compiler enforces (the Metal compiler
+            // builds a library with a program-scope constant table of 8 MB). The
+            // constant address space is also the only place the tables can go
+            MaxConstantMemoryBytes: null);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

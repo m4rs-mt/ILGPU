@@ -61,7 +61,9 @@ sealed class ROCmBackend(string arch) :
             SupportsViews: false,
             MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
             // AMD GPUs provide 64 KB of local data share per group
-            MaxStaticSharedMemoryBytes: 64 * 1024);
+            MaxStaticSharedMemoryBytes: 64 * 1024,
+            // HIP has 64 KB of constant memory for the variables of a module
+            MaxConstantMemoryBytes: 64 * 1024);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

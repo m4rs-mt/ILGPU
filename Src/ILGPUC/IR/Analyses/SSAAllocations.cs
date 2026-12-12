@@ -177,7 +177,8 @@ abstract class SSAAllocations(GlobalValueMap<SSAValueFieldRef>? valueRefs) :
     /// of the address itself writes it to memory, from where it can be loaded and
     /// dereferenced again, so the address escapes.
     /// </summary>
-    private static bool IsStoreTarget(Use use) => use.Index == 0;
+    private static bool IsStoreTarget(Use use) =>
+        use.Target is Store && use.Index == Store.TargetIndex;
 
     /// <summary>
     /// Returns true if the given use requires an explicit address in memory. An
@@ -531,7 +532,9 @@ sealed class SSAGlobalAllocations : SSAAllocations
         // threads — they must persist as actual allocations, never promote
         // to SSA. Local memory globals (per-thread private) can be promoted
         // as long as their uses fall within a single function (checked below).
-        if (global.AddressSpace is MemoryAddressSpace.Shared)
+        // Tables are initialized with their contents and live in the memory of the
+        // target
+        if (global.AddressSpace is MemoryAddressSpace.Shared || global.IsTable)
         {
             return false;
         }

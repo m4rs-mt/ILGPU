@@ -67,6 +67,8 @@ partial class ModuleBuilder : IGenerationObject
 
     private InlineList<Global> _globals = InlineList<Global>.Create(32);
     private readonly Dictionary<Type, Global> _emptyArrayBuffers = [];
+    private readonly Dictionary<Array, Global> _staticTables =
+        new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<MethodBase, Method> _methodMapping = new(32);
     private readonly Dictionary<MethodHandle, MethodBuilder> _methods = new(32);
 
@@ -1286,6 +1288,7 @@ partial class ModuleBuilder : IGenerationObject
     /// <param name="isAllocatedPerCopy">
     /// True if every copy of the code referring to the global allocates it.
     /// </param>
+    /// <param name="tableData">The optional contents of a read-only table.</param>
     /// <returns>The created node.</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal Global? CreateGlobalDirect(
@@ -1297,7 +1300,8 @@ partial class ModuleBuilder : IGenerationObject
         PrimitiveValueBox? rawArrayLength = null,
         PrimitiveValueBox? rawValueInitializer = null,
         GlobalArrayScale arrayScale = GlobalArrayScale.None,
-        bool isAllocatedPerCopy = false)
+        bool isAllocatedPerCopy = false,
+        StaticTableData? tableData = null)
     {
         if (mallocType is null) return null;
         if (arrayLength is null && !rawArrayLength.HasValue) return null;
@@ -1311,7 +1315,8 @@ partial class ModuleBuilder : IGenerationObject
             rawArrayLength,
             rawValueInitializer,
             arrayScale,
-            isAllocatedPerCopy);
+            isAllocatedPerCopy,
+            tableData);
 
         _globals.Add(global);
         return global;
@@ -1365,6 +1370,40 @@ partial class ModuleBuilder : IGenerationObject
                 rawArrayLength: new PrimitiveValueBox(BasicValueType.Int32, 1))
                 .AsNotNull();
             _emptyArrayBuffers.Add(managedElementType, global);
+        }
+        return global;
+    }
+
+    /// <summary>
+    /// Returns the global that holds the read-only table of the given static array,
+    /// which is created once per module, so that all loads of the array and all
+    /// fields holding the same array refer to the same table. The table starts in the
+    /// constant address space until <see cref="Transformations.LowerStaticTables"/>
+    /// places it on the target.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="source">The static array.</param>
+    /// <param name="elementType">The IR element type.</param>
+    /// <param name="createData">Creates the contents of the table.</param>
+    /// <returns>The global that holds the table.</returns>
+    public Global GetStaticTable(
+        Location location,
+        Array source,
+        TypeValue elementType,
+        Func<StaticTableData> createData)
+    {
+        if (!_staticTables.TryGetValue(source, out var global))
+        {
+            var data = createData();
+            global = CreateGlobalDirect(
+                location,
+                elementType,
+                MemoryAddressSpace.Constant,
+                rawArrayLength: new PrimitiveValueBox(
+                    BasicValueType.Int32,
+                    data.NumElements),
+                tableData: data).AsNotNull();
+            _staticTables.Add(source, global);
         }
         return global;
     }

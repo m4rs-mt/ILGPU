@@ -77,7 +77,7 @@ sealed class CPULanguageConfiguration(int vectorWidth) : LanguageConfiguration
     /// are stored as byte) and floating-point special values use the C#
     /// constants.
     /// </remarks>
-    public override string? FormatPrimitive(PrimitiveValue value) =>
+    public override string? FormatPrimitive(in PrimitiveValueBox value) =>
         value.BasicValueType switch
         {
             BasicValueType.Int1 => value.Int1Value ? "true" : "false",
@@ -225,9 +225,13 @@ sealed class CPULanguageConfiguration(int vectorWidth) : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The entry point declares local and shared memory, and passes it on to
-    /// the helper methods using it.
+    /// The entry point declares local and shared memory and the views of the
+    /// read-only tables, and passes them on to the helper methods using them.
     /// </remarks>
     public override bool IsFileScopeAddressSpace(MemoryAddressSpace addressSpace) =>
-        addressSpace is not (MemoryAddressSpace.Local or MemoryAddressSpace.Shared);
+        addressSpace is not (
+            MemoryAddressSpace.Local or
+            MemoryAddressSpace.Shared or
+            MemoryAddressSpace.Constant or
+            MemoryAddressSpace.Global);
 }

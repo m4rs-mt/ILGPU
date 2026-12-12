@@ -180,6 +180,17 @@ sealed class CompilationHelper : DisposeBase
     public CodeGenerationResult GenerateBackendCode(
         MethodInfo method,
         BackendType backend,
+        CompilationProperties? props = null) =>
+        GenerateBackendCode(method, backend, CreateBackend(backend), props);
+
+    /// <summary>
+    /// Stage 2: generate backend source code with the given backend instance, which
+    /// must be an instance of the given backend type.
+    /// </summary>
+    public CodeGenerationResult GenerateBackendCode(
+        MethodInfo method,
+        BackendType backend,
+        Backend backendInstance,
         CompilationProperties? props = null)
     {
         var properties = props ?? new CompilationProperties();
@@ -192,7 +203,6 @@ sealed class CompilationHelper : DisposeBase
         FailedMethodVerifier.Verify(optimizedModule, failedMethods);
 
         // Generate code
-        var backendInstance = CreateBackend(backend);
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
     }
 

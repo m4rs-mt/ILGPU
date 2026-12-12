@@ -411,6 +411,14 @@ internal sealed class LLVMIRPrinter
         {
             var name = N(global);
             var addrStr = global.AddressSpace.ToString().ToLowerInvariant();
+            if (global.TableData is { } table)
+            {
+                // Read-only tables print their shape instead of their contents
+                L($"{name} = internal constant " +
+                    $"[{table.NumElements} x {T(global.AllocType)}] " +
+                    $"zeroinitializer ; {addrStr} ; table {table.Name}");
+                continue;
+            }
             L($"{name} = internal global {T(global.AllocType)} " +
                 $"zeroinitializer ; {addrStr}");
         }

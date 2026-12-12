@@ -54,5 +54,10 @@ class OpenCLBackend(
             MaxNumThreadsPerGroup: MaxNumGPUThreadsPerGroup,
             // The size of local memory depends on the device (and is not known
             // when compiling), so that no static limit is checked
-            MaxStaticSharedMemoryBytes: null);
+            MaxStaticSharedMemoryBytes: null,
+            // OpenCL guarantees 64 KB for the constant buffers of a kernel
+            MaxConstantMemoryBytes: 64 * 1024,
+            // Arrays in the global address space at program scope need OpenCL C 2.x;
+            // C 1.x does not have them and C 3.0 makes them an optional feature
+            SupportsProgramScopeGlobals: clcMajor == 2);
 }

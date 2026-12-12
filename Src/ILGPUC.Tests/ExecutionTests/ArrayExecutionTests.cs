@@ -69,6 +69,150 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Lookup tables in static fields are emitted once as read-only data of the
+    /// target: tables of several element types and sizes, one over the limit of the
+    /// constant memory of CUDA, ROCm and OpenCL, structures, a multidimensional table,
+    /// tables read in loops and in methods that are not inlined, and a table that is
+    /// passed to such a method.
+    /// </summary>
+    [SkippableFact]
+    public async Task StaticTables_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/StaticTables.cs",
+            [
+                "Kernels.LoopKernel", "Kernels.MixedKernel", "Kernels.StructKernel",
+                "Kernels.GridKernel", "Kernels.LargeKernel", "Kernels.HelperKernel",
+                "Kernels.EscapeKernel", "Kernels.SharedKernel", "Kernels.HalfKernel",
+            ],
+            [
+                "85", "162", "239", "316",
+                "1099511627727", "-2199023255248", "7010", "-6986",
+                "1099511627787", "2199023255574", "3298534883361",
+                "6123", "6223", "6323", "6423", "6523", "6623",
+                "20001", "22992", "25983", "28974",
+                "2", "4", "9", "16",
+                "0", "0", "1", "5",
+                "0", "28", "57", "89",
+                "1.5", "2.5", "3.5", "1.5",
+            ],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// A table over the limit of the constant memory, two tables and a table in a
+    /// recursion that are passed to methods that are not inlined. The CPU, Cuda and
+    /// ROCm pass the arrays to the methods, Cuda and ROCm also pass the addresses of
+    /// elements, and the CPU copies the table for every lane in that case, whereas Metal
+    /// and OpenCL would copy 80,000 bytes for every thread and reject the kernel at
+    /// compile time.
+    /// </summary>
+    [SkippableFact]
+    public async Task StaticTablesPassedToHelpers_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is BackendType.Metal or BackendType.OpenCL,
+            "Copies of tables of more than 16 KiB per thread are compile errors");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/StaticTablesPassedToHelpers.cs",
+            [
+                "Kernels.LargeKernel", "Kernels.TwoTablesKernel",
+                "Kernels.RecursiveKernel", "Kernels.ElementKernel",
+                "Kernels.HalfKernel", "Kernels.HalfHelperKernel",
+            ],
+            [
+                "1499500", "5999000", "13498500", "23998000",
+                "6", "23", "66", "155",
+                "1", "5", "14", "30",
+                "3004", "6025", "9046", "12067",
+                "106", "105", "104", "103",
+                "52", "197", "442", "787",
+            ],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// A method that is not inlined loads a static array and returns it: the return
+    /// type of the method and the table agree on every target.
+    /// </summary>
+    [SkippableFact]
+    public async Task ReturnedStaticTable_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ReturnedStaticTable.cs",
+            ["Kernels.ReturnedKernel"],
+            ["2", "3", "4", "5"],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// A table of 1.2 MB whose element is passed to a method that is not inlined:
+    /// the CPU copies it for every SIMD lane, which the stack could not hold, so the
+    /// copies live on the heap. The GPUs reject copies of more than 16 KiB per
+    /// thread at compile time.
+    /// </summary>
+    [SkippableFact]
+    public async Task LargeStaticTableCopies_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is not BackendType.CPU,
+            "Copies of tables of more than 16 KiB per thread are compile errors");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/LargeStaticTableCopies.cs",
+            ["Kernels.HugeKernel"],
+            ["2003", "4017", "6031", "8045"],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// Tables that kernels index directly and pass to methods that are not inlined:
+    /// the direct loads and the pointer views of the methods use the same read-only
+    /// data.
+    /// </summary>
+    [SkippableFact]
+    public async Task StaticTablesIndexedAndPassed_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/StaticTablesIndexedAndPassed.cs",
+            ["Kernels.IndexAndPassKernel", "Kernels.SharedKernel"],
+            [
+                "105", "135", "174", "224",
+                "101", "104", "107", "110",
+            ],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
+    /// Kernels that hold a lookup table and the output view in one structure or
+    /// tuple and only write the output view: the analysis of the stores to tables
+    /// follows the fields of structures, so these kernels compile and run.
+    /// </summary>
+    [SkippableFact]
+    public async Task StaticTablesInStructures_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/StaticTablesInStructures.cs",
+            [
+                "Kernels.DecoderKernel", "Kernels.SelectKernel", "Kernels.TupleKernel",
+                "Kernels.ByValueKernel", "Kernels.ByRefKernel", "Kernels.FactoryKernel",
+                "Kernels.IntFieldKernel", "Kernels.MergedRefKernel",
+                "Kernels.ClosureKernel",
+            ],
+            [
+                "10", "20", "30", "10", "20", "30", "10", "20", "30", "10", "20", "30",
+                "20", "51", "22", "53",
+                "140", "141", "142", "143",
+                "20", "40", "60", "20",
+                "20", "31", "12", "23",
+                "110", "120", "130", "110",
+                "5", "10", "15", "5",
+                "13", "24", "35", "16",
+                "30", "31", "32", "33",
+            ],
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
+    }
+
+    /// <summary>
     /// Local multidimensional arrays created with new T[,] and new T[,,], and
     /// their lengths, also of empty arrays that keep their non-zero dimension
     /// lengths.

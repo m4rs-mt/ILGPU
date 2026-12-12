@@ -80,6 +80,15 @@ public sealed class MetalAccelerator : Accelerator
         new MetalKernel(this, (MetalCompiledKernel)compiledKernel);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The compute pipeline of a kernel can allow fewer threads per threadgroup
+    /// than the device, for example when the kernel uses many registers. Metal runs
+    /// no threads of a dispatch with larger threadgroups and reports no error.
+    /// </remarks>
+    protected override int GetKernelMaxNumThreadsPerGroup(Kernel kernel) =>
+        GetPipelineMaxNumThreadsPerGroup(kernel);
+
+    /// <inheritdoc/>
     protected override void OnBind()
     {
         // Metal has no thread-local context model. MTLDevice is thread-safe.
@@ -163,9 +172,10 @@ public sealed class MetalAccelerator : Accelerator
     }
 
     /// <summary>
-    /// Computes an optimal group size for a kernel, rounded to a warp multiple.
+    /// Returns the maximum number of threads per threadgroup of the compute pipeline
+    /// of a kernel, which is at most the device limit.
     /// </summary>
-    private int GetOptimalGroupSize(Kernel kernel, int maxGroupSize)
+    private int GetPipelineMaxNumThreadsPerGroup(Kernel kernel)
     {
         int limit = MaxNumThreadsPerGroup;
 
@@ -173,11 +183,20 @@ public sealed class MetalAccelerator : Accelerator
         if (kernel is MetalKernel metalKernel &&
             metalKernel.PipelineState != IntPtr.Zero)
         {
-            var pipelineMax = (int)MetalAPI
-                .GetPipelineMaxThreadsPerThreadgroup(metalKernel.PipelineState);
+            var pipelineMax = (int)Math.Min(
+                MetalAPI.GetPipelineMaxThreadsPerThreadgroup(metalKernel.PipelineState),
+                int.MaxValue);
             limit = Math.Min(limit, pipelineMax);
         }
+        return limit;
+    }
 
+    /// <summary>
+    /// Computes an optimal group size for a kernel, rounded to a warp multiple.
+    /// </summary>
+    private int GetOptimalGroupSize(Kernel kernel, int maxGroupSize)
+    {
+        int limit = GetPipelineMaxNumThreadsPerGroup(kernel);
         if (maxGroupSize > 0)
             limit = Math.Min(limit, maxGroupSize);
 

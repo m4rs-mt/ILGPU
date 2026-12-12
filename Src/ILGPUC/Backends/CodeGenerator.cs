@@ -171,9 +171,11 @@ sealed class CodeGenerator(
         Global global)
     {
         var addressSpace = global.AddressSpace;
-        var addressSpaceKeyword = context.LanguageConfig.GetAddressSpaceKeyword(
-            addressSpace);
-        var typeName = typeEmitter.GetTypeName(global.AllocType);
+        var addressSpaceKeyword = context.LanguageConfig.GetGlobalStorageKeyword(
+            global);
+        var typeName = context.LanguageConfig.HoldsHalfTableAsBits(global)
+            ? "unsigned short"
+            : typeEmitter.GetTypeName(global.AllocType);
         var globalName = context.GetValueName(global);
 
         // Emit with address space qualifier
@@ -187,8 +189,22 @@ sealed class CodeGenerator(
             // Start the array one element into a longer zeroed array, which
             // keeps it away from address 0, the null pointer
             var length = global.ArrayLength.Value.Int32Value + 1;
-            context.WriteLine(
-                $"{qualifiedTypeName} {globalName}_storage[{length}] = {{0}};");
+            if (global.TableData is { } offsetTable)
+            {
+                context.Write(
+                    $"{qualifiedTypeName} {globalName}_storage[{length}] = ");
+                GlobalTableEmitter.WriteInitializer(
+                    context,
+                    global,
+                    offsetTable,
+                    leadingZeroElement: true);
+                context.WriteLine(";");
+            }
+            else
+            {
+                context.WriteLine(
+                    $"{qualifiedTypeName} {globalName}_storage[{length}] = {{0}};");
+            }
             context.WriteLine(
                 $"{qualifiedTypeName}* {globalName} = {globalName}_storage + 1;");
             return;
@@ -202,10 +218,22 @@ sealed class CodeGenerator(
             context.Write($"[{arraySize}]");
         }
 
+        // Tables carry their contents in every address space
+        if (global.TableData is { } table)
+        {
+            context.Write(" = ");
+            GlobalTableEmitter.WriteInitializer(
+                context,
+                global,
+                table,
+                leadingZeroElement: false);
+        }
         // Thread-local storage starts zeroed, as .NET locals and arrays do;
         // the other address spaces cannot carry an initializer here
-        if (addressSpace == MemoryAddressSpace.Local)
+        else if (addressSpace == MemoryAddressSpace.Local)
+        {
             context.Write(" = {0}");
+        }
 
         context.WriteLine(";");
     }

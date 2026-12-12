@@ -121,7 +121,10 @@ sealed partial class ViewType : AddressSpaceType
         MemoryAddressSpace addressSpace)
         : base(initializer, elementType, addressSpace)
     {
-        Size = Alignment = 4;
+        // A view is a pointer and a 64-bit length: the layout of the views
+        // the CPU backend keeps and of the structures LowerViews creates
+        Size = 16;
+        Alignment = 8;
         AddFlags(TypeFlags.ViewDependent);
     }
 

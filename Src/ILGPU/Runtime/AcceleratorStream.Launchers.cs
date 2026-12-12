@@ -460,6 +460,19 @@ partial class AcceleratorStream
         Accelerator.AsNotNull().PrepareKernelLaunch(kernel, kernelConfig);
 
     /// <summary>
+    /// Prepares an implicitly grouped kernel launch at runtime, reducing a group
+    /// size the kernel does not support to its maximum number of threads per group.
+    /// </summary>
+    /// <param name="kernel">The kernel to launch.</param>
+    /// <param name="kernelConfig">The thread grid configuration to launch.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [NotInsideKernel, MustNotBeCalledByClient]
+    public KernelConfig PrepareImplicitKernelLaunch(
+        Kernel kernel,
+        in KernelConfig kernelConfig) =>
+        Accelerator.AsNotNull().PrepareImplicitKernelLaunch(kernel, kernelConfig);
+
+    /// <summary>
     /// Verifies that a kernel compiled by ILGPUC for the given accelerator type can
     /// be launched on this stream.
     /// </summary>

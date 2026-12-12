@@ -166,9 +166,14 @@ static class Optimizer
         // constant, into globals
         builder.Add(static args => new LowerArrayAllocas(args));
 
+        // Place the read-only tables of static arrays in the memory of the target
+        builder.Add(args => new LowerStaticTables(args, specification));
+
         // Specialize accelerator properties, arrays, and views
         builder.Add(static args => new LowerThreadIntrinsics(args));
-        builder.Add(static args => new LowerArrays(args));
+        builder.Add(args => new LowerArrays(
+            args,
+            LowerStaticTables.UsesPointerViewsOfTables(specification)));
         if (!specification.SupportsViews)
             builder.Add(static args => new LowerViews(args));
 

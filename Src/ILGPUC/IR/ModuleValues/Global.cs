@@ -69,6 +69,9 @@ sealed partial class Global :
     /// <param name="isAllocatedPerCopy">
     /// True if every copy of the code referring to the global allocates it.
     /// </param>
+    /// <param name="tableData">
+    /// The optional constant contents of a read-only table.
+    /// </param>
     internal Global(
         in ModuleValueInitializer initializer,
         TypeValue mallocType,
@@ -78,7 +81,8 @@ sealed partial class Global :
         PrimitiveValueBox? rawArrayLength = null,
         PrimitiveValueBox? rawValueInitializer = null,
         GlobalArrayScale arrayScale = GlobalArrayScale.None,
-        bool isAllocatedPerCopy = false)
+        bool isAllocatedPerCopy = false,
+        StaticTableData? tableData = null)
         : base(
             initializer,
             initializer.Builder.CreatePointerType(
@@ -88,8 +92,17 @@ sealed partial class Global :
         this.Assert(
             addressSpace == MemoryAddressSpace.Local ||
             addressSpace == MemoryAddressSpace.Shared ||
-            addressSpace == MemoryAddressSpace.Constant,
+            addressSpace == MemoryAddressSpace.Constant ||
+            tableData is not null && addressSpace == MemoryAddressSpace.Global,
             $"Global requires Local/Shared/Constant address space (got {addressSpace})");
+        this.Assert(
+            tableData is null || rawArrayLength.HasValue,
+            "A table requires a direct array length");
+        this.Assert(
+            tableData is null ||
+            addressSpace != MemoryAddressSpace.Shared &&
+            arrayScale == GlobalArrayScale.None,
+            "A table cannot be shared or scaled memory");
 
         arrayLength = rawArrayLength.HasValue ? null : arrayLength;
         valueInitializer = rawValueInitializer.HasValue ? null : valueInitializer;
@@ -114,6 +127,7 @@ sealed partial class Global :
         ValueInitializer = rawValueInitializer;
         ArrayScale = arrayScale;
         IsAllocatedPerCopy = isAllocatedPerCopy;
+        TableData = tableData;
 
         Seal(ref values);
     }
@@ -177,6 +191,19 @@ sealed partial class Global :
     /// </summary>
     public bool IsAllocatedPerCopy { get; }
 
+    /// <summary>
+    /// Returns the constant contents of this global if it holds a read-only table,
+    /// which is initialized with them in whatever address space it is placed in
+    /// (see <see cref="Transformations.LowerStaticTables"/>), or null. Kernels must
+    /// not store to a table.
+    /// </summary>
+    public StaticTableData? TableData { get; }
+
+    /// <summary>
+    /// Returns true if this global holds a read-only table.
+    /// </summary>
+    public bool IsTable => TableData is not null;
+
     /// <inheritdoc/>
     public Global? Rewrite<TRewriter>(in TRewriter rewriter)
         where TRewriter : IModuleRewriter, allows ref struct =>
@@ -193,7 +220,31 @@ sealed partial class Global :
             ArrayLength,
             ValueInitializer,
             ArrayScale,
-            IsAllocatedPerCopy);
+            IsAllocatedPerCopy,
+            TableData);
+
+    /// <summary>
+    /// Rewrites this global into the given address space, which keeps the
+    /// contents of a table.
+    /// </summary>
+    /// <param name="rewriter">The rewriter to use.</param>
+    /// <param name="addressSpace">The new address space.</param>
+    /// <returns>The rewritten global.</returns>
+    public Global? Rewrite<TRewriter>(
+        in TRewriter rewriter,
+        MemoryAddressSpace addressSpace)
+        where TRewriter : IModuleRewriter, allows ref struct =>
+        rewriter.Builder.CreateGlobalDirect(
+            Location,
+            rewriter.RewriteAs<TypeValue>(AllocType),
+            addressSpace,
+            null,
+            null,
+            ArrayLength,
+            ValueInitializer,
+            ArrayScale,
+            IsAllocatedPerCopy,
+            TableData);
 
     /// <summary>
     /// Rewrites this global with the given number of elements, resolving its
@@ -227,6 +278,8 @@ sealed partial class Global :
             : string.Empty;
         var baseString = $"{Type} [{ArrayLengthMethod?.ToReferenceString() ??
             ArrayLength.ToString() ?? "?"}{scaleString}]";
+        if (TableData is not null)
+            return $"{baseString} -> table {TableData.Name}";
         var initializerString = $"-> {ValueInitializerMethod?.ToReferenceString() ??
             ValueInitializer.ToString() ?? "N/A"}";
         return $"{baseString} {initializerString}";
