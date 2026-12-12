@@ -176,14 +176,34 @@ public sealed class GroupCollectivePartialWarpIRTests
                 worklist.Push(operand);
         }
 
+        // The combined values and the arithmetic on them, such as the offsets
+        // that the first warp of a radix sort computes from its prefixes and
+        // totals
+        var combined = new Dictionary<Value, bool>();
+        bool IsCombined(Value value)
+        {
+            if (combined.TryGetValue(value, out bool isCombined))
+                return isCombined;
+            isCombined = CombinesWarpSlots(value);
+            if (value is BinaryArithmeticValue or Predicate)
+            {
+                foreach (var operand in value.Values)
+                    isCombined |= IsCombined(operand);
+            }
+            combined.Add(value, isCombined);
+            return isCombined;
+        }
+
         int combines = 0;
         foreach (var value in values)
         {
             if (CombinesWarpSlots(value))
                 ++combines;
+            if (IsCombined(value))
+                continue;
             foreach (var operand in value.Values)
             {
-                if (!CombinesWarpSlots(operand))
+                if (!IsCombined(operand))
                     continue;
 
                 // Only a store of the combined value to shared memory, from
