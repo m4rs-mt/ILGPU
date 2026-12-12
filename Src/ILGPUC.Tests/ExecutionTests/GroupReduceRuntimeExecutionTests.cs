@@ -146,4 +146,18 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
                 "group exclusive scan add mismatches 0",
             ]);
     }
+
+    [SkippableFact]
+    public async Task GroupPartialWarps_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/GroupPartialWarps.cs",
+            ["Kernels.GroupPartialWarpsKernel"],
+            [
+                "group 33: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
+                "group 65: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
+                "group 97: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
+                "group 130: reduce 0 inclusive 0 exclusive 0 loop 0 scan loop 0",
+            ]);
+    }
 }
