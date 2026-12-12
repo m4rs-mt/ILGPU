@@ -93,6 +93,16 @@ sealed partial class Program
             DefaultValueFactory = static _ => true
         };
 
+        /// <summary>
+        /// Compiles a variant of grouped kernels with group collectives for groups of
+        /// one warp.
+        /// </summary>
+        readonly Option<bool> _singleWarpVariantsOption = new("--single-warp-variants")
+        {
+            Description = "Compiles a variant of explicitly grouped CUDA, ROCm and Metal kernels with group reductions, scans or radix sorts for groups of at most one warp, which their launchers run for such groups (true, the default) or not (false)",
+            DefaultValueFactory = static _ => true
+        };
+
         /// <summary>Forces floating-point math to flush denormal values to zero.</summary>
         readonly Option<bool> _mathFlushToZeroOption = new("--ftz")
         {
@@ -169,6 +179,7 @@ sealed partial class Program
             command.Add(_arrayModeOption);
             command.Add(_constantEvaluationBudgetOption);
             command.Add(_metalNullSafeLocalsOption);
+            command.Add(_singleWarpVariantsOption);
 
             command.Add(_debugOption);
             command.Add(_releaseOption);
@@ -199,6 +210,8 @@ sealed partial class Program
                     result.GetValue(_constantEvaluationBudgetOption),
                 EnableMetalNullSafeLocals =
                     result.GetValue(_metalNullSafeLocalsOption),
+                EnableSingleWarpVariants =
+                    result.GetValue(_singleWarpVariantsOption),
             };
 
             if (result.GetValue(_debugOption))

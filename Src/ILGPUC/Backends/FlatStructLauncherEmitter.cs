@@ -61,10 +61,7 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
         LauncherEmissionContext ctx,
         List<ParameterInfo> parameters)
     {
-        ctx.WriteLine(
-            $"var typedKernel = stream.GetCompiledKernel<{KernelTypeName}>(" +
-            $"{ctx.CompiledKernelInstance}, {ctx.KernelNameLiteral}, " +
-            $"{ctx.AcceleratorTypeExpression});");
+        EmitGetCompiledKernel(ctx, KernelTypeName, "typedKernel");
         ctx.WriteLine($"var typedStream = ({StreamTypeName})stream;");
         EmitPrepareKernelLaunch(ctx, "typedKernel");
         ctx.WriteLine(

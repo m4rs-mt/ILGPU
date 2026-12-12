@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
+using System.ComponentModel;
 using System.Threading;
 
 namespace ILGPU.Runtime;
@@ -124,6 +125,26 @@ public abstract class CompiledKernel(
     /// number of threads.
     /// </summary>
     public virtual int? MaxNumThreadsPerGroup => null;
+
+    /// <summary>
+    /// Returns the single-warp variant of this kernel, or <see langword="null"/> if
+    /// it has none. ILGPUC compiles a variant of explicitly grouped CUDA, ROCm and
+    /// Metal kernels with group reductions, scans or radix sorts for groups of at
+    /// most one warp, whose group collectives are warp collectives. The generated
+    /// launcher runs it for such groups, and runs this kernel instead if the
+    /// accelerator cannot load the variant.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public virtual CompiledKernel? SingleWarpVariant => null;
+
+    /// <summary>
+    /// Returns the number of threads of the one warp whose groups this kernel is
+    /// the single-warp variant for (see <see cref="SingleWarpVariant"/>), or
+    /// <see langword="null"/> if this kernel is no single-warp variant. The load
+    /// status of a variant is optional (see <see cref="KernelLoadStatus.IsOptional"/>).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public virtual int? SingleWarpGroupSize => null;
 
     /// <summary>
     /// The slot of the loaded kernel in the kernel table of every accelerator, or -1

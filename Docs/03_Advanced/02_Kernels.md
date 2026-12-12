@@ -560,6 +560,46 @@ another width when it loads it, with an error that names the kernel, both widths
 kernel is not compatible with that device. Compile the kernels with the width of the device (for example
 `--simd-width 16` for `b.CPU(16)` or `CPUDevice.Emulated(16)`), or create the CPU device with the width of the kernels.
 
+### Groups of One Warp
+
+Group collectives (`Group.Reduce`, `Group.AllReduce`, `Group.InclusiveScan`, `Group.ExclusiveScan`,
+`Group.RadixSort`, and `Group.BarrierPopCount`, `Group.BarrierAnd` and `Group.BarrierOr` on Metal) combine the values of
+the warps of a group in shared memory, with group barriers in between.
+A group of at most one warp needs none of this: its collectives are warp collectives.
+For every explicitly grouped Cuda, ROCm and Metal kernel with such a collective, ILGPUC therefore compiles a second
+kernel, the single-warp variant, for groups of at most one warp of the target (32 threads on Cuda and Metal, the
+wavefront size of the gfx target on ROCm).
+The generated launcher runs the variant for launches whose `KernelConfig` has groups of 1 to 32 (or 64) threads and the
+kernel itself for all other group sizes, so launches with larger groups run the same code as without variants.
+Implicitly grouped kernels, CPU and OpenCL kernels, and kernels with only `Group.Broadcast`, `Group.Barrier` or shared
+memory per thread get no variant.
+
+In the variant, `Group.Reduce`, `Group.AllReduce` and the scans are warp collectives without a group barrier: they
+order shared memory accesses only in groups of more than one warp.
+A kernel that relies on a group collective to order its shared memory accesses has to call `Group.Barrier()` instead.
+The predicate barriers keep their group barrier.
+
+The variant is part of the generated kernel class and is not registered on its own.
+An accelerator loads it when it is launched first (or when the accelerator loads all kernels, see below), and a launch
+whose variant cannot be loaded runs the kernel itself.
+A variant that fails to load for a transient reason, such as a lack of memory, is not tried again at the next launch.
+Launches run the kernel itself until `LoadKernels` is called, which tries to load the variant again.
+`LoadKernels` lists the variant as an optional kernel named `"{kernel} (single warp)"`, which
+`KernelLoadReport.EnsureAllLoaded` does not require.
+
+Each variant adds the code of one more kernel to the assembly, and a second backend pass (and native compilation with
+`--compile`) to the build of the kernel.
+To compile no variants, turn them off with `--single-warp-variants false` or the MSBuild property:
+
+```xml
+<PropertyGroup>
+  <ILGPUSingleWarpVariants>false</ILGPUSingleWarpVariants>
+</PropertyGroup>
+```
+
+A variant that ILGPUC cannot generate or that the native compiler rejects, while it can compile the kernel itself, is a
+compiler error that fails the build; the switch works around it.
+
 ## When Accelerators Load Kernels
 
 ILGPUC compiles the kernels of a project when the project is built and embeds them in its assembly.
@@ -585,8 +625,8 @@ another kernel sets, should load all kernels at startup with `accelerator.LoadKe
 using var context = Context.Create(builder => builder.Default().KernelLoading(KernelLoadingMode.Eager));
 ```
 
-With `KernelLoadingMode.Eager`, every accelerator loads all registered kernels when it is created, and kernels
-registered later when they are launched first.
+With `KernelLoadingMode.Eager`, every accelerator loads all registered kernels and their single-warp variants when it
+is created, and kernels registered later when they are launched first.
 
 Every accelerator keeps the kernels it loaded itself, so several accelerators can launch the same kernel, and disposing
 one accelerator does not affect the kernels of another one.
@@ -636,6 +676,9 @@ launching method: without it, or if the JIT inlined that method into its caller,
 
 `LoadKernels` never throws for a kernel that cannot be loaded, and it only loads the kernels that the accelerator has
 not tried to load before or could not load for a transient reason.
+It also loads the single-warp variants of the kernels and lists them after their kernels as optional entries
+(`KernelLoadStatus.IsOptional`): `AllLoaded`, `NotLoadedKernels` and `EnsureAllLoaded` consider only the other kernels,
+and `NotLoadedOptionalKernels` lists the variants that could not be loaded, whose launches run their kernels instead.
 It is also the way to warm up an accelerator: call it before you measure the time of your first launches.
 
 ## Loading and Launching Kernels

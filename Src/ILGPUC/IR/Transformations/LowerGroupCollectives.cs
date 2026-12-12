@@ -85,8 +85,11 @@ namespace ILGPUC.IR.Transformations;
 /// <para>
 /// If every group of the target is one warp
 /// (<see cref="ArchitectureSpecification.SingleWarpGroups"/>), such as on the
-/// CPU, a group reduction, scan or radix sort is the warp collective with one
-/// group barrier, so that the kernel still synchronizes its groups.
+/// CPU and in the single-warp variants of GPU kernels, a group reduction, scan
+/// or radix sort is the warp collective. On the CPU, it is followed by one
+/// group barrier, so that the kernel still synchronizes its groups. In a GPU
+/// warp, a group reduction or scan has no barrier, and orders no memory; a
+/// predicate barrier keeps its group barrier.
 /// </para>
 /// <para>
 /// Each call site allocates its own shared global, which the next call from
@@ -176,6 +179,16 @@ sealed class LowerGroupCollectives(
     /// collectives are warp collectives.
     /// </summary>
     private readonly bool _singleWarp = specification.SingleWarpGroups;
+
+    /// <summary>
+    /// True if a group reduction or scan of a single-warp group ends with a group
+    /// barrier: on the CPU (see <see cref="CreateSingleWarpBarrier"/>). The
+    /// single-warp variants of GPU kernels need none, as their warp collectives
+    /// use no shared memory, so that a group reduction or scan orders shared
+    /// memory only in groups of more than one warp.
+    /// </summary>
+    private readonly bool _singleWarpCollectiveBarriers =
+        specification.AcceleratorType == AcceleratorType.CPU;
 
     /// <summary>
     /// True if every thread of a group starts the kernel, so that every warp of
@@ -460,10 +473,10 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Emits the group barrier of a group collective of a target whose groups
-    /// are one warp. The warp collective needs no barrier, as the lanes of the
-    /// warp run in lockstep, but the barrier keeps the kernel a kernel that
-    /// synchronizes its groups, which on the CPU limits a group to the lanes of
-    /// one call and costs nothing.
+    /// are one warp. The warp collective needs no barrier, as it uses no shared
+    /// memory, but the barrier keeps the kernel a kernel that synchronizes its
+    /// groups, which on the CPU limits a group to the lanes of one call and
+    /// costs nothing.
     /// </summary>
     private static void CreateSingleWarpBarrier(
         BasicBlockTransform transform,
@@ -639,7 +652,8 @@ sealed class LowerGroupCollectives(
                 op,
                 flags,
                 reduce.Kind == GroupReduceKind.AllReduce,
-                reduce);
+                reduce,
+                synchronizes: _singleWarpCollectiveBarriers);
 
         // Apply an identity that is not the neutral element once, to the
         // result, which every thread of an all-reduce has
@@ -700,7 +714,7 @@ sealed class LowerGroupCollectives(
         // Every thread reaches the first barrier of the group all-reduce after
         // its earlier memory operations, and the result after the last barrier,
         // so the all-reduce synchronizes all threads of the group, as a
-        // predicate barrier does
+        // predicate barrier does, also in a group of one warp
         var result = CreateGroupReduce(
             ref transform,
             location,
@@ -709,7 +723,8 @@ sealed class LowerGroupCollectives(
             op,
             ArithmeticFlags.None,
             allReduce: true,
-            barrier);
+            barrier,
+            synchronizes: true);
 
         return barrier.PredicateKind == PredicateBarrierPredicateKind.PopCount
             ? result
@@ -723,7 +738,8 @@ sealed class LowerGroupCollectives(
     /// <summary>
     /// Emits a group reduction of <paramref name="data"/> using shared memory,
     /// warp reductions and barriers, which reduce with the operation and its
-    /// flags.
+    /// flags. In a single-warp group, it is a warp reduction, which is followed
+    /// by a group barrier if <paramref name="synchronizes"/> is true.
     /// </summary>
     private Value CreateGroupReduce(
         ref BasicBlockTransform transform,
@@ -733,7 +749,8 @@ sealed class LowerGroupCollectives(
         BinaryArithmeticKind op,
         ArithmeticFlags flags,
         bool allReduce,
-        BasicBlockValue site)
+        BasicBlockValue site,
+        bool synchronizes)
     {
         if (_singleWarp)
         {
@@ -744,11 +761,8 @@ sealed class LowerGroupCollectives(
                 flags,
                 allReduce ? WarpReduceKind.AllReduce : WarpReduceKind.Reduce)
                 .AsNotNull();
-            // The warp collective needs no barrier, as the lanes of the warp run
-            // in lockstep, but the group barrier keeps the kernel a kernel that
-            // synchronizes its groups, which on the CPU limits a group to the
-            // lanes of one call and costs nothing
-            transform.CreateBarrier(location, BarrierKind.GroupLevel);
+            if (synchronizes)
+                CreateSingleWarpBarrier(transform, location);
             return singleWarpResult;
         }
 
@@ -1763,11 +1777,8 @@ sealed class LowerGroupCollectives(
                 flags,
                 warpScanKind,
                 identity).AsNotNull();
-            // The warp collective needs no barrier, as the lanes of the warp run
-            // in lockstep, but the group barrier keeps the kernel a kernel that
-            // synchronizes its groups, which on the CPU limits a group to the
-            // lanes of one call and costs nothing
-            transform.CreateBarrier(location, BarrierKind.GroupLevel);
+            if (_singleWarpCollectiveBarriers)
+                CreateSingleWarpBarrier(transform, location);
             return ApplyScanIdentity(
                 transform,
                 scan,
@@ -2011,7 +2022,8 @@ sealed class LowerGroupCollectives(
                 numBits,
                 sharedData,
                 readBackAddr,
-                native: false);
+                native: false,
+                orderScatters: !specification.LockstepWarps);
         }
         if (specification.HasGroupFeatures(
             GroupCollectiveFeatures.WorkGroupReduce |
@@ -2025,7 +2037,8 @@ sealed class LowerGroupCollectives(
                 numBits,
                 sharedData,
                 readBackAddr,
-                native: true);
+                native: true,
+                orderScatters: true);
         }
 
         // --- Allocate shared scratch for scan/reduce ---
@@ -2444,8 +2457,9 @@ sealed class LowerGroupCollectives(
     /// <remarks>
     /// <para>
     /// If every group of the target is one warp, these are warp collectives over
-    /// the bytes of an int, and the elements move through shared memory with
-    /// one group barrier per digit (see <see cref="CreateSingleWarpBarrier"/>).
+    /// the bytes of an int, and the elements move through shared memory with a
+    /// group barrier after the scatter of every digit, which orders it before
+    /// the read-backs.
     /// A byte holds the counts of warps of up to 256 lanes (a count of 256 is
     /// the only count of the warp, and its carry reaches only the fields of
     /// digit values without elements), so wider warps, such as on the CPU with
@@ -2454,11 +2468,21 @@ sealed class LowerGroupCollectives(
     /// <para>
     /// If the target has native group reductions and scans
     /// (<paramref name="native"/>), these are group collectives over the 16-bit
-    /// fields of a long, which the backend emits natively, and which do not
-    /// order shared memory: a barrier before the scatter of every digit but the
-    /// first keeps it from overwriting an element that another thread has not
-    /// read back, and the barrier after the scatter orders it before the
-    /// read-backs.
+    /// fields of a long, which the backend emits natively.
+    /// </para>
+    /// <para>
+    /// The collectives that rank the elements order no shared memory, unless
+    /// the lanes of a warp of a single-warp group run in lockstep
+    /// (<see cref="ArchitectureSpecification.LockstepWarps"/>), in which case
+    /// every lane has read back its element before any lane scatters the next
+    /// one. Otherwise (<paramref name="orderScatters"/>), a barrier before the
+    /// scatter of every digit but the first keeps it from overwriting an
+    /// element that another thread has not read back. In a group of one warp,
+    /// whose warp collectives synchronize no threads, the first scatter needs
+    /// this barrier as well: the previous call from the same call site, such as
+    /// in the previous iteration of a loop, ends with the read-backs of its last
+    /// digit. The native group collectives of a group with several warps
+    /// separate them.
     /// </para>
     /// </remarks>
     private Value LowerRankedRadixSort(
@@ -2469,7 +2493,8 @@ sealed class LowerGroupCollectives(
         int numBits,
         Value sharedData,
         Value readBackAddr,
-        bool native)
+        bool native,
+        bool orderScatters)
     {
         // A field per digit value: bytes of an int in a warp of up to 256 lanes,
         // 16 bits of a long in a group or a wider warp
@@ -2542,7 +2567,7 @@ sealed class LowerGroupCollectives(
             if (wide)
                 target = transform.CreateConvertToInt32(location, target).AsNotNull();
 
-            if (native && shift > 0)
+            if (orderScatters && (shift > 0 || !native))
                 transform.CreateBarrier(location, BarrierKind.GroupLevel);
             var targetAddr = transform.CreateLoadElementAddress(
                 location, sharedData, target).AsNotNull();
