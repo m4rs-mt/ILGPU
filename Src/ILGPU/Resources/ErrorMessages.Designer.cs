@@ -376,6 +376,24 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to A boxed value that is stored in a local variable inside a loop must come directly from a boxing operation or from null: a box that control flow merges with other values, such as &apos;flag ? x : null&apos;, cannot be stored in a local variable inside a loop in kernels.
+        /// </summary>
+        internal static string NotSupportedBoxInLoop {
+            get {
+                return ResourceManager.GetString("NotSupportedBoxInLoop", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to A local variable of type &apos;{0}&apos; can only hold a boxed value or null in kernels: a value of another type, such as an array or a delegate, cannot be stored in it.
+        /// </summary>
+        internal static string NotSupportedBoxReferenceStore {
+            get {
+                return ResourceManager.GetString("NotSupportedBoxReferenceStore", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Boxing a value of type &apos;{0}&apos; is not supported in kernels. This includes calling GetType() on it and type tests with &apos;is&apos; or &apos;as&apos;; compare typeof(T) with the type instead.
         /// </summary>
         internal static string NotSupportedBoxing {
@@ -1185,6 +1203,15 @@ namespace ILGPU.Resources {
             }
         }
         
+        /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; uses an unsupported construct: {1}.
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedClassType {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedClassType", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Cannot statically resolve the delegate invoked in method &apos;{0}&apos;: it is {1}. Kernels can only invoke delegates created from a lambda expression or a static method in kernel code, also when they are passed to a called method..
         /// </summary>

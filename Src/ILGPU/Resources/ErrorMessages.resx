@@ -585,6 +585,10 @@
     <value>Kernel code uses an unsupported construct: {0}</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticUnsupportedClassType" xml:space="preserve">
+    <value>Method '{0}' uses an unsupported construct: {1}</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticUnresolvedDelegateInvocation" xml:space="preserve">
     <value>Cannot statically resolve the delegate invoked in method '{0}': it is {1}. Kernels can only invoke delegates created from a lambda expression or a static method in kernel code, also when they are passed to a called method.</value>
     <comment/>
@@ -811,6 +815,14 @@
   </data>
   <data name="NotSupportedBitCast" xml:space="preserve">
     <value>Unsafe.BitCast&lt;{0}, {1}&gt; is not supported in kernels: {2}</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedBoxInLoop" xml:space="preserve">
+    <value>A boxed value that is stored in a local variable inside a loop must come directly from a boxing operation or from null: a box that control flow merges with other values, such as 'flag ? x : null', cannot be stored in a local variable inside a loop in kernels</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedBoxReferenceStore" xml:space="preserve">
+    <value>A local variable of type '{0}' can only hold a boxed value or null in kernels: a value of another type, such as an array or a delegate, cannot be stored in it</value>
     <comment/>
   </data>
   <data name="NotSupportedBoxing" xml:space="preserve">

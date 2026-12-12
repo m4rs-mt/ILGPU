@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Resources;
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
@@ -150,6 +151,24 @@ partial class CodeGenerator
     }
 
     /// <summary>
+    /// Rejects a value that is stored in a local variable that holds box
+    /// references but is neither null nor a box reference, such as an array or a
+    /// delegate: boxes and null are the only objects that kernels have.
+    /// </summary>
+    /// <param name="var">The local variable that is stored to.</param>
+    /// <param name="value">The value to store.</param>
+    private void VerifyBoxReference(VariableRef var, Value value)
+    {
+        if (value is NullValue || value.Type is PointerType)
+            return;
+        var localType = Method.GetMethodBody().AsNotNull()
+            .LocalVariables[var.Index].LocalType;
+        throw GetClassTypeException(string.Format(
+            ErrorMessages.NotSupportedBoxReferenceStore,
+            FrontendDisplay.Format(localType)));
+    }
+
+    /// <summary>
     /// Stores a value to the given variable slot.
     /// </summary>
     /// <param name="var">The variable reference.</param>
@@ -188,6 +207,13 @@ partial class CodeGenerator
             Block.Pop();
             storeValue = Builder.CreateNull(Location, type);
         }
+        else if (_boxReferenceLocals.Contains(var))
+        {
+            // Box references keep their values, as on the IL stack
+            var box = Block.Pop();
+            VerifyBoxReference(var, box);
+            storeValue = DetachLoopCarriedBox(var, box);
+        }
         else
         {
             storeValue = Block.Pop(type, flags);
@@ -216,10 +242,15 @@ partial class CodeGenerator
             // makes the only store dominate all reads, and reads before it in
             // processing order still go through SSA. Reading the constant
             // directly lets a type test hoisted out of a loop fold inside the
-            // loop, where SSA would only see an incomplete header phi.
+            // loop, where SSA would only see an incomplete header phi. The same
+            // holds for a box in an object local, whose null and type tests fold
+            // only on the box reference itself, not on a phi joining it.
             if (var.RefType == VariableRefType.Local &&
                 _localStoreCounts.GetValueOrDefault(var.Index) == 1 &&
-                storeValue is PrimitiveValue or HandleValue { Handle: Type })
+                (storeValue is PrimitiveValue or HandleValue { Handle: Type } ||
+                _boxReferenceLocals.Contains(var) &&
+                (_boxedTypes.ContainsKey(storeValue) ||
+                _boxedNullables.ContainsKey(storeValue))))
             {
                 _constantLocals[var] = storeValue;
             }

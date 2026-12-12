@@ -76,6 +76,8 @@ partial class CodeGenerator
         CompareKind compareKind,
         CompareFlags flags)
     {
+        if (TryCreateNullableBoxCompare(left, right, compareKind) is Value test)
+            return test;
         if (TryFoldReferenceCompare(left, right, compareKind, out bool constant))
             return Builder.CreatePrimitiveValue(Location, constant);
         if (left.Type is ArrayType || right.Type is ArrayType)
@@ -186,6 +188,60 @@ partial class CodeGenerator
     /// <returns>True if the value is an integer cast to a pointer.</returns>
     private static bool IsIntegerPointer(Value value) =>
         value is IntAsPointerCast { Source: not PrimitiveValue { Int64Value: 0 } };
+
+    /// <summary>
+    /// Creates comparisons of boxed <c>Nullable&lt;T&gt;</c> values with null,
+    /// such as <c>box !!T; ldnull; ceq</c> of <c>value is null</c> in generic
+    /// code: the reference is null exactly if the value has no value, so the
+    /// comparison tests the <c>hasValue</c> field of the value.
+    /// </summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <param name="compareKind">The comparison kind.</param>
+    /// <returns>The comparison, or null if it compares other values.</returns>
+    private Value? TryCreateNullableBoxCompare(
+        Value left,
+        Value right,
+        CompareKind compareKind)
+    {
+        Value hasValue;
+        if (_boxedNullables.TryGetValue(left, out var boxed) && right is NullValue)
+        {
+            hasValue = boxed.HasValue;
+        }
+        else if (_boxedNullables.TryGetValue(right, out boxed) && left is NullValue)
+        {
+            // Compare the reference with null in the order of the operands
+            hasValue = boxed.HasValue;
+            compareKind = compareKind switch
+            {
+                CompareKind.GreaterThan => CompareKind.LessThan,
+                CompareKind.GreaterEqual => CompareKind.LessEqual,
+                CompareKind.LessThan => CompareKind.GreaterThan,
+                CompareKind.LessEqual => CompareKind.GreaterEqual,
+                _ => compareKind,
+            };
+        }
+        else
+        {
+            return null;
+        }
+
+        // Compare references as addresses: null is 0, and the reference is
+        // greater than 0 exactly if the value has a value
+        return compareKind switch
+        {
+            CompareKind.NotEqual or CompareKind.GreaterThan => hasValue,
+            CompareKind.GreaterEqual => Builder.CreatePrimitiveValue(Location, true),
+            CompareKind.LessThan => Builder.CreatePrimitiveValue(Location, false),
+            _ => Builder.CreateCompare(
+                Location,
+                hasValue,
+                Builder.CreatePrimitiveValue(Location, false),
+                CompareKind.Equal,
+                CompareFlags.None).ThrowIfNull(),
+        };
+    }
 
     /// <summary>
     /// Folds comparisons of boxed values with null, such as the

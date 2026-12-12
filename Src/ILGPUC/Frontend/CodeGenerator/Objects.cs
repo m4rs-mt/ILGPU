@@ -15,8 +15,10 @@ using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Util;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -24,6 +26,27 @@ namespace ILGPUC.Frontend;
 
 partial class CodeGenerator
 {
+    /// <summary>
+    /// Creates the error for a use of a class type that kernels do not support,
+    /// such as creating or boxing an object, or a parameter, a local variable or
+    /// a field of such a type. It is reported at the current location and names
+    /// this method; a helper method that fails with it is only reported if a
+    /// call to it survives optimization, like other code generation errors.
+    /// </summary>
+    /// <param name="reason">The description of the unsupported use.</param>
+    /// <returns>The error to throw.</returns>
+    private KernelCompilationException GetClassTypeException(string reason) =>
+        new(
+            KernelDiagnostic.UnsupportedConstructId,
+            string.Format(
+                ErrorMessages.KernelDiagnosticUnsupportedClassType,
+                Method.GetDisplayName(),
+                reason),
+            Location)
+        {
+            IsDeferred = true,
+        };
+
     /// <summary>
     /// Realizes a boxing operation that boxes a value.
     /// </summary>
@@ -51,9 +74,14 @@ partial class CodeGenerator
         if (!type.IsValueType)
         {
             // Boxing a reference type is a no-op in .NET; kernels have no objects
-            throw Location.GetNotSupportedException(
+            throw GetClassTypeException(string.Format(
                 ErrorMessages.NotSupportedBoxing,
-                FrontendDisplay.Format(type));
+                FrontendDisplay.Format(type)));
+        }
+        if (Nullable.GetUnderlyingType(type) is Type underlyingType)
+        {
+            MakeNullableBox(type, underlyingType, value);
+            return;
         }
         var alloca = CreateTempAlloca(value.Type);
         CreateStore(alloca, value);
@@ -62,10 +90,171 @@ partial class CodeGenerator
         // MakeUnbox pops this address and reinterprets it as a pointer to
         // the target value type; the subsequent ldobj loads the value. This
         // matches _stackBehavior[Box], which declares (pop 1, push 1).
-        // A boxed Nullable<T> may be null, so its type tests cannot be folded
-        if (Nullable.GetUnderlyingType(type) is null)
-            _boxedTypes[alloca] = type;
+        _boxedTypes[alloca] = type;
         Block.Push(alloca);
+    }
+
+    /// <summary>
+    /// Boxes a <see cref="Nullable{T}"/> value as .NET does: a value without a
+    /// value boxes to null, and any other value to a box of its underlying value.
+    /// </summary>
+    /// <remarks>
+    /// The reference is the address of the stored underlying value if the value
+    /// has one, and null otherwise. Comparisons of the reference with null and
+    /// branches on it test the <c>hasValue</c> field instead, see
+    /// <see cref="_boxedNullables"/>. A boxed Nullable may be null, so its type
+    /// tests are not folded as those of other boxed value types.
+    /// </remarks>
+    /// <param name="type">The Nullable type.</param>
+    /// <param name="underlyingType">The underlying type of the Nullable type.</param>
+    /// <param name="value">The value to box.</param>
+    private void MakeNullableBox(Type type, Type underlyingType, Value value)
+    {
+        const BindingFlags FieldFlags = BindingFlags.Instance |
+            BindingFlags.Public | BindingFlags.NonPublic;
+
+        // The fields are private members of the BCL: report a runtime whose
+        // Nullable differs from the expected layout at the current location
+        var hasValueField = type.GetField("hasValue", FieldFlags);
+        var valueField = type.GetField("value", FieldFlags);
+        if (hasValueField is null ||
+            hasValueField.FieldType != typeof(bool) ||
+            valueField is null ||
+            valueField.FieldType != underlyingType)
+        {
+            throw Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedType,
+                type);
+        }
+
+        var hasValue = Builder.CreateGetField(
+            Location,
+            value,
+            ComputeFieldSpan(value.Type, hasValueField)).AsNotNull();
+        var underlyingValue = Builder.CreateGetField(
+            Location,
+            value,
+            ComputeFieldSpan(value.Type, valueField)).AsNotNull();
+
+        var alloca = CreateTempAlloca(underlyingValue.Type);
+        CreateStore(alloca, underlyingValue);
+        var reference = Builder.CreatePredicate(
+            Location,
+            hasValue,
+            alloca,
+            Builder.CreateNull(Location, alloca.Type)).AsNotNull();
+        _boxedNullables[reference] = (underlyingType, hasValue);
+        Block.Push(reference);
+    }
+
+    /// <summary>
+    /// Returns true if the instruction at the given IL offset is part of a loop,
+    /// which is the case if a backward branch jumps over it. This
+    /// over-approximates loops that are left again.
+    /// </summary>
+    /// <param name="offset">The IL offset of the instruction.</param>
+    private bool IsInLoop(int offset)
+    {
+        if (_loopRanges is null)
+        {
+            _loopRanges = [];
+            foreach (var instruction in DisassembledMethod)
+            {
+                if (instruction.Argument is not ILInstructionBranchTargets targets)
+                    continue;
+                foreach (int target in targets.GetTargetOffsets())
+                {
+                    if (target <= instruction.Offset)
+                        _loopRanges.Add((target, instruction.Offset));
+                }
+            }
+        }
+        foreach (var (start, end) in _loopRanges)
+        {
+            if (start <= offset && offset <= end)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Gives a box reference that is stored in a local variable that changes in a
+    /// loop its own storage.
+    /// </summary>
+    /// <remarks>
+    /// Boxes live in one stack slot per box instruction, which is sound as long as
+    /// a box cannot outlive its IL stack slot. A box reference in a local variable
+    /// can: in <c>if (first == null) first = b;</c> inside a loop, with
+    /// <c>b</c> boxed in every iteration, <c>first</c> must keep the box of the
+    /// first iteration, but would see the slot overwritten by the following ones.
+    /// Boxes are immutable, so the store copies the box to a stack slot of its
+    /// own, which only this store writes to. Locals that are stored once are
+    /// assigned in every iteration before they are read and keep a box that comes
+    /// directly from a boxing operation. A box they copy from a local that changes
+    /// in the loop (<c>object y = x;</c>) is a merge of the box slots of that local,
+    /// which the following stores to it overwrite while <c>y</c> is still read, and
+    /// is rejected like any other merged box.
+    /// </remarks>
+    /// <param name="var">The local variable that is stored to.</param>
+    /// <param name="box">The box reference to store.</param>
+    /// <returns>The box reference to store to the local variable.</returns>
+    private Value DetachLoopCarriedBox(VariableRef var, Value box)
+    {
+        if (var.RefType != VariableRefType.Local ||
+            box is NullValue ||
+            !IsInLoop(CurrentInstructionOffset))
+        {
+            return box;
+        }
+        if (_localStoreCounts.GetValueOrDefault(var.Index) <= 1)
+        {
+            // A box of a single-store local is shared, but must not alias the box
+            // slots of a local that changes in the loop
+            if (_boxedTypes.ContainsKey(box) || _boxedNullables.ContainsKey(box))
+                return box;
+            throw GetClassTypeException(ErrorMessages.NotSupportedBoxInLoop);
+        }
+
+        if (_boxedTypes.TryGetValue(box, out var boxedType) &&
+            box.Type is PointerType)
+        {
+            var copy = CopyBoxStorage(box);
+            _boxedTypes[copy] = boxedType;
+            return copy;
+        }
+        if (_boxedNullables.TryGetValue(box, out var boxedNullable))
+        {
+            // The reference selects the storage of the underlying value if the
+            // value has one, see MakeNullableBox
+            var storage = box is Predicate predicate ? predicate.TrueValue : box;
+            if (storage.Type is not PointerType)
+                return box;
+            var copy = CopyBoxStorage(storage);
+            var reference = Builder.CreatePredicate(
+                Location,
+                boxedNullable.HasValue,
+                copy,
+                Builder.CreateNull(Location, copy.Type)).AsNotNull();
+            _boxedNullables[reference] = boxedNullable;
+            return reference;
+        }
+
+        // A box reference that control flow merges with other values has no known
+        // storage to copy
+        throw GetClassTypeException(ErrorMessages.NotSupportedBoxInLoop);
+    }
+
+    /// <summary>
+    /// Copies the value in the given box storage to a new stack slot.
+    /// </summary>
+    /// <param name="storage">The address of the storage of a box.</param>
+    /// <returns>The address of the new stack slot.</returns>
+    private Value CopyBoxStorage(Value storage)
+    {
+        var value = Builder.CreateLoad(Location, storage).AsNotNull();
+        var copy = CreateTempAlloca(value.Type);
+        CreateStore(copy, value);
+        return copy;
     }
 
     /// <summary>
@@ -87,8 +276,12 @@ partial class CodeGenerator
         // Unboxing null or a box of another type throws in .NET
         if (address is NullValue)
             throw GetReachableThrowException("NullReferenceException");
-        if (_boxedTypes.TryGetValue(address, out var boxedType) &&
-            !IsUnboxCompatible(boxedType, type))
+        var boxedType = _boxedTypes.TryGetValue(address, out var exactType)
+            ? exactType
+            : _boxedNullables.TryGetValue(address, out var boxedNullable)
+                ? boxedNullable.Type
+                : null;
+        if (boxedType is not null && !IsUnboxCompatible(boxedType, type))
         {
             throw GetReachableThrowException("InvalidCastException");
         }
@@ -152,9 +345,9 @@ partial class CodeGenerator
                 MakeNewClosureObject(constructor, type);
                 return;
             }
-            throw Location.GetNotSupportedException(
+            throw GetClassTypeException(string.Format(
                 ErrorMessages.NotSupportedClassType,
-                type.Name);
+                type));
         }
 
         VerifyNoNumericOperation(constructor);

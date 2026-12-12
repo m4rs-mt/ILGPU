@@ -258,7 +258,11 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 renamed[sites[i]] = stub.LaunchSites[i];
                 stubsBySite[sites[i]] = stub;
             }
-            ReportNullableParameters(stub, sites, closure.Instantiations, diagnostics);
+            ReportUnsupportedParameters(
+                stub,
+                sites,
+                closure.Instantiations,
+                diagnostics);
         }
 
         // Kernels of referenced assemblies that this compilation instantiates are
@@ -275,7 +279,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 kernel,
                 kernel.Parameters.Select(p => p.Type).Concat(external.TypeArguments),
                 diagnostics);
-            ReportNullableParameters(kernel, kernel, diagnostics);
+            ReportUnsupportedParameters(kernel, kernel, diagnostics);
         }
 
         foreach (var kernel in kernels)
@@ -629,14 +633,14 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
     }
 
     /// <summary>
-    /// Reports the parameters of the specializations of a dispatch stub that are
-    /// <see cref="Nullable{T}"/> or have such fields, which launchers cannot
-    /// pass, at each launch site instantiated with them. The extractor already
-    /// reports such parameters at launch sites that show their types, but not
-    /// those that only type arguments make nullable (<c>T value</c> launched by
-    /// a generic method that is called with <c>int?</c>).
+    /// Reports the parameters of the specializations of a dispatch stub that
+    /// launchers cannot pass at each launch site instantiated with them. The
+    /// extractor already reports such parameters at launch sites that show their
+    /// types, but not those that only type arguments make unsupported (<c>T
+    /// value</c> launched by a generic method that is called with <c>int?</c>, a
+    /// delegate type or a class).
     /// </summary>
-    private static void ReportNullableParameters(
+    private static void ReportUnsupportedParameters(
         DispatchStub stub,
         List<KernelDescriptor> sites,
         IReadOnlyDictionary<KernelDescriptor, IReadOnlyList<ImmutableArray<ITypeSymbol>>>
@@ -655,7 +659,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                     GenericContext.GetKey(arguments),
                     out var specialization))
                 {
-                    ReportNullableParameters(specialization, site, diagnostics);
+                    ReportUnsupportedParameters(specialization, site, diagnostics);
                 }
             }
         }
@@ -663,11 +667,17 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
 
     /// <summary>
     /// Reports the parameters of <paramref name="kernel"/>, a kernel instantiated
-    /// with closed type arguments, that are <see cref="Nullable{T}"/> or have
-    /// such fields, as errors at its arguments or captures in
-    /// <paramref name="launchSite"/>, or at the launch.
+    /// with closed type arguments, that launchers cannot pass, as errors at its
+    /// arguments or captures in <paramref name="launchSite"/>, or at the launch.
+    /// These are the types that the extractor rejects at launch sites that show
+    /// them: <see cref="Nullable{T}"/> values, reference types (for inline
+    /// kernels also buffers, which are only passed as their views if the launch
+    /// site shows their type) and structs with nullable, delegate or
+    /// reference-type fields, and for inline kernels also delegates and ref
+    /// structs. Delegates passed to a kernel method, which a launch site showing
+    /// them lifts into an inline kernel, are rejected as well.
     /// </summary>
-    private static void ReportNullableParameters(
+    private static void ReportUnsupportedParameters(
         KernelDescriptor kernel,
         KernelDescriptor launchSite,
         List<BuildDiagnostic> diagnostics)
@@ -679,31 +689,89 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         var invocation = launchSite.LaunchInfo.Invocation;
         foreach (var parameter in kernel.Parameters)
         {
-            var message = kernel.KernelMethod is { } method
-                ? KernelExtractor.FindNullableParameter(
-                    method.Name,
-                    parameter.Name,
-                    parameter.Type,
-                    instantiation)
-                : KernelExtractor.FindNullableCapture(
-                    parameter.Name,
-                    parameter.Type,
-                    instantiation);
-            if (message is null)
-                continue;
-
             // The argument passed to the parameter, if the launch site has one
             var argument = launchSite.Parameters
                 .FirstOrDefault(p => p.Name == parameter.Name)?
                 .SourceExpression;
-            var location = argument is not null &&
-                argument.SyntaxTree == invocation.SyntaxTree
-                ? argument.GetLocation()
+            bool hasArgument = argument is not null &&
+                argument.SyntaxTree == invocation.SyntaxTree;
+            var location = hasArgument
+                ? argument!.GetLocation()
                 : invocation.GetLocation();
-            diagnostics.Add(BuildDiagnostic.Error(
-                KernelDiagnostic.UnsupportedArgumentId,
-                location,
-                message));
+
+            var messages = kernel.KernelMethod is { } method
+                ? FindUnsupportedParameter(
+                    method.Name,
+                    parameter,
+                    hasArgument ? $"{argument}" : parameter.Name,
+                    instantiation)
+                : FindUnsupportedCapture(parameter, instantiation);
+            foreach (var message in messages)
+            {
+                diagnostics.Add(BuildDiagnostic.Error(
+                    KernelDiagnostic.UnsupportedArgumentId,
+                    location,
+                    message));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the messages for a parameter of an instantiated kernel method that
+    /// launchers cannot pass, in the order the extractor reports them.
+    /// </summary>
+    private static IEnumerable<string> FindUnsupportedParameter(
+        string kernel,
+        CapturedParameterInfo parameter,
+        string argument,
+        string instantiation)
+    {
+        var type = parameter.Type;
+        if (KernelExtractor.FindUnsupportedArgument(
+            argument,
+            type,
+            $" of '{kernel}'{instantiation}") is { } unsupported)
+        {
+            yield return unsupported;
+        }
+        if (type.TypeKind == TypeKind.Delegate)
+        {
+            yield return $"Kernel parameter '{parameter.Name}' of '{kernel}'" +
+                $"{instantiation} has the delegate type '{type}', which cannot be " +
+                $"passed to a kernel. Pass " + KernelExtractor.DelegateAdvice;
+        }
+        if (KernelExtractor.FindNullableParameter(
+            kernel,
+            parameter.Name,
+            type,
+            instantiation) is { } nullable)
+        {
+            yield return nullable;
+        }
+    }
+
+    /// <summary>
+    /// Returns the message for a variable captured by an instantiated inline
+    /// kernel that launchers cannot pass, if any.
+    /// </summary>
+    private static IEnumerable<string> FindUnsupportedCapture(
+        CapturedParameterInfo parameter,
+        string instantiation)
+    {
+        var type = parameter.Type;
+        if (type.TypeKind == TypeKind.Delegate)
+        {
+            yield return $"Inline kernel{instantiation} captures '{parameter.Name}' " +
+                $"of delegate type '{type}', which cannot be passed to a kernel. " +
+                $"Pass " + KernelExtractor.DelegateAdvice;
+        }
+        else if (KernelExtractor.FindUnsupportedCapture(
+            parameter.Name,
+            type,
+            instantiation,
+            lowersBuffers: false) is { } message)
+        {
+            yield return message;
         }
     }
 

@@ -288,6 +288,12 @@ partial class CodeGenerator
     /// (a constrained call) or on a boxed value. The result is exactly that type,
     /// because value types are sealed.
     /// </summary>
+    /// <remarks>
+    /// As in .NET, the type of a <see cref="Nullable{T}"/> value is its underlying
+    /// type, because <c>GetType()</c> boxes the value. .NET throws a
+    /// <see cref="NullReferenceException"/> for a value without a value, which
+    /// kernels do not detect: they return the underlying type as well.
+    /// </remarks>
     /// <param name="target">The called method.</param>
     /// <param name="constrainedType">The constrained type, if any.</param>
     /// <returns>True if the call was folded.</returns>
@@ -298,10 +304,12 @@ partial class CodeGenerator
 
         var instance = Block.Pop();
         var exactType = constrainedType is { IsValueType: true }
-            ? constrainedType
+            ? Nullable.GetUnderlyingType(constrainedType) ?? constrainedType
             : _boxedTypes.TryGetValue(instance, out var boxedType)
                 ? boxedType
-                : null;
+                : _boxedNullables.TryGetValue(instance, out var boxedNullable)
+                    ? boxedNullable.Type
+                    : null;
         if (exactType is null)
         {
             Block.Push(instance);

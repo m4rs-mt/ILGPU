@@ -1377,7 +1377,7 @@ public sealed class KernelDiagnosticTests
         var kernel = typeof(Kernels).GetMethod(
             nameof(Kernels.DynamicInvokeKernel),
             BindingFlags.Public | BindingFlags.Static)!;
-        var exception = Assert.Throws<InternalCompilerException>(() =>
+        var exception = Assert.Throws<KernelCompilationException>(() =>
             helper.GetNormalizedIR(kernel, IRDumpPoint.AfterBackendTransforms));
         Assert.True(KernelCompilationErrors.TryCreateDiagnostic(
             exception,

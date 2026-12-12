@@ -1507,6 +1507,133 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 25: CrossAssemblyUnsupportedTypeError — an application calls a
+    // library's public generic method that launches a kernel with its T value,
+    // with a delegate type and with a struct holding a delegate. The
+    // application's build compiles those instantiations and fails with error
+    // ILGPU1103 at both calls instead of failing in the kernel code.
+    // -----------------------------------------------------------------------
+
+    public sealed class CrossAssemblyUnsupportedTypeError(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_CrossAssemblyUnsupportedTypeError_FailsWithDiagnostic()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "CrossAssemblyUnsupportedTypeError", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the delegate instantiations " +
+                    "of the library's kernel.");
+                Assert.NotEqual(0, build.ExitCode);
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                foreach (var call in new[]
+                {
+                    "Runner.Run<Func<int, int>>",
+                    "Runner.Run(stream, output.View, new WithOp",
+                })
+                {
+                    var location = GetProgramLocation(
+                        "CrossAssemblyUnsupportedTypeError", call);
+                    Assert.True(
+                        combined.Contains(
+                            $"{location}: error ILGPU1103",
+                            StringComparison.Ordinal),
+                        $"Expected an ILGPU1103 error at {location}, " +
+                        $"got:\n{combined}");
+                }
+                Assert.Contains(
+                    "Kernel parameter 'value' of 'Store' with type arguments " +
+                    "<System.Func<int, int>> has the delegate type",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "Kernel argument 'value' of 'Store' with type arguments " +
+                    "<CrossAssemblyUnsupportedTypeError.WithOp> has the type " +
+                    "'CrossAssemblyUnsupportedTypeError.WithOp' with the delegate " +
+                    "field 'Op'",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "internal compiler error",
+                    combined,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 26: KernelReferenceArgumentError — a string passed to a kernel method
+    // and a struct holding a class captured by an inline kernel fail the build
+    // with ILGPU1103 errors at the argument and at the capture instead of
+    // failing in the kernel code.
+    // -----------------------------------------------------------------------
+
+    public sealed class KernelReferenceArgumentError(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_KernelReferenceArgumentError_FailsWithDiagnostic()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "KernelReferenceArgumentError", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the reference-type kernel " +
+                    "arguments.");
+                Assert.NotEqual(0, build.ExitCode);
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                foreach (var location in new[] { "(42,64)", "(43,50)" })
+                {
+                    Assert.True(
+                        combined.Contains(
+                            $"Program.cs{location}: error ILGPU1103",
+                            StringComparison.Ordinal),
+                        $"Expected an ILGPU1103 error at Program.cs{location}, " +
+                        $"got:\n{combined}");
+                }
+                Assert.Contains(
+                    "Kernel argument 'text' has the reference type 'string'",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "Inline kernel captures 'holder' of type " +
+                    "'KernelReferenceArgumentError.Holder', whose field 'Box' has the " +
+                    "reference type 'KernelReferenceArgumentError.Box'",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "error ILGPU1200",
+                    combined,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "internal compiler error",
+                    combined,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
