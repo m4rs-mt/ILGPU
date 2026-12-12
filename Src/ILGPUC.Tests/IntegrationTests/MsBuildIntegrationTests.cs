@@ -1461,8 +1461,76 @@ public static class MsBuildIntegrationTests
     }
 
     // -----------------------------------------------------------------------
+    // Test 24: CrossAssemblyNullableError — an application calls a library's
+    // public generic method that launches a kernel with its T value, with
+    // int?. The application's build compiles that instantiation and fails with
+    // error ILGPU1103 at the call, since launchers cannot pass Nullable<T>.
+    // -----------------------------------------------------------------------
+
+    public sealed class CrossAssemblyNullableError(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_CrossAssemblyNullableError_FailsWithDiagnostic()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "CrossAssemblyNullableError", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.False(build.Succeeded,
+                    "Expected dotnet build to fail for the int? instantiation of " +
+                    "the library's kernel.");
+                Assert.NotEqual(0, build.ExitCode);
+
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                var location = GetProgramLocation(
+                    "CrossAssemblyNullableError", "Runner.Run<int?>");
+                Assert.True(
+                    combined.Contains(
+                        $"{location}: error ILGPU1103", StringComparison.Ordinal),
+                    $"Expected an ILGPU1103 error at {location}, " +
+                    $"got:\n{combined}");
+                Assert.Contains(
+                    "Kernel parameter 'value' of 'Store' with type arguments <int?> " +
+                    "has the nullable type 'int?'",
+                    combined,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Returns the location, as <c>Program.cs(line,column)</c>, of the first
+    /// occurrence of <paramref name="text"/> in the <c>Program.cs</c> template of
+    /// the given integration project, which the build materializes line by line.
+    /// </summary>
+    private static string GetProgramLocation(string project, string text)
+    {
+        var lines = File.ReadAllLines(Path.Combine(
+            AppContext.BaseDirectory,
+            "IntegrationProjects",
+            project,
+            "Program.cs.template"));
+        for (int i = 0; i < lines.Length; ++i)
+        {
+            int column = lines[i].IndexOf(text, StringComparison.Ordinal);
+            if (column >= 0)
+                return $"Program.cs({i + 1},{column + 1})";
+        }
+        throw new InvalidOperationException(
+            $"'{text}' is not in the Program.cs template of {project}.");
+    }
 
     private static async Task RequireBackendAsync(BackendType backend)
     {

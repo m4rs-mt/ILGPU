@@ -1,0 +1,23 @@
+// CrossAssemblyNullableError: calls a library's public generic method that
+// launches a kernel with its T value, with int?. Launchers cannot pass
+// Nullable<T>, so the application's build, which compiles that instantiation,
+// must reject the call with an ILGPU1103 error, and the build must fail.
+
+using ILGPU;
+using ILGPU.Runtime;
+using NullableLibrary;
+
+namespace CrossAssemblyNullableError;
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        using var output = stream.Allocate1D<int>(1);
+        Runner.Run<int?>(stream, output.View, 3);
+    }
+}

@@ -85,7 +85,7 @@ partial class PureValueBuilder
             ArithmeticBasicValueType.UInt8 =>
                 CreatePrimitiveValue(location, (byte)value),
             ArithmeticBasicValueType.UInt16 =>
-                CreatePrimitiveValue(location, (ushort)value),
+                CreatePrimitiveValue(location, UnboxUInt16(value)),
             ArithmeticBasicValueType.UInt32 =>
                 CreatePrimitiveValue(location, (uint)value),
             ArithmeticBasicValueType.UInt64 =>
@@ -101,6 +101,15 @@ partial class PureValueBuilder
                 : throw location.GetArgumentException(nameof(value))
         };
     }
+
+    /// <summary>
+    /// Unboxes a 16-bit unsigned value, which is a <see cref="ushort"/> or a
+    /// <see cref="char"/>. A boxed char cannot be unboxed as ushort.
+    /// </summary>
+    /// <param name="value">The boxed value.</param>
+    /// <returns>The unboxed value.</returns>
+    private static ushort UnboxUInt16(object value) =>
+        value is char charValue ? charValue : (ushort)value;
 
     /// <summary>
     /// Creates a new string constant.

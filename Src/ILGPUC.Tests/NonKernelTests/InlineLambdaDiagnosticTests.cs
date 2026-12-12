@@ -216,7 +216,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "values");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "values");
         Assert.Contains("reference type", diagnostic.Message);
     }
 
@@ -621,7 +621,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "op");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "op");
         Assert.Contains("delegate 'op'", diagnostic.Message);
         Assert.Contains("does not assign", diagnostic.Message);
     }
@@ -639,7 +639,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "op");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "op");
         Assert.Contains("delegate 'op'", diagnostic.Message);
         Assert.Contains("lambda expression", diagnostic.Message);
     }
@@ -1131,7 +1131,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "h");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "h");
         Assert.Contains("of type 'Holder', whose field 'F' is a delegate",
             diagnostic.Message);
     }
@@ -1148,7 +1148,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "o");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "o");
         Assert.Contains("field 'Inner.F' is a delegate", diagnostic.Message);
     }
 
@@ -1165,7 +1165,7 @@ public sealed class InlineLambdaDiagnosticTests
             """);
 
         var diagnostic = AssertSingleDiagnostic(
-            analysis, KernelDiagnostic.UnsupportedCaptureId, "h");
+            analysis, KernelDiagnostic.UnsupportedArgumentId, "h");
         Assert.Contains("delegate field 'F'", diagnostic.Message);
     }
 
