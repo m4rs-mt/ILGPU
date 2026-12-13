@@ -65,6 +65,11 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// <summary>
     /// The effective embed mode after considering binary availability</summary>
     private readonly KernelEmbedMode _effectiveEmbedMode;
+    /// <summary>
+    /// True if the generated classes embed the kernel source next to a
+    /// pre-compiled binary as well.
+    /// </summary>
+    private readonly bool _embedSource;
     /// <summary>The kernel class name (for CPU backend).</summary>
     private readonly string? _kernelClassName;
     /// <summary>The SIMD width (for CPU backend).</summary>
@@ -147,6 +152,9 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// Optional pre-compiled binary data of the fallback variant of the kernel
     /// (see <see cref="CodeGenerationResult.FallbackVariant"/>).
     /// </param>
+    /// <param name="embedSource">
+    /// True to embed the kernel source next to a pre-compiled binary as well.
+    /// </param>
     public CompiledKernelGenerator(
         CompiledKernelEmitter compiledKernelEmitter,
         LauncherEmitter launcherEmitter,
@@ -162,7 +170,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         EntryPointLaunch? launch = null,
         string? displayName = null,
         byte[]? singleWarpBinary = null,
-        byte[]? fallbackBinary = null)
+        byte[]? fallbackBinary = null,
+        bool embedSource = false)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -172,6 +181,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _compiledBinary = compiledBinary;
         _singleWarpBinary = singleWarpBinary;
         _fallbackBinary = fallbackBinary;
+        _embedSource = embedSource;
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
@@ -199,6 +209,14 @@ sealed class CompiledKernelGenerator : DisposeBase
                 KernelEmbedMode.Source, // fallback
             var mode => mode,
         };
+
+    /// <summary>
+    /// Returns true if a generated class with the given embed mode embeds the
+    /// kernel source: in source mode, and next to the binary if requested.
+    /// </summary>
+    private bool EmbedsSourceFor(KernelEmbedMode embedMode) =>
+        embedMode == KernelEmbedMode.Source ||
+        embedMode == KernelEmbedMode.Binary && _embedSource;
 
     /// <summary>
     /// Returns the name of the kernel that errors and load statuses report, as a C#
@@ -410,6 +428,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         {
             case KernelEmbedMode.Binary:
                 EmitKernelBinary(binary!);
+                if (EmbedsSourceFor(embedMode))
+                    EmitKernelSource(compiled);
                 EmitConstructor(className, compiled, context);
                 WriteLine(
                     "public override ReadOnlyMemory<byte> " +
@@ -417,6 +437,12 @@ sealed class CompiledKernelGenerator : DisposeBase
                 WriteLine(
                     "public override ReadOnlyMemory<byte> " +
                     "GetCompiledBinaryOrDefault() => KernelBinary;");
+                if (EmbedsSourceFor(embedMode))
+                {
+                    WriteLine(
+                        "public override string " +
+                        "GetSourceAsString() => KernelSource;");
+                }
                 WriteLine();
                 break;
 
@@ -1391,6 +1417,7 @@ sealed class CompiledKernelGenerator : DisposeBase
             SimdWidth = _simdWidth,
             BufferPool = compiled.BufferPool,
             ActiveEmbedMode = embedMode,
+            EmbedsSource = EmbedsSourceFor(embedMode),
             MathMode = _module.MathMode,
             FusedMultiplyAddMode = _module.FusedMultiplyAddMode,
             FlushToZero = _module.EnableMathFlushToZero,

@@ -271,6 +271,12 @@ sealed class LauncherEmissionContext
     public KernelEmbedMode ActiveEmbedMode { get; init; }
 
     /// <summary>
+    /// True if the generated class embeds the kernel source as
+    /// <c>KernelSource</c>, in source mode or next to a binary.
+    /// </summary>
+    public bool EmbedsSource { get; init; }
+
+    /// <summary>
     /// The math mode the kernel was compiled with. Used by emitters whose
     /// runtime compiles embedded source and needs the matching math options.
     /// </summary>

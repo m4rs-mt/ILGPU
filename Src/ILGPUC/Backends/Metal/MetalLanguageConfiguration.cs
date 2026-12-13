@@ -275,6 +275,23 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     public override bool VolatileIndirectLocalStores => true;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Apple's GPU compiler crashes while creating the pipeline of a kernel
+    /// (<c>XPC_ERROR_CONNECTION_INTERRUPTED</c>) that reads or writes a byte at
+    /// offset 0 of an int or long <c>thread</c> local holding a value loaded
+    /// from memory through a pointer selected between two locals, which are
+    /// read as ints through a second pointer: the frontend splits the local
+    /// into an 8-bit and a 24-bit part and loads the 24-bit part with
+    /// alignment 1. Reading and writing the whole local avoids the split.
+    /// Only accesses at constant offsets whose pointers lead back to integer
+    /// allocas or their fields are widened. Accesses through helper
+    /// parameters, of the elements of local arrays (which the backend emits
+    /// as globals, not as allocas) and of non-integer locals stay narrow, so
+    /// the compiler may still crash on them.
+    /// </remarks>
+    public override bool WidensNarrowLocalAccesses => true;
+
+    /// <inheritdoc/>
     public override string? FormatFieldAlignment(int alignment) =>
         $" __attribute__((aligned({alignment})))";
 

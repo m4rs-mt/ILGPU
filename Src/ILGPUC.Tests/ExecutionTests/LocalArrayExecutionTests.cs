@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -554,5 +555,64 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             ],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
+    }
+
+    /// <summary>
+    /// Constant stores into a local array in a loop, a pattern for which some
+    /// versions of Apple's GPU compiler fail to create the Metal pipeline with
+    /// an internal compiler error. The Metal runtime then compiles the source
+    /// embedded next to the binary again without optimizations, so the kernel
+    /// runs on every version: where the GPU compiler has no such error, the
+    /// first attempt succeeds. The program loads the kernel on two
+    /// accelerators: where the first one compiled it again, the second one
+    /// compiles it without optimizations right away.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task ConstantStores_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        var result = await RunProgramAsync(
+            "TestPrograms/LocalArray/ConstantStores.cs",
+            ["Kernels.ConstantStoresKernel"],
+            new CompilationProperties
+            {
+                OptimizationLevel = level,
+                EmbedKernelSource = true,
+            });
+
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+        OutputVerifier.Verify(
+            result.StdOutLines,
+            ["28718", "28719", "28720", "28721", "28718", "28719", "28720", "28721"]);
+
+        // A crash of the compiler service may come and go, so only internal
+        // compiler errors make the second load unoptimized
+        int retries = CountTraceMessages(
+            result.StdErr,
+            "compiling it again without optimizations");
+        int unoptimizedLoads = CountTraceMessages(
+            result.StdErr,
+            "without optimizations right away");
+        if (!result.StdErr.Contains("GPU compiler crashed", StringComparison.Ordinal))
+        {
+            Assert.InRange(retries, 0, 1);
+            Assert.Equal(retries, unoptimizedLoads);
+        }
+    }
+
+    private static int CountTraceMessages(string output, string message)
+    {
+        int count = 0;
+        for (
+            int index = output.IndexOf(message, StringComparison.Ordinal);
+            index >= 0;
+            index = output.IndexOf(message, index + 1, StringComparison.Ordinal))
+        {
+            ++count;
+        }
+        return count;
     }
 }

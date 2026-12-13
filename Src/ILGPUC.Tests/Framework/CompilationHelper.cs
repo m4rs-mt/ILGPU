@@ -285,7 +285,8 @@ sealed class CompilationHelper : DisposeBase
     /// given launch, without native compilation, with the test backend of the
     /// given type or the given backend instance, optionally with the accessors of
     /// the user fields of struct parameters and the user type names of the
-    /// parameters that the Roslyn frontend extracts.
+    /// parameters that the Roslyn frontend extracts. A given binary is embedded
+    /// as the native binary of the kernel.
     /// </summary>
     public (CodeGenerationResult Compiled, string Wrapper) GenerateLauncher(
         MethodInfo method,
@@ -295,7 +296,8 @@ sealed class CompilationHelper : DisposeBase
         string? displayName = null,
         Backend? backendInstance = null,
         string[]?[]? launchParamFieldAccessors = null,
-        string[]? launchParamTypeNames = null) =>
+        string[]? launchParamTypeNames = null,
+        byte[]? compiledBinary = null) =>
         AssertionRecorder.Record(
             () => GenerateLauncherCore(
                 method,
@@ -305,7 +307,8 @@ sealed class CompilationHelper : DisposeBase
                 displayName,
                 backendInstance,
                 launchParamFieldAccessors,
-                launchParamTypeNames));
+                launchParamTypeNames,
+                compiledBinary));
 
     /// <summary>
     /// Implements <see cref="GenerateLauncher"/> without recording.
@@ -318,7 +321,8 @@ sealed class CompilationHelper : DisposeBase
         string? displayName,
         Backend? backendInstance,
         string[]?[]? launchParamFieldAccessors,
-        string[]? launchParamTypeNames)
+        string[]? launchParamTypeNames,
+        byte[]? compiledBinary)
     {
         var properties = props ?? new CompilationProperties();
         var optimizedModule = CompileAndOptimize(method, properties, backend);
@@ -336,8 +340,10 @@ sealed class CompilationHelper : DisposeBase
             Guid.NewGuid(),
             launchParamTypeNames: launchParamTypeNames,
             launchParamFieldAccessors: launchParamFieldAccessors,
+            compiledBinary: compiledBinary,
             launch: launch,
-            displayName: displayName);
+            displayName: displayName,
+            embedSource: properties.EmbedKernelSource);
         return (compiled, kernelGen.Generate().SourceCode);
     }
 

@@ -525,7 +525,8 @@ sealed class ProgramBuilder : DisposeBase
             launch: launch,
             displayName: displayName,
             singleWarpBinary: singleWarpBinary,
-            fallbackBinary: fallbackBinary);
+            fallbackBinary: fallbackBinary,
+            embedSource: properties.EmbedKernelSource);
 
         var genResult = kernelGen.Generate();
 

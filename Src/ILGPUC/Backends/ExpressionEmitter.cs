@@ -11,6 +11,7 @@
 
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using ILGPUC.IR;
@@ -2038,6 +2039,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitLoad(Load load)
     {
+        if (TryGetWideLocalAccess(load.Source, out var access))
+            return EmitWideLocalLoad(access);
+
         var address = Emit(load.Source);
         var inner = Parenthesize(address, Prec.Unary);
         return new Emitted($"*{inner}", Prec.Unary);
@@ -2049,6 +2053,9 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private string EmitStore(Store store)
     {
+        if (TryGetWideLocalAccess(store.Target, out var access))
+            return EmitWideLocalStore(access, store);
+
         var target = Emit(store.Target);
         var value = Emit(store.Value, keepsUnsignedType: true);
         var deref = Parenthesize(target, Prec.Unary);
@@ -2100,6 +2107,273 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                     return current is PhiValue or Parameter;
             }
         }
+    }
+
+    /// <summary>
+    /// A narrow integer load or store at a constant offset of a wider integer
+    /// local.
+    /// </summary>
+    /// <param name="Local">The pointer to the local.</param>
+    /// <param name="LocalType">The integer type of the local.</param>
+    /// <param name="AccessType">The narrower integer type of the access.</param>
+    /// <param name="Shift">The bit offset of the access in the local.</param>
+    private readonly record struct WideLocalAccess(
+        Value Local,
+        PrimitiveType LocalType,
+        PrimitiveType AccessType,
+        int Shift);
+
+    /// <summary>
+    /// Returns true if the language emits narrow accesses of wider locals as
+    /// accesses of the whole local and <paramref name="address"/> points to a
+    /// narrow integer at a constant offset of a pointer cast of such a local,
+    /// such as <c>((byte*)&amp;value)[1]</c> of an int local.
+    /// </summary>
+    private bool TryGetWideLocalAccess(Value address, out WideLocalAccess access)
+    {
+        // The provenance walk below is repeated for every load and store of the
+        // same address, so its result is kept for the emitted values
+        if (_wideLocalAccesses.TryGetValue(address, out var cached))
+        {
+            access = cached.Access;
+            return cached.IsWide;
+        }
+        bool isWide = ComputeWideLocalAccess(address, out access);
+        _wideLocalAccesses[address] = (isWide, access);
+        return isWide;
+    }
+
+    /// <summary>
+    /// The results of <see cref="TryGetWideLocalAccess"/> by address.
+    /// </summary>
+    private readonly Dictionary<Value, (bool IsWide, WideLocalAccess Access)>
+        _wideLocalAccesses = [];
+
+    /// <summary>
+    /// Computes the result of <see cref="TryGetWideLocalAccess"/>. The analysis
+    /// of the origins of pointers lives in this emitter, which is shared by all
+    /// text backends, because only the backends that widen narrow accesses of
+    /// locals need it; it is cheap enough to compute once per address.
+    /// </summary>
+    private bool ComputeWideLocalAccess(Value address, out WideLocalAccess access)
+    {
+        access = default;
+        if (!context.LanguageConfig.WidensNarrowLocalAccesses ||
+            address.Type is not PointerType { ElementType: PrimitiveType accessType } ||
+            !IsWidenableInteger(accessType) ||
+            accessType.BasicValueType == BasicValueType.Int64)
+        {
+            return false;
+        }
+
+        // Constant element offsets and casts of the pointer to the local, such
+        // as ((short*)((byte*)&value + 2)), which add up to its byte offset
+        long offset = 0;
+        while (true)
+        {
+            if (address is LoadElementAddress
+                {
+                    Offset: PrimitiveValue constant,
+                    Type: PointerType { ElementType: PrimitiveType elementType },
+                } lea)
+            {
+                offset += constant.Int64Value * elementType.Size;
+                address = lea.Source;
+                continue;
+            }
+            if (address is not PointerCast cast)
+                return false;
+
+            PrimitiveType? localType = null;
+            if (TryGetLocalType(cast.Source, [], ref localType) && localType is not null)
+            {
+                if (localType.Size <= accessType.Size ||
+                    offset < 0 ||
+                    offset + accessType.Size > localType.Size)
+                {
+                    return false;
+                }
+                access = new(cast.Source, localType, accessType, (int)offset * 8);
+                return true;
+            }
+            address = cast.Source;
+        }
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="type"/> is an integer type whose
+    /// accesses can be widened or that can hold narrower accesses.
+    /// </summary>
+    private static bool IsWidenableInteger(PrimitiveType type) =>
+        type.BasicValueType is BasicValueType.Int8 or BasicValueType.Int16 or
+            BasicValueType.Int32 or BasicValueType.Int64;
+
+    /// <summary>
+    /// Returns true if <paramref name="pointer"/> points to integer locals of
+    /// a single type: allocas and fields of structure allocas in local memory,
+    /// elements of arrays of them, and phis, selects and casts of such
+    /// pointers. Parameters do not count, as a helper cannot see what its
+    /// callers pass, such as an int pointer to an odd byte of a long local.
+    /// </summary>
+    private static bool TryGetLocalType(
+        Value pointer,
+        HashSet<Value> visited,
+        ref PrimitiveType? localType)
+    {
+        if (!visited.Add(pointer))
+            return true;
+        switch (pointer)
+        {
+            case BaseAddressSpaceCast cast:
+                return TryGetLocalType(cast.Source, visited, ref localType);
+            case Predicate predicate:
+                return TryGetLocalType(predicate.TrueValue, visited, ref localType) &&
+                    TryGetLocalType(predicate.FalseValue, visited, ref localType);
+            case PhiValue phi:
+                foreach (var argument in phi.Arguments)
+                {
+                    if (!TryGetLocalType(argument, visited, ref localType))
+                        return false;
+                }
+                return true;
+            case Alloca or LoadElementAddress:
+                break;
+            case LoadFieldAddress field:
+                if (!IsLocalStructure(field.Source, []))
+                    return false;
+                break;
+            default:
+                return false;
+        }
+
+        if (pointer.Type is not PointerType
+            {
+                AddressSpace: MemoryAddressSpace.Local,
+                ElementType: PrimitiveType type,
+            } ||
+            !IsWidenableInteger(type) ||
+            localType is not null && localType.BasicValueType != type.BasicValueType)
+        {
+            return false;
+        }
+        localType = type;
+
+        // Elements of pointers to locals
+        return pointer is not LoadElementAddress lea ||
+            TryGetLocalType(lea.Source, visited, ref localType);
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="pointer"/> points to a structure alloca,
+    /// a structure field or array element of one, or phis and selects of such
+    /// pointers, whose fields then lie within the local.
+    /// </summary>
+    private static bool IsLocalStructure(Value pointer, HashSet<Value> visited)
+    {
+        if (!visited.Add(pointer))
+            return true;
+        switch (pointer)
+        {
+            case Alloca:
+                return true;
+            case LoadFieldAddress field:
+                return IsLocalStructure(field.Source, visited);
+            case LoadElementAddress element:
+                return IsLocalStructure(element.Source, visited);
+            case AddressSpaceCast cast:
+                return IsLocalStructure(cast.Source, visited);
+            case Predicate predicate:
+                return IsLocalStructure(predicate.TrueValue, visited) &&
+                    IsLocalStructure(predicate.FalseValue, visited);
+            case PhiValue phi:
+                foreach (var argument in phi.Arguments)
+                {
+                    if (!IsLocalStructure(argument, visited))
+                        return false;
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Emits the pointer to the local of a widened access, cast to a pointer
+    /// to the local type if its type differs.
+    /// </summary>
+    private string EmitWideLocalPointer(WideLocalAccess access, bool isVolatile = false)
+    {
+        var local = Parenthesize(Emit(access.Local), Prec.Unary);
+        if (!isVolatile &&
+            access.Local.Type is PointerType { ElementType: PrimitiveType type } &&
+            type.BasicValueType == access.LocalType.BasicValueType)
+        {
+            return local;
+        }
+        var pointerTypeName = context.LanguageConfig.GetPointerTypeName(
+            typeEmitter.GetTypeName(access.LocalType),
+            context.LanguageConfig.GetAddressSpaceKeyword(MemoryAddressSpace.Local));
+        var qualifier = isVolatile ? "volatile " : string.Empty;
+        return $"({qualifier}{pointerTypeName}){local}";
+    }
+
+    /// <summary>
+    /// Returns the name of the unsigned integer type of the size of
+    /// <paramref name="type"/>.
+    /// </summary>
+    private string GetUnsignedTypeName(PrimitiveType type) =>
+        typeEmitter.GetTypeName(type.BasicValueType switch
+        {
+            BasicValueType.Int8 => ArithmeticBasicValueType.UInt8,
+            BasicValueType.Int16 => ArithmeticBasicValueType.UInt16,
+            BasicValueType.Int32 => ArithmeticBasicValueType.UInt32,
+            _ => ArithmeticBasicValueType.UInt64,
+        });
+
+    /// <summary>
+    /// Emits a narrow load of a local as a load of the whole local, shifted
+    /// and truncated to the narrow type (e.g., "(char)*local" or
+    /// "(char)((uint)*local >> 8)").
+    /// </summary>
+    private Emitted EmitWideLocalLoad(WideLocalAccess access)
+    {
+        var local = EmitWideLocalPointer(access);
+        var accessTypeName = typeEmitter.GetTypeName(access.AccessType);
+        if (access.Shift == 0)
+            return new Emitted($"({accessTypeName})*{local}", Prec.Unary);
+        var unsignedTypeName = GetUnsignedTypeName(access.LocalType);
+        return new Emitted(
+            $"({accessTypeName})(({unsignedTypeName})*{local} >> {access.Shift})",
+            Prec.Unary);
+    }
+
+    /// <summary>
+    /// Emits a narrow store to a local as a read-modify-write of the whole
+    /// local, which keeps all other bits of the local (e.g., "*local =
+    /// (int)(((uint)*local &amp; 0xFFFF00FFu) | (uint)(uchar)value &lt;&lt; 8);").
+    /// </summary>
+    private string EmitWideLocalStore(WideLocalAccess access, Store store)
+    {
+        var local = EmitWideLocalPointer(access);
+        var target = EmitWideLocalPointer(access, IsVolatileStore(store));
+        var value = Parenthesize(Emit(store.Value), Prec.Unary);
+        var localTypeName = typeEmitter.GetTypeName(access.LocalType);
+        var unsignedTypeName = GetUnsignedTypeName(access.LocalType);
+        var unsignedAccessTypeName = GetUnsignedTypeName(access.AccessType);
+
+        int bits = access.LocalType.Size * 8;
+        ulong accessMask = ulong.MaxValue >> (64 - access.AccessType.Size * 8);
+        ulong mask = ~(accessMask << access.Shift) & ulong.MaxValue >> (64 - bits);
+        var suffix = bits == 64 ? "ul" : "u";
+        var maskText = "0x" + mask.ToString(
+            "X" + (bits / 4).ToString(CultureInfo.InvariantCulture),
+            CultureInfo.InvariantCulture) + suffix;
+
+        var part = $"({unsignedTypeName})({unsignedAccessTypeName}){value}";
+        if (access.Shift > 0)
+            part += $" << {access.Shift}";
+        return $"*{target} = ({localTypeName})((({unsignedTypeName})*{local} & " +
+            $"{maskText}) | {part});";
     }
 
     #endregion

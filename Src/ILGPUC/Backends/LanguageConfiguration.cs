@@ -363,6 +363,15 @@ abstract class LanguageConfiguration
     public virtual bool WrapsSignedArithmeticThroughUnsignedTypes => true;
 
     /// <summary>
+    /// Returns true if narrow integer loads and stores at constant offsets of
+    /// wider integer locals, such as a byte of an int local, must be emitted
+    /// as loads and stores of the whole local, which shift and mask the
+    /// narrow part out of the local or into it. Defaults to false; Metal
+    /// overrides to true.
+    /// </summary>
+    public virtual bool WidensNarrowLocalAccesses => false;
+
+    /// <summary>
     /// Returns the intrinsic emitter for this language.
     /// </summary>
     public abstract IntrinsicEmitter CreateIntrinsicEmitter();

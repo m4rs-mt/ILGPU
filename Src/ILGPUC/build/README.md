@@ -82,6 +82,8 @@ All properties are optional. Set them in a `<PropertyGroup>` in your `.csproj`:
 | `ILGPUBackendOptions` | *(empty)* | Extra backend flags passed to `ilgpuc`. Example: `--simd-width 16` |
 | `ILGPUCompilationOptions` | *(empty)* | Compilation flags passed to `ilgpuc`. Example: `-opt O2` |
 | `ILGPUCompilerTool` | `ilgpuc` | Path to the ILGPUC tool. Override for local dev builds. |
+| `ILGPUCompile` | `false` | Compile the kernels with the native toolchain (nvcc, hipcc, ocloc, xcrun) at build time and embed the binary instead of the source |
+| `ILGPUEmbedSource` | `false` | With `ILGPUCompile`, embed the kernel source next to the binary as well (`--embed-source`). The Metal runtime compiles it again without optimizations when Apple's GPU compiler fails to create the pipeline of a kernel |
 | `ILGPUOutputDir` | `$(IntermediateOutputPath)ilgpu/` | Where to write rewritten + generated files |
 | `ILGPUMaxGenericTypeDepth` | `8` | Maximum nesting depth of a type argument when finding the instantiations of generic kernels (`Box<Box<int>>` has depth 3) |
 | `ILGPUMaxGenericInstantiationsPerDefinition` | `256` | Maximum number of instantiations of one generic method or type when finding the instantiations of generic kernels, counted over the compilation and all summarized public generic methods together |

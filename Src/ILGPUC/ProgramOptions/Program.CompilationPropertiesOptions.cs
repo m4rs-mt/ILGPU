@@ -130,6 +130,13 @@ sealed partial class Program
             return option;
         }
 
+        /// <summary>Embeds the kernel source next to the native binary.</summary>
+        readonly Option<bool> _embedSourceOption = new("--embed-source")
+        {
+            Description = "Embeds the generated kernel source next to the native binary of --compile (true) or not (false, the default); the Metal runtime compiles it again without optimizations when Apple's GPU compiler fails on a kernel",
+            DefaultValueFactory = static _ => false
+        };
+
         /// <summary>Forces floating-point math to flush denormal values to zero.</summary>
         readonly Option<bool> _mathFlushToZeroOption = new("--ftz")
         {
@@ -209,6 +216,7 @@ sealed partial class Program
             command.Add(_singleWarpVariantsOption);
             command.Add(_fallbackVariantsOption);
             command.Add(_launchIndicesOption);
+            command.Add(_embedSourceOption);
 
             command.Add(_debugOption);
             command.Add(_releaseOption);
@@ -244,6 +252,7 @@ sealed partial class Program
                 EnableFallbackVariants =
                     result.GetValue(_fallbackVariantsOption),
                 LaunchIndexBits = result.GetValue(_launchIndicesOption),
+                EmbedKernelSource = result.GetValue(_embedSourceOption),
             };
 
             if (result.GetValue(_debugOption))
