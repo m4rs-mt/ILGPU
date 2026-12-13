@@ -132,6 +132,13 @@ A structure whose layout the runtime changes in another way, such as `[StructLay
 on a structure of a `byte` and an `int`, or a `Size` that is larger than the natural size and not a multiple of the
 alignment, is rejected with error `ILGPU1200`, also if it is nested in another structure, as the offsets of its fields
 would differ between the host and the kernel.
+The CPU accelerator passes structure parameters to its kernels field by field, so a structure parameter whose fields the
+launcher cannot read is rejected there with error `ILGPU1200` at the parameter, while the GPU backends accept it: a
+structure with private fields (the fields of other assemblies must be public, and those of the assembly of the kernel
+at least internal; properties are read through their getters), a structure with fields that have no name in the source,
+such as the parameters of primary constructors, and nested structures with fixed buffers, inline arrays or `Int128`,
+`UInt128` and `decimal` fields.
+Structures that hold views are rejected for this reason on every backend.
 
 Memory allocation is performed via so called `memory buffers`, which are classes that are allocated and disposed on the
 CPU.

@@ -14,6 +14,7 @@ using ILGPUC.Tests.Framework;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -352,4 +353,56 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
                 "11 1 1 1 0 0 | a3 09 0a 0b 0c 0d 0e 0f 10 11 12 00 | 0",
             ],
             props);
+
+    /// <summary>
+    /// nint and nuint values in dense views and an ArrayView&lt;nint&gt; are
+    /// computed with as 64-bit integers, also beyond 32 bits, and a view of
+    /// nint that the kernel does not use is passed, too. The expected values
+    /// are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NativeIntegerViews_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/NativeIntegerViews.cs",
+            ["Kernels.NativeIntegerKernel"],
+            [
+                "14", "28", "14", "-22",
+                "26", "72", "12884901914", "51539607574",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// A helper that is not inlined returns a tuple of views, whose views the
+    /// kernel writes through. The runtime layout of tuples of views, which hold
+    /// references on the host, was taken for their layout in kernels.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/ViewTuples.cs",
+            ["Kernels.SplitKernel"],
+            ["0 30 60 91 121 151 181 211 241", "9"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

@@ -952,6 +952,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Interop.OffsetOf: type &apos;{0}&apos; has no field named &apos;{1}&apos;.
+        /// </summary>
+        internal static string NotSupportedInteropOffsetOfField {
+            get {
+                return ResourceManager.GetString("NotSupportedInteropOffsetOfField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported write format &apos;{0}; must be a constant string reference.
         /// </summary>
         internal static string NotSupportedWriteFormatConstant {
@@ -1212,6 +1221,15 @@ namespace ILGPU.Resources {
             }
         }
         
+        /// <summary>
+        ///   Looks up a localized string similar to The fields of kernel parameter &apos;{0}&apos; of type &apos;{1}&apos; cannot be passed to the kernel one by one: the launcher cannot pair them with the fields of the kernel structure. Structures holding views, and all structures on the CPU, cannot hold fields that the launcher cannot reach: private fields, fields without names in the source, such as the parameters of primary constructors, and the fields of Int128, UInt128 and decimal values, fixed buffers and inline arrays..
+        /// </summary>
+        internal static string KernelDiagnosticUnpairedParameterFields {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnpairedParameterFields", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; uses an unsupported construct: {1}.
         /// </summary>

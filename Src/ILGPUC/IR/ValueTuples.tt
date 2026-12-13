@@ -60,8 +60,48 @@ static class ValueTuples
         return method.Invoke(null, null).AsNotNullCast<int[]>();
     }
 
+    /// <summary>
+    /// Retrieves the alignment at which the runtime places the given value tuple
+    /// type in structures and in other value tuples. It can exceed the
+    /// alignments of the fields of the value tuple, such as the 8 bytes of the
+    /// tuple (int, int).
+    /// </summary>
+    /// <param name="type">The value tuple type.</param>
+    /// <returns>The alignment of the value tuple in bytes.</returns>
+    public static int GetAlignment(Type type) =>
+        (int)GetAlignmentMethod
+        .MakeGenericMethod(type)
+        .Invoke(null, null)
+        .AsNotNull();
+
     private static unsafe int CalculateOffset(byte* current, byte* baseline) =>
         (int)(current - baseline);
+
+    /// <summary>
+    /// A structure that places a value behind a byte at its alignment.
+    /// </summary>
+    private struct AlignmentProbe<T>
+        where T : unmanaged
+    {
+        public byte Padding;
+        public T Value;
+    }
+
+    /// <summary>
+    /// Retrieves the alignment of the given type in structures.
+    /// </summary>
+    private static unsafe int GetAlignmentOf<T>()
+        where T : unmanaged
+    {
+        AlignmentProbe<T> probe = default;
+        return CalculateOffset((byte*)&probe.Value, (byte*)&probe);
+    }
+
+    private static readonly MethodInfo GetAlignmentMethod =
+        typeof(ValueTuples).GetMethod(
+            nameof(GetAlignmentOf),
+            BindingFlags.NonPublic | BindingFlags.Static)
+        .ThrowIfNull();
 
 <#  foreach (var type in types) { #>
     /// <summary>

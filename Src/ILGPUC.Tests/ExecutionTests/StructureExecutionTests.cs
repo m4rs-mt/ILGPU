@@ -82,6 +82,38 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Structures holding views next to Int128 and UInt128 values failed with
+    /// internal compiler errors on stores of these values, since the types of
+    /// structures whose views changed their address spaces or were lowered were
+    /// rebuilt from their flattened fields, which aligned the values to 8 instead
+    /// of 16 bytes. Their values, and decimal and long-and-byte values next to
+    /// views, are stored and loaded unchanged.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task WideViewHolders_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/WideViewHolders.cs",
+            [
+                "Kernels.ChooseKernel",
+                "Kernels.LoopKernel",
+                "Kernels.HelperKernel",
+                "Kernels.OuterKernel",
+                "Kernels.SharedKernel",
+            ],
+            ["True", "True", "True", "True", "True"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
     /// Static readonly Int128 and UInt128 values, and structures holding them,
     /// failed with internal compiler errors, since their values were built
     /// from type information without fields. Their values and those of decimal
@@ -425,6 +457,158 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             "TestPrograms/Structure/SmallParameters.cs",
             ["Kernels.Kernel1K"],
             ["1K ok"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Fields of a structure nested four times are read, written, referenced
+    /// and copied. GPU backends emitted a field of a field of a nested structure
+    /// as a field of a primitive field, which failed to compile natively. The
+    /// expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task DeepNestedStructs_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/DeepNestedStructs.cs",
+            ["Kernels.DeepNestedKernel"],
+            ["4030", "14013", "5231", "15573", "6432", "17133", "7633", "18693"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The leaf fields of struct parameters that nest structures several levels
+    /// deep, also built as nested halves, are read from copies, calls and
+    /// references at their flat positions. The loads of the fields of nested
+    /// structures counted the managed fields of the nested types instead of the
+    /// fields of the IR and loaded fields of primitive fields.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NestedParameterFields_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/NestedParameterFields.cs",
+            [
+                "Kernels.SmallKernel",
+                "Kernels.MediumKernel",
+                "Kernels.LargeKernel",
+                "Kernels.HelperKernel",
+                "Kernels.HalvesKernel",
+            ],
+            ["small ok", "medium ok", "large ok", "helper ok", "halves ok"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Interop.OffsetOf of fields that follow nested structures with explicit
+    /// sizes or nested tuples gives the offsets of the host, and loads at these
+    /// offsets read the fields. The offsets counted the padding fields of the
+    /// nested structures as fields and pointed into the padding. The sizes of
+    /// structures holding nested tuples, which the runtime aligns to 8 bytes,
+    /// and the stride of their buffers are those of the host, too.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task FieldOffsets_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/FieldOffsets.cs",
+            ["Kernels.FieldOffsetKernel"],
+            [
+                "16 16 2 2 2",
+                "20 20 3 3 3",
+                "12 12 7 7 7",
+                "16 16 11 11 11",
+                "40 40 21 21 21",
+                "24 24 16 16 24 24 48 48",
+                "25 25 25",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// A structure parameter holding views of structures, of tuples and of
+    /// integers behind other fields reads and writes the elements of the views.
+    /// The CPU launcher wrote views of structures over the first field of the
+    /// structure, which crashed with a NullReferenceException. The expected
+    /// values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewFieldParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/ViewFieldParameters.cs",
+            ["Kernels.ViewFieldKernel"],
+            [
+                "13 2 2 14 2 5 2 9 15",
+                "11 17",
+                "13 19",
+                "118 119",
+                "(14, (24, 23)) (20, (33, 26))",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Static readonly values whose kernel types hold padding fields keep their
+    /// data: the elements of a fixed buffer behind its first element, which the
+    /// kernel type holds as padding fields, and the fields of tuples that the
+    /// runtime pads, of an explicitly sized structure and of a generic structure
+    /// holding a tuple. Filling the padding fields of all structures with zeros
+    /// replaced the elements of fixed buffers with zeros. The expected values
+    /// are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task StaticPaddedValues_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/StaticPaddedValues.cs",
+            ["Kernels.StaticKernel"],
+            ["1 2 3 4 9 1 2 4 1 6 120 7 8 9 10 12"],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }

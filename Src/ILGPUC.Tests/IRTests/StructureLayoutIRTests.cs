@@ -12,6 +12,7 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
+using ILGPUC.Frontend;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.Transformations;
@@ -19,6 +20,7 @@ using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis.Text;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -125,6 +127,36 @@ struct LayoutExplicit
     [FieldOffset(0)] public int A;
     [FieldOffset(4)] public int B;
 }
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct LayoutPack4Tuple
+{
+    public int A;
+    public (int, (int, int)) T;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+struct LayoutPack1Tuple
+{
+    public int A;
+    public (int, (int, int)) T;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+struct LayoutPack8Tuple
+{
+    public int A;
+    public (int, (int, int)) T;
+    public int B;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct LayoutPack4ShortTuple
+{
+    public byte A;
+    public (short, short) T;
+    public short B;
+}
 #pragma warning restore CS0649
 
 /// <summary>
@@ -196,6 +228,41 @@ static class StructureLayoutKernels
         Index1D i,
         ArrayView1D<LayoutExplicit, Stride1D.Dense> d) =>
         d[i].B += 1; // ExplicitKernel
+
+    public static void Pack4TupleKernel(
+        Index1D i,
+        ArrayView1D<LayoutPack4Tuple, Stride1D.Dense> d) =>
+        d[i].A += 1; // Pack4TupleKernel
+
+    public static void Pack1TupleKernel(
+        Index1D i,
+        ArrayView1D<LayoutPack1Tuple, Stride1D.Dense> d) =>
+        d[i].A += 1; // Pack1TupleKernel
+
+    public static void AlignTo16Kernel(
+        Index1D i,
+        ArrayView1D<int, Stride1D.Dense> target,
+        ArrayView1D<int, Stride1D.Dense> source)
+    {
+        var (_, main) = target.AlignTo16();
+        main[i] = source[i];
+    }
+
+    public static void AlignToKernel(
+        Index1D i,
+        ArrayView<int> target,
+        ArrayView<int> source)
+    {
+        var (prefix, main) = target.AlignTo(32);
+        main[i] = source[i] + (int)prefix.Length;
+    }
+
+    public static void PackedTupleParameterKernel(
+        Index1D i,
+        ArrayView1D<long, Stride1D.Dense> d,
+        LayoutPack8Tuple wide,
+        LayoutPack4ShortTuple narrow) =>
+        d[i] = wide.T.Item2.Item1 + wide.B + narrow.T.Item2 + narrow.B;
 }
 
 /// <summary>
@@ -317,10 +384,102 @@ public sealed class StructureLayoutIRTests
     }
 
     /// <summary>
+    /// Parameters of packed structures holding tuples keep the layout of the host
+    /// if the packing does not lower the alignments of their tuples, such as a
+    /// packing of 8 for the tuple (int, (int, int)), which the runtime aligns to
+    /// 8 bytes, and a packing of 4 for the tuple (short, short).
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void PackedTupleStructureParameter_KeepsLayout(OptimizationLevel level)
+    {
+        var kernel = typeof(StructureLayoutKernels).GetMethod(
+            nameof(StructureLayoutKernels.PackedTupleParameterKernel))!;
+        var properties = new CompilationProperties { OptimizationLevel = level };
+        using var helper = new CompilationHelper();
+        var module = level.CreateTransformer().Apply(
+            properties,
+            helper.TypeManager,
+            helper.CompileToModule(kernel, properties));
+
+        var types = new Dictionary<string, StructureType>();
+        foreach (var parameter in module.EntryPoint.Parameters)
+        {
+            if (parameter.Type is StructureType structureType)
+                types[parameter.Name ?? string.Empty] = structureType;
+        }
+
+        // The flattened fields of the tuple are T.Item1, T.Item2.Item1 and
+        // T.Item2.Item2, followed by B
+        var wide = new LayoutPack8Tuple();
+        var wideType = types["wide"];
+        Assert.Equal(Unsafe.SizeOf<LayoutPack8Tuple>(), wideType.Size);
+        Assert.Equal(
+            ByteOffset(ref wide, ref wide.T.Item2.Item1),
+            wideType.GetOffset(new(wideType.RemapFieldIndex(2))));
+        Assert.Equal(
+            ByteOffset(ref wide, ref wide.B),
+            wideType.GetOffset(new(wideType.RemapFieldIndex(4))));
+
+        var narrow = new LayoutPack4ShortTuple();
+        var narrowType = types["narrow"];
+        Assert.Equal(Unsafe.SizeOf<LayoutPack4ShortTuple>(), narrowType.Size);
+        Assert.Equal(
+            ByteOffset(ref narrow, ref narrow.T.Item1),
+            narrowType.GetOffset(new(narrowType.RemapFieldIndex(1))));
+        Assert.Equal(
+            ByteOffset(ref narrow, ref narrow.B),
+            narrowType.GetOffset(new(narrowType.RemapFieldIndex(3))));
+    }
+
+    /// <summary>
+    /// AlignTo16 and AlignTo return tuples of views, which hold references on
+    /// the host: kernels lay them out like their fields instead of at the offsets
+    /// of the host, which failed to compile the helpers that return them. Only
+    /// the frontend and the optimizations are checked: the backends do not
+    /// implement aligned views yet.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(StructureLayoutKernels.AlignTo16Kernel), OptimizationLevel.O0)]
+    [InlineData(nameof(StructureLayoutKernels.AlignTo16Kernel), OptimizationLevel.O1)]
+    [InlineData(nameof(StructureLayoutKernels.AlignTo16Kernel), OptimizationLevel.O2)]
+    [InlineData(nameof(StructureLayoutKernels.AlignToKernel), OptimizationLevel.O0)]
+    [InlineData(nameof(StructureLayoutKernels.AlignToKernel), OptimizationLevel.O1)]
+    [InlineData(nameof(StructureLayoutKernels.AlignToKernel), OptimizationLevel.O2)]
+    public void ViewTuples_AreCompiled(string kernelName, OptimizationLevel level)
+    {
+        var kernel = typeof(StructureLayoutKernels).GetMethod(kernelName)!;
+        var properties = new CompilationProperties { OptimizationLevel = level };
+        using var helper = new CompilationHelper();
+        var module = helper.CompileToModule(
+            kernel,
+            properties,
+            null,
+            null,
+            out var failedMethods);
+        Assert.Empty(failedMethods);
+        FailedMethodVerifier.Verify(
+            level.CreateTransformer().Apply(properties, helper.TypeManager, module),
+            failedMethods);
+    }
+
+    /// <summary>
+    /// Returns the offset of the given field of the given value in bytes.
+    /// </summary>
+    private static int ByteOffset<T, TField>(ref T value, ref TField field) =>
+        (int)Unsafe.ByteOffset(
+            ref Unsafe.As<T, byte>(ref value),
+            ref Unsafe.As<TField, byte>(ref field));
+
+    /// <summary>
     /// Packing that moves fields, packing that shortens the size, explicit sizes
     /// that are no multiple of the alignment and packed structures nested at
     /// offsets their natural alignment would not give them are rejected, also
-    /// for by-value parameters.
+    /// for by-value parameters, and packing that moves tuples away from the
+    /// alignments the runtime gives them, such as a packing of 4 or 1 for the
+    /// tuple (int, (int, int)), which the runtime aligns to 8 bytes.
     /// </summary>
     [Theory]
     [InlineData(nameof(StructureLayoutKernels.Pack1Kernel), typeof(LayoutPack1))]
@@ -340,6 +499,12 @@ public sealed class StructureLayoutIRTests
         nameof(StructureLayoutKernels.NestedPackKernel),
         typeof(LayoutWithPackedInts))]
     [InlineData(nameof(StructureLayoutKernels.ByValueKernel), typeof(LayoutPack2))]
+    [InlineData(
+        nameof(StructureLayoutKernels.Pack4TupleKernel),
+        typeof(LayoutPack4Tuple))]
+    [InlineData(
+        nameof(StructureLayoutKernels.Pack1TupleKernel),
+        typeof(LayoutPack1Tuple))]
     public void NonNaturalLayout_IsRejected(string kernelName, Type type)
     {
         foreach (var backend in new[]

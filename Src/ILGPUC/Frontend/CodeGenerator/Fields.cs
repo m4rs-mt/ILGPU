@@ -39,10 +39,16 @@ partial class CodeGenerator
         var typeInfo = ModuleBuilder.GetTypeInfo(field.FieldType);
         var parentInfo = ModuleBuilder.GetTypeInfo(field.DeclaringType.AsNotNull());
         var fieldIndex = parentInfo.GetAbsoluteIndex(field);
+        if (type is not StructureType structureType)
+            return new(fieldIndex, typeInfo.NumFlattenedFields);
 
-        if (type is StructureType structureType)
-            fieldIndex = structureType.RemapFieldIndex(fieldIndex);
-        return new(fieldIndex, typeInfo.NumFlattenedFields);
+        // The flattened fields of a nested structure include the padding that its
+        // size adds, which the managed field count does not include, such as the
+        // padding of the tuple (int, (int, int)), whose runtime layout aligns its
+        // nested tuple to 8 bytes, and of the Rest field of a long ValueTuple
+        return new(
+            structureType.RemapFieldIndex(fieldIndex),
+            StructureType.GetNumFields(ModuleBuilder.CreateType(field.FieldType)));
     }
 
     /// <summary>

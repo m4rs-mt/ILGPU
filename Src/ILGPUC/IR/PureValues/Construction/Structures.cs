@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace ILGPUC.IR.PureValues.Construction;
@@ -99,9 +100,15 @@ partial class PureValueBuilder
                     typeInfo.Fields[0].GetValue(instance).AsNotNull())
                 : CreateNull(location, type);
         }
+        // Only types laid out at the offsets of the runtime, such as value
+        // tuples, have padding fields between and behind their fields: the other
+        // padding fields hold data, such as the elements of fixed buffers
+        bool hasRuntimeLayout = !typeInfo.RuntimeOffsets.IsEmpty;
         var instanceBuilder = CreateStructure(location, structureType);
         for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
         {
+            if (hasRuntimeLayout)
+                AddRuntimePaddingFields(ref instanceBuilder, location);
             var field = typeInfo.Fields[i];
             var rawFieldValue = field.GetValue(instance).AsNotNull();
             Value fieldValue = CreateObjectValue(
@@ -140,7 +147,30 @@ partial class PureValueBuilder
                 }
             }
         }
+        if (hasRuntimeLayout)
+            AddRuntimePaddingFields(ref instanceBuilder, location);
         return instanceBuilder.Seal();
+    }
+
+    /// <summary>
+    /// Fills the padding fields that the structure expects next with zeros. These
+    /// are the padding fields at the offsets of the runtime, such as the padding
+    /// in front of the nested tuple of a value tuple. Their bytes in the host
+    /// value are not initialized and must not become part of the constant.
+    /// </summary>
+    /// <param name="instanceBuilder">The current structure builder.</param>
+    /// <param name="location">The current location.</param>
+    private void AddRuntimePaddingFields(
+        ref StructureValue.Builder instanceBuilder,
+        Location location)
+    {
+        while (instanceBuilder.NextExpectedType is PaddingType paddingType)
+        {
+            instanceBuilder.Add(CreatePrimitiveValue(
+                location,
+                paddingType.BasicValueType,
+                0));
+        }
     }
 
     /// <summary>

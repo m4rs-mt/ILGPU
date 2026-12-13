@@ -171,16 +171,16 @@ abstract class PerArgumentLauncherEmitter : LauncherEmitter
         StructureType st,
         string accessPrefix,
         int argIndex,
-        string[]? userFieldAccessors = null)
+        string?[]? userFieldAccessors = null)
     {
         for (int i = 0; i < st.NumFields; i++)
         {
             var fieldType = st.Fields[i];
-            var fieldName = userFieldAccessors is not null
-                && i < userFieldAccessors.Length
-                ? userFieldAccessors[i]
-                : StructureType.GetFieldName(i);
-            var fieldAccess = $"{accessPrefix}.{fieldName}";
+            var fieldName = userFieldAccessors is null
+                ? StructureType.GetFieldName(i)
+                : userFieldAccessors[i];
+            var fieldAccess =
+                $"{accessPrefix}.{fieldName ?? StructureType.GetFieldName(i)}";
 
             switch (fieldType)
             {
@@ -207,10 +207,13 @@ abstract class PerArgumentLauncherEmitter : LauncherEmitter
                     break;
 
                 default:
+                    // Fields without a user value, such as padding fields, are
+                    // still kernel arguments and pass their default values
+                    var typeName = ctx.GetPrimitiveTypeName(fieldType);
                     EmitPrimitiveArg(
                         ctx,
-                        fieldAccess,
-                        ctx.GetPrimitiveTypeName(fieldType),
+                        fieldName is null ? $"default({typeName})" : fieldAccess,
+                        typeName,
                         argIndex);
                     argIndex++;
                     break;

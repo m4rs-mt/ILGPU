@@ -454,7 +454,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     {
         var structures = Regex.Matches(
             wrapper,
-            @"\[StructLayout\(LayoutKind\.Sequential\)\]\s+" +
+            @"\[StructLayout\(LayoutKind\.(?:Sequential|Explicit)[^\]]*\]\s+" +
             @"private unsafe struct \w+\s+\{[^}]*\}");
         var source = """
             using System;

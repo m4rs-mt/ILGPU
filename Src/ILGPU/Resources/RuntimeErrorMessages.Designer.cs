@@ -989,5 +989,27 @@ namespace ILGPU.Resources
                 return ResourceManager.GetString("NotSupportedUnalignedViewCast", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for values of type &apos;{1}&apos; whose {2} is {3}, which this runtime lays out with {4}.
+        /// </summary>
+        internal static string NotSupportedHostLayout
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedHostLayout", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for views in the field &apos;{1}&apos; of the type &apos;{2}&apos;, which does not hold a view.
+        /// </summary>
+        internal static string NotSupportedHostLayoutField
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedHostLayoutField", resourceCulture);
+            }
+        }
     }
 }

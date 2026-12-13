@@ -971,8 +971,20 @@ partial class ModuleBuilder : IGenerationObject
                 this,
                 typeInfo.NumFlattenedFields,
                 typeInfo.Size);
-            foreach (var field in typeInfo.Fields)
-                builder.Add(CreateFieldType(field, addressSpace));
+            // Types whose layout the runtime chooses place their fields at the
+            // offsets of the runtime and are padded to its size and alignment
+            var runtimeOffsets = typeInfo.RuntimeOffsets;
+            for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
+            {
+                if (!runtimeOffsets.IsEmpty)
+                    builder.AddPadding(runtimeOffsets[i]);
+                builder.Add(CreateFieldType(typeInfo.Fields[i], addressSpace));
+            }
+            if (!runtimeOffsets.IsEmpty)
+            {
+                builder.AddPadding(typeInfo.Size);
+                builder.Alignment = Math.Max(builder.Alignment, typeInfo.Alignment);
+            }
         }
         finally
         {
@@ -1071,37 +1083,70 @@ partial class ModuleBuilder : IGenerationObject
 
         if (type is StructureType structureType)
         {
-            // Rebuilding the flattened fields would place the fields of nested
-            // structures at their natural offsets instead of the offsets the
-            // alignment and the explicit size of a nested structure give them
             if (!HasAddressSpaceField(structureType))
                 return null;
 
-            var structBuilder = CreateStructureType(structureType.NumFields);
-
-            // All fields are flat - just specialize each field's address space
-            for (int i = 0; i < structureType.NumFields; i++)
-            {
-                var fieldType = structureType[i];
-                var specializedFieldType = fieldType;
-
-                // Specialize address space types using per-field analysis
-                if (fieldType is AddressSpaceType fieldAddrType)
-                {
-                    var addressSpace = provider(new(i));
-
-                    specializedFieldType = SpecializeAddressSpaceType(
-                        fieldAddrType,
-                        addressSpace);
-                }
-                structBuilder.Add(specializedFieldType);
-            }
-
-            var result = structBuilder.Seal();
+            int fieldIndex = 0;
+            var result = SpecializeAddressSpaceFields(
+                structureType,
+                provider,
+                ref fieldIndex);
             return result == type ? null : result;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Specializes the address spaces of the fields of the given structure type.
+    /// Nested structures are rebuilt from their direct fields, which keeps their
+    /// alignment: rebuilding the flattened fields would align nested structures
+    /// to the natural alignment of their fields, such as the 8 bytes of the
+    /// halves of Int128 instead of its 16 bytes.
+    /// </summary>
+    /// <param name="structureType">The structure type.</param>
+    /// <param name="provider">The address-space provider for all fields.</param>
+    /// <param name="fieldIndex">
+    /// The index of the first flattened field of the structure type, which is
+    /// advanced past its fields.
+    /// </param>
+    /// <returns>The specialized structure type.</returns>
+    private TypeValue SpecializeAddressSpaceFields(
+        StructureType structureType,
+        Func<FieldAccess, MemoryAddressSpace> provider,
+        ref int fieldIndex)
+    {
+        if (!HasAddressSpaceField(structureType))
+        {
+            fieldIndex += structureType.NumFields;
+            return structureType;
+        }
+
+        var structBuilder = CreateStructureType(structureType.DirectFields.Length);
+        structBuilder.Alignment = structureType.Alignment;
+        foreach (var fieldType in structureType.DirectFields)
+        {
+            // Specialize address space types using per-field analysis
+            if (fieldType is StructureType nestedType)
+            {
+                structBuilder.Add(SpecializeAddressSpaceFields(
+                    nestedType,
+                    provider,
+                    ref fieldIndex));
+            }
+            else if (fieldType is AddressSpaceType fieldAddrType)
+            {
+                structBuilder.Add(SpecializeAddressSpaceType(
+                    fieldAddrType,
+                    provider(new(fieldIndex++))));
+            }
+            else
+            {
+                structBuilder.Add(fieldType);
+                ++fieldIndex;
+            }
+        }
+        return structBuilder.Seal();
     }
 
     /// <summary>

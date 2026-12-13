@@ -12,9 +12,11 @@
 using ILGPU.Runtime;
 using ILGPU.Util;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.Util;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -564,6 +566,9 @@ sealed class CompiledKernelGenerator : DisposeBase
         // Skip parameter 0 if it is the thread index. Grouped kernels
         // without a KernelIndex parameter take only real kernel params.
         int startParam = _launch.HasIndexParameter ? 1 : 0;
+        var source = entryPoint.Source;
+        var managedParameters = source?.GetParameters() ?? [];
+        int managedOffset = source?.GetParameterOffset() ?? 0;
         for (int i = startParam; i < entryPoint.NumParameters; i++)
         {
             var param = entryPoint.Parameters[i];
@@ -579,10 +584,16 @@ sealed class CompiledKernelGenerator : DisposeBase
                 ? _compiled.EntryPointParamTypeNames[paramIdx]
                 : null;
 
-            // User field accessors for struct marshaling.
+            // User field accessors for struct marshaling, paired with the
+            // fields of the structure type of the managed parameter
             var fieldAccessors = _launchParamFieldAccessors is not null
                 && paramIdx < _launchParamFieldAccessors.Length
                 ? _launchParamFieldAccessors[paramIdx]
+                : null;
+            int managedIndex = i - managedOffset;
+            var managedParameter = managedIndex >= 0 &&
+                managedIndex < managedParameters.Length
+                ? managedParameters[managedIndex]
                 : null;
 
             // User-facing C# type name from the Roslyn frontend (when
@@ -611,7 +622,9 @@ sealed class CompiledKernelGenerator : DisposeBase
                 CSharpTypeName = csharpType,
                 MarshaledTypeName = marshaledType,
                 EntryPointTypeName = entryPointType,
-                UserFieldAccessors = fieldAccessors,
+                DeclaredFieldAccessors = fieldAccessors,
+                ManagedParameter = managedParameter,
+                Location = param.Location,
                 LaunchTypeName = launchType,
             });
         }
@@ -774,7 +787,11 @@ sealed class CompiledKernelGenerator : DisposeBase
             }
         }
 
-        WriteLine("[StructLayout(LayoutKind.Sequential)]");
+        // Explicit offsets and size of the IR type: it holds the padding of
+        // value tuples and nested structures as fields, which the device
+        // structure carries as well, so that the arguments of a launch have
+        // the same offsets on the host and on the device
+        WriteLine($"[StructLayout(LayoutKind.Explicit, Size = {st.Size})]");
         WriteLine($"private unsafe struct {GetMarshaledStructName(st)}");
         OpenScope();
 
@@ -784,7 +801,8 @@ sealed class CompiledKernelGenerator : DisposeBase
             var fieldName = StructureType.GetFieldName(i);
             var fieldTypeName = GetMarshaledFieldTypeName(fieldType);
 
-            WriteLine($"public {fieldTypeName} {fieldName};");
+            WriteLine(
+                $"[FieldOffset({st.GetOffset(i)})] public {fieldTypeName} {fieldName};");
         }
 
         CloseScope();
@@ -927,43 +945,15 @@ sealed class CompiledKernelGenerator : DisposeBase
     }
 
     /// <summary>
-    /// Recursively computes the (size, align) of a view-dependent
-    /// marshaled struct. Each field uses
-    /// <see cref="ComputeMarshaledLayout"/>; struct size is rounded up to
-    /// its overall alignment (C-style trailing pad) so that the struct
-    /// can be placed in arrays / outer structs naturally.
+    /// Returns the (size, align) of a view-dependent marshaled struct, which
+    /// are those of its IR type: the marshaled struct places every field at
+    /// the offset of the IR type (see <see cref="EmitMarshaledStructType"/>), so
+    /// that it has the layout of the device structure, whose padding the IR type
+    /// holds (value tuples, nested structures), and tiles in arrays and outer
+    /// structs like it.
     /// </summary>
     private static (int Size, int Align) ComputeMarshaledStructLayout(
-        StructureType st)
-    {
-        int offset = 0;
-        int maxAlign = 1;
-        for (int i = 0; i < st.NumFields; i++)
-        {
-            var fieldType = st.Fields[i];
-            ParameterKind fieldKind;
-            if (fieldType is ViewType)
-                fieldKind = ParameterKind.View;
-            else if (fieldType is PointerType)
-                fieldKind = ParameterKind.Pointer;
-            else if (fieldType is StructureType nested &&
-                nested.HasFlags(TypeFlags.ViewDependent))
-                fieldKind = ParameterKind.StructWithViews;
-            else if (fieldType is StructureType)
-                fieldKind = ParameterKind.StructPlain;
-            else
-                fieldKind = ParameterKind.Primitive;
-
-            var (fsize, falign) = ComputeMarshaledLayout(fieldType, fieldKind);
-            offset = AlignUp(offset, falign);
-            offset += fsize;
-            if (falign > maxAlign) maxAlign = falign;
-        }
-        // Internal struct trailing pad to its own alignment so the type
-        // tiles cleanly -- matches both C# Sequential and CUDA C++ rules.
-        int size = AlignUp(offset, maxAlign);
-        return (size, maxAlign);
-    }
+        StructureType st) => (st.Size, st.Alignment);
 
     /// <summary>
     /// Returns <paramref name="value"/> rounded up to the next multiple
@@ -1021,6 +1011,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         }
 
         var paramList = string.Join(",\n        ", sigParams);
+        var layoutChecks = GetHostLayoutChecks(parameters);
 
         WriteLine("[MethodImpl(MethodImplOptions.AggressiveOptimization)]");
         WriteLine("internal static unsafe void Launch(");
@@ -1028,6 +1019,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         WriteLine($"{paramList})");
         _indent--;
         OpenScope();
+        if (layoutChecks.Count > 0)
+            WriteLine("VerifyHostLayouts();");
 
         var ctx = CreateEmissionContext();
         ctx.IndexDimensions = _launch.IsGrouped
@@ -1043,6 +1036,134 @@ sealed class CompiledKernelGenerator : DisposeBase
 
         _launcherEmitter.EmitLaunchBody(ctx, parameters);
 
+        CloseScope();
+        WriteLine();
+
+        if (layoutChecks.Count > 0)
+            EmitHostLayoutVerification(layoutChecks);
+    }
+
+    /// <summary>
+    /// Returns the calls of the verification of the types of the parameters and of
+    /// the elements of the views in the parameters whose layout the compiler
+    /// measured on its own runtime, such as value tuples. The views in structures
+    /// holding views are marshaled field by field, but the kernel reads their
+    /// elements at the layout of the compiler as well.
+    /// </summary>
+    private List<string> GetHostLayoutChecks(List<ParameterInfo> parameters)
+    {
+        var checks = new List<string>();
+
+        // The synthetic type names of the IR are not declared in user code
+        if (_launchParamTypeNames is null)
+            return checks;
+        var kernelName = SymbolDisplay.FormatLiteral(
+            _kernelName ?? _compiled.EntryPointName,
+            quote: true);
+        foreach (var param in parameters)
+        {
+            var managedType = param.ManagedParameter?.ParameterType;
+            if (managedType is null)
+                continue;
+            switch (param.Kind)
+            {
+                case ParameterKind.StructPlain when HasHostLayout(managedType):
+                    checks.Add(
+                        $"HostLayoutVerifier.Verify({kernelName}, " +
+                        $"typeof({param.LaunchTypeName}), " +
+                        $"{FormatLayout(managedType)});");
+                    break;
+                case ParameterKind.View
+                    when GetViewElementType(managedType) is { } elementType &&
+                        HasHostLayout(elementType):
+                    checks.Add(
+                        $"HostLayoutVerifier.VerifyViewElement({kernelName}, " +
+                        $"typeof({param.LaunchTypeName}), null, " +
+                        $"{FormatLayout(elementType)});");
+                    break;
+                case ParameterKind.StructWithViews:
+                    var structure = (StructureType)param.Type;
+                    var accessors = param.UserFieldAccessors;
+                    for (int i = 0; i < structure.NumFields; ++i)
+                    {
+                        var accessor = accessors?[i];
+                        if (accessor is null || structure.Fields[i] is not ViewType)
+                            continue;
+                        if (GetViewElementType(
+                            HostLayoutVerifier.ResolveField(managedType, accessor))
+                            is { } fieldElementType &&
+                            HasHostLayout(fieldElementType))
+                        {
+                            checks.Add(
+                                "HostLayoutVerifier.VerifyViewElement(" +
+                                $"{kernelName}, typeof({param.LaunchTypeName}), " +
+                                $"{SymbolDisplay.FormatLiteral(accessor, true)}, " +
+                                $"{FormatLayout(fieldElementType)});");
+                        }
+                    }
+                    break;
+            }
+        }
+        return checks;
+    }
+
+    /// <summary>
+    /// Returns the element type of the given view type, or null if it is not a view
+    /// type.
+    /// </summary>
+    private static Type? GetViewElementType(Type? viewType) =>
+        viewType is { IsGenericType: true }
+            ? viewType.GetGenericArguments()[0]
+            : null;
+
+    /// <summary>
+    /// Returns the layout of the given type on the compiler's runtime as an
+    /// expression of the generated code.
+    /// </summary>
+    private static string FormatLayout(Type type) =>
+        "new[] { " +
+        string.Join(
+            ", ",
+            Array.ConvertAll(
+                HostLayoutVerifier.Measure(type),
+                value => value.ToString(CultureInfo.InvariantCulture))) +
+        " }";
+
+    /// <summary>
+    /// Returns true if the layout of the given type follows the layout the
+    /// compiler measured on its own runtime: value tuples and the structures
+    /// that hold them.
+    /// </summary>
+    private static bool HasHostLayout(Type type) =>
+        type.IsValueType && !type.IsPrimitive && !type.IsEnum &&
+        (type.IsValueTuple() ||
+            Array.Exists(
+                type.GetFields(
+                    System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.NonPublic),
+                field => HasHostLayout(field.FieldType)));
+
+    /// <summary>
+    /// Emits the verification that the runtime lays out the given types like the
+    /// kernel was compiled for, which runs once before the first launch. The
+    /// compiler measures the layout of value tuples on its own runtime, a 64-bit
+    /// .NET runtime, which other runtimes may not share. It compares the sizes and
+    /// alignments of the types and the offsets of their fields.
+    /// </summary>
+    private void EmitHostLayoutVerification(List<string> checks)
+    {
+        WriteLine("private static bool _hostLayoutsVerified;");
+        WriteLine();
+        WriteLine("private static void VerifyHostLayouts()");
+        OpenScope();
+        WriteLine("if (_hostLayoutsVerified)");
+        _indent++;
+        WriteLine("return;");
+        _indent--;
+        foreach (var check in checks)
+            WriteLine(check);
+        WriteLine("_hostLayoutsVerified = true;");
         CloseScope();
         WriteLine();
     }
@@ -1086,10 +1207,20 @@ sealed class CompiledKernelGenerator : DisposeBase
                     }
                     else
                     {
+                        // Use the raw (pointer, length) constructor, which
+                        // tolerates element types that differ between the
+                        // view of the user (ArrayView<nint>, ArrayView<ushort>)
+                        // and the marshaled IR element type (long, short): the
+                        // constructor of the view requires the same type.
                         var argElemType = GetElementTypeName(viewType);
+                        var plainView = param.BaseViewExpression;
                         WriteLine(
                             $"args.{param.Name} = " +
-                            $"new ViewImplementation<{argElemType}>({param.Name});");
+                            $"new ViewImplementation<{argElemType}>(" +
+                            $"{plainView}.IsValid ? " +
+                            $"Unsafe.AsPointer(ref {plainView}" +
+                            $".LoadEffectiveAddress()) : null, " +
+                            $"{plainView}.Length);");
                     }
                     break;
 
@@ -1158,17 +1289,20 @@ sealed class CompiledKernelGenerator : DisposeBase
         StructureType st,
         string sourcePrefix,
         string destPrefix,
-        string[]? userFieldAccessors = null)
+        string?[]? userFieldAccessors = null)
     {
         for (int i = 0; i < st.NumFields; i++)
         {
             var fieldType = st.Fields[i];
             var irFieldName = StructureType.GetFieldName(i);
             // Source side uses user-facing accessor; dest stays IR-internal.
-            var srcAccessor = userFieldAccessors is not null
-                && i < userFieldAccessors.Length
-                ? userFieldAccessors[i]
-                : irFieldName;
+            // Fields without a user value, such as padding fields, keep the
+            // zeros of the marshaled struct.
+            var srcAccessor = userFieldAccessors is null
+                ? irFieldName
+                : userFieldAccessors[i];
+            if (srcAccessor is null)
+                continue;
             var src = $"{sourcePrefix}.{srcAccessor}";
             var dst = $"{destPrefix}.{irFieldName}";
 
@@ -1202,13 +1336,6 @@ sealed class CompiledKernelGenerator : DisposeBase
                     break;
 
                 default:
-                    // CPU's heuristic: skip small primitive fields (≤2 bytes)
-                    // inside StructWithViews because they typically come from
-                    // decomposed zero-size structs (e.g. Stride1D.Dense → byte
-                    // padding) that the user-side type does not expose as a
-                    // matching primitive accessor.
-                    if (fieldType is PrimitiveType pt && pt.Size <= 2)
-                        continue;
                     // Use Unsafe.WriteUnaligned to bit-cast the user value
                     // (e.g. LongIndex1D, which has the same memory layout as
                     // long but no implicit conversion) into the IR-typed

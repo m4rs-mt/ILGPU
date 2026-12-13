@@ -111,6 +111,9 @@ sealed class TypeEmitter(GenerationContext context)
         // at the alignment of the nested structure, which can exceed the
         // natural alignment of the field itself: raise the field alignment
         // explicitly so the native layout matches the IR (host) offsets.
+        // Structures aligned beyond their fields, such as value tuples, raise
+        // the alignment of their first field, which raises their own alignment
+        // and rounds their native size up to their IR size.
         int naturalEnd = 0;
         for (int i = 0; i < structure.NumFields; i++)
         {
@@ -124,11 +127,13 @@ sealed class TypeEmitter(GenerationContext context)
             int offset = structure.GetOffset(i);
             var alignment = explicitOffsets
                 ? string.Empty
-                : GetFieldAlignment(
-                    structure,
-                    naturalEnd,
-                    offset,
-                    fieldType.Alignment);
+                : i == 0
+                    ? GetStructureAlignment(structure)
+                    : GetFieldAlignment(
+                        structure,
+                        naturalEnd,
+                        offset,
+                        fieldType.Alignment);
             naturalEnd = offset + fieldType.Size;
 
             var fieldOffset = explicitOffsets
@@ -188,8 +193,30 @@ sealed class TypeEmitter(GenerationContext context)
     }
 
     /// <summary>
+    /// Returns the alignment suffix that raises the alignment of the first field
+    /// to the alignment of the given structure, or an empty string if the
+    /// alignments of its fields suffice.
+    /// </summary>
+    private string GetStructureAlignment(StructureType structure) =>
+        structure.Alignment > GetNaturalAlignment(structure)
+            ? context.LanguageConfig.FormatFieldAlignment(structure.Alignment)
+                ?? string.Empty
+            : string.Empty;
+
+    /// <summary>
+    /// Returns the largest alignment of the fields of the given structure.
+    /// </summary>
+    private static int GetNaturalAlignment(StructureType structure)
+    {
+        int alignment = 1;
+        foreach (var fieldType in structure.Fields)
+            alignment = Math.Max(alignment, fieldType.Alignment);
+        return alignment;
+    }
+
+    /// <summary>
     /// Returns true if laying out the fields one after another at their
-    /// natural alignments yields the IR offsets of all fields.
+    /// natural alignments yields the IR offsets of all fields and the IR size.
     /// </summary>
     private static bool HasNaturalLayout(StructureType structure)
     {
@@ -202,7 +229,7 @@ sealed class TypeEmitter(GenerationContext context)
                 return false;
             naturalEnd = offset + fieldType.Size;
         }
-        return true;
+        return Align(naturalEnd, GetNaturalAlignment(structure)) == structure.Size;
     }
 
     /// <summary>

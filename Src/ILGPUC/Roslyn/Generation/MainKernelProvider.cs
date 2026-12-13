@@ -161,8 +161,11 @@ sealed class MainKernelProvider : ICompiledKernelProvider
             var paramTypeNames = kernel.Parameters
                 .Select(p => LauncherStubGenerator.FormatTypeNamePublic(p.Type))
                 .ToArray();
+            // Parameters whose symbols are no structures get no accessors,
+            // which launchers that pass their kernel structures field by field
+            // report, like the test pipeline does
             var fieldAccessors = kernel.Parameters
-                .Select(p => LauncherStubGenerator.ExtractFieldAccessors(p.Type))
+                .Select(p => LauncherStubGenerator.ExtractFieldAccessors(p.Type) ?? [])
                 .ToArray();
 
             // The launch must match the stub generator and call-site

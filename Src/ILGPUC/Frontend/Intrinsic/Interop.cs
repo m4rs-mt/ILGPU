@@ -42,16 +42,29 @@ partial class Intrinsics
         var typeInfo = builder.ModuleBuilder.GetTypeInfo(
             context.GetMethodGenericArguments().First());
         var fieldName = context.Pull<StringValue>();
-        int fieldIndex = 0;
+        int? foundIndex = null;
         foreach (var field in typeInfo.Fields)
         {
             if (field.Name == fieldName.String)
             {
-                fieldIndex = typeInfo.GetAbsoluteIndex(field);
+                foundIndex = typeInfo.GetAbsoluteIndex(field);
                 break;
             }
         }
+        if (foundIndex is not { } fieldIndex)
+        {
+            throw context.Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedInteropOffsetOfField,
+                typeInfo.ManagedType.Name,
+                fieldName.String);
+        }
         var irType = context.ModuleBuilder.CreateType(typeInfo.ManagedType);
+
+        // The flattened fields of the structure type include the padding of
+        // nested structures with explicit sizes, which the managed field index
+        // does not count
+        if (irType is StructureType structureType)
+            fieldIndex = structureType.RemapFieldIndex(fieldIndex);
         return context.Builder.CreateOffsetOf(
             context.Location,
             irType,

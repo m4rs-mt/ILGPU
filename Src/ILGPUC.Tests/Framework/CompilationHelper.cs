@@ -283,7 +283,9 @@ sealed class CompilationHelper : DisposeBase
     /// <summary>
     /// Stage 2a: generate backend source code and the C# launcher wrapper for the
     /// given launch, without native compilation, with the test backend of the
-    /// given type or the given backend instance.
+    /// given type or the given backend instance, optionally with the accessors of
+    /// the user fields of struct parameters and the user type names of the
+    /// parameters that the Roslyn frontend extracts.
     /// </summary>
     public (CodeGenerationResult Compiled, string Wrapper) GenerateLauncher(
         MethodInfo method,
@@ -291,7 +293,9 @@ sealed class CompilationHelper : DisposeBase
         EntryPointLaunch? launch = null,
         CompilationProperties? props = null,
         string? displayName = null,
-        Backend? backendInstance = null) =>
+        Backend? backendInstance = null,
+        string[]?[]? launchParamFieldAccessors = null,
+        string[]? launchParamTypeNames = null) =>
         AssertionRecorder.Record(
             () => GenerateLauncherCore(
                 method,
@@ -299,7 +303,9 @@ sealed class CompilationHelper : DisposeBase
                 launch,
                 props,
                 displayName,
-                backendInstance));
+                backendInstance,
+                launchParamFieldAccessors,
+                launchParamTypeNames));
 
     /// <summary>
     /// Implements <see cref="GenerateLauncher"/> without recording.
@@ -310,7 +316,9 @@ sealed class CompilationHelper : DisposeBase
         EntryPointLaunch? launch,
         CompilationProperties? props,
         string? displayName,
-        Backend? backendInstance)
+        Backend? backendInstance,
+        string[]?[]? launchParamFieldAccessors,
+        string[]? launchParamTypeNames)
     {
         var properties = props ?? new CompilationProperties();
         var optimizedModule = CompileAndOptimize(method, properties, backend);
@@ -326,6 +334,8 @@ sealed class CompilationHelper : DisposeBase
             optimizedModule,
             compiled,
             Guid.NewGuid(),
+            launchParamTypeNames: launchParamTypeNames,
+            launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
             displayName: displayName);
         return (compiled, kernelGen.Generate().SourceCode);

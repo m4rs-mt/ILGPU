@@ -14,6 +14,7 @@ using ILGPUC.Tests.Framework;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -41,5 +42,202 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             "TestPrograms/ValueTuple/TuplePass.cs",
             ["Kernels.TuplePassKernel"],
             ["1", "1", "2", "2", "3", "3", "4", "4"]);
+    }
+
+    /// <summary>
+    /// Fields of nested tuples, of a 30-element tuple, which C# nests in Rest
+    /// fields, and of nested tuples of mixed field sizes are read, written and
+    /// referenced. The runtime pads these nested tuples, and the fields of a
+    /// nested tuple were taken without its padding, which failed with internal
+    /// compiler errors. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NestedTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/NestedTuples.cs",
+            [
+                "Kernels.NestedTupleKernel",
+                "Kernels.LongTupleKernel",
+                "Kernels.MixedTupleKernel",
+            ],
+            [
+                "42", "2822", "200", "298", "14128", "105",
+                "53", "9933", "1334", "308", "45128", "8589935817",
+                "64", "17044", "2468", "318", "76128", "17179871529",
+                "75", "24155", "3602", "328", "107128", "25769807241",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Tuples and structures holding tuples in buffers that the host wrote and
+    /// reads back, in kernel parameters and in static readonly fields are read
+    /// and written at the offsets of the host, and their sizes and field offsets
+    /// are those of the host. The runtime aligns tuples beyond the alignments of
+    /// their fields, at which kernels laid them out, and static readonly tuples
+    /// with padding failed with internal compiler errors. The expected values
+    /// are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task HostTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/HostTuples.cs",
+            [
+                "Kernels.NestedTupleKernel",
+                "Kernels.LongTupleKernel",
+                "Kernels.MixedTupleKernel",
+                "Kernels.FloatTupleKernel",
+                "Kernels.LayoutKernel",
+            ],
+            [
+                "11 12 13 14 15 16 17 3 6 7",
+                "(111, (112, 113)) (14, (15, 1016)) 2017",
+                "11 17 18 19 13 14",
+                "(11, 12, 13, 14, 15, 16, 17, 118, 219) 21 (32, 43) 54",
+                "11 103079215104 13 14 15 137438953472 18",
+                "(12, (103079215106, 16)) 14 (15, (137438953472, 21)) 23",
+                "11 13 8 309237645312 10 765 4321",
+                "(22, 36, 52)",
+                "21 22 23 24 25 26 27 3 6 7",
+                "(121, (122, 123)) (24, (25, 1026)) 2027",
+                "21 27 28 29 23 24",
+                "(21, 22, 23, 24, 25, 26, 27, 128, 229) 31 (42, 53) 64",
+                "21 188978561024 23 24 25 223338299392 28",
+                "(22, (188978561026, 26)) 24 (25, (223338299392, 31)) 33",
+                "21 23 8 309237645312 10 766 4321",
+                "(42, 66, 92)",
+                "31 32 33 34 35 36 37 3 6 7",
+                "(131, (132, 133)) (34, (35, 1036)) 2037",
+                "31 37 38 39 33 34",
+                "(31, 32, 33, 34, 35, 36, 37, 138, 239) 41 (52, 63) 74",
+                "31 274877906944 33 34 35 309237645312 38",
+                "(32, (274877906946, 36)) 34 (35, (309237645312, 41)) 43",
+                "31 33 8 309237645312 10 767 4321",
+                "(62, 96, 132)",
+                "16 24 40 24 24 40 8 16 32 8 16 0 8 8 32 16 24 16 10 0",
+                "16 24 40 24 24 40 8 16 32 8 16 0 8 8 32 16 24 16 10 0",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The expected output of <c>TestPrograms/ValueTuple/TupleParameters.cs</c>,
+    /// the values .NET computes.
+    /// </summary>
+    private static readonly string[] TupleParametersOutput =
+    [
+        "11 13194139533312 13 14 515396075520 16 17 23 1649267441664 25 26 27 " +
+            "3848290697216 29 32 33 34 35 36 43 44 45 352187318272 46 47 " +
+            "26388279066624 49 50",
+        "386 387",
+        "26388279071124 26388279071125",
+    ];
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/TupleParameters.cs</c>.
+    /// </summary>
+    private static readonly string[] TupleParametersKernels =
+        ["Kernels.ParameterKernel", "Kernels.ViewWriteKernel"];
+
+    /// <summary>
+    /// Kernel parameters of tuples whose fields the runtime reorders by size,
+    /// such as (int, long), of structures holding them and of structures
+    /// holding views next to padded and reordered tuples are read as the host
+    /// passed them. Launchers that marshal parameters field by field paired the
+    /// fields in declaration order with the fields of the kernel in runtime
+    /// order and dropped the small fields of structures holding views. The
+    /// expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task TupleParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/TupleParameters.cs",
+            TupleParametersKernels,
+            TupleParametersOutput,
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="TupleParameters_ProducesCorrectOutput"/>
+    /// builds with the native compiler of the backend also without a device:
+    /// the launchers that pass structures holding views field by field named
+    /// the padding fields of their tuples by their kernel names, which the user
+    /// structures do not have.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task TupleParameters_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        using var builder = new ProgramBuilder(Backend);
+        builder.BuildExecutable(
+            [GetTestProgramPath("TestPrograms/ValueTuple/TupleParameters.cs")],
+            TupleParametersKernels,
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// Structure parameters holding views next to a nested tuple store the
+    /// nested tuple and the whole tuple as values into views. The address-space
+    /// inference rebuilt the types of these structures from their flattened
+    /// fields, which aligned the nested tuple to 4 instead of 8 bytes and failed
+    /// with internal compiler errors on the stores.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ViewHolderTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/ViewHolderTuples.cs",
+            ["Kernels.NestedKernel", "Kernels.PairKernel", "Kernels.WholeKernel"],
+            [
+                "(2, 3) (2, 3)",
+                "1 2",
+                "(5, 6) (5, 6)",
+                "(1, (2, 3)) (1, (2, 3))",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
     }
 }
