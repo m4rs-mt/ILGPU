@@ -64,6 +64,14 @@
          saves the code of the variants. -->
     <ILGPUSingleWarpVariants Condition="'$(ILGPUSingleWarpVariants)' == ''">true</ILGPUSingleWarpVariants>
 
+    <!-- User-configurable: when false, ILGPUC compiles no fallback variants:
+         the variants of OpenCL kernels that use the work-group collective
+         functions, optional in OpenCL C 3.0, for devices without them, whose
+         group collectives use sub-group functions and shared memory instead.
+         On by default; turning it off saves the code of the variants, and such
+         devices do not load these kernels. -->
+    <ILGPUFallbackVariants Condition="'$(ILGPUFallbackVariants)' == ''">true</ILGPUFallbackVariants>
+
     <!-- Tool path. When unset (default), auto-resolve against the package's
          tools/ layout below. Override for local dev builds, e.g.:
            <ILGPUCompilerTool>dotnet "$(ILGPU_REPO)/Bin/Debug/net10.0/ILGPUC.dll" </ILGPUCompilerTool>
@@ -252,6 +260,10 @@
                       Condition="'$(ILGPUSingleWarpVariants)' == 'false'" />
       <_ILGPURspLines Include="false"
                       Condition="'$(ILGPUSingleWarpVariants)' == 'false'" />
+      <_ILGPURspLines Include="--fallback-variants"
+                      Condition="'$(ILGPUFallbackVariants)' == 'false'" />
+      <_ILGPURspLines Include="false"
+                      Condition="'$(ILGPUFallbackVariants)' == 'false'" />
       <!-- Source generators run in ILGPUC too, so that it sees the same code
            as csc -->
       <_ILGPURspLines Include="--analyzers"

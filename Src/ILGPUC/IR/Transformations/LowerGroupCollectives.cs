@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Runtime;
+using ILGPU.Runtime.OpenCL;
 using ILGPU.Util;
 using ILGPUC.IR.Analyses;
 using ILGPUC.IR.BasicBlockValues;
@@ -265,6 +266,20 @@ sealed class LowerGroupCollectives(
     }
 
     /// <summary>
+    /// True if the target is OpenCL C below 2.0, which has no work-group
+    /// functions (<c>work_group_broadcast</c>, <c>work_group_reduce_add</c>,
+    /// <c>work_group_all</c> and <c>work_group_any</c>), or a fallback variant for
+    /// devices without them, whose specification has no group collective features:
+    /// group broadcasts and group predicate barriers are lowered as on the other
+    /// backends.
+    /// </summary>
+    private readonly bool _lacksWorkGroupFunctions =
+        specification.Capabilities is CLAcceleratorCapabilities { CVersion: var version }
+        && version != default
+        && (version < CLCVersion.CL20 ||
+            specification.GroupFeatures == GroupCollectiveFeatures.None);
+
+    /// <summary>
     /// Maps IR values that need lowering.
     /// </summary>
     protected override void OnMap(ModuleTransform transform)
@@ -440,27 +455,28 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Returns true if a group-level <see cref="Broadcast"/> needs lowering:
-    /// on backends without a native group broadcast (CUDA, ROCm and Metal), and
-    /// in groups of one GPU warp (see <see cref="_warpBroadcasts"/>), and on
-    /// targets whose native broadcast not every thread reaches (see
-    /// <see cref="_lowersWorkGroupFunctions"/>).
+    /// on backends without a native group broadcast (CUDA, ROCm, Metal and
+    /// OpenCL C below 2.0), in groups of one GPU warp (see
+    /// <see cref="_warpBroadcasts"/>), and on targets whose native broadcast not
+    /// every thread reaches (see <see cref="_lowersWorkGroupFunctions"/>).
     /// </summary>
     private bool LowersBroadcast(Broadcast broadcast) =>
         broadcast.Kind == BroadcastKind.GroupLevel &&
         (_warpBroadcasts ||
             _lowersWorkGroupFunctions ||
+            _lacksWorkGroupFunctions ||
             specification.AcceleratorType is AcceleratorType.Cuda or
                 AcceleratorType.ROCm or AcceleratorType.Metal);
 
     /// <summary>
     /// Lowers a group-level <see cref="Broadcast"/> on backends without a
-    /// native group broadcast (CUDA, ROCm and Metal): the origin thread stores
-    /// its value to the first of two slots, the other threads store theirs to
-    /// the second slot, which nobody reads, and after a barrier all threads read
-    /// the first slot. In a group of one GPU warp, whose thread indices are the
-    /// indices of its lanes, it is a warp broadcast from the lane of the origin,
-    /// which uses no shared memory and needs no barrier: it synchronizes no
-    /// threads and orders no memory accesses.
+    /// native group broadcast (CUDA, ROCm, Metal and OpenCL C below 2.0): the
+    /// origin thread stores its value to the first of two slots, the other
+    /// threads store theirs to the second slot, which nobody reads, and after a
+    /// barrier all threads read the first slot. In a group of one GPU warp, whose
+    /// thread indices are the indices of its lanes, it is a warp broadcast from
+    /// the lane of the origin, which uses no shared memory and needs no barrier:
+    /// it synchronizes no threads and orders no memory accesses.
     /// </summary>
     private Value? LowerBroadcast(
         BasicBlockTransform transform,
@@ -732,19 +748,21 @@ sealed class LowerGroupCollectives(
 
     /// <summary>
     /// Returns true if a group-level <see cref="PredicateBarrier"/> needs
-    /// lowering: on backends without a native group vote (Metal), and on targets
-    /// whose native vote not every thread reaches (see
+    /// lowering: on backends without a native group vote (Metal and OpenCL C
+    /// below 2.0), and on targets whose native vote not every thread reaches (see
     /// <see cref="_lowersWorkGroupFunctions"/>).
     /// </summary>
     private bool LowersPredicateBarrier(PredicateBarrier barrier) =>
         barrier.Kind == PredicateBarrierKind.GroupLevel &&
-        (specification.AcceleratorType == AcceleratorType.Metal ||
+        (_lacksWorkGroupFunctions ||
+            specification.AcceleratorType == AcceleratorType.Metal ||
             _lowersWorkGroupFunctions);
 
     /// <summary>
     /// Lowers a group-level <see cref="PredicateBarrier"/> on backends without
-    /// a native group vote (Metal) to a group all-reduce over the predicate. A
-    /// predicate barrier whose result is unused is lowered to the barrier alone.
+    /// a native group vote (Metal and OpenCL C below 2.0) to a group all-reduce
+    /// over the predicate. A predicate barrier whose result is unused is lowered
+    /// to the barrier alone.
     /// </summary>
     private Value? LowerPredicateBarrier(
         ref BasicBlockTransform transform,

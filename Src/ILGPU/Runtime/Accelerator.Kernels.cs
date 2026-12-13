@@ -83,7 +83,9 @@ partial class Accelerator
     /// of every registered kernel. It never throws for a kernel that cannot be
     /// loaded: call <see cref="KernelLoadReport.EnsureAllLoaded"/> on the result to
     /// fail if any kernel is not loaded. A kernel that could not be loaded keeps its
-    /// status, and launching it throws a <see cref="KernelLoadException"/>.
+    /// status, and launching it throws a <see cref="KernelLoadException"/>. A kernel
+    /// that the device cannot run is loaded as its fallback variant, if it has one
+    /// that the device can run (see <see cref="KernelLoadStatus.UsesFallbackVariant"/>).
     /// </summary>
     /// <returns>The status of every registered kernel.</returns>
     public KernelLoadReport LoadKernels() =>
@@ -363,7 +365,8 @@ partial class Accelerator
     }
 
     /// <summary>
-    /// Loads the given compiled kernel and stores its status. Every exception thrown
+    /// Loads the given compiled kernel, or its fallback variant if the device cannot
+    /// run the kernel but the variant, and stores its status. Every exception thrown
     /// while loading is stored, so that the kernel is never loaded again, except for
     /// transient failures (see <see cref="IsTransientKernelLoadFailure"/>): their
     /// status is returned and remembered as the last transient status of the
@@ -381,8 +384,8 @@ partial class Accelerator
         try
         {
             using var binding = BindScoped();
-            CheckKernelCompatibility(compiledKernel);
-            kernel = LoadKernelWithLimits(compiledKernel);
+            var loadedKernel = CheckKernelOrFallbackCompatibility(compiledKernel);
+            kernel = LoadKernelWithLimits(loadedKernel);
             status = new(
                 compiledKernel.DisplayName,
                 AcceleratorType,
@@ -391,6 +394,7 @@ partial class Accelerator
                 null)
             {
                 IsOptional = IsOptional(compiledKernel),
+                UsesFallbackVariant = loadedKernel != compiledKernel,
             };
         }
         catch (Exception exception)
@@ -423,6 +427,72 @@ partial class Accelerator
         }
         SetKernel_Locked(slot, kernel, status);
         return status;
+    }
+
+    /// <summary>
+    /// Verifies that the device of this accelerator can run the given compiled
+    /// kernel or its fallback variant (see <see cref="CompiledKernel.FallbackVariant"/>),
+    /// and returns the one to load: the kernel, or the variant if the device cannot
+    /// run the kernel but the variant.
+    /// </summary>
+    /// <param name="compiledKernel">The compiled kernel to load.</param>
+    /// <returns>The compiled kernel or its fallback variant.</returns>
+    /// <exception cref="CapabilityNotSupportedException">
+    /// The device can run neither the kernel nor its fallback variant. The reason
+    /// is the one of the kernel, followed by the one of the fallback variant if
+    /// the exception of the kernel is a <see cref="CapabilityNotSupportedException"/>
+    /// (the exception of the kernel is its inner exception then).
+    /// </exception>
+    private CompiledKernel CheckKernelOrFallbackCompatibility(
+        CompiledKernel compiledKernel)
+    {
+        try
+        {
+            CheckKernelCompatibility(compiledKernel);
+            return compiledKernel;
+        }
+        catch (Exception exception) when (
+            compiledKernel.FallbackVariant is { } fallback &&
+            IsKernelIncompatibility(exception))
+        {
+            var fallbackException = GetKernelIncompatibility(fallback);
+            if (fallbackException is not null)
+            {
+                // Report both reasons: the fallback variant can be incompatible
+                // for another reason than the kernel
+                if (exception is CapabilityNotSupportedException)
+                {
+                    throw new CapabilityNotSupportedException(
+                        exception.Message +
+                        " Its fallback variant is incompatible as well: " +
+                        fallbackException.Message,
+                        exception);
+                }
+                throw;
+            }
+            Trace.WriteLine(
+                $"Kernel '{compiledKernel.DisplayName}' is loaded as its fallback " +
+                $"variant on {KernelLoadTargetName}: {exception.Message}");
+            return fallback;
+        }
+    }
+
+    /// <summary>
+    /// Returns the exception that tells why the device of this accelerator cannot
+    /// run the given compiled kernel (see <see cref="CheckKernelCompatibility"/>),
+    /// or null if it can.
+    /// </summary>
+    private Exception? GetKernelIncompatibility(CompiledKernel compiledKernel)
+    {
+        try
+        {
+            CheckKernelCompatibility(compiledKernel);
+            return null;
+        }
+        catch (Exception exception) when (IsKernelIncompatibility(exception))
+        {
+            return exception;
+        }
     }
 
     /// <summary>

@@ -22,6 +22,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.IO;
 using System.Linq;
@@ -568,7 +569,11 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             $"\"{variant.Code.EntryPointName}\",",
             wrapper,
             StringComparison.Ordinal);
-        Assert.Equal(2, GuidRegex().Matches(wrapper).Count);
+        // OpenCL kernels with work-group functions (reductions, scans, radix sorts
+        // and broadcasts) also have a fallback variant
+        bool fallback = backend == BackendType.OpenCL;
+        Assert.Equal(fallback, compiled.FallbackVariant is not null);
+        Assert.Equal(fallback ? 3 : 2, GuidRegex().Matches(wrapper).Count);
         Assert.Contains(
             $"unchecked((uint)(config.GroupSize - 1)) < {warpSize}u",
             wrapper,
@@ -775,11 +780,13 @@ public sealed partial class SingleWarpVariantSourceTests(ITestOutputHelper outpu
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
-            "new CLAcceleratorCapabilities { WorkGroupCollectives = true };",
+            "new CLAcceleratorCapabilities { CVersion = new CLCVersion(2, 0), " +
+                "WorkGroupCollectives = true };",
             wrapper,
             StringComparison.Ordinal);
         Assert.Contains(
-            "new CLAcceleratorCapabilities { SubGroups = true };",
+            "new CLAcceleratorCapabilities { CVersion = new CLCVersion(2, 0), " +
+                "SubGroups = true };",
             wrapper,
             StringComparison.Ordinal);
     }

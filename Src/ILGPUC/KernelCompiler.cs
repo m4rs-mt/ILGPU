@@ -433,8 +433,10 @@ sealed class KernelCompiler
             dumpWriter,
             dump.Format,
             launch,
-            () => BuildBackendDumpWriter(dump, backend, module, ".single-warp"));
+            () => BuildBackendDumpWriter(dump, backend, module, ".single-warp"),
+            () => BuildBackendDumpWriter(dump, backend, module, ".fallback"));
         var singleWarpVariant = compiled.SingleWarpVariant;
+        var fallbackVariant = compiled.FallbackVariant;
 
         // Print GPU source to console
         if (dump.PrintToConsole)
@@ -445,11 +447,17 @@ sealed class KernelCompiler
                 await PrintSourceToConsoleAsync(backend, singleWarpVariant.Code)
                     .ConfigureAwait(false);
             }
+            if (fallbackVariant is not null)
+            {
+                await PrintSourceToConsoleAsync(backend, fallbackVariant.Code)
+                    .ConfigureAwait(false);
+            }
         }
 
         // Optionally compile source to binary
         byte[]? compiledBinary = null;
         byte[]? singleWarpBinary = null;
+        byte[]? fallbackBinary = null;
         if (compilerManager is not null)
         {
             compiledBinary = await CompileSourceAsync(
@@ -473,6 +481,24 @@ sealed class KernelCompiler
                 catch (InvalidOperationException exception)
                 {
                     throw backend.CreateSingleWarpVariantException(
+                        kernelName ?? compiled.EntryPointName,
+                        exception.Message,
+                        exception);
+                }
+            }
+            if (fallbackVariant is not null)
+            {
+                try
+                {
+                    fallbackBinary = await CompileSourceAsync(
+                        backend,
+                        fallbackVariant.Code,
+                        compilerManager,
+                        ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    throw backend.CreateFallbackVariantException(
                         kernelName ?? compiled.EntryPointName,
                         exception.Message,
                         exception);
@@ -507,7 +533,8 @@ sealed class KernelCompiler
             launchParamFieldAccessors: launchParamFieldAccessors,
             launch: launch,
             displayName: displayName,
-            singleWarpBinary: singleWarpBinary);
+            singleWarpBinary: singleWarpBinary,
+            fallbackBinary: fallbackBinary);
         var genResult = compiledKernelGen.Generate();
 
         return new KernelCompilationResult(

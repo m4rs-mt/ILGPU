@@ -69,17 +69,21 @@ sealed class OpenCLCompiledKernelEmitter(
     }
 
     /// <remarks>
-    /// The capabilities are the optional features that the code generator
-    /// recorded for the generated OpenCL C source, and the sub-group and
-    /// work-group functions the code generator emitted. Without them, the
-    /// accelerator would try to build a kernel that uses e.g. <c>double</c> on a
-    /// device without fp64 and fail.
+    /// The kernel requires the OpenCL C version it is compiled for, which the
+    /// accelerator builds it with. The other capabilities are the optional
+    /// features that the code generator recorded for the generated OpenCL C
+    /// source, and the sub-group and work-group functions the code generator
+    /// emitted. Without them, the accelerator would try to build a kernel that
+    /// uses e.g. <c>double</c> on a device without fp64 and fail.
     /// </remarks>
     public override void EmitRequiredCapabilitiesProperty(LauncherEmissionContext ctx)
     {
         var features = ctx.RequiredFeatures;
         var warpUsage = ctx.WarpUsage;
-        var required = new List<string>();
+        var required = new List<string>
+        {
+            $"CVersion = new CLCVersion({clcMajor}, {clcMinor})",
+        };
         if (features.HasFlag(KernelFeatures.Float64))
             required.Add("Float64 = true");
         if (features.HasFlag(KernelFeatures.Float16))
@@ -106,9 +110,8 @@ sealed class OpenCLCompiledKernelEmitter(
         }
 
         ctx.WriteLine("public override AcceleratorCapabilities RequiredCapabilities =>");
-        ctx.WriteLine(required.Count == 0
-            ? "    new CLAcceleratorCapabilities();"
-            : $"    new CLAcceleratorCapabilities {{ {string.Join(", ", required)} }};");
+        ctx.WriteLine(
+            $"    new CLAcceleratorCapabilities {{ {string.Join(", ", required)} }};");
 
         // The accelerator checks the sub-group size of kernels using sub-groups
         // when it loads them: kernels of the Intel and AMD targets are compiled for

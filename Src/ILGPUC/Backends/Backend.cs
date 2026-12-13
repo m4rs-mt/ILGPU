@@ -203,6 +203,27 @@ abstract class Backend(
     }
 
     /// <summary>
+    /// Returns the specification of the fallback variant of a kernel, which
+    /// accelerators load instead of the kernel on devices that cannot run it:
+    /// the specification of the launch without the native group collectives
+    /// that the code of the kernel uses, if the backend has native group
+    /// collectives that are optional on its devices. No backend has them by
+    /// default.
+    /// </summary>
+    /// <param name="specification">The specification of the launch.</param>
+    /// <param name="result">The generated code of the kernel.</param>
+    /// <param name="module">The final module of the kernel.</param>
+    /// <returns>
+    /// The specification of the variant, or <see langword="null"/> if the
+    /// kernel gets no variant.
+    /// </returns>
+    protected virtual ArchitectureSpecification? GetFallbackVariantSpecification(
+        ArchitectureSpecification specification,
+        CodeGenerationResult result,
+        Module module) =>
+        null;
+
+    /// <summary>
     /// Returns true if the given module has a group collective whose lowering
     /// differs in groups of one warp: a group reduction, scan, radix sort or
     /// broadcast, which become warp collectives, or a group-level predicate
@@ -283,13 +304,18 @@ abstract class Backend(
     /// the single-warp variant of the kernel after backend-specific transforms,
     /// called only if the kernel has a variant.
     /// </param>
+    /// <param name="fallbackDumpWriter">
+    /// Optional factory of the writer that receives the normalized IR dump of
+    /// the fallback variant of the kernel after backend-specific transforms,
+    /// called only if the backend generates a fallback variant of the kernel.
+    /// </param>
     /// <returns>The generated code.</returns>
     /// <exception cref="KernelCompilationException">
     /// The kernel cannot be compiled for this backend.
     /// </exception>
     /// <exception cref="InternalCompilerException">
-    /// The single-warp variant of the kernel cannot be generated although the
-    /// kernel can.
+    /// The single-warp or fallback variant of the kernel cannot be generated
+    /// although the kernel can.
     /// </exception>
     public CodeGenerationResult GenerateCode(
         CompilationProperties properties,
@@ -298,7 +324,8 @@ abstract class Backend(
         TextWriter? dumpWriter,
         IRPrinterFormat dumpFormat = IRPrinterFormat.ILGPU,
         EntryPointLaunch? launch = null,
-        Func<TextWriter?>? singleWarpDumpWriter = null)
+        Func<TextWriter?>? singleWarpDumpWriter = null,
+        Func<TextWriter?>? fallbackDumpWriter = null)
     {
         var entryPointLaunch = EntryPointLaunch.Resolve(module, launch);
         var specification = GetLaunchSpecification(entryPointLaunch);
@@ -312,8 +339,32 @@ abstract class Backend(
             dumpFormat,
             out var finalModule);
 
-        // The variant is generated from the same module after the kernel, so
-        // that the code of the kernel does not depend on it
+        // The variants are generated from the same module after the kernel, so
+        // that the code of the kernel does not depend on them
+        if (properties.EnableFallbackVariants &&
+            GetFallbackVariantSpecification(specification, result, finalModule) is
+                { } fallbackSpecification)
+        {
+            var fallback = GenerateVariant(
+                properties,
+                typeInformationManager,
+                module,
+                fallbackSpecification,
+                entryPointLaunch,
+                fallbackDumpWriter,
+                dumpFormat,
+                finalModule,
+                CreateFallbackVariantException);
+
+            // A variant that still uses native group collectives, such as group
+            // broadcasts, cannot run on the devices it is for
+            if (!fallback.UsesNativeGroupCollectives &&
+                fallback.SourceCode != result.SourceCode)
+            {
+                result = result with { FallbackVariant = new(fallback) };
+            }
+        }
+
         if (!properties.EnableSingleWarpVariants ||
             GetSingleWarpVariantSpecification(specification, module) is not
                 { } variantSpecification)
@@ -401,10 +452,6 @@ abstract class Backend(
     /// The variant cannot be generated, or its parameters differ from the ones of
     /// the kernel.
     /// </exception>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Design",
-        "CA1031:Do not catch general exception types",
-        Justification = "Every failure of the variant is a compiler error")]
     private CodeGenerationResult GenerateSingleWarpVariant(
         CompilationProperties properties,
         TypeInformationManager typeInformationManager,
@@ -414,6 +461,60 @@ abstract class Backend(
         Func<TextWriter?>? dumpWriter,
         IRPrinterFormat dumpFormat,
         Module kernelModule)
+    {
+        var result = GenerateVariant(
+            properties,
+            typeInformationManager,
+            module,
+            specification,
+            launch,
+            dumpWriter,
+            dumpFormat,
+            kernelModule,
+            CreateSingleWarpVariantException);
+        return result with
+        {
+            MaxNumThreadsPerGroup = specification.MaxNumThreadsPerGroup,
+        };
+    }
+
+    /// <summary>
+    /// Generates the code of a variant of a kernel for the given specification,
+    /// which must take the parameters of the kernel, whose launcher passes the
+    /// arguments to both.
+    /// </summary>
+    /// <param name="properties">Compilation properties to use.</param>
+    /// <param name="typeInformationManager">Shared type manager to use.</param>
+    /// <param name="module">The module before the backend transforms.</param>
+    /// <param name="specification">The specification of the variant.</param>
+    /// <param name="launch">How the entry point is launched.</param>
+    /// <param name="dumpWriter">
+    /// Optional factory of the writer of the IR dump of the variant.
+    /// </param>
+    /// <param name="dumpFormat">The IR printer format of the dump.</param>
+    /// <param name="kernelModule">The final module of the kernel.</param>
+    /// <param name="createException">
+    /// Creates the exception reporting that the variant of the kernel with the
+    /// given name cannot be generated, for the given reason and inner exception.
+    /// </param>
+    /// <exception cref="InternalCompilerException">
+    /// The variant cannot be generated, or its parameters differ from the ones of
+    /// the kernel.
+    /// </exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "Every failure of the variant is a compiler error")]
+    private CodeGenerationResult GenerateVariant(
+        CompilationProperties properties,
+        TypeInformationManager typeInformationManager,
+        Module module,
+        ArchitectureSpecification specification,
+        EntryPointLaunch launch,
+        Func<TextWriter?>? dumpWriter,
+        IRPrinterFormat dumpFormat,
+        Module kernelModule,
+        Func<string, string, Exception?, InternalCompilerException> createException)
     {
         var kernelName = module.EntryPoint?.Name ?? string.Empty;
         CodeGenerationResult result;
@@ -433,22 +534,16 @@ abstract class Backend(
         }
         catch (Exception exception)
         {
-            throw CreateSingleWarpVariantException(
-                kernelName,
-                exception.Message,
-                exception);
+            throw createException(kernelName, exception.Message, exception);
         }
         if (!HaveSameParameters(kernelModule, finalModule))
         {
-            throw CreateSingleWarpVariantException(
+            throw createException(
                 kernelName,
                 "its parameters differ from the parameters of the kernel",
                 null);
         }
-        return result with
-        {
-            MaxNumThreadsPerGroup = specification.MaxNumThreadsPerGroup,
-        };
+        return result;
     }
 
     /// <summary>
@@ -469,6 +564,32 @@ abstract class Backend(
             "although the kernel can: {2} This is a compiler error. Compile " +
             "without single-warp variants (--single-warp-variants false, or the " +
             "ILGPUSingleWarpVariants MSBuild property) to work around it.",
+            kernelName,
+            BackendType,
+            reason.TrimEnd('.') + ".");
+        return innerException is null
+            ? new InternalCompilerException(message)
+            : new InternalCompilerException(message, innerException);
+    }
+
+    /// <summary>
+    /// Creates the exception reporting that the fallback variant of a kernel
+    /// cannot be generated or compiled.
+    /// </summary>
+    /// <param name="kernelName">The name of the kernel.</param>
+    /// <param name="reason">Why the variant cannot be generated or compiled.</param>
+    /// <param name="innerException">The exception of the failure, if any.</param>
+    internal InternalCompilerException CreateFallbackVariantException(
+        string kernelName,
+        string reason,
+        Exception? innerException)
+    {
+        var message = string.Format(
+            CultureInfo.InvariantCulture,
+            "The fallback variant of kernel '{0}' for {1} cannot be compiled, " +
+            "although the kernel can: {2} This is a compiler error. Compile " +
+            "without fallback variants (--fallback-variants false, or the " +
+            "ILGPUFallbackVariants MSBuild property) to work around it.",
             kernelName,
             BackendType,
             reason.TrimEnd('.') + ".");

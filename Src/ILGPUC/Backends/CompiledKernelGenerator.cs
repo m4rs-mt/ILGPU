@@ -57,6 +57,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// </summary>
     private readonly byte[]? _singleWarpBinary;
     /// <summary>
+    /// Optional pre-compiled binary data of the fallback variant.
+    /// </summary>
+    private readonly byte[]? _fallbackBinary;
+    /// <summary>
     /// The effective embed mode after considering binary availability</summary>
     private readonly KernelEmbedMode _effectiveEmbedMode;
     /// <summary>The kernel class name (for CPU backend).</summary>
@@ -137,6 +141,10 @@ sealed class CompiledKernelGenerator : DisposeBase
     /// Optional pre-compiled binary data of the single-warp variant of the
     /// kernel (see <see cref="CodeGenerationResult.SingleWarpVariant"/>).
     /// </param>
+    /// <param name="fallbackBinary">
+    /// Optional pre-compiled binary data of the fallback variant of the kernel
+    /// (see <see cref="CodeGenerationResult.FallbackVariant"/>).
+    /// </param>
     public CompiledKernelGenerator(
         CompiledKernelEmitter compiledKernelEmitter,
         LauncherEmitter launcherEmitter,
@@ -151,7 +159,8 @@ sealed class CompiledKernelGenerator : DisposeBase
         string[]?[]? launchParamFieldAccessors = null,
         EntryPointLaunch? launch = null,
         string? displayName = null,
-        byte[]? singleWarpBinary = null)
+        byte[]? singleWarpBinary = null,
+        byte[]? fallbackBinary = null)
     {
         _compiledKernelEmitter = compiledKernelEmitter;
         _launcherEmitter = launcherEmitter;
@@ -160,6 +169,7 @@ sealed class CompiledKernelGenerator : DisposeBase
         _kernelGuid = kernelGuid;
         _compiledBinary = compiledBinary;
         _singleWarpBinary = singleWarpBinary;
+        _fallbackBinary = fallbackBinary;
         _kernelClassName = kernelClassName ?? compiled.KernelClassName;
         _simdWidth = simdWidth;
         _kernelName = kernelName;
@@ -263,6 +273,11 @@ sealed class CompiledKernelGenerator : DisposeBase
         if (_compiled.SingleWarpVariant is { } singleWarpVariant)
             EmitSingleWarpVariant(singleWarpVariant);
 
+        // 5d. The fallback variant, which accelerators load instead of the kernel
+        // on devices that cannot run it
+        if (_compiled.FallbackVariant is { } fallbackVariant)
+            EmitFallbackVariant(fallbackVariant);
+
         // 6. Marshaled struct types for structs with views
         EmitMarshaledStructTypes(parameters);
 
@@ -326,6 +341,52 @@ sealed class CompiledKernelGenerator : DisposeBase
         WriteLine(
             "public override int? SingleWarpGroupSize => " +
             $"{variant.GroupSize};");
+        CloseScope();
+        WriteLine();
+    }
+
+    /// <summary>
+    /// The name of the nested class of the fallback variant of a kernel.
+    /// </summary>
+    private const string FallbackClassName = "Fallback";
+
+    /// <summary>
+    /// Emits the fallback variant of the kernel as a nested class of the compiled
+    /// kernel, with its own id, code, capabilities and group size limit, and the
+    /// property of the compiled kernel that returns it. The variant is not
+    /// registered: accelerators find it through the compiled kernel.
+    /// </summary>
+    private void EmitFallbackVariant(FallbackVariant variant)
+    {
+        WriteLine(
+            "public override CompiledKernel? FallbackVariant => " +
+            $"{FallbackClassName}.Instance;");
+        WriteLine();
+
+        WriteLine(
+            "// The kernel for devices without the native group collectives of " +
+            "the kernel, whose group collectives use shared memory instead");
+        WriteLine(
+            $"internal sealed class {FallbackClassName} : " +
+            _compiledKernelEmitter.BaseClassName);
+        OpenScope();
+        WriteLine(
+            "public static readonly Guid KernelId = " +
+            $"new Guid(\"{Guid.NewGuid()}\");");
+        WriteLine();
+        WriteLine(
+            $"public static readonly {FallbackClassName} Instance = new();");
+        WriteLine();
+        var displayName = SymbolDisplay.FormatLiteral(
+            $"{_kernelName ?? _compiled.EntryPointName} (fallback)",
+            quote: true);
+        WriteLine($"public override string DisplayName => {displayName};");
+        WriteLine();
+        EmitKernelPayload(
+            FallbackClassName,
+            variant.Code,
+            _fallbackBinary,
+            GetEffectiveEmbedMode(_fallbackBinary));
         CloseScope();
         WriteLine();
     }

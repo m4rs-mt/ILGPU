@@ -103,6 +103,16 @@ sealed partial class Program
             DefaultValueFactory = static _ => true
         };
 
+        /// <summary>
+        /// Compiles a variant of OpenCL kernels with work-group collective functions
+        /// for devices without them.
+        /// </summary>
+        readonly Option<bool> _fallbackVariantsOption = new("--fallback-variants")
+        {
+            Description = "Compiles a fallback variant of OpenCL kernels that use the work-group collective functions, optional in OpenCL C 3.0, which devices without them load instead (true, the default) or not (false)",
+            DefaultValueFactory = static _ => true
+        };
+
         /// <summary>Forces floating-point math to flush denormal values to zero.</summary>
         readonly Option<bool> _mathFlushToZeroOption = new("--ftz")
         {
@@ -180,6 +190,7 @@ sealed partial class Program
             command.Add(_constantEvaluationBudgetOption);
             command.Add(_metalNullSafeLocalsOption);
             command.Add(_singleWarpVariantsOption);
+            command.Add(_fallbackVariantsOption);
 
             command.Add(_debugOption);
             command.Add(_releaseOption);
@@ -212,6 +223,8 @@ sealed partial class Program
                     result.GetValue(_metalNullSafeLocalsOption),
                 EnableSingleWarpVariants =
                     result.GetValue(_singleWarpVariantsOption),
+                EnableFallbackVariants =
+                    result.GetValue(_fallbackVariantsOption),
             };
 
             if (result.GetValue(_debugOption))

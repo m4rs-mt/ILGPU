@@ -604,6 +604,35 @@ To compile no variants, turn them off with `--single-warp-variants false` or the
 A variant that ILGPUC cannot generate or that the native compiler rejects, while it can compile the kernel itself, is a
 compiler error that fails the build; the switch works around it.
 
+### Devices Without the OpenCL Work-Group Functions
+
+For OpenCL C 2.0, explicitly grouped kernels use the work-group functions (`work_group_reduce_add`,
+`work_group_scan_inclusive_max`, ...) for additions, minimums and maximums of `Group.Reduce`, `Group.AllReduce`, the
+group scans and the ranking of `Group.RadixSort`.
+OpenCL C 3.0 makes these functions optional, and such kernels require `CLAcceleratorCapabilities.WorkGroupCollectives`.
+ILGPUC therefore compiles a second kernel for them, the fallback variant, whose group collectives use sub-group
+functions and local memory, as in implicitly grouped kernels.
+An accelerator whose device does not provide the work-group functions (but sub-groups) loads the fallback variant
+instead of the kernel, and launches of the kernel run it; its `KernelLoadStatus` is `Loaded` with
+`UsesFallbackVariant`.
+Devices with the work-group functions load the kernel itself.
+The fallback variant lowers group broadcasts and the votes of `Group.BarrierPopCount`, `Group.BarrierAnd` and
+`Group.BarrierOr` like the reductions and scans, so kernels that use them get a fallback variant as well.
+
+The fallback variant is part of the generated kernel class, adds the code of one more kernel to the assembly and a
+second backend pass to the build of the kernel.
+To compile no fallback variants, turn them off with `--fallback-variants false` or the MSBuild property; devices
+without the work-group functions then do not load these kernels:
+
+```xml
+<PropertyGroup>
+  <ILGPUFallbackVariants>false</ILGPUFallbackVariants>
+</PropertyGroup>
+```
+
+A fallback variant that ILGPUC cannot generate or that the native compiler rejects, while it can compile the kernel
+itself, is a compiler error that fails the build; the switch works around it.
+
 ## When Accelerators Load Kernels
 
 ILGPUC compiles the kernels of a project when the project is built and embeds them in its assembly.
@@ -648,6 +677,8 @@ to load it again, for example after the application has freed memory.
 Launching such a kernel throws a `KernelLoadException`, an `InvalidOperationException` whose message gives the reason,
 such as the capability the device lacks or the error of the driver, and whose inner exception is the exception that
 the accelerator caught while loading the kernel.
+A kernel with a fallback variant (see above) that the device cannot run is loaded as its variant instead, if the device
+can run the variant.
 
 | `KernelLoadState` | Meaning |
 |---|---|

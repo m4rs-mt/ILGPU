@@ -87,6 +87,15 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     public override bool FP4 { get; init; }
 
     /// <summary>
+    /// Returns the OpenCL C version: for a device, the version it builds kernels
+    /// for (<see cref="CLDevice.CLStdVersion"/>), which is not the C version that
+    /// <see cref="CLDevice.CVersion"/> reports; for a kernel, the version it was
+    /// compiled for, which the device has to support. The default version 0.0
+    /// requires no version.
+    /// </summary>
+    public CLCVersion CVersion { get; init; }
+
+    /// <summary>
     /// Returns true if generic address space is supported.
     /// </summary>
     public bool GenericAddressSpace { get; init; }
@@ -127,11 +136,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// Explicitly grouped kernels require them if they use a group broadcast or
     /// a group vote, or if they are compiled for OpenCL C 2.0 or later and use a
     /// group reduction, scan or radix sort of a kind that has a native
-    /// work-group function. Devices without them do not load such kernels.
-    /// Implicitly grouped kernels never require them: their group broadcasts,
-    /// votes, reductions, scans and radix sorts are lowered to sub-group
-    /// functions and shared memory, so they require <see cref="SubGroups"/>
-    /// instead.
+    /// work-group function. Devices without them load the fallback variant of
+    /// such a kernel instead (see <see cref="CompiledKernel.FallbackVariant"/>),
+    /// whose group reductions, scans and radix sorts use sub-group functions and
+    /// shared memory, if it has one: kernels with a group broadcast or a group
+    /// vote have none, and none are compiled with <c>--fallback-variants
+    /// false</c>. Implicitly grouped kernels never require them: their group
+    /// broadcasts, votes, reductions, scans and radix sorts are lowered to
+    /// sub-group functions and shared memory.
     /// </remarks>
     public bool WorkGroupCollectives { get; init; }
 
@@ -182,6 +194,7 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     {
         if (kernelRequirements is not CLAcceleratorCapabilities req)
             return false;
+        if (req.CVersion > CVersion) return false;
         if (req.Float16 && !Float16) return false;
         if (req.Float64 && !Float64) return false;
         if (req.GenericAddressSpace && !GenericAddressSpace) return false;
@@ -200,6 +213,11 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
             throw new CapabilityNotSupportedException(
                 $"Kernel targets {kernelRequirements.AcceleratorType} but device is OpenCL.");
 
+        if (req.CVersion > CVersion)
+            throw new CapabilityNotSupportedException(
+                $"Kernel requires OpenCL C {req.CVersion.Major}.{req.CVersion.Minor} " +
+                "which is not available on this device (OpenCL C " +
+                $"{CVersion.Major}.{CVersion.Minor}).");
         CheckFlag(nameof(Float16),             Float16,             req.Float16);
         CheckFlag(nameof(Float64),             Float64,             req.Float64);
         CheckFlag(nameof(GenericAddressSpace), GenericAddressSpace, req.GenericAddressSpace);

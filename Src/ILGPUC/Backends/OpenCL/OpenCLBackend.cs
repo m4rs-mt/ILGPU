@@ -19,6 +19,7 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ILGPUC.Backends.OpenCL;
 
@@ -33,14 +34,19 @@ namespace ILGPUC.Backends.OpenCL;
 /// using sub-group functions, which the Intel target requests from the compiler
 /// and which the accelerator checks when it loads the kernel. The generic target
 /// shuffles with the Khronos sub-group shuffles, which devices of every vendor can
-/// provide, instead of the Intel ones.
+/// provide, instead of the Intel ones. The capabilities of the backend carry the
+/// OpenCL C version it generates code for, which decides the built-in functions
+/// it can use.
 /// </remarks>
 class OpenCLBackend(
     int clcMajor,
     int clcMinor,
     CLVendor vendor = CLVendor.Generic,
     int? warpSize = null) :
-    Backend(BackendType.OpenCL, AcceleratorType.OpenCL, new CLAcceleratorCapabilities())
+    Backend(
+        BackendType.OpenCL,
+        AcceleratorType.OpenCL,
+        new CLAcceleratorCapabilities { CVersion = new(clcMajor, clcMinor) })
 {
     /// <summary>
     /// The smallest sub-group size that kernels of the generic target support:
@@ -139,6 +145,21 @@ class OpenCLBackend(
     {
         var usage = WarpUsage.None;
         bool usesWorkGroupFunctions = false;
+        foreach (var value in EnumerateValues(module))
+        {
+            usage |= GetWarpUsage(value);
+            usesWorkGroupFunctions |= IsWorkGroupFunction(value);
+        }
+        return (usage, usesWorkGroupFunctions);
+    }
+
+    /// <summary>
+    /// Returns the values of the methods of the given module: the values of
+    /// their blocks and everything they reach through their operands.
+    /// </summary>
+    private static List<Value> EnumerateValues(Module module)
+    {
+        var values = new List<Value>();
         var visited = new HashSet<Value>();
         var worklist = new Stack<Value>();
         foreach (var method in module.Methods)
@@ -159,13 +180,12 @@ class OpenCLBackend(
             {
                 if (value is Method or TypeValue or BasicBlock || !visited.Add(value))
                     continue;
-                usage |= GetWarpUsage(value);
-                usesWorkGroupFunctions |= IsWorkGroupFunction(value);
+                values.Add(value);
                 foreach (var operand in value.Values)
                     worklist.Push(operand);
             }
         }
-        return (usage, usesWorkGroupFunctions);
+        return values;
     }
 
     /// <summary>
@@ -209,6 +229,25 @@ class OpenCLBackend(
             PredicateBarrier { Kind: PredicateBarrierKind.GroupLevel } or
             GroupReduce or
             GroupScan;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// OpenCL C 3.0 makes the work-group functions optional: an explicitly
+    /// grouped kernel whose group reductions, scans or radix sorts use them gets
+    /// a variant with the generic lowering of these collectives (sub-group
+    /// functions and shared memory), which the accelerator loads on devices
+    /// without <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/>.
+    /// Implicitly grouped kernels use the generic lowering anyway.
+    /// </remarks>
+    protected override ArchitectureSpecification? GetFallbackVariantSpecification(
+        ArchitectureSpecification specification,
+        CodeGenerationResult result,
+        Module module) =>
+        result.UsesNativeGroupCollectives &&
+        specification.AllThreadsReachGroupCollectives &&
+        specification.GroupFeatures != GroupCollectiveFeatures.None
+            ? specification with { GroupFeatures = GroupCollectiveFeatures.None }
+            : null;
 
     /// <inheritdoc/>
     /// <remarks>

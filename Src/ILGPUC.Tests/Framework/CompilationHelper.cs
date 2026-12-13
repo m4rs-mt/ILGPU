@@ -212,40 +212,31 @@ sealed class CompilationHelper : DisposeBase
     }
 
     /// <summary>
-    /// Stage 2: generate backend source code.
+    /// Stage 2: generate backend source code, with the test backend of the given
+    /// type or the given backend instance.
     /// </summary>
     public CodeGenerationResult GenerateBackendCode(
         MethodInfo method,
         BackendType backend,
-        CompilationProperties? props = null) =>
-        GenerateBackendCode(method, backend, CreateBackend(backend), props);
-
-    /// <summary>
-    /// Stage 2: generate backend source code with the given backend instance, which
-    /// must be an instance of the given backend type.
-    /// </summary>
-    public CodeGenerationResult GenerateBackendCode(
-        MethodInfo method,
-        BackendType backend,
-        Backend backendInstance,
-        CompilationProperties? props = null) =>
+        CompilationProperties? props = null,
+        Backend? backendInstance = null) =>
         AssertionRecorder.Record(
-            () => GenerateBackendCodeCore(method, backend, backendInstance, props));
+            () => GenerateBackendCodeCore(method, backend, props, backendInstance));
 
     /// <summary>
-    /// Implements <c>GenerateBackendCode</c> with a backend instance without
-    /// recording.
+    /// Implements <see cref="GenerateBackendCode"/> without recording.
     /// </summary>
     private CodeGenerationResult GenerateBackendCodeCore(
         MethodInfo method,
         BackendType backend,
-        Backend backendInstance,
-        CompilationProperties? props)
+        CompilationProperties? props,
+        Backend? backendInstance)
     {
         var properties = props ?? new CompilationProperties();
         var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         // Generate code
+        backendInstance ??= CreateBackend(backend);
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
     }
 
@@ -270,16 +261,24 @@ sealed class CompilationHelper : DisposeBase
 
     /// <summary>
     /// Stage 2a: generate backend source code and the C# launcher wrapper for the
-    /// given launch, without native compilation.
+    /// given launch, without native compilation, with the test backend of the
+    /// given type or the given backend instance.
     /// </summary>
     public (CodeGenerationResult Compiled, string Wrapper) GenerateLauncher(
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch? launch = null,
         CompilationProperties? props = null,
-        string? displayName = null) =>
+        string? displayName = null,
+        Backend? backendInstance = null) =>
         AssertionRecorder.Record(
-            () => GenerateLauncherCore(method, backend, launch, props, displayName));
+            () => GenerateLauncherCore(
+                method,
+                backend,
+                launch,
+                props,
+                displayName,
+                backendInstance));
 
     /// <summary>
     /// Implements <see cref="GenerateLauncher"/> without recording.
@@ -289,12 +288,13 @@ sealed class CompilationHelper : DisposeBase
         BackendType backend,
         EntryPointLaunch? launch,
         CompilationProperties? props,
-        string? displayName)
+        string? displayName,
+        Backend? backendInstance)
     {
         var properties = props ?? new CompilationProperties();
         var optimizedModule = CompileAndOptimize(method, properties, backend);
 
-        var backendInstance = CreateBackend(backend);
+        backendInstance ??= CreateBackend(backend);
         var compiled = backendInstance.GenerateCode(
             properties, _typeManager, optimizedModule, launch);
 
@@ -352,12 +352,50 @@ sealed class CompilationHelper : DisposeBase
     /// the given launch of the kernel gets via the native compiler, or returns
     /// <see langword="null"/> if it gets no variant.
     /// </summary>
-    public async Task<CompilationResult?> CompileSingleWarpVariantToNativeAsync(
+    public Task<CompilationResult?> CompileSingleWarpVariantToNativeAsync(
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch launch,
         CompilationProperties? props = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        CompileVariantToNativeAsync(
+            method,
+            backend,
+            launch,
+            result => result.SingleWarpVariant?.Code,
+            props,
+            ct);
+
+    /// <summary>
+    /// Stage 2b for the fallback variant of a kernel: compiles the variant that
+    /// the given launch of the kernel gets via the native compiler, or returns
+    /// <see langword="null"/> if it gets no variant.
+    /// </summary>
+    public Task<CompilationResult?> CompileFallbackVariantToNativeAsync(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch launch,
+        CompilationProperties? props = null,
+        CancellationToken ct = default) =>
+        CompileVariantToNativeAsync(
+            method,
+            backend,
+            launch,
+            result => result.FallbackVariant?.Code,
+            props,
+            ct);
+
+    /// <summary>
+    /// Compiles the variant of a kernel that the given selector returns via the
+    /// native compiler, or returns <see langword="null"/> if it returns none.
+    /// </summary>
+    private async Task<CompilationResult?> CompileVariantToNativeAsync(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch launch,
+        Func<CodeGenerationResult, CodeGenerationResult?> selectVariant,
+        CompilationProperties? props,
+        CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
         var rawModule = CompileToModule(
@@ -370,7 +408,7 @@ sealed class CompilationHelper : DisposeBase
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(
             properties, _typeManager, optimizedModule, launch);
-        if (codeGenResult.SingleWarpVariant is not { } variant)
+        if (selectVariant(codeGenResult) is not { } variant)
             return null;
 
         var target = Availability.MapToTarget(backend)
@@ -379,7 +417,7 @@ sealed class CompilationHelper : DisposeBase
         var compilerManager = await CompilerManagerFactory
             .ResolveAsync(target, ct).ConfigureAwait(false);
         return await backendInstance
-            .CompileSourceAsync(variant.Code, compilerManager, properties, ct)
+            .CompileSourceAsync(variant, compilerManager, properties, ct)
             .ConfigureAwait(false);
     }
 

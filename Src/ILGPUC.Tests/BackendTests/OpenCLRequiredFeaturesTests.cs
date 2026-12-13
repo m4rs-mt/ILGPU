@@ -16,6 +16,7 @@ using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace ILGPUC.Tests.BackendTests;
@@ -82,10 +83,12 @@ public sealed class OpenCLRequiredFeaturesTests
         return (compiled.RequiredFeatures, wrapper);
     }
 
-    private const string NoCapabilities = "new CLAcceleratorCapabilities();";
+    private const string NoCapabilities =
+        @"new CLAcceleratorCapabilities \{ CVersion = new CLCVersion\(\d+, \d+\) \};";
 
     private static string Capabilities(string flags) =>
-        $"new CLAcceleratorCapabilities {{ {flags} }};";
+        @"new CLAcceleratorCapabilities \{ CVersion = new CLCVersion\(\d+, \d+\), " +
+        Regex.Escape(flags) + @" \};";
 
     /// <summary>
     /// The features of kernels follow the emitted types and intrinsics.
@@ -134,7 +137,7 @@ public sealed class OpenCLRequiredFeaturesTests
     {
         var (features, wrapper) = Generate(type, kernel);
         Assert.Equal((KernelFeatures)expected, features);
-        Assert.Contains(Capabilities(flags), wrapper);
+        Assert.Matches(Capabilities(flags), wrapper);
     }
 
     /// <summary>
@@ -148,7 +151,7 @@ public sealed class OpenCLRequiredFeaturesTests
     {
         var (features, wrapper) = Generate(type, kernel);
         Assert.Equal(KernelFeatures.None, features);
-        Assert.Contains(NoCapabilities, wrapper);
+        Assert.Matches(NoCapabilities, wrapper);
     }
 
     /// <summary>
@@ -164,7 +167,7 @@ public sealed class OpenCLRequiredFeaturesTests
     {
         var (features, wrapper) = Generate(typeof(OpenCLRequiredFeaturesTests), kernel);
         Assert.Equal(KernelFeatures.None, features);
-        Assert.Contains(NoCapabilities, wrapper);
+        Assert.Matches(NoCapabilities, wrapper);
     }
 
     /// <summary>

@@ -307,6 +307,14 @@ public enum ArrayMode
 /// (<c>--single-warp-variants</c>); turning it off saves the code of the
 /// variants.
 /// </param>
+/// <param name="EnableFallbackVariants">
+/// True if OpenCL kernels that use the work-group collective functions, which
+/// OpenCL C 3.0 makes optional, also get a fallback variant whose group
+/// collectives use sub-group functions and shared memory, which accelerators
+/// load instead of the kernel on devices without the work-group functions. This
+/// is the default setting (<c>--fallback-variants</c>); turning it off saves the
+/// code of the variants, and such devices do not load these kernels.
+/// </param>
 public sealed record class CompilationProperties(
     DebugSymbolsMode DebugSymbolsMode = DebugSymbolsMode.Default,
     bool EnableAssertions = true,
@@ -321,7 +329,8 @@ public sealed record class CompilationProperties(
     ArrayMode ArrayMode = ArrayMode.Default,
     int ConstantEvaluationBudget = CompilationProperties.DefaultConstantEvaluationBudget,
     bool EnableMetalNullSafeLocals = true,
-    bool EnableSingleWarpVariants = true)
+    bool EnableSingleWarpVariants = true,
+    bool EnableFallbackVariants = true)
 {
     /// <summary>
     /// The default of <see cref="ConstantEvaluationBudget"/>.
