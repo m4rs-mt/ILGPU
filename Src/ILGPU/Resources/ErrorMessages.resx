@@ -169,6 +169,10 @@
     <value>Function pointers are not supported in kernels: '{0}' uses delegate*</value>
     <comment/>
   </data>
+  <data name="NotSupportedFunctionPointerField" xml:space="preserve">
+    <value>Function pointers are not supported in kernels: '{0}' uses delegate* in '{1}'</value>
+    <comment/>
+  </data>
   <data name="NotSupportedInstruction" xml:space="preserve">
     <value>Not supported instruction '{0}' in method '{1}'.</value>
     <comment/>
@@ -669,6 +673,10 @@
     <value>Static field '{0}' of type '{1}' holds a view or a pointer, which kernels cannot load: its value is read when the kernel is compiled and does not refer to memory of the device. Pass the view to the kernel as a parameter or capture it in an inline kernel instead.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticStaticArrayReferenceElements" xml:space="preserve">
+    <value>Static field '{0}' of type '{1}' holds elements of the reference type '{2}', which kernels cannot load, even if they are null: arrays, strings and class instances do not exist on the device. Pass the data to the kernel in an ArrayView instead.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticStaticObjectField" xml:space="preserve">
     <value>Static field '{0}' has the reference type '{1}', which kernels cannot load, even if the field is null: strings, class instances and other objects, such as Type objects, do not exist on the device. Pass the data to the kernel in an ArrayView or as a parameter instead, or keep it in a static field of a primitive, enum or structure type.</value>
     <comment/>
@@ -827,6 +835,10 @@
   </data>
   <data name="NotSupportedExceptionThrow" xml:space="preserve">
     <value>Exceptions are not supported in kernels: '{1}' throws '{0}' in code that is reachable for these type arguments. Exceptions may only be thrown in branches that are removed at compile time, for example by a typeof(T) test</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedLock" xml:space="preserve">
+    <value>Lock statements are not supported in kernels: '{0}' uses lock through '{1}'. Use atomic operations to update shared values instead</value>
     <comment/>
   </data>
   <data name="NotSupportedCallToFailedMethod" xml:space="preserve">

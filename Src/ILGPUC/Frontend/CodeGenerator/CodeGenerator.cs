@@ -279,6 +279,10 @@ sealed partial class CodeGenerator
         {
             throw GetClassTypeException(exception.Message);
         }
+        catch (FunctionPointerTypeException exception)
+        {
+            throw GetFunctionPointerException(exception.FieldPath);
+        }
         catch (Exception exception) when (
             exception is not InternalCompilerException and
                 not KernelCompilationException)
@@ -329,6 +333,10 @@ sealed partial class CodeGenerator
                         _localStoreCounts[index] =
                             _localStoreCounts.GetValueOrDefault(index) + 1;
                     }
+                    break;
+                case ILInstructionType.Call:
+                case ILInstructionType.Callvirt:
+                    VerifyNoLock(i);
                     break;
             }
         }
@@ -430,6 +438,11 @@ sealed partial class CodeGenerator
                     // Report variables of rejected types at their first use
                     Location = FindLocalVariableLocation(i) ?? Location;
                     throw GetDelegateStorageException(exception);
+                }
+                catch (FunctionPointerTypeException exception)
+                {
+                    Location = FindLocalVariableLocation(i) ?? Location;
+                    throw GetFunctionPointerException(exception.FieldPath);
                 }
                 catch (NotSupportedException exception) when (
                     variable.LocalType.IsValueType && IsOnlyUsedInThrows(i))
@@ -1087,6 +1100,10 @@ sealed partial class CodeGenerator
             catch (ClassTypeException exception)
             {
                 throw GetClassTypeException(exception.Message);
+            }
+            catch (FunctionPointerTypeException exception)
+            {
+                throw GetFunctionPointerException(exception.FieldPath);
             }
             catch (KernelCompilationException)
             {

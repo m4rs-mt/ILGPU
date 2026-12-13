@@ -1016,12 +1016,12 @@ public sealed class StaticArrayTests
         {
             nameof(Kernels.ReadsJagged),
             true,
-            ["System.Int32[]", "inside a static value"]
+            ["Kernels.Jagged", "int[]", "holds elements of the reference type"]
         },
         {
             nameof(Kernels.ReadsJaggedTable),
             false,
-            ["System.Int32[]", "inside a static value"]
+            ["int[]", "holds elements of the reference type"]
         },
         { nameof(Kernels.StoresElement), true, ["Kernels.Writable", "store"] },
         { nameof(Kernels.IncrementsElement), true, ["Kernels.Writable", "store"] },
@@ -1126,7 +1126,11 @@ public sealed class StaticArrayTests
                 BackendType.CPU,
                 inline ? Inline : null));
 
-        Assert.Equal("ILGPU1200", exception.Id);
+        // A jagged array holds the addresses of its rows, which the diagnostic of
+        // addresses loaded from static fields reports
+        Assert.Equal(
+            kernelName == nameof(Kernels.ReadsJagged) ? "ILGPU1214" : "ILGPU1200",
+            exception.Id);
     }
 
     [Theory]

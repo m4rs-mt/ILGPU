@@ -529,6 +529,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Function pointers are not supported in kernels: &apos;{0}&apos; uses delegate* in &apos;{1}&apos;.
+        /// </summary>
+        internal static string NotSupportedFunctionPointerField {
+            get {
+                return ResourceManager.GetString("NotSupportedFunctionPointerField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported inline PTX format &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedInlinePTXFormat {
@@ -687,6 +696,15 @@ namespace ILGPU.Resources {
         internal static string NotSupportedLocalMemoryIntrinsic {
             get {
                 return ResourceManager.GetString("NotSupportedLocalMemoryIntrinsic", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Lock statements are not supported in kernels: &apos;{0}&apos; uses lock through &apos;{1}&apos;. Use atomic operations to update shared values instead.
+        /// </summary>
+        internal static string NotSupportedLock {
+            get {
+                return ResourceManager.GetString("NotSupportedLock", resourceCulture);
             }
         }
         
@@ -1389,6 +1407,15 @@ namespace ILGPU.Resources {
         internal static string KernelDiagnosticStaticMemoryReferenceField {
             get {
                 return ResourceManager.GetString("KernelDiagnosticStaticMemoryReferenceField", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Static field &apos;{0}&apos; of type &apos;{1}&apos; holds elements of the reference type &apos;{2}&apos;, which kernels cannot load, even if they are null: arrays, strings and class instances do not exist on the device. Pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string KernelDiagnosticStaticArrayReferenceElements {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticStaticArrayReferenceElements", resourceCulture);
             }
         }
 

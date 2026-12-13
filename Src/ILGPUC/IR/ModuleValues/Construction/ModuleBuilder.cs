@@ -499,6 +499,13 @@ partial class ModuleBuilder : IGenerationObject
                 addressSpace,
                 CreatePointerType(VoidType, addressSpace));
         }
+        else if (type.IsFunctionPointer)
+        {
+            // Function pointers have no representation in kernels: report the
+            // fields through which the types being created hold them
+            throw new FunctionPointerTypeException(
+                _typesInProgress.Count > 0 ? GetFieldPath(0) : null);
+        }
         else if (type.IsByRef || type.IsPointer)
         {
             // A structure cannot contain its own type: the fields through which

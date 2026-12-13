@@ -2245,6 +2245,198 @@ public sealed class KernelDiagnosticTests
 
     #endregion
 
+    #region Lock Statements (ILGPU1200)
+
+    private const string LockMessage =
+        "Lock statements are not supported in kernels: 'K.Kern' uses lock through " +
+        "'Monitor.Enter'";
+
+    /// <summary>
+    /// The variable of the lock object has an unsupported class type, which
+    /// was reported instead of the lock.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnStaticObject_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    lock (Gate) // error
+                    {
+                        data[i] = data[i] + 1;
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnCapturedObject_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var gate = Gate;
+                    lock (gate) // error
+                        data[i] = Read();
+                    int Read() => gate is null ? 0 : data[i] + 1;
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInHelper_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                static int Increment(int x)
+                {
+                    lock (Gate)
+                        return x + 1;
+                }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = Increment(data[i]); // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lock statements are not supported in kernels: 'K.Increment' uses lock",
+            optimizationLevel);
+
+    /// <summary>
+    /// A helper with a lock fails like other helpers that cannot be compiled:
+    /// only calls that remain after optimization are errors.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInRemovedHelper_Compiles(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildSucceedsAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                static int Increment(int x)
+                {
+                    lock (Gate)
+                        return x + 1;
+                }
+                static int Pick(int m, int x) => m == 0 ? x : Increment(x);
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d) =>
+                    d[i] = Pick((((int a, int b))(0, i.X)).a, d[i]);
+            }
+            """,
+            optimizationLevel);
+
+    /// <summary>
+    /// A static field of a reference type was reported as ILGPU1214 at its load.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task MonitorCalls_FailBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    System.Threading.Monitor.Enter(Gate); // error
+                    data[i] = data[i] + 1;
+                    System.Threading.Monitor.Exit(Gate);
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    /// <summary>
+    /// A lock statement is rejected also in a branch that no thread takes, as the
+    /// calls of the lock are found before the variables of the method are set up.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockInUnreachedBranch_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly object Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    if (i.X < 0)
+                    {
+                        System.Threading.Monitor.Enter(Gate); // error
+                        System.Threading.Monitor.Exit(Gate);
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            LockMessage,
+            optimizationLevel);
+
+    /// <summary>
+    /// A lock statement on a <see cref="System.Threading.Lock"/> calls
+    /// EnterScope and disposes the scope it returns. C# has no sequence point
+    /// for the lock statement, which is reported at its first statement.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task LockOnLockObject_FailsBuild(RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                static readonly System.Threading.Lock Gate = new();
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = 1;
+                    lock (Gate)
+                    {
+                        data[i] = data[i] + 1; // error
+                    }
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lock statements are not supported in kernels: 'K.Kern' uses lock " +
+            "through 'Lock.EnterScope'",
+            optimizationLevel);
+
+    #endregion
+
     #region Delegate Storage and Other Frontend Diagnostics (ILGPU1205-1209, 1214, 1200)
 
     [Fact]
@@ -3489,6 +3681,138 @@ public sealed class KernelDiagnosticTests
             "ILGPU1200",
             $"Function pointers are not supported in kernels: 'K.{helper}' " +
             "uses delegate*",
+            optimizationLevel);
+
+    /// <summary>
+    /// Fields of function pointer types, also in nested structures, static fields,
+    /// pointers to function pointers and arrays of function pointers reported an
+    /// unsupported class type for the function pointer type, a static field that
+    /// is not read-only reported that instead, and a read-only static field was
+    /// read as the address of the function on the host.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "S s = default; data[i] = s.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "S s = default; data[i] = s.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "O o = default; data[i] = o.Inner.F == null ? 0 : 1;",
+        "uses delegate* in 'O.Inner.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "O o = default; data[i] = o.Inner.F == null ? 0 : 1;",
+        "uses delegate* in 'O.Inner.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = G == null ? 0 : 1;",
+        "uses delegate* in 'K.G'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = G == null ? 0 : 1;",
+        "uses delegate* in 'K.G'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = H == null ? 0 : 1;",
+        "uses delegate* in 'K.H'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = H == null ? 0 : 1;",
+        "uses delegate* in 'K.H'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = UseStruct(default);",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = UseStruct(default);",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "data[i] = StaticS.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = StaticS.F == null ? 0 : 1;",
+        "uses delegate* in 'S.F'")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "delegate*<int, int>* p = null; data[i] = p == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "delegate*<int, int>* p = null; data[i] = p == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Debug,
+        "var a = new delegate*<int, int>[4]; data[i] = a[0] == null ? 0 : 1;",
+        "uses delegate*")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "var a = new delegate*<int, int>[4]; data[i] = a[0] == null ? 0 : 1;",
+        "uses delegate*")]
+    public Task FunctionPointerType_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel,
+        string statement,
+        string message) =>
+        AssertBuildErrorAsync(
+            $$"""
+            unsafe struct S
+            {
+                public delegate*<int, int> F;
+            }
+
+            struct O
+            {
+                public S Inner;
+            }
+
+            static unsafe class K
+            {
+                static readonly delegate*<int, int> G;
+                static delegate*<int, int> H;
+                static readonly S StaticS;
+
+                static int UseStruct(S s) => s.F == null ? 0 : 1;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    {{statement}} // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Function pointers are not supported in kernels: 'K.Kern' " + message,
+            optimizationLevel);
+
+    /// <summary>
+    /// An auto-property of a function pointer type is reported at the call of its
+    /// getter.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task FunctionPointerProperty_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            static unsafe class K
+            {
+                static delegate*<int, int> P { get; }
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = P == null ? 0 : 1; // error
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Function pointers are not supported in kernels: 'K.get_P' uses " +
+            "delegate*",
             optimizationLevel);
 
     /// <summary>

@@ -3,7 +3,7 @@
 //                           Copyright (c) 2026 ILGPU Project
 //                                    www.ilgpu.net
 //
-// File: StaticViewFieldTests.cs
+// File: StaticFieldDiagnosticTests.cs
 //
 // This file is part of ILGPU and is distributed under the University of Illinois Open
 // Source License. See LICENSE.txt for details.
@@ -26,11 +26,11 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// <summary>
 /// Tests that kernels cannot load views or pointers from static fields, whose
 /// values are read when the kernel is compiled and do not refer to memory of the
-/// device, nor strings, class instances and structures holding arrays, strings
-/// or class instances, which do not exist on the device, while static fields
-/// without them are still inlined.
+/// device, nor strings, class instances and structures or arrays holding
+/// arrays, strings or class instances, which do not exist on the device, while
+/// static fields without them are still inlined.
 /// </summary>
-public sealed class StaticViewFieldTests
+public sealed class StaticFieldDiagnosticTests
 {
     #region Kernels
 
@@ -280,6 +280,72 @@ public sealed class StaticViewFieldTests
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Delegate.Value;
+    }
+
+    private static class ArrayKernels
+    {
+        public static readonly string[] Names = ["ab", "c"];
+        public static readonly object[] Objects = [new Box() { Value = 2 }];
+        public static readonly Box?[] Boxes = [null];
+        public static readonly int[][] Jagged = [[1]];
+        public static readonly ImmutableArray<string> ImmutableNames = ["a"];
+        public static readonly int[] Values = [1, 2, 3];
+        public static readonly ImmutableArray<int> ImmutableValues = [1, 2, 3];
+
+        private static int ReadValue(int index) => Values[index];
+
+        public static void ReadsNames(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Names[1].Length;
+
+        public static void ReadsNamesLength(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Names.Length;
+
+        public static void ReadsObjects(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = ((Box)Objects[0]).Value;
+
+        public static void ReadsBoxes(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Boxes[0]!.Value;
+
+        public static void ReadsJagged(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Jagged[0][0];
+
+        public static void ReadsImmutableNames(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = ImmutableNames[0].Length;
+
+        public static void ReadsValue(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Values[1];
+
+        public static void ReadsValueByIndex(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = Values[index % 3];
+
+        public static void ReadsImmutableValue(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = ImmutableValues[1];
+
+        // As in HelperKernels, only the IR optimizer removes the call
+        public static void PicksValue(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = (((int Value, int Index))(0, index.X)).Value == 0
+                ? 4
+                : ReadValue(index);
     }
 
     /// <summary>
@@ -759,7 +825,7 @@ public sealed class StaticViewFieldTests
         // The error points at the load of the field in the kernel
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
-            nameof(StaticViewFieldTests) + ".cs",
+            nameof(StaticFieldDiagnosticTests) + ".cs",
             Path.GetFileName(location.FileName));
         var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
         Assert.Contains(
@@ -858,6 +924,150 @@ public sealed class StaticViewFieldTests
             Assert.Contains(fragment, exception.Message, StringComparison.Ordinal);
         }
         AssertLocation(exception, sourceLine);
+    }
+
+    public static TheoryData<string, string, string, string, string>
+        RejectedArrayElements => new()
+    {
+        {
+            nameof(ArrayKernels.ReadsNames),
+            "ArrayKernels.Names",
+            "string[]",
+            "string",
+            "data[index] = Names[1].Length;"
+        },
+        {
+            nameof(ArrayKernels.ReadsNamesLength),
+            "ArrayKernels.Names",
+            "string[]",
+            "string",
+            "data[index] = Names.Length;"
+        },
+        {
+            nameof(ArrayKernels.ReadsObjects),
+            "ArrayKernels.Objects",
+            "object[]",
+            "object",
+            "data[index] = ((Box)Objects[0]).Value;"
+        },
+        {
+            nameof(ArrayKernels.ReadsBoxes),
+            "ArrayKernels.Boxes",
+            "Box[]",
+            "Box",
+            "data[index] = Boxes[0]!.Value;"
+        },
+        {
+            nameof(ArrayKernels.ReadsJagged),
+            "ArrayKernels.Jagged",
+            "int[][]",
+            "int[]",
+            "data[index] = Jagged[0][0];"
+        },
+        {
+            nameof(ArrayKernels.ReadsImmutableNames),
+            "ArrayKernels.ImmutableNames",
+            "ImmutableArray<string>",
+            "string",
+            "data[index] = ImmutableNames[0].Length;"
+        },
+    };
+
+    /// <summary>
+    /// Static arrays of strings, class instances and arrays failed with
+    /// internal compiler errors instead of the error for the references they
+    /// hold.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RejectedArrayElements))]
+    public void StaticArrayReferenceElements_AreNamedErrors(
+        string kernelName,
+        string fieldName,
+        string typeName,
+        string elementType,
+        string sourceLine)
+    {
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            GenerateBackendCode(
+                kernelName,
+                BackendType.CPU,
+                kernels: typeof(ArrayKernels)));
+        Assert.Equal("ILGPU1214", exception.Id);
+        foreach (var fragment in new[]
+        {
+            $"Static field '{fieldName}' of type '{typeName}' holds elements of the " +
+                $"reference type '{elementType}', which kernels cannot load, even " +
+                "if they are null",
+            "Pass the data to the kernel in an ArrayView instead",
+        })
+        {
+            Assert.Contains(fragment, exception.Message, StringComparison.Ordinal);
+        }
+        AssertLocation(exception, sourceLine);
+    }
+
+    /// <summary>
+    /// Loads of mutable static arrays failed with an internal compiler error.
+    /// Without --arrays InlineMutableStaticArrays they are reported as
+    /// unsupported at the load of the field.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(ArrayKernels.ReadsValue),
+        "data[index] = Values[1];",
+        BackendType.CPU)]
+    [InlineData(
+        nameof(ArrayKernels.ReadsValueByIndex),
+        "data[index] = Values[index % 3];",
+        BackendType.Metal)]
+    public void MutableStaticArrays_AreUnsupported(
+        string kernelName,
+        string sourceLine,
+        BackendType backend)
+    {
+        var exception = Assert.Throws<KernelCompilationException>(() =>
+            GenerateBackendCode(kernelName, backend, kernels: typeof(ArrayKernels)));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.StartsWith(
+            "Cannot load from the static array 'ArrayKernels.Values': its elements " +
+                "can change at run time.",
+            exception.Message,
+            StringComparison.Ordinal);
+        AssertLocation(exception, sourceLine);
+    }
+
+    /// <summary>
+    /// Loads of static readonly ImmutableArrays of values are inlined: the CPU
+    /// source declares the values as a read-only table.
+    /// </summary>
+    [Fact]
+    public void ImmutableStaticArray_Compiles()
+    {
+        var result = GenerateBackendCode(
+            nameof(ArrayKernels.ReadsImmutableValue),
+            BackendType.CPU,
+            kernels: typeof(ArrayKernels));
+        Assert.Matches(
+            @"_table_\d+ = PinTable\(new int\[\] \{\s+1, 2, 3,\s+\}\);",
+            result.SourceCode);
+    }
+
+    /// <summary>
+    /// Helpers loading static arrays still compile when optimization removes
+    /// their calls.
+    /// </summary>
+    [Fact]
+    public void RemovedStaticArrayHelperCall_Compiles()
+    {
+        var result = GenerateBackendCode(
+            nameof(ArrayKernels.PicksValue),
+            BackendType.CPU,
+            new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays),
+            kernels: typeof(ArrayKernels));
+        Assert.Contains(
+            StoreOf(BackendType.CPU, 4),
+            result.SourceCode,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1227,7 +1437,7 @@ public sealed class StaticViewFieldTests
     {
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
-            nameof(StaticViewFieldTests) + ".cs",
+            nameof(StaticFieldDiagnosticTests) + ".cs",
             Path.GetFileName(location.FileName));
         var line = File.ReadAllLines(location.FileName)[location.StartLine - 1];
         Assert.Contains(sourceLine, line, StringComparison.Ordinal);
