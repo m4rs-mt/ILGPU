@@ -12,9 +12,9 @@
 // disable: max_line_length
 // Test program: GroupCollectivesSingleWarpVariant
 // Explicitly grouped kernels with group all-reductions, reductions, scans,
-// predicate barriers and radix sorts, each called in a loop, in groups of 1 to
-// 32 threads, which run the single-warp variants of the kernels on Metal, and
-// of 33 to 1024 threads, which run the kernels themselves. The accelerator
+// predicate barriers, radix sorts and broadcasts, each called in a loop, in
+// groups of 1 to 32 threads, which run the single-warp variants of the kernels
+// on Metal, and of 33 to 1024 threads, which run the kernels themselves. The accelerator
 // loads a variant only at the first launch that runs it, and an eagerly loading
 // accelerator loads the variants when it is created. The CPU has no variants.
 // Expected output: the status of a variant after launches with groups of 64
@@ -31,7 +31,7 @@ using ILGPU.Runtime;
 static class Kernels
 {
     public const int Iterations = 4;
-    public const int Count = 8;
+    public const int Count = 10;
 
     static int Add(int first, int second) => first + second;
 
@@ -139,12 +139,45 @@ static class Kernels
             x = Group.RadixSort<float, AscendingFloat>(x) - t * i;
         output[g * Count + 7] = (int)(x * 4.0f);
     }
+
+    public static void BroadcastKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int t = index.GroupIndex;
+        int g = (int)index.GridIndex * Group.Dimension + t;
+        int n = Group.Dimension;
+        int x = input[g];
+        for (int i = 0; i < Iterations; ++i)
+            x = Group.Broadcast(x, (i * 7 + 3) % n) + t + i;
+        output[g * Count + 8] = x;
+    }
+
+    public static void BroadcastTypesKernel(
+        KernelIndex index,
+        ArrayView1D<int, Stride1D.Dense> input,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int t = index.GroupIndex;
+        int g = (int)index.GridIndex * Group.Dimension + t;
+        long x = input[g] * 1000003L;
+        for (int i = 0; i < Iterations; ++i)
+        {
+            long last = Group.Broadcast(x, Group.Dimension - 1);
+            // Bytes below 128: the code of larger ones is not checked here
+            byte first = Group.Broadcast((byte)((x + t) & 0x7F), 0);
+            x = last * 3 - t * 5 + i + first;
+        }
+        output[g * Count + 9] = (int)(x ^ (x >> 32));
+    }
 }
 
 static class Program
 {
     static readonly string[] Names =
-        ["all", "min", "reduce", "inclusive", "exclusive", "popcount", "sort", "sortf"];
+        ["all", "min", "reduce", "inclusive", "exclusive", "popcount", "sort", "sortf",
+            "broadcast", "broadcastl"];
 
     static void Expect(int[] x, int kernel)
     {
@@ -182,6 +215,27 @@ static class Program
                     for (int t = 0; t < n; ++t) f[t] -= t * i;
                 }
                 for (int t = 0; t < n; ++t) x[t] = (int)(f[t] * 4.0f);
+                return;
+            }
+            case 8:
+            {
+                for (int i = 0; i < Kernels.Iterations; ++i)
+                {
+                    int v = x[(i * 7 + 3) % n];
+                    for (int t = 0; t < n; ++t) x[t] = v + t + i;
+                }
+                return;
+            }
+            case 9:
+            {
+                var l = x.Select(v => v * 1000003L).ToArray();
+                for (int i = 0; i < Kernels.Iterations; ++i)
+                {
+                    long last = l[n - 1];
+                    byte first = (byte)(l[0] & 0x7F);
+                    for (int t = 0; t < n; ++t) l[t] = last * 3 - t * 5 + i + first;
+                }
+                for (int t = 0; t < n; ++t) x[t] = (int)(l[t] ^ (l[t] >> 32));
                 return;
             }
         }
@@ -248,6 +302,8 @@ static class Program
         stream.Launch(config, index => Kernels.PopCountKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.RadixSortIntKernel(index, input.View, output.View));
         stream.Launch(config, index => Kernels.RadixSortFloatKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.BroadcastKernel(index, input.View, output.View));
+        stream.Launch(config, index => Kernels.BroadcastTypesKernel(index, input.View, output.View));
         stream.Synchronize();
         return output.GetAsArray1D();
     }

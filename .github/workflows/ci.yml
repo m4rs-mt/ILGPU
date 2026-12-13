@@ -385,6 +385,25 @@ jobs:
           dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj
           dotnet restore Src/ILGPUC.CompilerService.Tests/ILGPUC.CompilerService.Tests.csproj
 
+      # The OpenCL compiler for AMD (ClangOpenCLCompiler) compiles with
+      # /usr/bin/clang, translates with llvm-spirv and links the module with
+      # spirv-link of the SPIR-V tools, which the runner does not have. The clang
+      # of the runner translates to SPIR-V itself and leaves OpenCL built-ins such
+      # as sub_group_barrier unresolved, so this job compiles with clang 18 and
+      # llvm-spirv-18, which clang 18 runs as llvm-spirv. Compiling and linking an
+      # empty file fails this step if any of it is missing.
+      - name: Install the SPIR-V toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 llvm-spirv-18 spirv-tools
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf "$(command -v llvm-spirv-18)" /usr/local/bin/llvm-spirv
+          clang --version | head -1
+          spirv-link --version
+          clang -target spirv64-unknown-unknown -cl-std=CL2.0 -x cl \
+            -o /dev/null /dev/null
+
       - name: Run ILGPUC.Tests (CPU + IR + source + integration)
         run: |
           dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \

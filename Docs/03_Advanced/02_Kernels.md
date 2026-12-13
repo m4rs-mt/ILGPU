@@ -563,19 +563,23 @@ kernel is not compatible with that device. Compile the kernels with the width of
 ### Groups of One Warp
 
 Group collectives (`Group.Reduce`, `Group.AllReduce`, `Group.InclusiveScan`, `Group.ExclusiveScan`,
-`Group.RadixSort`, and `Group.BarrierPopCount`, `Group.BarrierAnd` and `Group.BarrierOr` on Metal) combine the values of
-the warps of a group in shared memory, with group barriers in between.
+`Group.RadixSort`, `Group.Broadcast`, and `Group.BarrierPopCount`, `Group.BarrierAnd` and `Group.BarrierOr` on Metal)
+combine the values of the warps of a group in shared memory, with group barriers in between, or call the work-group
+functions of OpenCL.
 A group of at most one warp needs none of this: its collectives are warp collectives.
-For every explicitly grouped Cuda, ROCm and Metal kernel with such a collective, ILGPUC therefore compiles a second
-kernel, the single-warp variant, for groups of at most one warp of the target (32 threads on Cuda and Metal, the
-wavefront size of the gfx target on ROCm).
-The generated launcher runs the variant for launches whose `KernelConfig` has groups of 1 to 32 (or 64) threads and the
-kernel itself for all other group sizes, so launches with larger groups run the same code as without variants.
-Implicitly grouped kernels, CPU and OpenCL kernels, and kernels with only `Group.Broadcast`, `Group.Barrier` or shared
-memory per thread get no variant.
+For every explicitly grouped kernel with such a collective whose warp size is known at compile time, ILGPUC therefore
+compiles a second kernel, the single-warp variant, for groups of at most one warp of the target: 32 threads on Cuda and
+Metal, the wavefront size of the gfx target on ROCm, and the sub-group size of the OpenCL target (16 on `intel`, 64 on
+`amd`).
+The generated launcher runs the variant for launches whose `KernelConfig` has groups of 1 to 16, 32 or 64 threads and
+the kernel itself for all other group sizes, so launches with larger groups run the same code as without variants.
+Implicitly grouped kernels, CPU kernels, kernels of the generic OpenCL target (`source`), whose sub-group size the
+driver picks, and kernels with only `Group.Barrier` or shared memory per thread get no variant.
+The OpenCL variants use sub-group functions in place of the work-group functions, so they need `cl_khr_subgroups`: a
+device without it runs the kernel itself for every group.
 
-In the variant, `Group.Reduce`, `Group.AllReduce` and the scans are warp collectives without a group barrier: they
-order shared memory accesses only in groups of more than one warp.
+In the variant, `Group.Reduce`, `Group.AllReduce`, the scans and `Group.Broadcast` are warp collectives without a group
+barrier: they order shared memory accesses only in groups of more than one warp.
 A kernel that relies on a group collective to order its shared memory accesses has to call `Group.Barrier()` instead.
 The predicate barriers keep their group barrier.
 

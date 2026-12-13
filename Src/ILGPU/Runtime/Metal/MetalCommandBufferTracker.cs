@@ -198,12 +198,21 @@ internal sealed class MetalNativeCommandBufferApi : IMetalCommandBufferApi
         MetalAPI.GetCommandBufferStatus(commandBuffer);
 
     /// <inheritdoc/>
-    public long GetErrorCode(IntPtr commandBuffer) =>
-        MetalAPI.GetNSErrorCode(MetalAPI.GetCommandBufferError(commandBuffer));
+    public long GetErrorCode(IntPtr commandBuffer)
+    {
+        // Releases the autoreleased error
+        using var autoreleasePool = MetalAutoreleasePool.Push();
+        return MetalAPI.GetNSErrorCode(MetalAPI.GetCommandBufferError(commandBuffer));
+    }
 
     /// <inheritdoc/>
-    public string? GetErrorDescription(IntPtr commandBuffer) =>
-        MetalAPI.GetNSErrorDescription(MetalAPI.GetCommandBufferError(commandBuffer));
+    public string? GetErrorDescription(IntPtr commandBuffer)
+    {
+        // Releases the autoreleased error and its description
+        using var autoreleasePool = MetalAutoreleasePool.Push();
+        return MetalAPI.GetNSErrorDescription(
+            MetalAPI.GetCommandBufferError(commandBuffer));
+    }
 
     /// <inheritdoc/>
     public void WaitUntilCompleted(IntPtr commandBuffer) =>

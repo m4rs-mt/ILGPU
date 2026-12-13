@@ -31,6 +31,8 @@ public sealed class MetalAccelerator : Accelerator
     internal MetalAccelerator(Context context, MetalDevice device)
         : base(context, device)
     {
+        // Releases the objects Metal autoreleases while creating the command queue
+        using var autoreleasePool = MetalAutoreleasePool.Push();
         DeviceHandle = device.DeviceHandle;
         MetalAPI.Retain(DeviceHandle);
         NativePtr = DeviceHandle;

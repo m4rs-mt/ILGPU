@@ -15,6 +15,7 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.CPU;
 using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.Metal;
+using ILGPU.Runtime.OpenCL;
 using ILGPU.Runtime.ROCm;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
@@ -198,6 +199,15 @@ public sealed class GroupCollectiveSlotCountIRTests
             "Rocm32Single", 32, 32, 32,
             AcceleratorType: AcceleratorType.ROCm,
             GroupSizes: [1, 5, 31, 32]),
+        // Groups of one sub-group of the Intel and AMD OpenCL targets
+        new(
+            "Intel16Single", 16, 16, 16,
+            AcceleratorType: AcceleratorType.OpenCL,
+            GroupSizes: [1, 5, 15, 16]),
+        new(
+            "Amd64Single", 64, 64, 64,
+            AcceleratorType: AcceleratorType.OpenCL,
+            GroupSizes: [1, 5, 32, 63, 64]),
         // A sub-group size unknown at compile time, which the driver picks
         new("UnknownMax512Device8", null, 512, 8),
         new("UnknownMax512Device16", null, 512, 16),
@@ -427,6 +437,7 @@ public sealed class GroupCollectiveSlotCountIRTests
                 AcceleratorType.ROCm => ROCmAcceleratorCapabilities
                     .FromArchitectureString(
                         target.WarpSize == 64 ? "gfx90a" : "gfx1030"),
+                AcceleratorType.OpenCL => new CLAcceleratorCapabilities(),
                 _ => CPUAcceleratorCapabilities.Default,
             };
         var specification = new ArchitectureSpecification(
@@ -1399,6 +1410,22 @@ public sealed class GroupCollectiveSlotCountIRTests
                         _results[thread][shuffle] = data.TryGetValue(
                             source,
                             out long shuffled) ? shuffled : 0x5EED;
+                    }
+                    break;
+                }
+                case Broadcast broadcast:
+                {
+                    // A group broadcast of a group of one warp
+                    Assert.Equal(BroadcastKind.WarpLevel, broadcast.Kind);
+                    var data = lanes.ToDictionary(
+                        thread => thread - lanes[0],
+                        thread => AsLong(Evaluate(broadcast.Variable, thread)));
+                    foreach (int thread in lanes)
+                    {
+                        int source = (int)AsLong(Evaluate(broadcast.Origin, thread));
+                        _results[thread][broadcast] = data.TryGetValue(
+                            source,
+                            out long broadcasted) ? broadcasted : 0x5EED;
                     }
                     break;
                 }

@@ -253,6 +253,18 @@ public static unsafe partial class MetalAPI
     internal static partial byte* ObjcMsgSendUtf8(
         IntPtr receiver, IntPtr selector);
 
+    /// <summary>
+    /// Pushes an autorelease pool on the calling thread and returns its token.
+    /// </summary>
+    [LibraryImport(ObjCLib, EntryPoint = "objc_autoreleasePoolPush")]
+    internal static partial IntPtr AutoreleasePoolPush();
+
+    /// <summary>
+    /// Drains the autorelease pool of the given token and the pools pushed after it.
+    /// </summary>
+    [LibraryImport(ObjCLib, EntryPoint = "objc_autoreleasePoolPop")]
+    internal static partial void AutoreleasePoolPop(IntPtr pool);
+
     #endregion
 
     #region Cached Selectors
@@ -440,7 +452,8 @@ public static unsafe partial class MetalAPI
     /// Creates the default Metal device.
     /// </summary>
     /// <returns>
-    /// Handle to the default MTLDevice, or IntPtr.Zero if unavailable.
+    /// Handle to the default MTLDevice, or IntPtr.Zero if unavailable. Every call
+    /// returns a new reference to the device that the caller owns and releases.
     /// </returns>
     [LibraryImport(MetalLib, EntryPoint = "MTLCreateSystemDefaultDevice")]
     internal static partial IntPtr CreateSystemDefaultDevice();
@@ -700,7 +713,11 @@ public static unsafe partial class MetalAPI
     /// Creates a new command buffer from a command queue.
     /// </summary>
     /// <param name="commandQueue">The command queue handle.</param>
-    /// <returns>Handle to the new command buffer.</returns>
+    /// <returns>
+    /// Handle to the new command buffer. The command buffer is autoreleased: callers
+    /// do not own it and retain it to use it after the current autorelease pool
+    /// drains.
+    /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr NewCommandBuffer(IntPtr commandQueue) =>
         ObjcMsgSend(commandQueue, SelCommandBuffer);
@@ -709,7 +726,11 @@ public static unsafe partial class MetalAPI
     /// Creates a compute command encoder from a command buffer.
     /// </summary>
     /// <param name="commandBuffer">The command buffer handle.</param>
-    /// <returns>Handle to the compute command encoder.</returns>
+    /// <returns>
+    /// Handle to the compute command encoder. The encoder is autoreleased: callers
+    /// do not own it and end its encoding before the current autorelease pool
+    /// drains.
+    /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr NewComputeCommandEncoder(IntPtr commandBuffer) =>
         ObjcMsgSend(commandBuffer, SelComputeCommandEncoder);
@@ -957,7 +978,8 @@ public static unsafe partial class MetalAPI
     /// </summary>
     /// <param name="commandBuffer">The command buffer handle.</param>
     /// <returns>
-    /// The NSError handle, or IntPtr.Zero if the command buffer has not failed.
+    /// The NSError handle, or IntPtr.Zero if the command buffer has not failed. The
+    /// command buffer owns the error: callers must not release it.
     /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr GetCommandBufferError(IntPtr commandBuffer) =>
