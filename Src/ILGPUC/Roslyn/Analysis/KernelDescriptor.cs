@@ -219,16 +219,20 @@ record KernelDescriptor(
                     || firstParam?.Type.Name is "KernelIndex");
         }
 
-        return EntryPointLaunch.Implicit(Variant switch
-        {
-            LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
-                or LaunchVariant.Auto2DStride
-                or LaunchVariant.AutoLong2DStride => 2,
-            LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
-                or LaunchVariant.Auto3DStride
-                or LaunchVariant.AutoLong3DStride => 3,
-            _ => 1,
-        });
+        return EntryPointLaunch.Implicit(
+            Variant switch
+            {
+                LaunchVariant.Auto2D or LaunchVariant.AutoLong2D
+                    or LaunchVariant.Auto2DStride
+                    or LaunchVariant.AutoLong2DStride => 2,
+                LaunchVariant.Auto3D or LaunchVariant.AutoLong3D
+                    or LaunchVariant.Auto3DStride
+                    or LaunchVariant.AutoLong3DStride => 3,
+                _ => 1,
+            },
+            isLong: Variant is LaunchVariant.AutoLong1D
+                or LaunchVariant.AutoLong2D or LaunchVariant.AutoLong2DStride
+                or LaunchVariant.AutoLong3D or LaunchVariant.AutoLong3DStride);
     }
 }
 

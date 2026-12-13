@@ -63,16 +63,17 @@ sealed class CPUCodeGenerator(
         // The launcher runs one group per call and publishes the launch
         // geometry, which helper methods read as well. It is thread-static
         // so that launches on different threads do not share it, and the helpers
-        // read it without a parameter.
-        foreach (var name in new[]
+        // read it without a parameter. Grid indices and dimensions are long, as
+        // launches may have more groups than int.
+        foreach (var (type, name) in new[]
         {
-            CPUIntrinsicEmitter.GridIndexName,
-            CPUIntrinsicEmitter.GridDimensionName,
-            CPUIntrinsicEmitter.GroupDimensionName,
-            CPUIntrinsicEmitter.GroupOffsetName,
+            ("long", CPUIntrinsicEmitter.GridIndexName),
+            ("long", CPUIntrinsicEmitter.GridDimensionName),
+            ("int", CPUIntrinsicEmitter.GroupDimensionName),
+            ("int", CPUIntrinsicEmitter.GroupOffsetName),
         })
         {
-            context.WriteLine($"[System.ThreadStatic] public static int {name};");
+            context.WriteLine($"[System.ThreadStatic] public static {type} {name};");
         }
 
         // Barriers and shared memory span the threads of one call only

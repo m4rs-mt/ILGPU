@@ -127,6 +127,18 @@ public abstract class CompiledKernel(
     public virtual int? MaxNumThreadsPerGroup => null;
 
     /// <summary>
+    /// Returns the size in bytes of the kernel parameters, including the hidden
+    /// launch values, if they exceed the size that every device of the backend
+    /// supports, or <see langword="null"/> otherwise. ILGPUC reports such kernels
+    /// with warning <c>ILGPU1219</c>. Accelerators check while loading the kernel
+    /// that their device can launch it: Cuda kernels with more than 4 KB of
+    /// parameters require a device of compute capability 7.0 or later and a driver
+    /// of Cuda 12.1 or later.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public virtual int? LargeParameterBytes => null;
+
+    /// <summary>
     /// Returns the single-warp variant of this kernel, or <see langword="null"/> if
     /// it has none. ILGPUC compiles a variant of explicitly grouped CUDA, ROCm and
     /// Metal kernels with group reductions, scans or radix sorts for groups of at

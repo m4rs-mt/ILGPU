@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
@@ -332,18 +333,30 @@ class CudaLanguageConfiguration : LanguageConfiguration
 
     /// <inheritdoc/>
     /// <remarks>
+    /// The CUDA C++ Programming Guide limits the parameters of a
+    /// <c>__global__</c> function to 4 KB, except for Volta and later devices
+    /// (compute capability 7.0) with a CUDA 12.1 or later driver, which accept
+    /// up to 32,764 bytes. Kernels with more than 32,764 bytes are errors, and
+    /// kernels between 4 KB and 32,764 bytes are warnings, because the device
+    /// that loads the kernel decides (the CUDA runtime throws when it loads
+    /// such a kernel on a device or driver that is too old, see
+    /// <see cref="CodeGenerationResult.LargeParameterBytes"/>). The ROCm
+    /// configuration overrides this limit.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(
+            32764,
+            4096,
+            CountsBuffers: false,
+            PortableDetail: ErrorMessages.KernelDiagnosticParameterSizeCuda);
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// Implicitly grouped launches round the thread count up to whole
     /// blocks; the extra threads are skipped by the guard against the hidden
     /// extent parameters.
     /// </remarks>
     public override string? LaunchExtentTypeName => "long long";
-
-    /// <summary>
-    /// True if the 1D grid of an implicitly grouped launch may have more than
-    /// <see cref="uint.MaxValue"/> threads, so that 2D and 3D indices need a
-    /// 64-bit rebuild for such extents.
-    /// </summary>
-    protected virtual bool HasWideLinearGrid => true;
 
     /// <inheritdoc/>
     public override string? EmitIndexComputation(
@@ -361,32 +374,28 @@ class CudaLanguageConfiguration : LanguageConfiguration
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
             kernelIndex.AppendLine(
-                $"  {paramName}.Field0 = (long long){GetBlockIndexExpr(xAxis)};");
+                $"  {paramName}.Field0 = {GetGroupOffsetPrefix(launch)}" +
+                $"(long long){GetBlockIndexExpr(xAxis)};");
             kernelIndex.AppendLine(
                 $"  {paramName}.Field1 = (int){GetThreadIndexExpr(xAxis)};");
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // Multi-dim index (Index2D / Index3D): the launch is a 1D grid over
-        // all threads of the extent, so the index is rebuilt from the linear
-        // thread id.
-        if (indexType is StructureType structType)
+        // Implicitly grouped indices: a linear thread id on the x axis in 64
+        // bits, offset by the launch chunk, so long indices do not wrap; 2D
+        // and 3D indices are rebuilt from it.
+        if (launch.IsLinear)
         {
-            return EmitLinearIndexRebuild(
+            return EmitLinearIndexComputation(
+                launch,
                 typeName,
                 paramName,
-                structType,
-                $"(unsigned long long){GetBlockIndexExpr(xAxis)} * " +
-                $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}",
-                guarded: true,
-                wide: HasWideLinearGrid);
+                indexType,
+                $"(long long){GetBlockIndexExpr(xAxis)} * " +
+                $"{GetBlockDimExpr(xAxis)} + {GetThreadIndexExpr(xAxis)}");
         }
 
-        // 1D scalar index — compute a linear thread id on the x axis in 64
-        // bits so long indices do not wrap.
-        return $"  {typeName} {paramName} = ({typeName})(" +
-            $"(long long){GetBlockIndexExpr(xAxis)} * {GetBlockDimExpr(xAxis)} + " +
-            $"{GetThreadIndexExpr(xAxis)});";
+        return null;
     }
 
     /// <inheritdoc/>

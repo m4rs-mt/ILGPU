@@ -80,7 +80,7 @@ static class DispatchStubGenerator
         int indexDims = KernelDispatchSummary.GetIndexDimensions(stub.Variant);
         sb.Append("        long userExtent");
         for (int d = 0; d < indexDims && indexDims > 1; d++)
-            sb.Append($",\n        int {GetDimensionName(d)}");
+            sb.Append($",\n        long {GetDimensionName(d)}");
 
         var parameters = stub.LaunchParameters;
         if (parameters.Length == 0)
@@ -247,7 +247,7 @@ static class DispatchStubGenerator
         sb.Append("        long userExtent");
         int indexDims = KernelDispatchSummary.GetIndexDimensions(original.Variant);
         for (int d = 0; d < indexDims && indexDims > 1; d++)
-            sb.Append($",\n        int {GetDimensionName(d)}");
+            sb.Append($",\n        long {GetDimensionName(d)}");
         foreach (var param in original.Parameters)
         {
             var type = param.Type.TypeKind == TypeKind.Delegate
@@ -321,7 +321,7 @@ static class DispatchStubGenerator
         };
         int dimensions = KernelDispatchSummary.GetIndexDimensions(variant);
         for (int d = 0; d < dimensions && dimensions > 1; d++)
-            types.Add("int");
+            types.Add("long");
         types.AddRange(parameterTypes);
         return types;
     }

@@ -119,8 +119,9 @@ public sealed class MetalLauncherSourceTests(ITestOutputHelper output)
         int setBuffer = wrapper.IndexOf(
             "MetalAPI.SetBuffer(encoder,",
             StringComparison.Ordinal);
+        // Chunked grouped launches dispatch whole thread groups
         int dispatch = wrapper.IndexOf(
-            "MetalAPI.DispatchThreads(encoder,",
+            "MetalAPI.Dispatch",
             StringComparison.Ordinal);
         int catchBlock = dispatch < 0
             ? -1

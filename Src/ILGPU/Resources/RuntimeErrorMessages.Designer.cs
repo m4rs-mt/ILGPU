@@ -364,6 +364,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; cannot launch {1} threads, more than the {2} threads of a single launch, because it was compiled with 32-bit launch indices (--launch-indices 32). Compile it with 64-bit launch indices to launch more threads..
+        /// </summary>
+        internal static string ThreadsPerLaunchExceeded
+        {
+            get
+            {
+                return ResourceManager.GetString("ThreadsPerLaunchExceeded", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The given kernel specialization is not compatible with the defined group size..
         /// </summary>
         internal static string InvalidKernelSpecializationGroupSize
@@ -492,6 +503,17 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedAcceleratorStream", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; has {1} bytes of kernel parameters, more than the 4096 bytes that every Cuda device supports. Kernels with up to 32,764 bytes of parameters require a device of compute capability 7.0 or later and a driver of Cuda 12.1 or later, but device &apos;{2}&apos; has compute capability {3} and driver version {4}. Pass fewer or smaller parameters, for example by combining views into a single view..
+        /// </summary>
+        internal static string NotSupportedLargeKernelParameters
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedLargeKernelParameters", resourceCulture);
             }
         }
 
@@ -848,6 +870,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The launch of the extents {0} x {1} x {2} has more than {3} threads, the largest number of threads of a launch..
+        /// </summary>
+        internal static string LaunchThreadCountOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("LaunchThreadCountOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the OpenCL target of this sub-group size (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions.
         /// </summary>
         internal static string NotSupportedOpenCLSubGroupSize
@@ -855,17 +888,6 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedOpenCLSubGroupSize", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to The launch of {0} threads exceeds the maximum of {1} threads of a launch on {2} accelerators..
-        /// </summary>
-        internal static string LaunchExtentOutOfRange
-        {
-            get
-            {
-                return ResourceManager.GetString("LaunchExtentOutOfRange", resourceCulture);
             }
         }
 

@@ -1573,6 +1573,60 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; has {1} {2} of kernel parameters, more than the {3} that {4} supports. Pass fewer or smaller parameters, for example by combining views into a single view..
+        /// </summary>
+        internal static string KernelDiagnosticParameterLimit {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterLimit", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The hidden launch values of 64-bit launch indices take {0} of these {1}; compile the kernel with 32-bit launch indices (--launch-indices 32) to leave them out..
+        /// </summary>
+        internal static string KernelDiagnosticParameterLimitLaunchIndices {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterLimitLaunchIndices", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; has {1} bytes of kernel parameters, more than the {2} bytes that every {3} device supports; {4}.
+        /// </summary>
+        internal static string KernelDiagnosticParameterSize {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the kernel needs a Volta or newer GPU (compute capability 7.0 or higher) and a CUDA 12.1 or newer driver, and fails to load on older devices and drivers..
+        /// </summary>
+        internal static string KernelDiagnosticParameterSizeCuda {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterSizeCuda", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to devices with a smaller CL_DEVICE_MAX_PARAMETER_SIZE cannot launch it..
+        /// </summary>
+        internal static string KernelDiagnosticParameterSizeOpenCL {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterSizeOpenCL", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to devices with a smaller kernel argument limit cannot launch it..
+        /// </summary>
+        internal static string KernelDiagnosticParameterSizeROCm {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticParameterSizeROCm", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Method &apos;{0}&apos; compares a pointer to {1} memory with a pointer to {2} memory, which {3} does not support: without generic pointers, addresses in different address spaces cannot be compared. Compare pointers into the same address space instead..
         /// </summary>
         internal static string KernelDiagnosticPointerComparison {

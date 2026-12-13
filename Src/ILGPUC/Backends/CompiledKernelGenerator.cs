@@ -449,6 +449,16 @@ sealed class CompiledKernelGenerator : DisposeBase
                 $"{maxNumThreadsPerGroup};");
             WriteLine();
         }
+
+        // 5c. The size of parameters beyond what every device supports, which
+        // the runtime checks while loading the kernel
+        if (compiled.LargeParameterBytes is int largeParameterBytes)
+        {
+            WriteLine(
+                "public override int? LargeParameterBytes => " +
+                $"{largeParameterBytes};");
+            WriteLine();
+        }
     }
 
     #region Kernel Source Embedding
@@ -837,28 +847,31 @@ sealed class CompiledKernelGenerator : DisposeBase
 
         // Hidden launch-extent arguments (appended after the kernel's own
         // parameters, matching the device signature).
-        int numExtents = GetNumLaunchExtents();
-        for (int i = 0; i < numExtents; ++i)
-            WriteLine($"public long {EntryPointLaunch.GetExtentParameterName(i)};");
+        // The offsets and the grid dimension of chunked launches follow them.
+        var hiddenNames = GetHiddenLaunchParameterNames();
+        foreach (var name in hiddenNames)
+            WriteLine($"public long {name};");
 
         CloseScope();
         WriteLine();
 
         // Emit the exact CUDA-side parameter-buffer size (no trailing pad)
         int argsSize = ComputeKernelArgsSize(parameters);
-        for (int i = 0; i < numExtents; ++i)
+        foreach (var _ in hiddenNames)
             argsSize = AlignUp(argsSize, sizeof(long)) + sizeof(long);
         WriteLine($"private const int KernelArgsSize = {argsSize};");
         WriteLine();
     }
 
     /// <summary>
-    /// Returns the number of hidden launch-extent arguments the kernel takes.
+    /// Returns the names of the hidden launch arguments the kernel takes (see
+    /// <see cref="EntryPointLaunch.GetHiddenParameterNames"/>).
     /// </summary>
-    private int GetNumLaunchExtents() =>
-        _launcherEmitter.PassesLaunchExtents && _launch.IsImplicit
-            ? _launch.NumLaunchArguments
-            : 0;
+    private List<string> GetHiddenLaunchParameterNames() =>
+        _launcherEmitter.PassesLaunchExtents
+            ? [.. _launch.GetHiddenParameterNames(
+                _launcherEmitter.GuardsUnchunkedLaunches)]
+            : [];
 
     /// <summary>
     /// Computes the total CUDA / HIP parameter-buffer size for the given
@@ -982,14 +995,15 @@ sealed class CompiledKernelGenerator : DisposeBase
             "long userExtent"
         };
 
-        // Add dimension parameters for multi-dim index reconstruction
+        // Add dimension parameters for multi-dim index reconstruction, long
+        // for long and int indices alike
         if (indexDims >= 2)
         {
-            sigParams.Add("int _dimX");
-            sigParams.Add("int _dimY");
+            sigParams.Add("long _dimX");
+            sigParams.Add("long _dimY");
         }
         if (indexDims >= 3)
-            sigParams.Add("int _dimZ");
+            sigParams.Add("long _dimZ");
 
         // Use Roslyn-extracted type names when available (matches call site).
         // Fall back to IR-derived names for non-Roslyn-frontend paths.

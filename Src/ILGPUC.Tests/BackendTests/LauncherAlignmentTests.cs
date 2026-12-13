@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -121,8 +122,10 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         }
 
         /// <summary>
-        /// The same parameters, launched without a trailing extent, so that the
-        /// last field is narrower than the alignment of the structure.
+        /// The same parameters of an explicitly grouped launch. The launch appends
+        /// the hidden long values of its chunks, so the structure of the launcher
+        /// ends in an 8-byte field, whereas the parameters of the kernel itself end
+        /// in a short field that is narrower than the alignment of the structure.
         /// </summary>
         public static void GroupedMixedKernel(
             ArrayView1D<int, Stride1D.Dense> data,
@@ -138,6 +141,53 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
                 + (int)halves[idx];
         }
     }
+
+    /// <summary>
+    /// Kernels launched over long extents. Declared outside the
+    /// <c>ILGPUC.Tests.Kernels</c> namespace so that <see cref="KernelRegistry"/>
+    /// does not discover them.
+    /// </summary>
+    private static class LongLaunchKernels
+    {
+        public static void Long1DKernel(
+            LongIndex1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            data[index] = index;
+        }
+
+        public static void Long2DKernel(
+            LongIndex2D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            long width)
+        {
+            data[index.Y * width + index.X] = index.Y;
+        }
+
+        public static void Long3DKernel(
+            LongIndex3D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            long width,
+            long height)
+        {
+            data[(index.Z * height + index.Y) * width + index.X] = index.Z;
+        }
+    }
+
+    /// <summary>
+    /// The long kernels by their number of index dimensions.
+    /// </summary>
+    private static readonly string[] LongKernelNames =
+    [
+        nameof(LongLaunchKernels.Long1DKernel),
+        nameof(LongLaunchKernels.Long2DKernel),
+        nameof(LongLaunchKernels.Long3DKernel),
+    ];
+
+    /// <summary>
+    /// The loop of the generated launchers over the chunks of a launch.
+    /// </summary>
+    private const string ChunkLoop = "for (long _ilgpuc_base = 0;";
 
     /// <summary>
     /// Implicitly grouped kernels covering the marshaling matrix: 1D to 3D indices,
@@ -187,6 +237,20 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// All GPU backends combined with the dimensions of the long kernels.
+    /// </summary>
+    public static TheoryData<BackendType, int> LongKernels()
+    {
+        var data = new TheoryData<BackendType, int>();
+        foreach (var backend in GpuBackends)
+        {
+            for (int dimensions = 1; dimensions <= 3; ++dimensions)
+                data.Add(backend, dimensions);
+        }
+        return data;
+    }
+
+    /// <summary>
     /// All GPU backends.
     /// </summary>
     public static TheoryData<BackendType> Backends()
@@ -199,10 +263,10 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
 
     /// <summary>
     /// Implicitly grouped launches compute the index inside the kernel and pass the
-    /// launch extents as hidden trailing parameters, one per dimension, on the
-    /// backends whose launch rounds the thread count up to whole groups. Metal
-    /// dispatches the exact thread count and only passes the extents of 2D and
-    /// 3D launches, which run as a 1D grid.
+    /// launch extents and the division magics of 2D and 3D launches as hidden
+    /// trailing parameters, which Metal packs into one buffer. The launches run as
+    /// a 1D grid over all their threads in chunks and pass the offsets of each
+    /// chunk and the grid dimension after the extents.
     /// </summary>
     [Theory]
     [MemberData(nameof(ImplicitKernels))]
@@ -211,41 +275,48 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         string kernelName)
     {
         var (kernelClass, dimensions) = ImplicitKernelTable[kernelName];
-        var signature = GenerateAndAlign(
+        var (signature, wrapper) = GenerateAndAlign(
             backend,
             GetKernel(kernelClass, kernelName),
             EntryPointLaunch.Implicit(dimensions));
 
         AssertNoIndexParameter(signature);
+        AssertHiddenParameters(
+            backend, signature, dimensions, linear: true, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
+    }
 
-        var extents = signature
-            .Select(ExtractParamName)
-            .Where(name => name.StartsWith("_ilgpuc_extent", StringComparison.Ordinal))
-            .ToList();
-        var expectedExtents = backend == BackendType.Metal && dimensions < 2
-            ? []
-            : Enumerable.Range(
-                    0,
-                    new EntryPointLaunch(dimensions, IsGrouped: false).NumLaunchArguments)
-                .Select(EntryPointLaunch.GetExtentParameterName)
-                .ToList();
-        Assert.Equal(expectedExtents, extents);
+    /// <summary>
+    /// Long launches run as 1D launches in chunks: the kernel rebuilds the long 2D
+    /// and 3D index from the offset of the chunk and the extents, which the
+    /// launcher passes as hidden trailing parameters.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LongKernels))]
+    public void LongLaunch_SignatureMatchesLauncher(BackendType backend, int dimensions)
+    {
+        var (signature, wrapper) = GenerateAndAlign(
+            backend,
+            GetKernel(typeof(LongLaunchKernels), LongKernelNames[dimensions - 1]),
+            EntryPointLaunch.Implicit(dimensions, isLong: true));
 
-        // The extents trail the user parameters
-        Assert.Equal(
-            expectedExtents,
-            signature.TakeLast(expectedExtents.Count).Select(ExtractParamName));
+        AssertNoIndexParameter(signature);
+        AssertHiddenParameters(
+            backend, signature, dimensions, linear: true, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Explicitly grouped kernels without an index parameter: parameter 0 is a user
-    /// parameter that must survive in the signature, and no extents are passed.
+    /// parameter that must survive in the signature, and no extents are passed. The
+    /// launch runs in chunks, whose group offset and grid dimension give the kernel
+    /// its grid index and dimension.
     /// </summary>
     [Theory]
     [MemberData(nameof(Backends))]
     public void GroupedLaunch_KeepsUserParameterZero(BackendType backend)
     {
-        var signature = GenerateAndAlign(
+        var (signature, wrapper) = GenerateAndAlign(
             backend,
             GetKernel(
                 typeof(GroupedLaunchKernels),
@@ -253,19 +324,21 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             EntryPointLaunch.Grouped(hasKernelIndex: false));
 
         AssertGroupedUserParameters(backend, signature, viewIndex: 0);
-        AssertNoExtents(signature);
+        AssertHiddenParameters(
+            backend, signature, dimensions: 0, linear: false, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Explicitly grouped kernels taking a <c>KernelIndex</c>: the index is computed
-    /// from thread built-ins and the remaining user parameters align with the
-    /// launcher.
+    /// from thread built-ins and the offset of the chunk of groups, and the
+    /// remaining user parameters align with the launcher.
     /// </summary>
     [Theory]
     [MemberData(nameof(Backends))]
     public void GroupedKernelIndexLaunch_SignatureMatchesLauncher(BackendType backend)
     {
-        var signature = GenerateAndAlign(
+        var (signature, wrapper) = GenerateAndAlign(
             backend,
             GetKernel(
                 typeof(GroupedLaunchKernels),
@@ -274,13 +347,23 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
 
         AssertNoIndexParameter(signature);
         AssertGroupedUserParameters(backend, signature, viewIndex: 1);
-        AssertNoExtents(signature);
+        AssertHiddenParameters(
+            backend, signature, dimensions: 0, linear: false, chunked: true);
+        Assert.Contains(ChunkLoop, wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// The <c>KernelArgsSize</c> constant of the launcher is the size of the
     /// generated <c>KernelArgs</c> structure without the padding after its last
-    /// field, measured on the structure itself instead of replayed by hand.
+    /// field, measured on the structure itself instead of replayed by hand: it is
+    /// the end of the last field, computed from the field offsets, and not the
+    /// size of the structure, which is rounded up to its alignment. The hidden
+    /// long values that the launches append end the structures of the launchers
+    /// in an 8-byte field, so that the end of the last field equals the size of
+    /// the structure. The test therefore measures the structure of the parameters
+    /// of the kernel alone as well, which ends in a field narrower than its
+    /// alignment, where the end of the last field and the size differ, and
+    /// compares the declared size with the layout that continues after it.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda, nameof(ArgsSizeKernels.ImplicitMixedKernel), true)]
@@ -305,19 +388,69 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         int declaredSize = int.Parse(match.Groups[1].Value);
 
         // Every field has an alignment of at most 8 and the views and the long
-        // make the structure 8-aligned: its size is the declared size rounded up
-        int structureSize = MeasureKernelArgs(wrapper);
+        // make the structure 8-aligned: its size is the declared size rounded up,
+        // and the declared size is exactly the end of the last field
+        var (structureSize, structureEnd) = MeasureKernelArgs(wrapper);
         Assert.Equal((declaredSize + 7) & ~7, structureSize);
-        if (!implicitLaunch)
-            Assert.NotEqual(declaredSize, structureSize);
+        Assert.Equal(structureEnd, declaredSize);
+
+        // Without the hidden long values the structure ends in the narrow last
+        // parameter of the kernel: it has trailing padding that the declared
+        // size must not contain, but the padding before the hidden values it does
+        var hidden = Regex.Matches(wrapper, @"public long _ilgpuc_\w+;").Count;
+        var (parameterSize, parameterEnd) = MeasureKernelArgs(
+            Regex.Replace(wrapper, @"\s*public long _ilgpuc_\w+;", string.Empty));
+        Assert.True(hidden > 0, "The launcher passes no hidden launch values.");
+        Assert.NotEqual(parameterSize, parameterEnd);
+        Assert.Equal(parameterSize, (parameterEnd + 7) & ~7);
+        Assert.Equal(parameterSize + 8 * hidden, declaredSize);
     }
 
     /// <summary>
-    /// Compiles the marshaling structures of the launcher wrapper and returns the
-    /// size of its <c>KernelArgs</c> structure. The plain structure parameter of
-    /// the test kernels is declared by the tests, not by the wrapper.
+    /// Launches with 32-bit launch indices pass no hidden values, so that the
+    /// structure of the launcher ends in the short last parameter of the kernel:
+    /// the declared <c>KernelArgsSize</c> is the end of that field, which is
+    /// smaller than the size of the structure that is rounded up to its alignment.
     /// </summary>
-    private static int MeasureKernelArgs(string wrapper)
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    public void KernelArgsSize_WithoutHiddenValues_ExcludesTheTrailingPadding(
+        BackendType backend)
+    {
+        using var helper = new CompilationHelper();
+        var (_, wrapper) = helper.GenerateLauncher(
+            GetKernel(
+                typeof(ArgsSizeKernels),
+                nameof(ArgsSizeKernels.GroupedMixedKernel)),
+            backend,
+            EntryPointLaunch.Grouped(hasKernelIndex: false),
+            new CompilationProperties(LaunchIndexBits: 32));
+
+        Assert.DoesNotContain("public long _ilgpuc_", wrapper);
+        var match = Regex.Match(wrapper, @"KernelArgsSize = (\d+);");
+        Assert.True(match.Success, "KernelArgsSize not found in the launcher.");
+        int declaredSize = int.Parse(match.Groups[1].Value);
+
+        var (structureSize, structureEnd) = MeasureKernelArgs(wrapper);
+        Assert.Equal(structureEnd, declaredSize);
+        Assert.NotEqual(declaredSize, structureSize);
+        Assert.Equal((declaredSize + 7) & ~7, structureSize);
+    }
+
+    private static int SizeOf(Type type) =>
+        (int)typeof(Unsafe)
+            .GetMethod(nameof(Unsafe.SizeOf))!
+            .MakeGenericMethod(type)
+            .Invoke(null, null)!;
+
+    /// <summary>
+    /// Compiles the marshaling structures of the launcher wrapper and returns the
+    /// size of its <c>KernelArgs</c> structure and the end of its last field, from
+    /// the field offsets. The plain structure parameter of the test kernels is
+    /// declared by the tests, not by the wrapper.
+    /// </summary>
+    private static (int Size, int End) MeasureKernelArgs(string wrapper)
     {
         var structures = Regex.Matches(
             wrapper,
@@ -356,14 +489,70 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             var kernelArgs = context.LoadFromStream(stream)
                 .GetType("Probe")!
                 .GetNestedType("KernelArgs", BindingFlags.NonPublic)!;
-            return (int)typeof(Unsafe)
-                .GetMethod(nameof(Unsafe.SizeOf))!
-                .MakeGenericMethod(kernelArgs)
-                .Invoke(null, null)!;
+            return (
+                SizeOf(kernelArgs),
+                kernelArgs
+                    .GetFields(BindingFlags.Public | BindingFlags.Instance)
+                    .Max(field => (int)Marshal.OffsetOf(kernelArgs, field.Name)
+                        + SizeOf(field.FieldType)));
         }
         finally
         {
             context.Unload();
+        }
+    }
+
+    /// <summary>
+    /// Launches with 32-bit launch indices pass no offsets or grid dimension and
+    /// run once: only implicitly grouped launches pass their extents, except for
+    /// the 1D launches of Metal, which dispatches their exact threads.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void ThirtyTwoBitLaunch_SignatureMatchesLauncher(BackendType backend)
+    {
+        var properties = new CompilationProperties(LaunchIndexBits: 32);
+        foreach (var (kernel, launch, dimensions) in new[]
+        {
+            (
+                GetKernel(
+                    typeof(KernelEntryPointKernels),
+                    nameof(KernelEntryPointKernels.Index1DKernel)),
+                EntryPointLaunch.Implicit(1),
+                backend == BackendType.Metal ? 0 : 1),
+            (
+                GetKernel(
+                    typeof(LongLaunchKernels),
+                    nameof(LongLaunchKernels.Long2DKernel)),
+                EntryPointLaunch.Implicit(2, isLong: true),
+                2),
+            (
+                GetKernel(
+                    typeof(GroupedLaunchKernels),
+                    nameof(GroupedLaunchKernels.GroupedStoreKernel)),
+                EntryPointLaunch.Grouped(hasKernelIndex: false),
+                0),
+            (
+                GetKernel(
+                    typeof(GroupedLaunchKernels),
+                    nameof(GroupedLaunchKernels.GroupedKernelIndexKernel)),
+                EntryPointLaunch.Grouped(hasKernelIndex: true),
+                0),
+        })
+        {
+            var (signature, wrapper) = GenerateAndAlign(
+                backend,
+                kernel,
+                launch,
+                properties);
+            AssertHiddenParameters(
+                backend,
+                signature,
+                dimensions,
+                linear: false,
+                chunked: false);
+            Assert.DoesNotContain(ChunkLoop, wrapper, StringComparison.Ordinal);
+            Assert.Contains("VerifyThreadsPerLaunch(", wrapper, StringComparison.Ordinal);
         }
     }
 
@@ -372,15 +561,20 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// Generates the kernel and its launcher, asserts that both agree on all
     /// argument slots and returns the parameter declarations of the signature that
-    /// receive launch arguments.
+    /// receive launch arguments, and the launcher.
     /// </summary>
-    private List<string> GenerateAndAlign(
+    private (List<string> Signature, string Wrapper) GenerateAndAlign(
         BackendType backend,
         MethodInfo kernel,
-        EntryPointLaunch launch)
+        EntryPointLaunch launch,
+        CompilationProperties? properties = null)
     {
         using var helper = new CompilationHelper();
-        var (compiled, wrapper) = helper.GenerateLauncher(kernel, backend, launch);
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            kernel,
+            backend,
+            launch,
+            properties);
         var source = compiled.SourceCode;
         var entryPoint = compiled.EntryPointName;
 
@@ -409,13 +603,13 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
                     .Where(p => p.Contains("[[buffer(", StringComparison.Ordinal))],
                 wrapper,
                 @"MetalAPI\.Set(?:Bytes|Buffer)\(encoder,\s*" +
-                @"(?<expr>[^;]*?),\s*(?<size>sizeof\([^)]*\)|_mtlOff_\d+),\s*" +
+                @"(?<expr>[^;]*?),\s*(?<size>sizeof\([^)]*\)|_mtlOff_\d+|\d+),\s*" +
                 @"(?<slot>\d+)\);",
                 AssertMetalArgument),
             _ => throw new ArgumentOutOfRangeException(nameof(backend)),
         };
         Assert.NotEmpty(signature);
-        return signature;
+        return (signature, wrapper);
     }
 
     /// <summary>
@@ -557,6 +751,12 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         {
             Assert.False(type.Contains('*'), context);
         }
+        else if (name.StartsWith("_ilgpuc_", StringComparison.Ordinal))
+        {
+            // The hidden launch arguments (offsets, group offset, grid dimension,
+            // division magics): AssertHiddenParameters checks their names and order
+            Assert.Equal("long", type);
+        }
         else
         {
             Assert.Fail($"Unexpected OpenCL argument expression, {context}");
@@ -591,6 +791,13 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         }
 
         Assert.True(type.StartsWith("constant", StringComparison.Ordinal), context);
+        if (expression == LanguageConfiguration.PackedLaunchParameterName)
+        {
+            // The hidden launch values, packed into one buffer of longs
+            Assert.Equal(expression, name);
+            Assert.Matches(@"^\d+$", size);
+            return;
+        }
         Assert.True(type.EndsWith('&'), context);
         var sizeType = size["sizeof(".Length..^1];
         if (sizeType.StartsWith("Struct_", StringComparison.Ordinal))
@@ -623,16 +830,20 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
     /// <summary>
     /// Checks the user parameters of an explicitly grouped kernel exactly: the
     /// view at the given original parameter index keeps its place and the scalar
-    /// after it survives. CUDA and ROCm keep the view as one structure; OpenCL and
-    /// Metal flatten it into <c>p{index}_f{n}</c> fields (OpenCL with an additional
-    /// buffer offset) after the scalar.
+    /// after it survives, not counting the hidden parameters of the launch. CUDA and
+    /// ROCm keep the view as one structure; OpenCL and Metal flatten it into
+    /// <c>p{index}_f{n}</c> fields (OpenCL with an additional buffer offset) after
+    /// the scalar.
     /// </summary>
     private static void AssertGroupedUserParameters(
         BackendType backend,
         List<string> signature,
         int viewIndex)
     {
-        var names = signature.Select(ExtractParamName).ToList();
+        var names = signature
+            .Select(ExtractParamName)
+            .Where(name => !name.StartsWith("_ilgpuc_", StringComparison.Ordinal))
+            .ToList();
         List<string> expected = backend switch
         {
             BackendType.Cuda or BackendType.ROCm =>
@@ -672,12 +883,43 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             p => ExtractParamName(p).EndsWith("_index", StringComparison.Ordinal));
 
     /// <summary>
-    /// Explicitly grouped launches pass no launch extents.
+    /// The hidden parameters trail the user parameters: one launch extent per
+    /// dimension of implicitly grouped launches followed by the division magics of
+    /// 2D and 3D launches, the thread offset of linear launches, then the group
+    /// offset and the grid dimension of chunked launches. Metal packs them into
+    /// one buffer.
     /// </summary>
-    private static void AssertNoExtents(List<string> signature) =>
-        Assert.DoesNotContain(
-            signature,
-            p => p.Contains("_ilgpuc_extent", StringComparison.Ordinal));
+    private static void AssertHiddenParameters(
+        BackendType backend,
+        List<string> signature,
+        int dimensions,
+        bool linear,
+        bool chunked)
+    {
+        int numExtents = dimensions == 0
+            ? 0
+            : new EntryPointLaunch(dimensions, IsGrouped: false).NumLaunchArguments;
+        var expected = Enumerable.Range(0, numExtents)
+            .Select(EntryPointLaunch.GetExtentParameterName)
+            .ToList();
+        if (linear)
+            expected.Add(EntryPointLaunch.OffsetParameterName);
+        if (chunked)
+        {
+            expected.Add(EntryPointLaunch.GroupOffsetParameterName);
+            expected.Add(EntryPointLaunch.GridDimensionParameterName);
+        }
+        if (backend == BackendType.Metal && expected.Count > 0)
+            expected = [LanguageConfiguration.PackedLaunchParameterName];
+        var hidden = signature
+            .Select(ExtractParamName)
+            .Where(name => name.StartsWith("_ilgpuc_", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(expected, hidden);
+        Assert.Equal(
+            expected,
+            signature.TakeLast(expected.Count).Select(ExtractParamName));
+    }
 
     #endregion
 

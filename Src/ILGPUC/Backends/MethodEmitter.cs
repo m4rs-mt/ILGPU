@@ -15,6 +15,8 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace ILGPUC.Backends;
 
@@ -142,20 +144,21 @@ sealed partial class MethodEmitter(
             EmitParameter(param, isEntryPoint, ref bufferIndex);
         }
 
-        // Append the hidden launch-extent parameters of implicitly grouped
-        // launches (see LanguageConfiguration.LaunchExtentTypeName).
-        if (UsesLaunchExtents(method))
+        // Append the hidden launch parameters: the extents of implicitly
+        // grouped launches and the offsets and grid dimension of chunked
+        // launches (see LanguageConfiguration.LaunchExtentTypeName), or the
+        // one parameter that packs them
+        var hiddenNames = GetHiddenParameterNames(method).ToArray();
+        var packed = hiddenNames.Length > 0
+            ? context.LanguageConfig.FormatPackedLaunchParameter(bufferIndex)
+            : null;
+        foreach (var hiddenName in packed is null ? hiddenNames : [packed])
         {
-            int numExtents = context.LanguageConfig.GetNumLaunchExtents(
-                context.Launch);
-            for (int i = 0; i < numExtents; ++i)
-            {
-                if (!first) context.Write(", ");
-                first = false;
-                context.Write(context.LanguageConfig.EmitLaunchExtentParam(
-                    EntryPointLaunch.GetExtentParameterName(i),
-                    bufferIndex++));
-            }
+            if (!first) context.Write(", ");
+            first = false;
+            context.Write(packed ?? context.LanguageConfig.EmitLaunchExtentParam(
+                hiddenName,
+                bufferIndex++));
         }
 
         // Helpers receive the names that only exist in the kernel function
@@ -215,7 +218,33 @@ sealed partial class MethodEmitter(
     private bool UsesLaunchExtents(Method method) =>
         method == context.Module.EntryPoint
         && context.LanguageConfig.SkipsIndexParameter
-        && context.LanguageConfig.GetNumLaunchExtents(context.Launch) > 0;
+        && context.LanguageConfig.GetNumLaunchExtents(context.Launch) > 0
+        && context.Launch.PassesExtents(
+            context.LanguageConfig.GuardsUnchunkedLaunches);
+
+    /// <summary>
+    /// Returns the names of the hidden trailing parameters of the given
+    /// method (see <see cref="EntryPointLaunch.GetHiddenParameterNames"/>):
+    /// all of them on the backends that compute the index from thread
+    /// built-ins, and the launch extents of the launches that need them on the
+    /// other backends.
+    /// </summary>
+    private IEnumerable<string> GetHiddenParameterNames(Method method)
+    {
+        if (method != context.Module.EntryPoint)
+            return [];
+        if (context.UsesHiddenLaunchParameters)
+        {
+            return context.Launch.GetHiddenParameterNames(
+                context.LanguageConfig.GuardsUnchunkedLaunches);
+        }
+        return UsesLaunchExtents(method)
+            ? Enumerable.Range(
+                0,
+                context.LanguageConfig.GetNumLaunchExtents(context.Launch))
+                .Select(EntryPointLaunch.GetExtentParameterName)
+            : [];
+    }
 
     /// <summary>
     /// Emits the early return for threads outside the launch extent. 2D and 3D
@@ -274,6 +303,20 @@ sealed partial class MethodEmitter(
                     context.GetValueName(param));
                 if (prologue is not null)
                     context.WriteLine(prologue);
+            }
+
+            // Unpack the hidden launch parameters
+            var hiddenNames = GetHiddenParameterNames(method).ToArray();
+            if (hiddenNames.Length > 0
+                && context.LanguageConfig.FormatPackedLaunchParameter(0) is not null)
+            {
+                for (int i = 0; i < hiddenNames.Length; ++i)
+                {
+                    context.WriteLine(
+                        $"  {context.LanguageConfig.LaunchExtentTypeName} " +
+                        $"{hiddenNames[i]} = " +
+                        $"{LanguageConfiguration.PackedLaunchParameterName}[{i}];");
+                }
             }
         }
 

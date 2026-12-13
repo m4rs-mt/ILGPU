@@ -159,6 +159,7 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
         SignedOverflowMode = moduleBuilder.Properties.SignedOverflowMode;
         EnableMathFlushToZero = moduleBuilder.Properties.EnableMathFlushToZero;
         EnableMetalNullSafeLocals = moduleBuilder.Properties.EnableMetalNullSafeLocals;
+        LaunchIndexBits = moduleBuilder.Properties.LaunchIndexBits;
 
         TargetPlatform = moduleBuilder.TargetPlatform;
         IntPointerArithmeticType = moduleBuilder.IntPointerArithmeticType;
@@ -210,6 +211,12 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
     /// address 0.
     /// </summary>
     public bool EnableMetalNullSafeLocals { get; private set; }
+
+    /// <summary>
+    /// Returns the width of launch indices, 32 or 64 (see
+    /// <see cref="CompilationProperties.LaunchIndexBits"/>).
+    /// </summary>
+    public int LaunchIndexBits { get; private set; }
 
     /// <summary>
     /// Returns the main entry point handle.

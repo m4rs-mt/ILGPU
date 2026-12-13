@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ILGPUC.Backends;
 
@@ -69,25 +70,24 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
             ".GetCombinedSharedMemoryConfig(launchConfig);");
         ctx.WriteLine("");
 
+        ctx.EmitArgsMarshalingBlock(parameters);
+
         // Reshape the 1-D KernelConfig into explicit 3-D grid / block
         // dimensions. cuLaunchKernel / hipModuleLaunchKernel are intrinsically
         // 3-D; passing gridDimY = gridDimZ = blockDimY = blockDimZ = 1 would
         // force index.Y / index.Z to 0 inside an Index2D / Index3D kernel.
-        EmitLaunchDimensions(ctx, "typedKernel");
-        ctx.WriteLine("");
+        BeginLaunches(ctx, "typedKernel");
+        EmitLaunchDimensions(ctx);
 
-        ctx.EmitArgsMarshalingBlock(parameters);
-
-        // Hidden launch-extent arguments of implicitly grouped launches; the
-        // kernel skips the threads that only fill up the last block.
-        var extents = GetLaunchExtentExpressions(ctx);
-        for (int i = 0; i < extents.Length; ++i)
-        {
-            ctx.WriteLine(
-                $"args.{EntryPointLaunch.GetExtentParameterName(i)} = {extents[i]};");
-        }
-        if (extents.Length > 0)
-            ctx.WriteLine("");
+        // Hidden launch arguments: the extents of implicitly grouped launches,
+        // whose kernel skips the threads that only fill up the last block, and
+        // the offsets and grid dimension of chunked launches.
+        var hiddenNames = ctx.Launch
+            .GetHiddenParameterNames(GuardsUnchunkedLaunches)
+            .ToArray();
+        var hiddenValues = GetHiddenArgumentExpressions(ctx);
+        for (int i = 0; i < hiddenNames.Length; ++i)
+            ctx.WriteLine($"args.{hiddenNames[i]} = {hiddenValues[i]};");
 
         ctx.WriteLine($"{ExceptionTypeName}.ThrowIfFailed(");
         ctx.IncrementIndent();
@@ -105,5 +105,6 @@ abstract class FlatStructLauncherEmitter : LauncherEmitter
         ctx.WriteLine("ref args, KernelArgsSize));");
         ctx.DecrementIndent();
         ctx.DecrementIndent();
+        EndLaunches(ctx);
     }
 }

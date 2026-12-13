@@ -21,24 +21,20 @@ namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
 /// Checks the launchers of implicitly grouped launches over long indices on every
-/// backend. Launchers take the extent of each dimension of a 2D or 3D launch as an
-/// <c>int</c>, which the launch site checks. The CPU launcher also rejects launches
-/// of more threads than its 32-bit lane indices reach, while the GPU launchers
-/// dispatch them as a 1D grid of all their threads, up to the limit of the backend.
+/// backend. Launchers take the extent of each dimension of a 2D or 3D launch as a
+/// <c>long</c>, which the launch site checks to be not negative. The GPU launchers
+/// run them in chunks of a 1D grid over all their threads, and the CPU launcher
+/// adds a long base index to its 32-bit lane indices, so that neither limits the
+/// extent. The CPU launcher adds a long base index to the lanes of int 2D and 3D
+/// launches as well, whose number of threads may exceed the range of int.
 /// </summary>
 public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
 {
-    private const string VerifyExtent =
-        "stream.VerifyLaunchExtent(userExtent, int.MaxValue);";
-
     /// <summary>
-    /// The GPU launchers run 2D and 3D launches as a 1D grid of all their threads.
+    /// The GPU launchers run long 2D and 3D launches in chunks of a 1D grid of all
+    /// their threads.
     /// </summary>
-    private const string ThreadCount2D =
-        "AcceleratorStream.GetLaunchThreadCount(new Index3D(_dimX, _dimY, 1), ";
-
-    private const string ThreadCount3D =
-        "AcceleratorStream.GetLaunchThreadCount(new Index3D(_dimX, _dimY, _dimZ), ";
+    private const string ChunkLoop = "for (long _ilgpuc_base = 0;";
 
     /// <summary>
     /// Every backend with the dispatch of a 2D launch.
@@ -46,10 +42,10 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
     public static TheoryData<BackendType, string> Dispatches2D => new()
     {
         { BackendType.CPU, "_dimX, _dimY);" },
-        { BackendType.Cuda, ThreadCount2D },
-        { BackendType.ROCm, ThreadCount2D },
-        { BackendType.OpenCL, ThreadCount2D },
-        { BackendType.Metal, ThreadCount2D },
+        { BackendType.Cuda, ChunkLoop },
+        { BackendType.ROCm, ChunkLoop },
+        { BackendType.OpenCL, ChunkLoop },
+        { BackendType.Metal, ChunkLoop },
     };
 
     /// <summary>
@@ -58,92 +54,108 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
     public static TheoryData<BackendType, string> Dispatches3D => new()
     {
         { BackendType.CPU, "_dimX, _dimY, _dimZ);" },
-        { BackendType.Cuda, ThreadCount3D },
-        { BackendType.ROCm, ThreadCount3D },
-        { BackendType.OpenCL, ThreadCount3D },
-        { BackendType.Metal, ThreadCount3D },
+        { BackendType.Cuda, ChunkLoop },
+        { BackendType.ROCm, ChunkLoop },
+        { BackendType.OpenCL, ChunkLoop },
+        { BackendType.Metal, ChunkLoop },
     };
 
     /// <summary>
-    /// 2D launches over long indices take both dimensions as an <c>int</c> and
-    /// dispatch them; only the CPU launcher verifies the extent against its lane
-    /// indices.
+    /// 2D launches over long indices take both dimensions as a <c>long</c> and
+    /// dispatch them without verifying the extent.
     /// </summary>
     [Theory]
     [MemberData(nameof(Dispatches2D))]
-    public void LongIndex2DLaunch_TakesIntDimensions(
+    public void LongIndex2DLaunch_TakesLongDimensions(
         BackendType backend,
         string dispatch)
     {
         var wrapper = GenerateWrapper(
             backend,
             nameof(KernelEntryPointKernels.LongIndex2DKernel),
-            dimensions: 2);
-        Assert.Contains("int _dimX,", wrapper, StringComparison.Ordinal);
-        Assert.Contains("int _dimY,", wrapper, StringComparison.Ordinal);
+            dimensions: 2,
+            isLong: true);
+        Assert.Contains("long _dimX,", wrapper, StringComparison.Ordinal);
+        Assert.Contains("long _dimY,", wrapper, StringComparison.Ordinal);
         Assert.Contains(dispatch, wrapper, StringComparison.Ordinal);
-        AssertVerifiesExtent(backend, wrapper);
+        Assert.DoesNotContain("VerifyLaunchExtent", wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// 3D launches over long indices take all dimensions as an <c>int</c> and
-    /// dispatch them; only the CPU launcher verifies the extent against its lane
-    /// indices.
+    /// 3D launches over long indices take all dimensions as a <c>long</c> and
+    /// dispatch them without verifying the extent.
     /// </summary>
     [Theory]
     [MemberData(nameof(Dispatches3D))]
-    public void LongIndex3DLaunch_TakesIntDimensions(
+    public void LongIndex3DLaunch_TakesLongDimensions(
         BackendType backend,
         string dispatch)
     {
         var wrapper = GenerateWrapper(
             backend,
             nameof(KernelEntryPointKernels.LongIndex3DKernel),
-            dimensions: 3);
-        Assert.Contains("int _dimX,", wrapper, StringComparison.Ordinal);
-        Assert.Contains("int _dimY,", wrapper, StringComparison.Ordinal);
-        Assert.Contains("int _dimZ,", wrapper, StringComparison.Ordinal);
+            dimensions: 3,
+            isLong: true);
+        Assert.Contains("long _dimX,", wrapper, StringComparison.Ordinal);
+        Assert.Contains("long _dimY,", wrapper, StringComparison.Ordinal);
+        Assert.Contains("long _dimZ,", wrapper, StringComparison.Ordinal);
         Assert.Contains(dispatch, wrapper, StringComparison.Ordinal);
-        AssertVerifiesExtent(backend, wrapper);
+        Assert.DoesNotContain("VerifyLaunchExtent", wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// The CPU launcher of a 1D launch rejects more threads than its 32-bit lane
-    /// indices reach as well.
+    /// The CPU launcher of an int 2D launch passes a long base index, so that
+    /// launches of more than <c>int.MaxValue</c> threads run.
     /// </summary>
     [Fact]
-    public void CpuIndex1DLaunch_VerifiesExtent()
+    public void CpuIndex2DLaunch_PassesLongBaseIndex()
     {
         var wrapper = GenerateWrapper(
             BackendType.CPU,
-            nameof(KernelEntryPointKernels.Index1DKernel),
-            dimensions: 1);
-        Assert.Contains(VerifyExtent, wrapper, StringComparison.Ordinal);
+            nameof(KernelEntryPointKernels.Index2DKernel),
+            dimensions: 2,
+            isLong: false);
+        Assert.Contains("long baseIndex = _i;", wrapper, StringComparison.Ordinal);
+        Assert.Contains("(int)_dimX, (int)_dimY);", wrapper, StringComparison.Ordinal);
+        Assert.DoesNotContain("VerifyLaunchExtent", wrapper, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Asserts that only the CPU launcher verifies the extent against its lane
-    /// indices.
+    /// The CPU kernel of an int 3D launch rebuilds Z from a long linear index, whose
+    /// divisor <c>_dimX * _dimY</c> is widened before multiplying: int launches of
+    /// more than <c>int.MaxValue</c> threads run, and Index3D(65536, 65536, 2) would
+    /// otherwise divide by 0.
     /// </summary>
-    private static void AssertVerifiesExtent(BackendType backend, string wrapper)
+    [Fact]
+    public void CpuIndex3DKernel_WidensDimensionProduct()
     {
-        if (backend == BackendType.CPU)
-        {
-            Assert.Contains(VerifyExtent, wrapper, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.DoesNotContain(
-                "VerifyLaunchExtent",
-                wrapper,
-                StringComparison.Ordinal);
-        }
+        var kernel = typeof(KernelEntryPointKernels).GetMethod(
+            nameof(KernelEntryPointKernels.Index3DKernel),
+            BindingFlags.Public | BindingFlags.Static)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var (compiled, _) = AssertionRecorder.Run(() => helper.GenerateLauncher(
+            kernel,
+            BackendType.CPU,
+            EntryPointLaunch.Implicit(3, isLong: false)));
+        output.WriteLine(compiled.SourceCode);
+        Assert.Contains(
+            "_li / ((long)_dimX * _dimY))",
+            compiled.SourceCode,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "_li / (_dimX * _dimY)",
+            compiled.SourceCode,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Generates the launcher wrapper of an implicitly grouped kernel.
     /// </summary>
-    private string GenerateWrapper(BackendType backend, string kernelName, int dimensions)
+    private string GenerateWrapper(
+        BackendType backend,
+        string kernelName,
+        int dimensions,
+        bool isLong)
     {
         var kernel = typeof(KernelEntryPointKernels).GetMethod(
             kernelName,
@@ -152,7 +164,7 @@ public sealed class LongIndexLaunchSourceTests(ITestOutputHelper output)
         var (_, wrapper) = AssertionRecorder.Run(() => helper.GenerateLauncher(
             kernel,
             backend,
-            EntryPointLaunch.Implicit(dimensions)));
+            EntryPointLaunch.Implicit(dimensions, isLong)));
         output.WriteLine($"// ----- {backend} {kernelName} -----");
         output.WriteLine(wrapper);
         return wrapper;

@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPUC.Backends.Cuda;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
@@ -53,6 +54,20 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
     /// </remarks>
     public override string GetPrimitiveTypeName(BasicValueType basicType) =>
         base.GetPrimitiveTypeName(basicType);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// HIP documents no limit of the parameters of a kernel, and AMD devices
+    /// accept larger kernel argument segments than CUDA devices, so kernels
+    /// with more than 4 KB of parameters only cause a warning, like the
+    /// parameters of OpenCL kernels beyond what every device supports.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(
+            int.MaxValue,
+            4096,
+            CountsBuffers: false,
+            PortableDetail: ErrorMessages.KernelDiagnosticParameterSizeROCm);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -123,13 +138,6 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
     /// </remarks>
     public override IntrinsicEmitter CreateIntrinsicEmitter() =>
         new ROCmIntrinsicEmitter();
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// The launcher rejects implicitly grouped launches whose 1D grid has more
-    /// than <see cref="uint.MaxValue"/> work-items.
-    /// </remarks>
-    protected override bool HasWideLinearGrid => false;
 
     /// <inheritdoc/>
     /// <remarks>

@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPU.Resources;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
@@ -270,6 +271,34 @@ sealed class CLLanguageConfiguration(
 
     /// <inheritdoc/>
     /// <remarks>
+    /// The limit of OpenCL kernel parameters depends on the device
+    /// (<c>CL_DEVICE_MAX_PARAMETER_SIZE</c>); the OpenCL specification
+    /// guarantees at least 1024 bytes for devices of the full profile, so larger
+    /// parameters only cause a warning.
+    /// </remarks>
+    public override KernelParameterLimit? ParameterLimit =>
+        new(
+            int.MaxValue,
+            1024,
+            CountsBuffers: false,
+            PortableDetail: ErrorMessages.KernelDiagnosticParameterSizeOpenCL);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Buffers are passed as a buffer and a long byte offset (see
+    /// <see cref="EmitNonFlattenedKernelParam"/>), bools as one byte.
+    /// </remarks>
+    public override (int Size, int Alignment) GetKernelParameterLayout(
+        TypeValue type) =>
+        type switch
+        {
+            PointerType => (16, 8),
+            PrimitiveType { BasicValueType: BasicValueType.Int1 } => (1, 1),
+            _ => base.GetKernelParameterLayout(type),
+        };
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// The NDRange is rounded up to whole work-groups; the extra work-items
     /// are skipped by the guard against the hidden extent parameters.
     /// </remarks>
@@ -288,26 +317,27 @@ sealed class CLLanguageConfiguration(
         {
             var kernelIndex = new System.Text.StringBuilder();
             kernelIndex.AppendLine($"  {typeName} {paramName};");
-            kernelIndex.AppendLine($"  {paramName}.Field0 = (long)get_group_id(0);");
+            kernelIndex.AppendLine(
+                $"  {paramName}.Field0 = {GetGroupOffsetPrefix(launch)}" +
+                "(long)get_group_id(0);");
             kernelIndex.AppendLine($"  {paramName}.Field1 = (int)get_local_id(0);");
             return kernelIndex.ToString().TrimEnd();
         }
 
-        // Multi-dim index (Index2D / Index3D): the NDRange is 1D over all
-        // work-items of the extent, so the index is rebuilt from the linear
-        // global id.
-        if (indexType is StructureType structType)
+        // Implicitly grouped indices: the work-item id offset by the launch
+        // chunk; 2D and 3D indices are rebuilt from it
+        if (launch.IsLinear)
         {
-            return EmitLinearIndexRebuild(
+            return EmitLinearIndexComputation(
+                launch,
                 typeName,
                 paramName,
-                structType,
-                "(ulong)get_global_id(0)",
-                guarded: true,
-                wide: true);
+                indexType,
+                "(long)get_global_id(0)",
+                "get_global_id(0)");
         }
 
-        return $"  {typeName} {paramName} = ({typeName})get_global_id(0);";
+        return null;
     }
 
     /// <inheritdoc/>

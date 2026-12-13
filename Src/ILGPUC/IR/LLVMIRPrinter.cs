@@ -847,7 +847,7 @@ internal sealed class LLVMIRPrinter
                 Def(value, "call i32 @ilgpu.group.index()");
                 return;
             case GridIndexValue _:
-                Def(value, "call i32 @ilgpu.grid.index()");
+                Def(value, "call i64 @ilgpu.grid.index()");
                 return;
             case GroupDimensionValue _:
                 Def(value, "call i32 @ilgpu.group.dim()");
@@ -856,7 +856,7 @@ internal sealed class LLVMIRPrinter
                 Def(value, "call i32 @ilgpu.group.threads()");
                 return;
             case GridDimensionValue _:
-                Def(value, "call i32 @ilgpu.grid.dim()");
+                Def(value, "call i64 @ilgpu.grid.dim()");
                 return;
             case SubGroupIndexValue _:
                 Def(value, "call i32 @ilgpu.subgroup.index()");

@@ -240,6 +240,7 @@ with an error at the offending source line in the form `File.cs(line,column): er
 | `ILGPU1215` | On Metal and OpenCL, integers holding the address of shared or local memory converted to pointers that are used as addresses, also after loops, conditionals, fields of structures or calls of helper methods that pass them on or return them, such as `*(int*)(address & ~(nint)3)` with `nint address = c ? (nint)&x : (nint)&y` |
 | `ILGPU1216` | On Metal and OpenCL, comparisons of pointers into different address spaces, such as `&value == element` with the address of a local variable and the address of a view element; comparisons of addresses converted to integers are not diagnosed |
 | `ILGPU1217` | Shared memory per thread or per warp of the group (`Group.GetSharedMemoryPerThread`, `Group.GetSharedMemoryPerWarp`, and the per-thread buffers of `Group.RadixSort` and the sorts of warps, which grow with the size of the sorted element) whose size for the largest group of 1024 threads exceeds the static shared memory of the target (48 KB on Cuda, 32 KB on Metal, 64 KB on ROCm), or whose number of elements exceeds `int.MaxValue`, such as `Group.GetSharedMemoryPerThread<long>(8)` on Cuda; also all static shared memory of a kernel together, the fixed allocations and the buffers of collectives included, above the same limit; allocate fewer or smaller elements per thread |
+| `ILGPU1218` | Kernels whose parameters exceed the parameter limit of the backend, counting the hidden launch values (see [Launch Extents](#launch-extents)): more than 31 buffers on Metal, more than 32,764 bytes on CUDA. The error is reported at the launch site |
 | `ILGPU1221` | Warning, not an error: a kernel whose code contains assertions (`Debug.Assert`, `Debug.Fail`, `Trace.Assert`) when kernels are compiled with assertions enabled; assertions are not checked in kernels, so check the results of the kernel on the host instead |
 | `ILGPU1222` | On Metal and OpenCL, pointers and references that can point into several address spaces, or into shared or local memory while they are passed to or returned from a helper method or stored to memory, such as a reference selected from shared and global memory |
 
@@ -508,9 +509,9 @@ The launch splits the extent into groups of the group size:
   Use the index parameter to identify a thread; ILGPU rebuilds its 2D or 3D coordinates from the linear thread.
   Launches with an explicit `KernelConfig` are not affected: they run the grid and groups that the configuration
   defines.
-  Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds throw an
-  `ArgumentOutOfRangeException`: more than `int.MaxValue` groups on Cuda and OpenCL (the group size times
-  `int.MaxValue` threads), and more than `uint.MaxValue` threads on ROCm (rounded down to whole groups) and Metal.
+  Implicit 2D and 3D launches of more threads than the 1D grid of the accelerator holds run in several launches (see
+  [Launch Extents](#launch-extents)), as 1D launches do; negative dimensions and launches of more than
+  `long.MaxValue` threads throw an `ArgumentOutOfRangeException`.
 - On the CPU accelerator, a group consists of as many threads as the SIMD width of the CPU backend (8 by default,
   `--simd-width`).
 
@@ -745,6 +746,29 @@ It also loads the single-warp variants of the kernels and lists them after their
 (`KernelLoadStatus.IsOptional`): `AllLoaded`, `NotLoadedKernels` and `EnsureAllLoaded` consider only the other kernels,
 and `NotLoadedOptionalKernels` lists the variants that could not be loaded, whose launches run their kernels instead.
 It is also the way to warm up an accelerator: call it before you measure the time of your first launches.
+
+## Launch Extents
+
+Launches use 64-bit indices by default: `LongIndex1D`, `LongIndex2D` and `LongIndex3D` extents, `Index2D` and `Index3D`
+extents of more than `int.MaxValue` threads and `KernelConfig` grids may exceed the range of `int`, and `Grid.Index` and
+`Grid.Dimension` describe the whole launch. The generated launchers split such launches into several launches that fit
+the limits of the backends and pass hidden launch values (the offsets of each launch and the grid dimension, after the
+extents of implicitly grouped launches) to the kernel. On Metal, these values take one buffer of the 31 buffers a
+kernel may use.
+
+The compiler option `--launch-indices 32` compiles kernels with 32-bit launch indices instead: every launch runs once,
+without the hidden offsets and grid dimension (2D and 3D launches keep passing their extents), and the launchers throw
+an `ArgumentOutOfRangeException` for launches of more than `int.MaxValue` threads. Kernels whose parameters exceed the
+parameter limit of the backend are rejected with error `ILGPU1218`, which suggests 32-bit launch indices if the hidden
+launch values exceed the limit. The limits are 31 buffers on Metal and 32,764 bytes on CUDA. On OpenCL and ROCm, whose
+limits depend on the device, parameters of more than the size every device supports (1024 bytes on OpenCL, 4 KB on
+ROCm) cause warning `ILGPU1219`.
+
+CUDA kernels take at most 4 KB of parameters on every device. Devices of compute capability 7.0 or later (Volta or
+newer) with a CUDA 12.1 or later driver accept up to 32,764 bytes. Kernels with parameters between 4 KB and 32,764
+bytes therefore cause warning `ILGPU1219`, which names this requirement, and the CUDA runtime checks the device and the
+driver when it loads such a kernel: it throws a `CapabilityNotSupportedException` that names the size of the
+parameters, the device and the driver version if either is too old.
 
 ## Loading and Launching Kernels
 

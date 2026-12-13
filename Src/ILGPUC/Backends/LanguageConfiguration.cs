@@ -19,6 +19,32 @@ using System.Linq;
 namespace ILGPUC.Backends;
 
 /// <summary>
+/// The limit of the parameters of a kernel.
+/// </summary>
+/// <param name="HardLimit">
+/// The largest number of buffers or bytes any device of the backend accepts:
+/// exceeding it is an error.
+/// </param>
+/// <param name="PortableLimit">
+/// The largest number of buffers or bytes that every device of the backend
+/// accepts: exceeding it, up to the <paramref name="HardLimit"/>, is a warning
+/// that names the devices that cannot launch the kernel.
+/// </param>
+/// <param name="CountsBuffers">
+/// True if the limits count buffer arguments, false if they count the bytes of
+/// the parameter buffer.
+/// </param>
+/// <param name="PortableDetail">
+/// The text of the warning that names what a device needs to launch kernels
+/// with more parameters than the <paramref name="PortableLimit"/>.
+/// </param>
+readonly record struct KernelParameterLimit(
+    int HardLimit,
+    int PortableLimit,
+    bool CountsBuffers,
+    string? PortableDetail = null);
+
+/// <summary>
 /// Configuration for language-specific code generation features.
 /// Different C-like languages (Metal, OpenCL, CUDA, HIP) have slightly different
 /// syntax and capabilities that are configured here.
@@ -527,6 +553,68 @@ abstract class LanguageConfiguration
     }
 
     /// <summary>
+    /// Returns the index computation of a linear launch (see
+    /// <see cref="EntryPointLaunch.IsLinear"/>): the offset of the launch
+    /// chunk, if chunked, plus the local linear thread id. 2D and 3D
+    /// indices are rebuilt from this linear index with the hidden launch
+    /// extents (see <see cref="EmitLinearIndexRebuild"/>), in the row-major
+    /// order of <c>Stride2D/3D.ReconstructFromElementIndex</c>: the threads
+    /// beyond the extent return first, and chunked launches of 2^32 threads or
+    /// more divide in 64 bits.
+    /// </summary>
+    /// <param name="launch">How the entry point is launched.</param>
+    /// <param name="typeName">The target-language type name for the index.</param>
+    /// <param name="paramName">The generated parameter name.</param>
+    /// <param name="indexType">The IR type of the index parameter.</param>
+    /// <param name="localLinearId">
+    /// The 64-bit linear id of the thread within the launch chunk.
+    /// </param>
+    /// <param name="nativeLinearId">
+    /// The linear id built-in of the thread that 1D launches which are not
+    /// chunked convert to their index, or <paramref name="localLinearId"/>.
+    /// </param>
+    protected string EmitLinearIndexComputation(
+        EntryPointLaunch launch,
+        string typeName,
+        string paramName,
+        TypeValue indexType,
+        string localLinearId,
+        string? nativeLinearId = null)
+    {
+        if (indexType is not StructureType structType)
+        {
+            return launch.IsChunked
+                ? $"  {typeName} {paramName} = ({typeName})(" +
+                    $"{EntryPointLaunch.OffsetParameterName} + {localLinearId});"
+                : nativeLinearId is not null
+                    ? $"  {typeName} {paramName} = ({typeName}){nativeLinearId};"
+                    : $"  {typeName} {paramName} = ({typeName})({localLinearId});";
+        }
+
+        var linear = launch.IsChunked
+            ? $"{EntryPointLaunch.OffsetParameterName} + {localLinearId}"
+            : localLinearId;
+
+        var wideType = GetPrimitiveTypeName(ArithmeticBasicValueType.UInt64);
+        return EmitLinearIndexRebuild(
+            typeName,
+            paramName,
+            structType,
+            $"({wideType})({linear})",
+            guarded: true,
+            wide: launch.IsChunked);
+    }
+
+    /// <summary>
+    /// Returns the prefix that offsets the group id of a <c>KernelIndex</c> by
+    /// the first group of the launch chunk, empty if the launch is not
+    /// chunked.
+    /// </summary>
+    /// <param name="launch">How the entry point is launched.</param>
+    protected static string GetGroupOffsetPrefix(EntryPointLaunch launch) =>
+        launch.IsChunked ? $"{EntryPointLaunch.GroupOffsetParameterName} + " : "";
+
+    /// <summary>
     /// The target-language type of the hidden launch-extent parameters, or
     /// <see langword="null"/> if the backend launches exactly the requested
     /// number of threads. When set, the entry points of implicitly grouped
@@ -534,7 +622,9 @@ abstract class LanguageConfiguration
     /// (named by <see cref="EntryPointLaunch.GetExtentParameterName"/>) and
     /// return early for threads outside the extent. The launch rounds the
     /// thread count up to whole groups, so these threads exist whenever the
-    /// extent is not a multiple of the group size.
+    /// extent is not a multiple of the group size. Chunked launches (see
+    /// <see cref="EntryPointLaunch.IsChunked"/>) also receive the hidden
+    /// offset parameter of this type.
     /// </summary>
     public virtual string? LaunchExtentTypeName => null;
 
@@ -567,6 +657,50 @@ abstract class LanguageConfiguration
     /// </summary>
     protected virtual string EmitUnsignedMultiplyHigh(string left, string right) =>
         $"mulhi({left}, {right})";
+
+    /// <summary>
+    /// Returns true if implicitly grouped launches that are not chunked
+    /// (launches with 32-bit launch indices) receive the hidden launch extents
+    /// as well, because their launch rounds the threads up to whole groups.
+    /// </summary>
+    public virtual bool GuardsUnchunkedLaunches => true;
+
+    /// <summary>
+    /// The limit of the parameters of a kernel, counting the hidden launch
+    /// parameters, or <see langword="null"/> if the backend has no limit to
+    /// check at compile time.
+    /// </summary>
+    public virtual KernelParameterLimit? ParameterLimit => null;
+
+    /// <summary>
+    /// Returns the size and alignment of a kernel parameter of the given type
+    /// in the parameter buffer, for limits that count bytes (see
+    /// <see cref="ParameterLimit"/>). Pointers take 8 bytes, the views of
+    /// languages that keep them take the 16 bytes of the view type.
+    /// </summary>
+    /// <param name="type">The IR type of the parameter.</param>
+    public virtual (int Size, int Alignment) GetKernelParameterLayout(
+        TypeValue type) =>
+        type switch
+        {
+            PointerType => (8, 8),
+            _ => (Math.Max(type.Size, 1), Math.Max(type.Alignment, 1)),
+        };
+
+    /// <summary>
+    /// The name of the kernel parameter that packs the hidden launch
+    /// parameters (see <see cref="FormatPackedLaunchParameter"/>).
+    /// </summary>
+    public const string PackedLaunchParameterName = "_ilgpuc_launch";
+
+    /// <summary>
+    /// Returns the declaration of the one kernel parameter that packs the
+    /// hidden launch parameters into an array of longs, in the order of
+    /// <see cref="EntryPointLaunch.GetHiddenParameterNames"/>, or
+    /// <see langword="null"/> if each is a kernel parameter of its own.
+    /// </summary>
+    /// <param name="bufferIndex">The buffer index of the parameter.</param>
+    public virtual string? FormatPackedLaunchParameter(int bufferIndex) => null;
 
     /// <summary>
     /// Returns true if struct literals should use C-style compound literal syntax:

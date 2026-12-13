@@ -15,6 +15,7 @@ using ILGPUC.Backends.CPU;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -66,6 +67,11 @@ readonly record struct LauncherGenerationResult(
 /// The maximum number of threads per group the shared memory of the kernel is
 /// sized for, or <see langword="null"/> if the kernel uses no shared memory.
 /// </param>
+/// <param name="LargeParameterBytes">
+/// The size in bytes of the kernel parameters if they exceed the size that
+/// every device of the backend supports, or <see langword="null"/> otherwise.
+/// Runtimes check that the device can launch such kernels when loading them.
+/// </param>
 /// <param name="SingleWarpVariant">
 /// The single-warp variant of the kernel, which the launcher runs for groups
 /// of at most one warp, or <see langword="null"/> if the kernel has none.
@@ -74,6 +80,9 @@ readonly record struct LauncherGenerationResult(
 /// The fallback variant of the kernel, which accelerators load instead of the
 /// kernel on devices that cannot run it, or <see langword="null"/> if the kernel
 /// has none.
+/// </param>
+/// <param name="Warnings">
+/// The warnings about the kernel found by the backend, if any.
 /// </param>
 readonly record struct CodeGenerationResult(
     string SourceCode,
@@ -87,8 +96,10 @@ readonly record struct CodeGenerationResult(
     WarpUsage WarpUsage = WarpUsage.None,
     bool UsesNativeGroupCollectives = false,
     int? MaxNumThreadsPerGroup = null,
+    int? LargeParameterBytes = null,
     SingleWarpVariant? SingleWarpVariant = null,
-    FallbackVariant? FallbackVariant = null);
+    FallbackVariant? FallbackVariant = null,
+    IReadOnlyList<KernelCompilationWarning>? Warnings = null);
 
 /// <summary>
 /// Describes the hardware warp operations that generated code uses.

@@ -27,7 +27,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// the per-dimension extents of 2D and 3D launches over long indices go through a
 /// range check, grouped launches pass no user extent, implicitly grouped launches
 /// evaluate their stream and extent once into locals of the launch parameter
-/// types, and the number of threads of 2D and 3D launches is computed in 64 bits.
+/// types, and the number of threads of 2D and 3D launches is computed with an
+/// overflow check.
 /// </summary>
 public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDisposable
 {
@@ -104,11 +105,11 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
 
     /// <summary>
     /// The <c>Launch</c> overloads and <c>Launch2D</c>/<c>Launch3D</c> for long
-    /// indices check the extent of each dimension, while launches over int indices
-    /// keep passing their dimensions as they are.
+    /// indices check the extent of each dimension, and so do launches over int
+    /// indices.
     /// </summary>
     [Fact]
-    public void LongIndexLaunches_CheckDimensions()
+    public void MultiDimensionalLaunches_CheckDimensions()
     {
         var launches = RewriteAndCompile("""
             using ILGPU;
@@ -167,9 +168,9 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
         Assert.Equal(2, Count(launch2DStride, LaunchDimension));
 
         var launchInt2D = Assert.Single(launches["LaunchInt2D"]);
-        Assert.DoesNotContain(LaunchDimension, launchInt2D, StringComparison.Ordinal);
         Assert.Contains(
-            "(int)(_ilgpuc_extent.X), (int)(_ilgpuc_extent.Y)",
+            LaunchDimension + "_ilgpuc_extent.X), " +
+                LaunchDimension + "_ilgpuc_extent.Y)",
             launchInt2D,
             StringComparison.Ordinal);
     }
@@ -416,7 +417,7 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
     /// launch are 2^32 + 131073 threads, not 131073.
     /// </summary>
     [Fact]
-    public void IntLaunches_ComputeThreadCountInLong()
+    public void MultiDimensionalLaunches_ComputeCheckedThreadCount()
     {
         var launches = RewriteAndCompile("""
             using ILGPU;
@@ -442,14 +443,18 @@ public sealed class LaunchExtentRewriteTests(ITestOutputHelper output) : IDispos
             }
             """);
 
-        const string Count2D = "(long)(_ilgpuc_extent.X) * _ilgpuc_extent.Y";
+        const string Count2D =
+            "global::ILGPU.Runtime.AcceleratorStream.GetLaunchThreadCount(" +
+            "_ilgpuc_extent.X, _ilgpuc_extent.Y)";
         var launch2D = Assert.Single(launches["Launch2D"]);
         Assert.Contains(
             "ComputeKernelConfig(" + Count2D + "), " + Count2D + ", ",
             launch2D,
             StringComparison.Ordinal);
 
-        const string Count3D = Count2D + " * _ilgpuc_extent.Z";
+        const string Count3D =
+            "global::ILGPU.Runtime.AcceleratorStream.GetLaunchThreadCount(" +
+            "_ilgpuc_extent.X, _ilgpuc_extent.Y, _ilgpuc_extent.Z)";
         var launch3D = Assert.Single(launches["Launch3D"]);
         Assert.Contains(
             "ComputeKernelConfig(" + Count3D + "), " + Count3D + ", ",

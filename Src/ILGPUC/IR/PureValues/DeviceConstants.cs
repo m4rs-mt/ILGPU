@@ -108,7 +108,8 @@ sealed partial class AcceleratorArchitectureValue(in PureValueInitializer initia
 }
 
 /// <summary>
-/// Represents the <see cref="Grid.Index"/> property.
+/// Represents the <see cref="Grid.Index"/> property, a long, as launches may
+/// have more groups than the range of int.
 /// </summary>
 /// <remarks>
 /// Constructs a new value.
@@ -117,7 +118,7 @@ sealed partial class AcceleratorArchitectureValue(in PureValueInitializer initia
 sealed partial class GridIndexValue(in PureValueInitializer initializer) :
     DeviceConstantValue(
         initializer,
-        initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32))
+        initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int64))
 {
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
@@ -185,7 +186,7 @@ sealed partial class SubGroupLaneIndexValue(in PureValueInitializer initializer)
 sealed partial class GridDimensionValue(in PureValueInitializer initializer) :
     DeviceConstantValue(
         initializer,
-        initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32))
+        initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int64))
 {
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>

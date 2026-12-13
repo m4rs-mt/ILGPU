@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -147,6 +148,116 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
             ]);
     }
 
+    /// <summary>
+    /// Launches split into chunks of at most eight threads give every thread
+    /// its own index: implicitly grouped launches over int and long 1D, long 2D
+    /// and long 3D extents, and a grouped launch with a <c>KernelIndex</c>.
+    /// <c>Grid.Index</c> and <c>Grid.Dimension</c> describe the whole launch in
+    /// implicitly grouped and grouped launches and grid-stride loops.
+    /// </summary>
+    [SkippableFact]
+    public async Task ChunkedLaunches_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/ChunkedLaunches.cs",
+            [
+                "Kernels.Int1DKernel",
+                "Kernels.Long1DKernel",
+                "Kernels.Long2DKernel",
+                "Kernels.Long3DKernel",
+                "Kernels.GroupedKernel",
+                "Kernels.ImplicitGridKernel",
+                "Kernels.GroupedGridKernel",
+                "Kernels.GridStrideKernel",
+            ],
+            [
+                "7 10 13 16 19 22 25 28 31 34 37 40 43 46 49 52 55 58 61",
+                "7 10 13 16 19 22 25 28 31 34 37 40 43 46 49 52 55 58 61",
+                "0 1 2 3 4 100 101 102 103 104 200 201 202 203 204",
+                "0 1 2 3 4 100 101 102 103 104 200 201 202 203 204 " +
+                    "10000 10001 10002 10003 10004 10100 10101 10102 10103 10104 " +
+                    "10200 10201 10202 10203 10204",
+                "0 1 2 3 100 101 102 103 200 201 202 203 300 301 302 303 " +
+                    "400 401 402 403",
+                "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18",
+                "mismatches 0",
+                "0 1 2 3 100 101 102 103 200 201 202 203 300 301 302 303 " +
+                    "400 401 402 403",
+                "5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5",
+                string.Join(" ", Enumerable.Range(0, 36).Select(i => i * 2)),
+            ]);
+    }
+
+    /// <summary>
+    /// A <c>LongIndex1D</c> launch beyond the range of int and of uint reaches
+    /// its last indices. Opt-in (<c>ILGPU_RUN_HUGE=1</c>): it runs for minutes
+    /// on the CPU.
+    /// </summary>
+    [SkippableFact]
+    public async Task HugeLongIndex1D_ProducesCorrectOutput()
+    {
+        SkipUnlessHuge();
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/HugeLongIndex1D.cs",
+            ["Kernels.HugeTailKernel"],
+            ["mismatches 0 negative 0"]);
+    }
+
+    /// <summary>
+    /// <c>LongIndex2D</c> launches whose size exceeds the range of int reach
+    /// their last indices. Opt-in like
+    /// <see cref="HugeLongIndex1D_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableFact]
+    public async Task HugeLongIndex2D_ProducesCorrectOutput()
+    {
+        SkipUnlessHuge();
+        Skip.If(
+            Backend == BackendType.CPU,
+            "Runs longer than the hang timeout on the CPU");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/HugeLongIndex2D.cs",
+            ["Kernels.HugeTail2DKernel"],
+            ["mismatches 0 negative 0"]);
+    }
+
+    /// <summary>
+    /// Skips the launches beyond the range of int unless they are requested,
+    /// and gives their programs the time the CPU needs.
+    /// </summary>
+    private void SkipUnlessHuge()
+    {
+        Skip.IfNot(
+            System.Environment.GetEnvironmentVariable("ILGPU_RUN_HUGE") == "1",
+            "Set ILGPU_RUN_HUGE=1 to run launches beyond the range of int");
+        ProgramTimeout = System.TimeSpan.FromMinutes(10);
+    }
+
+    /// <summary>
+    /// Kernels compiled with 32-bit launch indices run every launch once and
+    /// reject launches beyond the threads of a single launch.
+    /// </summary>
+    [SkippableFact]
+    public async Task ThirtyTwoBitLaunches_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LaunchGeometry/ThirtyTwoBitLaunches.cs",
+            [
+                "Kernels.Int1DKernel",
+                "Kernels.Long2DKernel",
+                "Kernels.GroupedGridKernel",
+            ],
+            [
+                "7 10 13 16 19 22 25 28 31 34 37 40 43 46 49 52 55 58 61",
+                "0 1 2 3 4 100 101 102 103 104 200 201 202 203 204",
+                "0 1 2 3 100 101 102 103 200 201 202 203 300 301 302 303 " +
+                    "400 401 402 403",
+                "implicit rejected True",
+                "grouped rejected True",
+            ],
+            new CompilationProperties(LaunchIndexBits: 32));
+    }
+
     [SkippableFact]
     public async Task Implicit2DBounds_ProducesCorrectOutput()
     {
@@ -184,21 +295,22 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Implicitly grouped 2D and 3D Metal launches with more threads than a 1D
-    /// grid can hold (2^32 - 1) are rejected instead of running.
+    /// Implicitly grouped 2D and 3D launches with more threads than a Metal 1D
+    /// grid can hold (2^32 - 1) run in chunks. Skipped on the CPU, where these
+    /// launches run for minutes.
     /// </summary>
     [SkippableFact]
     public async Task ImplicitLinearGridLimit_ProducesCorrectOutput()
     {
         Skip.If(
-            Backend != BackendType.Metal,
-            "The other backends hold these extents in a 1D grid");
+            Backend == BackendType.CPU,
+            "Runs longer than the hang timeout on the CPU");
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/ImplicitLinearGridLimit.cs",
             ["Kernels.Mark2DKernel", "Kernels.Last2DKernel", "Kernels.Mark3DKernel"],
             [
-                "2D rejected extent 4295032832",
-                "3D rejected extent 4299161600",
+                "2D launched 1",
+                "3D launched 1",
                 "2D within the limit 1 1",
             ]);
     }
@@ -316,33 +428,21 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// Long 2D and 3D launches reject an extent beyond <c>int.MaxValue</c> in one
-    /// dimension instead of truncating it. More threads than <c>int.MaxValue</c>
-    /// run on Metal and are rejected on the CPU, whose lane indices are 32-bit.
+    /// Long 2D and 3D launches reject only launches without threads and negative
+    /// dimensions. More threads than <c>int.MaxValue</c> run on the GPUs; the CPU,
+    /// which runs them for minutes, skips them.
     /// </summary>
     [SkippableFact]
     public async Task LongIndexLaunchRange_ProducesCorrectOutput()
     {
         string[] dimensions =
         [
-            "2D X rejected extent",
-            "2D Y rejected extent",
-            "3D Z rejected extent",
-            "Launch2D X rejected extent",
-            "Launch3D Y rejected extent",
             "2D zero rejected numDataElements",
             "3D negative rejected extent",
             "rows 0",
         ];
         string[] large = Backend == BackendType.CPU
-            ?
-            [
-                "2D large rejected extent",
-                "2D large rows 0 mismatches 65536",
-                "3D large rejected extent",
-                "3D large rows 0 mismatches 1024",
-                "1D large rejected extent",
-            ]
+            ? []
             :
             [
                 "2D large launched",
@@ -355,7 +455,6 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
             [
                 "Kernels.Range2DKernel",
                 "Kernels.Range3DKernel",
-                "Kernels.Range1DKernel",
             ],
             [.. dimensions, .. large]);
     }
@@ -412,48 +511,25 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
     /// <summary>
     /// The number of threads of <c>Index2D</c> and <c>Index3D</c> launches is
     /// computed in 64 bits: more threads than <c>int.MaxValue</c> run on the GPU
-    /// accelerators and are rejected on the CPU instead of running the remainder
-    /// modulo 2^32. The GPU accelerators run the launches as a 1D grid of all their
-    /// threads, so the 65537 x 65537 launch (2^32 + 131073 threads) runs on CUDA and
-    /// OpenCL and is rejected on ROCm and Metal, whose 1D grids hold at most
-    /// 2^32 - 1 threads.
+    /// accelerators instead of running the remainder modulo 2^32. The GPU
+    /// accelerators run the launches as a 1D grid of all their threads in chunks,
+    /// so the 65537 x 65537 launch (2^32 + 131073 threads) runs on every backend.
+    /// The CPU, which runs these launches for minutes, skips them.
     /// </summary>
     [SkippableFact]
     public async Task IntLaunchThreadCount_ProducesCorrectOutput()
     {
-        string[] large =
-        [
-            "2D large launched",
-            "2D large rows 32769 mismatches 0",
-            "3D large launched",
-            "3D large rows 2049 mismatches 0",
-        ];
-        string[] expected = Backend switch
-        {
-            BackendType.CPU =>
+        string[] expected = Backend == BackendType.CPU
+            ? ["CPU skipped"]
+            :
             [
-                "2D large rejected extent",
-                "2D large rows 0 mismatches 65536",
-                "3D large rejected extent",
-                "3D large rows 0 mismatches 1024",
-                "2D wrap rejected extent",
-                "2D wrap rows 0 mismatches 65537",
-                "3D wrap rejected extent",
-                "3D wrap rows 0 mismatches 65537",
-            ],
-            BackendType.ROCm or BackendType.Metal =>
-            [
-                .. large,
-                "2D wrap rejected extent",
-                "2D wrap rows 0 mismatches 65537",
-            ],
-            _ =>
-            [
-                .. large,
+                "2D large launched",
+                "2D large rows 32769 mismatches 0",
+                "3D large launched",
+                "3D large rows 2049 mismatches 0",
                 "2D wrap launched",
                 "2D wrap rows 65537 mismatches 0",
-            ],
-        };
+            ];
         await VerifyProgramOutputAsync(
             "TestPrograms/LaunchGeometry/IntLaunchThreadCount.cs",
             ["Kernels.Rows2DKernel", "Kernels.Rows3DKernel"],

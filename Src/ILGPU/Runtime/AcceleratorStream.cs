@@ -14,6 +14,7 @@ using ILGPU.Runtime.Extensions;
 using ILGPU.Util;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -50,6 +51,7 @@ public abstract partial class AcceleratorStream : AcceleratorObject
 
     private readonly Action _synchronizeAction;
     private readonly Dictionary<Guid, AcceleratorExtension> _extensionCache = [];
+    private long _maxThreadsPerLaunch = int.MaxValue;
 
     /// <summary>
     /// Constructs a new accelerator stream.
@@ -94,6 +96,22 @@ public abstract partial class AcceleratorStream : AcceleratorObject
     /// <see cref="OptimalKernelSize"/>.
     /// </summary>
     public int NumWarpsPerOptimalGroupSize { get; }
+
+    /// <summary>
+    /// Returns or sets the maximum number of threads of a single launch of a
+    /// kernel. The kernel launchers split larger launches into several
+    /// launches, so that the geometry of each one fits the int and uint
+    /// limits of the launch APIs. Lower values only serve to test the split
+    /// on small extents.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public long MaxThreadsPerLaunch
+    {
+        get => _maxThreadsPerLaunch;
+        set => _maxThreadsPerLaunch = value >= 1 && value <= int.MaxValue
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value));
+    }
 
     #endregion
 

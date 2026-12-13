@@ -41,6 +41,12 @@ public abstract class ExecutionTestBase : DisposeBase
         set => _builder.CpuSimdWidth = value;
     }
 
+    /// <summary>
+    /// The timeout of the test programs, or the default of
+    /// <see cref="ProcessRunner"/>.
+    /// </summary>
+    protected TimeSpan ProgramTimeout { get; set; }
+
     protected ExecutionTestBase(ITestOutputHelper output, BackendType backend)
     {
         _output = output;
@@ -127,7 +133,8 @@ public abstract class ExecutionTestBase : DisposeBase
             props,
             programOptimization));
 
-        var result = await DeviceProgramLimiter.RunAsync(Backend, exePath);
+        var result = await DeviceProgramLimiter.RunAsync(
+            Backend, exePath, ProgramTimeout);
 
         _output.WriteLine($"Exit code: {result.ExitCode}");
         _output.WriteLine($"Timed out: {result.TimedOut}");

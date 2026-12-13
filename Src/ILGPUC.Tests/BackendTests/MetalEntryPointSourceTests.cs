@@ -60,12 +60,13 @@ public sealed class MetalEntryPointSourceTests
                 nameof(ThreadBuiltinKernels.AllBuiltinsKernel))!);
 
         // The [NoInline] helper receives Group.Index, Grid.Index, Group.Dimension
-        // and Grid.Dimension as its first arguments, cast to int.
+        // and Grid.Dimension as its first arguments: the group values cast to
+        // int, and the 64-bit grid values of the whole chunked launch.
         Assert.Matches(
             @"method_ComputeGlobalIndex_\d+\(\(int\)thread_position_in_threadgroup\.x, " +
-            @"\(int\)threadgroup_position_in_grid\.x, " +
+            @"\(_ilgpuc_groupOffset \+ \(long\)threadgroup_position_in_grid\.x\), " +
             @"\(int\)dispatch_threads_per_threadgroup\.x, " +
-            @"\(int\)threadgroups_per_grid\.x[,)]",
+            @"_ilgpuc_gridDim[,)]",
             source);
         Assert.False(ContainsIdentifier(source, ActualGroupSize));
     }

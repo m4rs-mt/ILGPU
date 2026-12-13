@@ -219,6 +219,7 @@ sealed class KernelCompiler
             launch,
             displayName,
             ct).ConfigureAwait(false);
+        warnings.AddRange(result.Warnings);
         return result with { Warnings = warnings };
     }
 
@@ -540,7 +541,10 @@ sealed class KernelCompiler
         return new KernelCompilationResult(
             genResult.ClassName,
             genResult.SourceCode,
-            genResult.AcceleratorType);
+            genResult.AcceleratorType)
+        {
+            Warnings = compiled.Warnings ?? [],
+        };
     }
 
     /// <summary>

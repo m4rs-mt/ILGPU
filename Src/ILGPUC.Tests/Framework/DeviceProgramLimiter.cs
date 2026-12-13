@@ -65,12 +65,14 @@ static class DeviceProgramLimiter
     /// </summary>
     /// <param name="backend">The backend the program runs on.</param>
     /// <param name="dllPath">The path of the program to run.</param>
+    /// <param name="timeout">The timeout of the program, or the default.</param>
     public static async Task<ProcessResult> RunAsync(
         BackendType backend,
-        string dllPath)
+        string dllPath,
+        TimeSpan timeout = default)
     {
         if (backend == BackendType.CPU || Limit < 1)
-            return await ProcessRunner.RunAsync(dllPath).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync(dllPath, timeout).ConfigureAwait(false);
 
         var semaphore = s_semaphores.GetOrAdd(
             backend,
@@ -78,7 +80,7 @@ static class DeviceProgramLimiter
         await semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await ProcessRunner.RunAsync(dllPath).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync(dllPath, timeout).ConfigureAwait(false);
         }
         finally
         {

@@ -209,6 +209,18 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string SharedMemoryLimitId = "ILGPU1217";
 
     /// <summary>
+    /// The parameters of a kernel, including the hidden launch parameters,
+    /// exceed the parameter limit of the backend.
+    /// </summary>
+    public const string ParameterLimitId = "ILGPU1218";
+
+    /// <summary>
+    /// The parameters of a kernel exceed the parameter size that every device
+    /// of the backend supports (a warning).
+    /// </summary>
+    public const string ParameterSizeId = "ILGPU1219";
+
+    /// <summary>
     /// A kernel contains assertions, which are not checked in kernels (a warning
     /// reported when assertions are enabled).
     /// </summary>
