@@ -181,6 +181,10 @@
     <value>Invalid grid dimensions {0} (exceeds maximum {1})</value>
     <comment/>
   </data>
+  <data name="InvalidKernelLaunchNegativeGridDimension" xml:space="preserve">
+    <value>Invalid grid dimensions {0} (negative)</value>
+    <comment/>
+  </data>
   <data name="InvalidKernelLaunchGroupDimension" xml:space="preserve">
     <value>Invalid group dimensions {0} (exceeds maximum {1})</value>
     <comment/>

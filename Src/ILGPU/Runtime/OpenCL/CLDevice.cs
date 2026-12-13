@@ -287,9 +287,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             CLDeviceInfoType.CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS), 3);
 
         // Resolve max threads per group
-        MaxNumThreadsPerGroup = CurrentAPI.GetDeviceInfo<IntPtr>(
+        MaxNumThreadsPerGroup = ClampToInt(CurrentAPI.GetDeviceInfo<IntPtr>(
             DeviceId,
-            CLDeviceInfoType.CL_DEVICE_MAX_WORK_GROUP_SIZE).ToInt32();
+            CLDeviceInfoType.CL_DEVICE_MAX_WORK_GROUP_SIZE));
 
         // Max work item thread dimensions to ensure max work group size is properly
         // managed. This avoids some issues on Intel GPUs which report inconsistent
@@ -299,13 +299,39 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             DeviceId,
             CLDeviceInfoType.CL_DEVICE_MAX_WORK_ITEM_SIZES,
             workItemSizes);
+        MaxWorkItemSizes = GetMaxWorkItemSizes(workItemSizes);
         MaxNumThreadsPerGroup = Math.Min(
             MaxNumThreadsPerGroup,
-            workItemSizes[0].ToInt32());
+            MaxWorkItemSizes.X);
 
         // Result max number of threads per multiprocessor
         MaxNumThreadsPerMultiprocessor = MaxNumThreadsPerGroup;
     }
+
+    /// <summary>
+    /// Returns the maximum number of work-items per work-group in X, Y and Z from
+    /// the values of <c>CL_DEVICE_MAX_WORK_ITEM_SIZES</c>, clamped to the range of
+    /// an <see cref="int"/>.
+    /// </summary>
+    /// <param name="workItemSizes">
+    /// The maximum number of work-items per dimension, at least three entries.
+    /// </param>
+    /// <returns>The maximum number of work-items in X, Y and Z.</returns>
+    internal static Index3D GetMaxWorkItemSizes(IntPtr[] workItemSizes)
+    {
+        return new Index3D(
+            ClampToInt(workItemSizes[0]),
+            ClampToInt(workItemSizes[1]),
+            ClampToInt(workItemSizes[2]));
+    }
+
+    /// <summary>
+    /// Clamps the given size to the range 1 to <see cref="int.MaxValue"/>.
+    /// </summary>
+    /// <param name="size">The size to clamp.</param>
+    /// <returns>The clamped size.</returns>
+    private static int ClampToInt(IntPtr size) =>
+        (int)Math.Clamp(size.ToInt64(), 1L, int.MaxValue);
 
     /// <summary>
     /// Init vendor-specific features.
@@ -624,6 +650,13 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
     public int ClockRate { get; private set; }
 
     /// <summary>
+    /// Returns the maximum number of work-items per work-group in X, Y and Z
+    /// (<c>CL_DEVICE_MAX_WORK_ITEM_SIZES</c>). A work-group must fit into each of
+    /// them and into <see cref="Device.MaxNumThreadsPerGroup"/>.
+    /// </summary>
+    public Index3D MaxWorkItemSizes { get; private set; }
+
+    /// <summary>
     /// Returns the supported OpenCL C version.
     /// </summary>
     public CLCVersion CVersion { get; private set; }
@@ -819,6 +852,9 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         writer.Write("  Clock rate:                              ");
         writer.Write(ClockRate);
         writer.WriteLine(" MHz");
+
+        writer.Write("  Max work-items per dimension:            ");
+        writer.WriteLine(MaxWorkItemSizes.ToString());
     }
 
     /// <inheritdoc/>

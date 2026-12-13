@@ -255,6 +255,9 @@ unsafe partial class ROCmAPI
     /// <param name="args">The kernel arguments struct.</param>
     /// <param name="argsSizeInBytes">The size of the arguments in bytes.</param>
     /// <returns>The error status.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The grid size of the configuration exceeds <see cref="int.MaxValue"/>.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ROCmError LaunchKernelWithStruct<T>(
         ROCmStream stream,
@@ -264,6 +267,7 @@ unsafe partial class ROCmAPI
         int argsSizeInBytes)
         where T : unmanaged
     {
+        int gridSize = AcceleratorStream.GetLaunchGridSize(config.GridSize);
         var size = new IntPtr(argsSizeInBytes);
         Debug.Assert(
             argsSizeInBytes <= Interop.SizeOf<T>(),
@@ -281,7 +285,7 @@ unsafe partial class ROCmAPI
 
             return hipModuleLaunchKernel(
                 kernel.FunctionHandle,
-                (uint)config.GridSize, 1U, 1U,
+                (uint)gridSize, 1U, 1U,
                 (uint)config.GroupSize, 1U, 1U,
                 (uint)config.SharedMemoryBytes,
                 stream.StreamHandle,

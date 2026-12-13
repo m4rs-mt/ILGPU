@@ -449,7 +449,8 @@ abstract class LauncherEmitter
     /// size (<c>launchConfig.GroupSize</c>) with the grid rounded up to whole
     /// groups; the kernel skips the extra threads. 2D/3D launches with more
     /// than <see cref="MaxImplicitThreadCount"/> threads throw an
-    /// <see cref="ArgumentOutOfRangeException"/>.
+    /// <see cref="ArgumentOutOfRangeException"/>, and so do grids with more than
+    /// <see cref="int.MaxValue"/> groups instead of launching fewer groups.
     /// </summary>
     /// <param name="ctx">The emission context.</param>
     /// <param name="kernel">The variable of the loaded kernel.</param>
@@ -465,7 +466,9 @@ abstract class LauncherEmitter
         if (ctx.Launch.IsGrouped)
         {
             ctx.WriteLine("_ilgpuc_bX = _ilgpuc_groupSize;");
-            ctx.WriteLine("_ilgpuc_gX = (int)launchConfig.GridSize;");
+            ctx.WriteLine(
+                "_ilgpuc_gX = AcceleratorStream.GetLaunchGridSize(" +
+                "launchConfig.GridSize);");
             ctx.WriteLine("_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;");
             return;
         }
@@ -492,8 +495,8 @@ abstract class LauncherEmitter
             ": _ilgpuc_groupSize;");
         ctx.WriteLine("if (_ilgpuc_bX < 1) _ilgpuc_bX = 1;");
         ctx.WriteLine(
-            "_ilgpuc_gX = (int)" +
-            "((_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);");
+            "_ilgpuc_gX = AcceleratorStream.GetLaunchGridSize(" +
+            "(_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);");
         ctx.WriteLine("if (_ilgpuc_gX < 1) _ilgpuc_gX = 1;");
         ctx.WriteLine("_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;");
     }

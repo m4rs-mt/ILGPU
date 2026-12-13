@@ -229,7 +229,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
         {
             "_ilgpuc_bX = _ilgpuc_extent <= _ilgpuc_maxBlock " +
                 "? (int)_ilgpuc_extent : _ilgpuc_groupSize;",
-            "_ilgpuc_gX = (int)((_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);",
+            "_ilgpuc_gX = AcceleratorStream.GetLaunchGridSize(" +
+                "(_ilgpuc_extent + _ilgpuc_bX - 1) / _ilgpuc_bX);",
             "_ilgpuc_bY = _ilgpuc_bZ = _ilgpuc_gY = _ilgpuc_gZ = 1;",
         })
         {
@@ -595,7 +596,8 @@ public sealed class ImplicitLinearGridTests(ITestOutputHelper output)
                 wrapper,
                 StringComparison.Ordinal);
             Assert.Contains(
-                "_ilgpuc_gX = (int)launchConfig.GridSize;",
+                "_ilgpuc_gX = AcceleratorStream.GetLaunchGridSize(" +
+                    "launchConfig.GridSize);",
                 wrapper,
                 StringComparison.Ordinal);
             Assert.Contains(
