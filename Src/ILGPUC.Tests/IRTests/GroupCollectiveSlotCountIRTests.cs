@@ -1487,13 +1487,22 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
                 case Shuffle shuffle:
                 {
-                    Assert.Equal(ShuffleKind.Generic, shuffle.Kind);
+                    Assert.True(
+                        shuffle.Kind is ShuffleKind.Generic or ShuffleKind.Up,
+                        $"Unexpected shuffle kind {shuffle.Kind}");
                     var data = lanes.ToDictionary(
                         thread => thread - lanes[0],
                         thread => AsLong(Evaluate(shuffle.Variable, thread)));
                     foreach (int thread in lanes)
                     {
                         int source = (int)AsLong(Evaluate(shuffle.Origin, thread));
+                        // An up-shuffle reads the lane below by the given delta, and
+                        // a lane without a source keeps its own value
+                        if (shuffle.Kind == ShuffleKind.Up)
+                        {
+                            int lane = thread - lanes[0];
+                            source = lane - source >= 0 ? lane - source : lane;
+                        }
                         _results[thread][shuffle] = data.TryGetValue(
                             source,
                             out long shuffled) ? shuffled : 0x5EED;

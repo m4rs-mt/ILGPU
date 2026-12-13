@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Runtime.CompilerServices;
 
 namespace ILGPUC.IR.Transformations;
@@ -34,9 +35,10 @@ namespace ILGPUC.IR.Transformations;
 /// 1 into counts of a warp ballot (warp predicate barriers, which Metal emits as
 /// SIMD-group sums and prefix sums, and OpenCL as a ballot or as sub-group sums and
 /// prefix sums, see <c>CLLanguageConfiguration</c>), and rank the lanes of a warp
-/// radix sort with them. The native forms combine the active lanes only, which is
-/// correct for the full warps and the partial last warp of a group (a prefix of
-/// active lanes) that the warp collectives support.
+/// radix sort with them, which then moves the values of a warp through shared
+/// memory. The native forms combine the active lanes only, which is correct for the
+/// full warps and the partial last warp of a group (a prefix of active lanes) that
+/// the warp collectives support.
 /// </remarks>
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">The target architecture specification.</param>
@@ -44,6 +46,12 @@ sealed class LowerWarpCollectives(
     TransformationArgs args,
     ArchitectureSpecification specification) : Transformation(args)
 {
+    /// <summary>
+    /// The number of bits of the digits that a warp radix sort on a target with
+    /// ballot ranks sorts the values of a warp by in one pass.
+    /// </summary>
+    private const int BallotRadixDigitBits = 2;
+
     private readonly int? _warpSize = specification.WarpSize;
 
     /// <summary>
@@ -117,9 +125,16 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Returns true if the target backend supports native emission for the
-    /// given warp scan operation.
+    /// given warp scan. The native exclusive scans of Metal and OpenCL give the
+    /// first lane a fixed value instead of the identity of the scan, so an
+    /// exclusive scan is native there only if its identity is that value (see
+    /// <see cref="IsNativeExclusiveIdentity(WarpScan, Value?)"/>).
     /// </summary>
-    private bool SupportsNativeWarpScan(WarpScan scan)
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="identity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool SupportsNativeWarpScan(WarpScan scan, Value? identity = null)
     {
         var op = scan.IntrinsicOp!.Value;
         var type = scan.BasicValueType;
@@ -128,54 +143,171 @@ sealed class LowerWarpCollectives(
             // Metal: simd_prefix_{inclusive,exclusive}_{sum,product}
             // (32-bit and smaller types only)
             AcceleratorType.Metal => !Is64Bit(type) && op is
-                BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul,
+                BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul &&
+                IsNativeExclusiveIdentity(scan, identity),
             // OpenCL: sub_group_scan_{inclusive,exclusive}_add etc.
             AcceleratorType.OpenCL => op is
                 BinaryArithmeticKind.Add or BinaryArithmeticKind.Min or
-                BinaryArithmeticKind.Max,
-            // CPU uses a direct masked-scan helper.
+                BinaryArithmeticKind.Max &&
+                IsNativeExclusiveIdentity(scan, identity),
+            // CPU uses a direct masked-scan helper, which starts exclusive
+            // scans at their identity.
             AcceleratorType.CPU => true,
             // ROCm: __ockl_wfscan_<op>_<type> of the device library, whose
             // exclusive form gives the first lane the neutral element
             _ when specification.HasGroupFeatures(
                 GroupCollectiveFeatures.WaveReduceDpp) =>
                 SupportsWaveOperation(op, type) &&
-                (scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)),
+                (scan.Kind == WarpScanKind.Inclusive ||
+                    HasNeutralScanIdentity(scan, identity)),
             _ => false
         };
     }
 
     /// <summary>
-    /// Returns true if the identity of the given exclusive scan is the constant
-    /// neutral element of its operation, which the native exclusive scans of
-    /// the device library and of the ballot give the first lane.
+    /// Returns true if the given scan is inclusive, or exclusive with the
+    /// constant identity that the native exclusive scan of Metal or OpenCL
+    /// gives the first lane, which is the neutral element of the operation (see
+    /// <see cref="GetNeutralElement"/>): 0 for an integer addition, 1 for a
+    /// multiplication, the largest value of the type for an integer minimum
+    /// and the smallest value for an integer maximum. A float addition gives
+    /// the first lane -0.0 on Metal (measured on Apple silicon) and +0.0 on
+    /// OpenCL (the value that the OpenCL specification gives the work-group
+    /// scans, which has not been verified on an OpenCL device, as none was
+    /// available). Exclusive minimums and maximums of floats are never native:
+    /// the value that the native scan gives the first lane (presumably
+    /// infinity or minus infinity) has been verified on no device either.
     /// </summary>
-    private static bool HasNeutralIdentity(WarpScan scan)
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool IsNativeExclusiveIdentity(WarpScan scan, Value? scanIdentity = null)
     {
-        if (scan.Identity is not PrimitiveValue identity)
-            return false;
-        bool unsigned = scan.IsUnsigned;
-        return (scan.IntrinsicOp!.Value, identity.BasicValueType) switch
+        if (scan.Kind == WarpScanKind.Inclusive)
+            return true;
+        bool native = (scan.IntrinsicOp!.Value, scan.BasicValueType) switch
         {
-            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
-                BinaryArithmeticKind.Xor, BasicValueType.Int32) =>
-                identity.Int32Value == 0,
-            (BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
-                BinaryArithmeticKind.Xor, BasicValueType.Int64) =>
-                identity.Int64Value == 0,
-            (BinaryArithmeticKind.And, BasicValueType.Int32) =>
-                identity.Int32Value == -1,
-            (BinaryArithmeticKind.And, BasicValueType.Int64) =>
-                identity.Int64Value == -1,
-            (BinaryArithmeticKind.Min, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? -1 : int.MaxValue),
-            (BinaryArithmeticKind.Min, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? -1 : long.MaxValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int32) =>
-                identity.Int32Value == (unsigned ? 0 : int.MinValue),
-            (BinaryArithmeticKind.Max, BasicValueType.Int64) =>
-                identity.Int64Value == (unsigned ? 0 : long.MinValue),
+            (BinaryArithmeticKind.Add, BasicValueType.Int8 or
+                BasicValueType.Int16 or BasicValueType.Int32 or
+                BasicValueType.Int64 or BasicValueType.Float16 or
+                BasicValueType.Float32 or BasicValueType.Float64) => true,
+            (BinaryArithmeticKind.Mul, BasicValueType.Int8 or
+                BasicValueType.Int16 or BasicValueType.Int32 or
+                BasicValueType.Float16 or BasicValueType.Float32) => true,
+            (BinaryArithmeticKind.Min or BinaryArithmeticKind.Max,
+                BasicValueType.Int32 or BasicValueType.Int64) => true,
             _ => false
+        };
+        if (!native || !HasNeutralScanIdentity(scan, scanIdentity))
+            return false;
+        // The first lane of a float addition is -0.0 on Metal and +0.0 on OpenCL
+        return scan.BasicValueType is not (BasicValueType.Float16 or
+                BasicValueType.Float32 or BasicValueType.Float64) ||
+            scan.IntrinsicOp!.Value != BinaryArithmeticKind.Add ||
+            ((PrimitiveValue)(scanIdentity ?? scan.Identity!)).IsNegativeZero ==
+                (specification.AcceleratorType == AcceleratorType.Metal);
+    }
+
+    /// <summary>
+    /// Returns the neutral element of the operation of the given scan, which an
+    /// exclusive scan with another identity starts from before it applies its
+    /// identity once (see <see cref="LowerScan"/>), or null if the operation has
+    /// none for the type. A float addition starts from -0.0, which is neutral
+    /// for every value, except on OpenCL, whose native scans start from +0.0.
+    /// </summary>
+    private PrimitiveValueBox? GetNeutralElement(WarpScan scan)
+    {
+        var type = scan.BasicValueType;
+        var op = scan.IntrinsicOp!.Value;
+        if (type is BasicValueType.Float16 or BasicValueType.Float32 or
+            BasicValueType.Float64)
+        {
+            double? neutral = op switch
+            {
+                BinaryArithmeticKind.Add =>
+                    specification.AcceleratorType == AcceleratorType.OpenCL
+                        ? 0.0
+                        : -0.0,
+                BinaryArithmeticKind.Mul => 1.0,
+                BinaryArithmeticKind.Min => double.PositiveInfinity,
+                BinaryArithmeticKind.Max => double.NegativeInfinity,
+                _ => null,
+            };
+            return neutral is not double value
+                ? null
+                : new PrimitiveValueBox(type, type switch
+                {
+                    BasicValueType.Float16 =>
+                        BitConverter.HalfToUInt16Bits((Half)value),
+                    BasicValueType.Float32 =>
+                        BitConverter.SingleToInt32Bits((float)value),
+                    _ => BitConverter.DoubleToInt64Bits(value),
+                });
+        }
+
+        int bits = GetIntBits(type);
+        if (bits == 0 || bits == 1 && op is
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul)
+        {
+            return null;
+        }
+        // Raw values are sign-extended to long, and a bool is unsigned
+        bool unsigned = scan.IsUnsigned;
+        long largest = bits == 1 ? 1 : long.MaxValue >> (64 - bits);
+        long? raw = op switch
+        {
+            BinaryArithmeticKind.Add or BinaryArithmeticKind.Or or
+                BinaryArithmeticKind.Xor => 0,
+            BinaryArithmeticKind.Mul => 1,
+            BinaryArithmeticKind.And => bits == 1 ? 1 : -1,
+            BinaryArithmeticKind.Min => unsigned && bits > 1 ? -1 : largest,
+            BinaryArithmeticKind.Max => unsigned || bits == 1 ? 0 : ~largest,
+            _ => null,
+        };
+        return raw is long rawValue ? new PrimitiveValueBox(type, rawValue) : null;
+    }
+
+    /// <summary>
+    /// Returns the number of bits of the given integer type, or 0 for any
+    /// other type.
+    /// </summary>
+    private static int GetIntBits(BasicValueType type) =>
+        type switch
+        {
+            BasicValueType.Int1 => 1,
+            BasicValueType.Int8 => 8,
+            BasicValueType.Int16 => 16,
+            BasicValueType.Int32 => 32,
+            BasicValueType.Int64 => 64,
+            _ => 0,
+        };
+
+    /// <summary>
+    /// Returns true if the identity of the given scan is a constant and the
+    /// neutral element of its operation (either zero for a float addition), so
+    /// that the scan does not have to apply it to the values of the lanes.
+    /// </summary>
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to check instead of the identity of the scan, if any.
+    /// </param>
+    private bool HasNeutralScanIdentity(WarpScan scan, Value? scanIdentity = null)
+    {
+        if ((scanIdentity ?? scan.Identity) is not PrimitiveValue identity ||
+            GetNeutralElement(scan) is not PrimitiveValueBox neutral)
+        {
+            return false;
+        }
+        int shift = 64 - GetIntBits(neutral.BasicValueType);
+        return neutral.BasicValueType switch
+        {
+            // Compares -0.0 and +0.0 as equal
+            BasicValueType.Float16 => identity.Float16Value == neutral.Float16Value,
+            BasicValueType.Float32 => identity.Float32Value == neutral.Float32Value,
+            BasicValueType.Float64 => identity.Float64Value == neutral.Float64Value,
+            BasicValueType.Int1 => identity.Int1Value == neutral.Int1Value,
+            _ => identity.RawValue << shift == neutral.RawValue << shift,
         };
     }
 
@@ -387,7 +519,12 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Lowers a <see cref="WarpScan"/> to an unrolled shuffle sequence.
-    /// Skips lowering when the backend supports native emission.
+    /// Skips lowering when the backend supports native emission. An exclusive
+    /// scan whose identity is not the neutral element of its operation scans
+    /// from the neutral element, natively if the backend can, and combines its
+    /// identity with the result of every lane: the first lane receives the
+    /// identity and lane i the identity combined with the values of lanes 0 to
+    /// i - 1.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? LowerScan(BasicBlockTransform transform, WarpScan scan)
@@ -398,7 +535,8 @@ sealed class LowerWarpCollectives(
         // A prefix sum of values that are 0 or 1 counts the lanes of a ballot
         // below the current lane (0 in the first lane, so the identity of an
         // exclusive scan must be 0), plus the own value of an inclusive scan
-        if ((scan.Kind == WarpScanKind.Inclusive || HasNeutralIdentity(scan)) &&
+        if ((scan.Kind == WarpScanKind.Inclusive ||
+            HasNeutralScanIdentity(scan)) &&
             TryGetBallotCondition(
                 transform,
                 scan.IntrinsicOp!.Value,
@@ -421,10 +559,25 @@ sealed class LowerWarpCollectives(
         if (SupportsNativeWarpScan(scan))
             return scan;
 
+        // A non-neutral identity is applied once, to the native scan of the
+        // neutral element if the backend has one
+        var location = scan.Location;
+        var identity = CreateFirstLaneIdentity(transform, scan, out var scanIdentity);
+        if (scanIdentity is not null && SupportsNativeWarpScan(scan, identity))
+        {
+            var nativeScan = transform.CreateWarpScan(
+                location,
+                transform.Rewrite(scan.Variable).AsNotNull(),
+                scan.IntrinsicOp!.Value,
+                scan.IntrinsicFlags,
+                WarpScanKind.Exclusive,
+                identity).AsNotNull();
+            return ApplyScanIdentity(transform, scan, scanIdentity, nativeScan);
+        }
+
         if (!_warpSize.HasValue)
             return scan;
 
-        var location = scan.Location;
         var data = transform.Rewrite(scan.Variable)!;
         int ws = _warpSize.Value;
 
@@ -438,20 +591,63 @@ sealed class LowerWarpCollectives(
         var shifted = transform.CreateShuffle(
             location, inclusive, one, ShuffleKind.Up)!;
 
-        if (scan.Identity is not null)
+        if (identity is not null)
         {
-            var identity = transform.Rewrite(scan.Identity).AsNotNull();
             // Lane 0 receives identity, all others receive shifted value.
             var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
             var zero = transform.CreatePrimitiveValue(location, 0);
             var isFirstLane = transform.CreateCompare(
                 location, laneIdx, zero, CompareKind.Equal);
-            return transform.CreatePredicate(
-                location, isFirstLane, identity, shifted);
+            shifted = transform.CreatePredicate(
+                location, isFirstLane, identity, shifted).AsNotNull();
         }
 
-        return shifted;
+        return scanIdentity is null
+            ? shifted
+            : ApplyScanIdentity(transform, scan, scanIdentity, shifted);
     }
+
+    /// <summary>
+    /// Returns the value that the first lane of the scan of the lanes receives:
+    /// the identity of the scan, or the neutral element of its operation for an
+    /// exclusive scan whose identity is not the neutral element. Such a scan
+    /// applies its identity once, to the result of every lane (see
+    /// <see cref="ApplyScanIdentity"/>), as CUB and std::exclusive_scan do.
+    /// </summary>
+    /// <param name="transform">The current transform.</param>
+    /// <param name="scan">The warp scan.</param>
+    /// <param name="scanIdentity">
+    /// The identity to apply to the result, or null if there is none.
+    /// </param>
+    private Value? CreateFirstLaneIdentity(
+        BasicBlockTransform transform,
+        WarpScan scan,
+        out Value? scanIdentity)
+    {
+        scanIdentity = null;
+        if (scan.Identity is null)
+            return null;
+        var identity = transform.Rewrite(scan.Identity).AsNotNull();
+        if (scan.Kind != WarpScanKind.Exclusive ||
+            HasNeutralScanIdentity(scan) ||
+            GetNeutralElement(scan) is not PrimitiveValueBox neutral)
+        {
+            return identity;
+        }
+        scanIdentity = identity;
+        return transform.CreatePrimitiveValue(scan.Location, neutral);
+    }
+
+    /// <summary>
+    /// Returns the identity of the given exclusive scan combined with the result
+    /// of its scan from the neutral element, which applies the identity once.
+    /// </summary>
+    private static Value ApplyScanIdentity(
+        BasicBlockTransform transform,
+        WarpScan scan,
+        Value scanIdentity,
+        Value result) =>
+        InlineApply(transform, scan.Location, scan, scanIdentity, result);
 
     /// <summary>
     /// Lowers an inclusive scan using the Hillis-Steele algorithm with ShuffleUp.
@@ -493,8 +689,9 @@ sealed class LowerWarpCollectives(
     /// Lowers a <see cref="WarpRadixSort"/> into an unrolled shuffle-based
     /// radix sort sequence. The algorithm processes one bit at a time,
     /// performing an inclusive scan and per-lane scatter via shuffles. Targets
-    /// with ballot ranks rank the lanes of every bit with warp ballots instead
-    /// of the scans.
+    /// with ballot ranks sort by 2-bit digits instead, which they rank with warp
+    /// ballots and scatter through shared memory (see
+    /// <see cref="LowerRadixSortWithBallots"/>).
     /// </summary>
     /// <remarks>
     /// A warp can run fewer lanes than the warp size, such as the last warp of a
@@ -518,19 +715,32 @@ sealed class LowerWarpCollectives(
         var location = sort.Location;
         int ws = _warpSize.Value;
         int numBits = sort.NumBits;
-        var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
         var extractMethod = transform.Rewrite(sort.ExtractRadixBitsMethod)
             .AsNotNull();
 
         var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
         var value = transform.Rewrite(sort.Variable).AsNotNull();
+        var extractTarget = (ModuleValues.Method)extractMethod;
+        bool ballots =
+            specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank);
+
+        if (ballots)
+        {
+            return LowerRadixSortWithBallots(
+                transform,
+                location,
+                value,
+                extractTarget,
+                laneIdx,
+                ws,
+                numBits);
+        }
+
+        var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
         var zero = transform.CreatePrimitiveValue(location, 0);
         var one = transform.CreatePrimitiveValue(location, 1);
         Value? lastLane = null;
         var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
-        var extractTarget = (ModuleValues.Method)extractMethod;
-        bool ballots =
-            specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank);
 
         // Outer loop: one bit at a time (fully unrolled)
         for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
@@ -547,19 +757,6 @@ sealed class LowerWarpCollectives(
             // key0 = (key == 0) ? 1 : 0
             var keyIsZero = transform.CreateCompare(
                 location, key, zero, CompareKind.Equal);
-            if (ballots)
-            {
-                value = LowerRadixSortBitWithBallots(
-                    transform,
-                    location,
-                    value,
-                    defaultValue,
-                    keyIsZero.AsNotNull(),
-                    laneIdx,
-                    ws);
-                continue;
-            }
-
             var key0 = transform.CreatePredicate(
                 location, keyIsZero, one, zero).AsNotNull();
             // key1 = 1 - key0
@@ -635,61 +832,166 @@ sealed class LowerWarpCollectives(
     }
 
     /// <summary>
-    /// Sorts the values of a warp by one bit of their keys with warp ballots. A
-    /// lane whose bit is 0 moves to the number of lanes below it whose bit is 0;
-    /// a lane whose bit is 1 moves behind all lanes whose bit is 0, to their
-    /// number plus the number of lanes below it whose bit is 1. Lanes with the
-    /// same bit keep their order.
+    /// Sorts the values of a warp on a target with ballot ranks, by digits of
+    /// <see cref="BallotRadixDigitBits"/> bits per pass. A lane whose digit is d
+    /// moves behind all lanes whose digit is below d, to their number plus the
+    /// number of lanes below it whose digit is d, so lanes with the same digit keep
+    /// their order. Warp ballots count the lanes of every digit value, and the
+    /// values move through shared memory: every lane stores its value to the slot
+    /// of its target and, after a warp barrier, loads the slot of its lane.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Every target with <see cref="GroupCollectiveFeatures.BallotRank"/> takes this
+    /// path: CUDA, ROCm, Metal and OpenCL, whose sub-group barrier fences local
+    /// memory. Only the CPU and the targets without ballot ranks keep the shuffle
+    /// sort.
+    /// </para>
+    /// <para>
+    /// The slots of a warp are the elements of its lanes in a shared array of an
+    /// element per thread of the largest group of the target. Every sort gets its
+    /// own array, so a kernel with several sorts of wide keys uses that much shared
+    /// memory for each of them. A second warp barrier after the loads keeps the
+    /// next pass, and the next sort from the same call site, from storing to a
+    /// slot that a lane of the warp has not loaded yet.
+    /// </para>
+    /// <para>
     /// The ballots count the active lanes only, and every lane below an active
-    /// lane is active, as the active lanes of the partial last warp of a group
-    /// are a prefix. The scatter reads the targets and values of all lanes, those
-    /// of the inactive lanes being undefined; it reads them from the last lane to
-    /// the first, so that the active lane that moves to a lane, which is below
-    /// every inactive lane, is applied last. Metal counts the lanes with
-    /// SIMD-group sums and prefix sums instead of ballots (see
+    /// lane is active, as the active lanes of the partial last warp of a group are
+    /// a prefix: the lanes below a lane whose digit has the largest value are the
+    /// lanes below it with any other digit and those with its digit, and the
+    /// targets of the active lanes are the slots of the active lanes. Metal counts
+    /// the lanes with SIMD-group sums and prefix sums instead of ballots (see
     /// <c>MetalIntrinsicEmitter.EmitPredicateBarrier</c>).
+    /// </para>
     /// </remarks>
-    private static Value LowerRadixSortBitWithBallots(
+    private static Value LowerRadixSortWithBallots(
         BasicBlockTransform transform,
         Location location,
         Value value,
-        Value defaultValue,
-        Value keyIsZero,
+        ModuleValues.Method extractTarget,
         Value laneIdx,
-        int warpSize)
+        int warpSize,
+        int numBits)
     {
-        var zerosBelow = transform.CreateBarrier(
+        var slotsGlobal = transform.ModuleBuilder.CreateScaledGlobal(
             location,
-            PredicateBarrierKind.WarpLevel,
-            keyIsZero,
-            PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull();
-        var zeros = transform.CreateBarrier(
+            value.Type,
+            MemoryAddressSpace.Shared,
+            1,
+            GlobalArrayScale.GroupThreads);
+        var slots = transform.CreateNewView(
             location,
-            PredicateBarrierKind.WarpLevel,
-            keyIsZero,
-            PredicateBarrierPredicateKind.PopCount).AsNotNull();
-        var onesBelow = transform.CreateArithmetic(
-            location, laneIdx, zerosBelow, BinaryArithmeticKind.Sub).AsNotNull();
-        var oneTarget = transform.CreateArithmetic(
-            location, zeros, onesBelow, BinaryArithmeticKind.Add).AsNotNull();
-        var target = transform.CreatePredicate(
-            location, keyIsZero, zerosBelow, oneTarget).AsNotNull();
+            slotsGlobal,
+            transform.CreateGroupDimensionValue(location)).AsNotNull();
+        var warpSlots = transform.CreateArithmetic(
+            location,
+            transform.CreateSubGroupIndexValue(location),
+            transform.CreatePrimitiveValue(location, warpSize),
+            BinaryArithmeticKind.Mul).AsNotNull();
+        var laneSlot = transform.CreateLoadElementAddress(
+            location,
+            slots,
+            transform.CreateArithmetic(
+                location, warpSlots, laneIdx, BinaryArithmeticKind.Add).AsNotNull())
+            .AsNotNull();
 
-        var newElement = defaultValue;
-        for (int k = warpSize - 1; k >= 0; --k)
+        for (int shift = 0; shift < numBits; shift += BallotRadixDigitBits)
         {
-            var kValue = transform.CreatePrimitiveValue(location, k);
-            var targetLane = transform.CreateShuffle(
-                location, target, kValue, ShuffleKind.Generic).AsNotNull();
-            var retrievedElement = transform.CreateShuffle(
-                location, value, kValue, ShuffleKind.Generic).AsNotNull();
-            var isMyLane = transform.CreateCompare(
-                location, targetLane, laneIdx, CompareKind.Equal);
-            newElement = transform.CreatePredicate(
-                location, isMyLane, retrievedElement, newElement).AsNotNull();
+            int digitValues = 1 << Math.Min(BallotRadixDigitBits, numBits - shift);
+            var callBuilder = transform.CreateCall(location, extractTarget);
+            callBuilder.Add(value);
+            callBuilder.Add(transform.CreatePrimitiveValue(location, shift));
+            callBuilder.Add(transform.CreatePrimitiveValue(location, digitValues - 1));
+            Value digit = callBuilder.Seal();
+
+            var target = CreateDigitTarget(
+                transform,
+                location,
+                digit,
+                digitValues,
+                laneIdx);
+
+            var targetSlot = transform.CreateLoadElementAddress(
+                location,
+                slots,
+                transform.CreateArithmetic(
+                    location, warpSlots, target, BinaryArithmeticKind.Add)
+                    .AsNotNull()).AsNotNull();
+            transform.CreateStore(
+                location,
+                targetSlot,
+                value);
+            transform.CreateBarrier(location, BarrierKind.WarpLevel);
+            value = transform.CreateLoad(location, laneSlot).AsNotNull();
+            transform.CreateBarrier(location, BarrierKind.WarpLevel);
         }
-        return newElement;
+        return value;
+    }
+
+    /// <summary>
+    /// Returns the position of the current lane in the order of the digits of a
+    /// warp: the number of lanes whose digit is below the digit of the lane plus
+    /// the number of lanes below the lane with the same digit.
+    /// </summary>
+    private static Value CreateDigitTarget(
+        BasicBlockTransform transform,
+        Location location,
+        Value digit,
+        int digitValues,
+        Value laneIdx)
+    {
+        Value target = laneIdx;
+        Value lanesOfLowerDigits = transform.CreatePrimitiveValue(location, 0);
+        Value lowerLanesOfOtherDigits = transform.CreatePrimitiveValue(location, 0);
+        for (int d = 0; d < digitValues; ++d)
+        {
+            var isDigit = transform.CreateCompare(
+                location,
+                digit,
+                transform.CreatePrimitiveValue(location, d),
+                CompareKind.Equal).AsNotNull();
+            // The lanes below with the largest digit are the lanes below with no
+            // other digit
+            var lowerLanes = d < digitValues - 1
+                ? transform.CreateBarrier(
+                    location,
+                    PredicateBarrierKind.WarpLevel,
+                    isDigit,
+                    PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull()
+                : transform.CreateArithmetic(
+                    location,
+                    laneIdx,
+                    lowerLanesOfOtherDigits,
+                    BinaryArithmeticKind.Sub).AsNotNull();
+            var digitTarget = transform.CreateArithmetic(
+                location,
+                lanesOfLowerDigits,
+                lowerLanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+            target = d == 0
+                ? digitTarget
+                : transform.CreatePredicate(location, isDigit, digitTarget, target)
+                    .AsNotNull();
+            if (d == digitValues - 1)
+                break;
+
+            lowerLanesOfOtherDigits = transform.CreateArithmetic(
+                location,
+                lowerLanesOfOtherDigits,
+                lowerLanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+            var lanes = transform.CreateBarrier(
+                location,
+                PredicateBarrierKind.WarpLevel,
+                isDigit,
+                PredicateBarrierPredicateKind.PopCount).AsNotNull();
+            lanesOfLowerDigits = transform.CreateArithmetic(
+                location,
+                lanesOfLowerDigits,
+                lanes,
+                BinaryArithmeticKind.Add).AsNotNull();
+        }
+        return target;
     }
 }

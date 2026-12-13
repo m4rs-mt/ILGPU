@@ -251,9 +251,9 @@ public sealed class OperandResolutionSourceTests
 
     /// <summary>
     /// A runtime identity of a warp scan is computed in the kernel on the backends
-    /// that emulate the scan with the identity; OpenCL and Metal lower a scan with
-    /// the add operation to their native sub-group builtin, which has the neutral
-    /// identity built in.
+    /// that emulate the scan with the identity. OpenCL and Metal lower a scan with
+    /// the add operation to their native sub-group builtin, which scans from the
+    /// neutral element, and combine the identity with the result of the builtin.
     /// </summary>
     [Theory]
     [MemberData(nameof(Configurations))]
@@ -268,10 +268,17 @@ public sealed class OperandResolutionSourceTests
         switch (backend)
         {
             case BackendType.OpenCL:
-                Assert.Contains("sub_group_scan_exclusive_add(", source);
+                // other[0] * 2 is added to the native scan of the neutral element.
+                Assert.Matches(
+                    @"(\w+) = sub_group_scan_exclusive_add\(\w+\);\s+" +
+                    @"[^\n]*\(\w+ << 1\) \+ \1;",
+                    source);
                 break;
             case BackendType.Metal:
-                Assert.Contains("simd_prefix_exclusive_sum(", source);
+                Assert.Matches(
+                    @"(\w+) = simd_prefix_exclusive_sum\(\w+\);\s+" +
+                    @"[^\n]*\(\w+ << 1\) \+ \1;",
+                    source);
                 break;
             default:
                 // other[0] * 2: the identity is selected for the first lane.

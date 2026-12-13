@@ -121,9 +121,6 @@ public sealed class MinMaxSourceTests
     [InlineData(
         BackendType.OpenCL, "WarpInclusiveScanMaxFloatKernel",
         "sub_group_scan_inclusive_max", 2)]
-    [InlineData(
-        BackendType.OpenCL, "WarpExclusiveScanMinFloatKernel",
-        "sub_group_scan_exclusive_min", 1)]
     public void WarpCollectives_OrderSignedZeros(
         BackendType backend,
         string kernelName,
@@ -143,6 +140,58 @@ public sealed class MinMaxSourceTests
     }
 
     /// <summary>
+    /// Exclusive scans of float minimums are not native on OpenCL: they are
+    /// lowered to shuffles, whose minimum orders the signed zeros itself.
+    /// </summary>
+    [Fact]
+    public void WarpExclusiveScan_LoweredMinimumOrdersSignedZeros()
+    {
+        var kernel = typeof(WarpReduceKernels).GetMethod(
+            "WarpExclusiveScanMinFloatKernel")!;
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.OpenCL).SourceCode;
+        Assert.Equal(0, Count(source, "sub_group_scan_exclusive_min("));
+        Assert.Contains("signbit(", source);
+    }
+
+    /// <summary>
+    /// The exclusive scan of Half minimums is not native on OpenCL either: it is
+    /// lowered to shuffles of the lanes below, whose minimum picks the operand
+    /// with the sign bit when both are equal, so that -0 is below +0, and the
+    /// identity of the scan is applied to the first lane.
+    /// </summary>
+    [Fact]
+    public void WarpExclusiveScanOfHalf_LoweredMinimumOrdersSignedZeros()
+    {
+        var kernel = typeof(WarpReduceKernels).GetMethod(
+            "WarpExclusiveScanMinHalfKernel")!;
+        using var helper = new CompilationHelper(BackendType.OpenCL);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.OpenCL).SourceCode;
+
+        Assert.Equal(0, Count(source, "sub_group_scan_exclusive_min("));
+        Assert.Equal(0, Count(source, "sub_group_scan_inclusive_min("));
+        Assert.Contains("shuffle_up(", source);
+
+        // Every step combines the lane with the one below by a minimum that
+        // returns the first operand if it has the sign bit: x == y ? (signbit(x) ?
+        // x : y) : fmin(x, y), on the values widened to float
+        var minimum = new Regex(
+            @"\(float\)(\w+) == \(float\)(\w+) \? " +
+            @"\(signbit\(\(float\)\1\) \? \(float\)\1 : \(float\)\2\) : " +
+            @"fmin\(\(float\)\1, \(float\)\2\)");
+        Assert.True(
+            minimum.Matches(source).Count >= 3,
+            "The lowered scan does not order the signed zeros: " + source);
+
+        // The identity +infinity of the scan is the value of the first lane
+        Assert.Contains("(ushort)0x7C00", source);
+    }
+
+    /// <summary>
     /// Half collectives are ordered like float ones, with 16-bit sign masks: the
     /// masks of the lanes are reduced or scanned as 32-bit unsigned values, and
     /// the sign of the zero is read from the value widened to float.
@@ -156,9 +205,6 @@ public sealed class MinMaxSourceTests
     [InlineData(
         BackendType.OpenCL, "WarpInclusiveScanMaxHalfKernel",
         "sub_group_scan_inclusive_max", 2)]
-    [InlineData(
-        BackendType.OpenCL, "WarpExclusiveScanMinHalfKernel",
-        "sub_group_scan_exclusive_min", 1)]
     public void WarpCollectivesOfHalf_OrderSignedZeros(
         BackendType backend,
         string kernelName,

@@ -341,14 +341,13 @@ public sealed class WarpCollectiveNativeSourceTests
 
     /// <summary>
     /// The native exclusive scans give the first lane the neutral element, so an
-    /// exclusive scan with another identity keeps the shuffles and the identity.
+    /// exclusive scan with another identity keeps the shuffles where the backend
+    /// has no native scan of the type (ROCm combines a non-neutral integer
+    /// identity with its wavefront scan, see WarpExclusiveScanIdentitySourceTests).
     /// </summary>
     [Theory]
     [InlineData(
         BackendType.Cuda,
-        nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
-    [InlineData(
-        BackendType.ROCm,
         nameof(NativeWarpKernels.ExclusiveScanAddNonNeutralInt))]
     [InlineData(
         BackendType.ROCm,
@@ -409,9 +408,13 @@ public sealed class WarpCollectiveNativeSourceTests
     }
 
     /// <summary>
-    /// The warp radix sort ranks the lanes of every bit of its keys with a count of
-    /// the lanes below and a count of all lanes of a ballot, instead of scans of
-    /// shuffles, for keys of every width.
+    /// The warp radix sort ranks the lanes of every 2-bit digit of its keys with
+    /// counts of the lanes below and counts of all lanes of ballots of three of
+    /// the four digit values, and moves the values of a warp through shared memory
+    /// instead of shuffles, for keys of every width. Every digit pass has two warp
+    /// barriers: one between the stores and the loads of the slots, and one after
+    /// the loads that keeps the next pass or sort from overwriting a slot that a
+    /// lane has not loaded yet.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Cuda, 32)]
@@ -426,50 +429,84 @@ public sealed class WarpCollectiveNativeSourceTests
     [InlineData(BackendType.Cuda, 64)]
     [InlineData(BackendType.ROCm, 64)]
     [InlineData(BackendType.Metal, 64)]
-    public void WarpRadixSort_RanksBitsWithBallots(BackendType backend, int bits)
+    public void WarpRadixSort_RanksDigitsWithBallotsAndScattersThroughSharedMemory(
+        BackendType backend,
+        int bits)
     {
         var source = GenerateSource(GetWarpRadixSortKernel(bits), backend);
-        AssertBallots(backend, source, counts: bits, ranks: bits);
+        AssertBallots(backend, source, counts: bits / 2 * 3, ranks: bits / 2 * 3);
         Assert.DoesNotContain(
             backend switch
             {
-                BackendType.Cuda => "__shfl_up_sync(",
-                BackendType.ROCm => "__shfl_up(",
-                _ => "simd_shuffle_up(",
+                BackendType.Cuda => CudaShuffle,
+                BackendType.ROCm => RocmShuffle,
+                _ => "simd_shuffle",
             },
+            source);
+        // Every digit pass stores to the slots, then waits for the lanes of the
+        // warp before loading and again before the next pass or sort may store.
+        // The barriers of the ballots are part of expressions, these are
+        // statements of their own.
+        string barrier = backend switch
+        {
+            BackendType.Cuda => "__syncwarp()",
+            BackendType.ROCm =>
+                "__builtin_amdgcn_fence(__ATOMIC_RELEASE, \"wavefront\"); " +
+                "__builtin_amdgcn_wave_barrier(); " +
+                "__builtin_amdgcn_fence(__ATOMIC_ACQUIRE, \"wavefront\")",
+            _ => "simdgroup_barrier(mem_flags::mem_device | " +
+                "mem_flags::mem_threadgroup)",
+        };
+        Assert.Equal(
+            bits / 2 * 2,
+            Regex.Matches(
+                source,
+                @"^\s*" + Regex.Escape(barrier) + @";\s*$",
+                RegexOptions.Multiline).Count);
+        // The slots have the type of the values
+        var slotType = bits switch
+        {
+            8 => backend == BackendType.Metal ? "char" : "signed char",
+            16 => "short",
+            64 => backend == BackendType.Metal ? "long" : "long long",
+            _ => "int",
+        };
+        Assert.Matches(
+            (backend == BackendType.Metal ? "threadgroup " : "__shared__ ") +
+            slotType + @" \w+\[1024\]",
             source);
     }
 
     /// <summary>
-    /// The IR of the warp radix sort counts the lanes below every lane for every bit
-    /// on the targets with ballot ranks only; the group radix sort ranks its 2-bit
-    /// digits with warp scans instead.
+    /// The IR of the warp radix sort counts the lanes below every lane for three
+    /// values of every 2-bit digit on the targets with ballot ranks only; the group
+    /// radix sort ranks its 2-bit digits with warp scans instead.
     /// </summary>
     [Theory]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.Cuda, false)]
+        BackendType.Cuda, 0)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.ROCm, false)]
+        BackendType.ROCm, 0)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.Metal, false)]
+        BackendType.Metal, 0)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.OpenCL, false)]
+        BackendType.OpenCL, 0)]
     [InlineData(nameof(RadixSortKernels.GroupRadixSortAscendingInt32Kernel),
-        BackendType.CPU, false)]
+        BackendType.CPU, 0)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.Cuda, true)]
+        BackendType.Cuda, 48)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.ROCm, true)]
+        BackendType.ROCm, 48)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.Metal, true)]
+        BackendType.Metal, 48)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.OpenCL, true)]
+        BackendType.OpenCL, 48)]
     [InlineData(nameof(RadixSortKernels.WarpRadixSortAscendingInt32Kernel),
-        BackendType.CPU, false)]
+        BackendType.CPU, 0)]
     public void RadixSorts_IR_RankWithBallotsOnTargetsWithBallots(
         string kernelName,
         BackendType backend,
-        bool ballots)
+        int ranks)
     {
         var kernel = typeof(RadixSortKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
@@ -477,7 +514,7 @@ public sealed class WarpCollectiveNativeSourceTests
             kernel,
             IRDumpPoint.AfterBackendTransforms));
         Assert.Equal(
-            ballots ? 32 : 0,
+            ranks,
             Regex.Matches(ir, @"@ilgpu\.predicate_barrier\.exclusive_popcount\(")
                 .Count);
     }
