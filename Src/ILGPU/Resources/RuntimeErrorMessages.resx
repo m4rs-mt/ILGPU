@@ -413,4 +413,28 @@
     <value>The stride of the view is not compatible with a dense view</value>
     <comment/>
   </data>
+  <data name="ViewIndexOutOfRange" xml:space="preserve">
+    <value>The index {0} is out of the range of the view of length {1}</value>
+    <comment/>
+  </data>
+  <data name="VectorElementIndexOutOfRange" xml:space="preserve">
+    <value>The element index is out of the range of the vector</value>
+    <comment/>
+  </data>
+  <data name="ViewDimensionIndexOutOfRange" xml:space="preserve">
+    <value>The {0} index is out of the range of the view</value>
+    <comment/>
+  </data>
+  <data name="InvalidAlignmentInBytes" xml:space="preserve">
+    <value>The alignment must be 1 or a positive multiple of 2 bytes</value>
+    <comment/>
+  </data>
+  <data name="RandomShiftOutOfRange" xml:space="preserve">
+    <value>The shift must be in the range 0 to 127</value>
+    <comment/>
+  </data>
+  <data name="RandomStateZero" xml:space="preserve">
+    <value>The state must not be zero</value>
+    <comment/>
+  </data>
 </root>

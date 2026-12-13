@@ -14,6 +14,7 @@ using ILGPU.Resources;
 using ILGPU.Runtime;
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace ILGPU;
@@ -351,6 +352,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[Index1D index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -363,6 +367,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[LongIndex1D index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -375,6 +382,9 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[int index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -387,13 +397,21 @@ public readonly struct ArrayView<T> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="index"/> is out of the range of this view.
+    /// </exception>
     public unsafe ref T this[long index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [ViewIntrinsic]
+        [SuppressMessage(
+            "Design",
+            "CA1065:Do not raise exceptions in unexpected locations",
+            Justification = "Host indexers throw the exception that arrays throw")]
         get
         {
-            Trace.Assert(index >= 0 && index < Length, "Index out of range");
+            if ((ulong)index >= (ulong)Length)
+                throw ArgumentChecks.IndexOutOfRange(index, Length);
             EnsureCPUBuffer();
             ref var ptr = ref LoadEffectiveAddress(index);
             return ref Unsafe.As<byte, T>(ref ptr);
@@ -453,8 +471,8 @@ public readonly struct ArrayView<T> :
     {
         long elementsToSkip = ComputeNumUnalignedElementsToSkip(alignmentInBytes);
         return (
-            new ArrayView<T>(Buffer, 0, elementsToSkip),
-            new ArrayView<T>(Buffer, elementsToSkip, Length - elementsToSkip));
+            new ArrayView<T>(Buffer, Index, elementsToSkip),
+            new ArrayView<T>(Buffer, Index + elementsToSkip, Length - elementsToSkip));
     }
 
     /// <summary>

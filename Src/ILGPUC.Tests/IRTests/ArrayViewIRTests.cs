@@ -45,6 +45,11 @@ public sealed class ArrayViewIRTests : CompilationTestBase
         VerifyAfterFrontend(GetKernel(
             typeof(ArrayViewKernels), nameof(ArrayViewKernels.SubViewKernel)));
 
+    [Fact]
+    public void AlignTo_AfterFrontend() =>
+        VerifyAfterFrontend(GetKernel(
+            typeof(ArrayViewKernels), nameof(ArrayViewKernels.AlignToKernel)));
+
     // --- AfterGlobalOpt ---
 
     [Theory]
@@ -78,5 +83,12 @@ public sealed class ArrayViewIRTests : CompilationTestBase
     public void Length_AfterBackendTransforms(BackendType backend, OptimizationLevel opt, CompilationMode mode) =>
         VerifyAfterBackendTransforms(GetKernel(
             typeof(ArrayViewKernels), nameof(ArrayViewKernels.LengthKernel)),
+            backend, opt, mode);
+
+    [Theory]
+    [MemberData(nameof(TestTypes.BackendTypesAndOptLevelsAndModes), MemberType = typeof(TestTypes))]
+    public void AlignTo_AfterBackendTransforms(BackendType backend, OptimizationLevel opt, CompilationMode mode) =>
+        VerifyAfterBackendTransforms(GetKernel(
+            typeof(ArrayViewKernels), nameof(ArrayViewKernels.AlignToKernel)),
             backend, opt, mode);
 }

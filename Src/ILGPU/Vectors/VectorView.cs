@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Runtime;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 #pragma warning disable CA1043 // Use integral or string argument for indexers
@@ -97,13 +96,18 @@ public readonly struct SingleVectorView<T>
     /// Returns a reference to the i-th vector element.
     /// </summary>
     /// <param name="elementIndex">The element index.</param>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if <paramref name="elementIndex"/> is negative or not less
+    /// than <see cref="Dimension"/>.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public ref T this[Index1D elementIndex]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            Trace.Assert(
-                elementIndex < Dimension,
+            ArgumentChecks.VectorElementIndexInRange(
+                (uint)elementIndex.X < (uint)Dimension.X,
                 "Element index out of range");
             return ref dataView[elementIndex * NumVectors + VectorIndex];
         }

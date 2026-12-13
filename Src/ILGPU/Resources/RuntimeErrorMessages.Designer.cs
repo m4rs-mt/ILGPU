@@ -166,6 +166,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The alignment must be 1 or a positive multiple of 2 bytes.
+        /// </summary>
+        internal static string InvalidAlignmentInBytes
+        {
+            get
+            {
+                return ResourceManager.GetString("InvalidAlignmentInBytes", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Cannot allocate {0} elements of {1} bytes on &apos;{2}&apos;: the buffer exceeds the maximum buffer size of {3} bytes.
         /// </summary>
         internal static string InvalidBufferSize
@@ -672,6 +683,28 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The shift must be in the range 0 to 127.
+        /// </summary>
+        internal static string RandomShiftOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("RandomShiftOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The state must not be zero.
+        /// </summary>
+        internal static string RandomStateZero
+        {
+            get
+            {
+                return ResourceManager.GetString("RandomStateZero", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The stride must not be less than the stride of the Y dimension.
         /// </summary>
         internal static string StrideBelowYStride
@@ -716,6 +749,28 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The element index is out of the range of the vector.
+        /// </summary>
+        internal static string VectorElementIndexOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("VectorElementIndexOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The {0} index is out of the range of the view.
+        /// </summary>
+        internal static string ViewDimensionIndexOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("ViewDimensionIndexOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The extent needs more elements than the view has.
         /// </summary>
         internal static string ViewExtentOutOfRange
@@ -723,6 +778,17 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("ViewExtentOutOfRange", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The index {0} is out of the range of the view of length {1}.
+        /// </summary>
+        internal static string ViewIndexOutOfRange
+        {
+            get
+            {
+                return ResourceManager.GetString("ViewIndexOutOfRange", resourceCulture);
             }
         }
 

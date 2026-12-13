@@ -10,7 +10,6 @@
 // ---------------------------------------------------------------------------------------
 
 using System;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static ILGPU.Random.RandomExtensions;
 
@@ -49,9 +48,14 @@ public struct XorShift128 : IEquatable<XorShift128>, IRandomProvider<XorShift128
     /// <param name="state1">The initial state value 1.</param>
     /// <param name="state2">The initial state value 2.</param>
     /// <param name="state3">The initial state value 3.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if all state values are zero (parameter
+    /// <c>state0</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public XorShift128(uint state0, uint state1, uint state2, uint state3)
     {
-        Trace.Assert(state0 != 0 || state1 != 0 ||
+        ArgumentChecks.StatesNotZero(state0 != 0 || state1 != 0 ||
             state2 != 0 || state3 != 0, "State must not be zero");
         State0 = state0;
         State1 = state1;

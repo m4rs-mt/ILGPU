@@ -241,6 +241,10 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// </summary>
     /// <param name="index">The element index.</param>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if a dimension of <paramref name="index"/> is out of range.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public readonly ref T this[<#= index #> index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -257,6 +261,10 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// </param>
 <#      } #>
     /// <returns>The element at the given index.</returns>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if an index is out of range.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     public readonly ref T this[
         <#= string.Join(
             ", ",
@@ -279,6 +287,10 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// Computes the linear <#= size #>-bit element address using the given index.
     /// </summary>
     /// <param name="index">The element index.</param>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if a dimension of <paramref name="index"/> is out of range.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly <#= baseType #> ComputeLinearIndex(<#= index #> index) =>
 <#          if (size == "32") { #>

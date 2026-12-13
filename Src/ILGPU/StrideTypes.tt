@@ -679,6 +679,11 @@ public static partial class <#= className #>
     /// <param name="index">The dimension for the index computation.</param>
     /// <param name="extent">The extent dimension to check.</param>
     /// <returns>The computed linear element address.</returns>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if a dimension of <paramref name="index"/> is out of the
+    /// range of <paramref name="extent"/>.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int ComputeElementIndexChecked<TStride>(
         this TStride stride,
@@ -688,7 +693,7 @@ public static partial class <#= className #>
     {
 <#      for (int i = 0; i < def.Dimension; ++i) { #>
 <#          var iName = IndexDimensions[i].PropertyName; #>
-        Trace.Assert(
+        ArgumentChecks.<#= iName #>IndexInRange(
             Bitwise.Or(
                 // Default bound checks
                 Bitwise.And(
@@ -709,6 +714,11 @@ public static partial class <#= className #>
     /// <param name="index">The dimension for index computation.</param>
     /// <param name="extent">The extent dimension to check.</param>
     /// <returns>The computed linear element address.</returns>
+    /// <exception cref="System.IndexOutOfRangeException">
+    /// Thrown on the host if a dimension of <paramref name="index"/> is out of the
+    /// range of <paramref name="extent"/>.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long ComputeElementIndexChecked<TStride>(
         this TStride stride,
@@ -718,10 +728,14 @@ public static partial class <#= className #>
     {
 <#      for (int i = 0; i < def.Dimension; ++i) { #>
 <#          var iName = IndexDimensions[i].PropertyName; #>
-        Trace.Assert(
-            Bitwise.And(
-                index.<#= iName #> >= 0,
-                index.<#= iName #> < extent.<#= iName #>),
+        ArgumentChecks.<#= iName #>IndexInRange(
+            Bitwise.Or(
+                // Default bound checks
+                Bitwise.And(
+                    index.<#= iName #> >= 0,
+                    index.<#= iName #> < extent.<#= iName #>),
+                // Zero length views
+                Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0)),
             "<#= iName #> index out of bounds");
 <#      } #>
         return ComputeElementIndex(stride, index);

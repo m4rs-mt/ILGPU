@@ -54,7 +54,7 @@ public static partial class ArrayViewExtensions
     /// <param name="alignmentInBytes">The alignment in bytes.</param>
     private static void VerifyAlignmentInBytes<T>(int alignmentInBytes)
         where T : unmanaged =>
-        Trace.Assert(
+        ArgumentChecks.AlignmentInRange(
             alignmentInBytes > 0 &
             (alignmentInBytes % 2 == 0 | alignmentInBytes == 1),
             "Invalid alignment in bytes");
@@ -70,6 +70,11 @@ public static partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="alignmentInBytes"/> is neither 1 nor a
+    /// positive multiple of 2.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView<T> view,
@@ -91,6 +96,11 @@ public static partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="alignmentInBytes"/> is neither 1 nor a
+    /// positive multiple of 2.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView1D<T, Stride1D.Dense> view,
@@ -110,6 +120,11 @@ public static partial class ArrayViewExtensions
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>
     /// <returns>The validated input view.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown on the host if <paramref name="alignmentInBytes"/> is neither 1 nor a
+    /// positive multiple of 2.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView<T> AsAligned<T>(
         this ArrayView<T> view,

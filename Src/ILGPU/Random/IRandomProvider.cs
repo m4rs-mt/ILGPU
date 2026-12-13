@@ -50,6 +50,11 @@ public interface IRandomProvider
     /// Shifts the current period.
     /// </summary>
     /// <param name="shift">The shift amount.</param>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host by the XorShift generators if <paramref name="shift"/> is
+    /// not in the range 0 to 127.
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     void ShiftPeriod(int shift);
 }
 
