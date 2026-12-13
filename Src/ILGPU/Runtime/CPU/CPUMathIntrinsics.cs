@@ -2077,7 +2077,7 @@ public static class CPUMathIntrinsics
     {
         var res = new TTarget[input.Length];
         for (int i = 0; i < input.Length; i++)
-            res[i] = TTarget.CreateTruncating(input[i]);
+            res[i] = ConvertElement<TSource, TTarget>(input[i]);
         return res;
     }
 
@@ -2096,7 +2096,32 @@ public static class CPUMathIntrinsics
         where TTarget : INumberBase<TTarget>
     {
         for (int i = 0; i < input.Length; i++)
-            target[i] = TTarget.CreateTruncating(input[i]);
+            target[i] = ConvertElement<TSource, TTarget>(input[i]);
+    }
+
+    /// <summary>
+    /// Converts a value from TSource to TTarget as a cast does. Conversions of
+    /// floating-point values to the 8- and 16-bit integers convert to int with
+    /// saturation and keep the low bits of the result, while
+    /// <see cref="INumberBase{TSelf}.CreateTruncating{TOther}(TOther)"/>
+    /// saturates them to the range of the narrow type.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TTarget ConvertElement<TSource, TTarget>(TSource value)
+        where TSource : INumberBase<TSource>
+        where TTarget : INumberBase<TTarget>
+    {
+        if ((typeof(TSource) == typeof(float) ||
+            typeof(TSource) == typeof(double) ||
+            typeof(TSource) == typeof(Half)) &&
+            (typeof(TTarget) == typeof(sbyte) ||
+            typeof(TTarget) == typeof(byte) ||
+            typeof(TTarget) == typeof(short) ||
+            typeof(TTarget) == typeof(ushort)))
+        {
+            return TTarget.CreateTruncating(int.CreateSaturating(value));
+        }
+        return TTarget.CreateTruncating(value);
     }
 
     /// <summary>

@@ -178,10 +178,16 @@ sealed class CodeGenerator(
 
         // Generate code in the proper order
         GenerateHeader(context);
+        int helperFunctionsPosition = builder.Length;
         GenerateTypeDeclarations(context);
         GenerateGlobalDeclarations(context);
         GenerateMethodDeclarations(context, typeEmitter);
         GenerateMethodImplementations(context, typeEmitter);
+
+        // Define the helper functions the code calls after the header
+        var helperFunctions = string.Concat(context.HelperFunctions.Select(
+            definition => definition + Environment.NewLine + Environment.NewLine));
+        builder.Insert(helperFunctionsPosition, helperFunctions);
 
         return new CodeGenerationResult(
             writer.ToString(),

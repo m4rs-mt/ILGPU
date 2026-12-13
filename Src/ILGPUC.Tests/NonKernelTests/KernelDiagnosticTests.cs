@@ -591,6 +591,18 @@ public sealed class KernelDiagnosticTests
             data[index] = pair.A + pair.B;
         }
 
+        // A pointer loaded from memory, of unknown origin, moved by an integer
+        // offset that holds the address of a local
+        public static unsafe void LoadedPointerLocalOffsetKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data)
+        {
+            int value = (int)data[index];
+            byte* loaded = *(byte**)Unsafe.AsPointer(ref data[index]);
+            *(int*)(loaded + (int)(long)&value) = 1; // LoadedPointerLocalOffset
+            data[index] = value;
+        }
+
         private struct NativeValue
         {
             public nint Value;
@@ -3197,8 +3209,10 @@ public sealed class KernelDiagnosticTests
     /// Kernels using the array of an iteration after its allocation has run
     /// again: kept in a variable, a structure or an outer array, compared with
     /// the next array, also an empty one, in a do loop, after the loop, two
-    /// iterations later, from a helper that is not inlined, or in a helper
-    /// calling itself in tail position, which becomes a loop.
+    /// iterations later, from a helper that is not inlined, also through an out
+    /// parameter whose value is kept, that is not always stored, that the helper
+    /// reads before storing to it or returns, or in a helper calling itself in
+    /// tail position, which becomes a loop.
     /// </summary>
     private static readonly Dictionary<string, string> ArraysReusedInLoops = new()
     {
@@ -3300,6 +3314,91 @@ public sealed class KernelDiagnosticTests
                 prev = a;
             }
             """,
+        ["OutKept"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeOut(k, out a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutCopy"] = """
+            MakeOther(out var prev);
+            for (int k = 0; k < 2; ++k)
+            {
+                MakeOut(k, out var a);
+                if (k > 0)
+                    d[i] = prev[0];
+                prev = a;
+            }
+            """,
+        ["OutMaybe"] = """
+            int[] a = null;
+            for (int k = 0; k < 3; ++k)
+            {
+                MakeMaybe(k, ref a);
+                if (a != null)
+                    d[i] += a[0];
+            }
+            """,
+        ["OutRead"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+                d[i] += MakeRead(k, ref a);
+            """,
+        ["OutReturned"] = """
+            int[] prev = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var r = MakeReturned(k, out var a);
+                if (prev != null)
+                    d[i] = prev[0];
+                prev = r;
+            }
+            """,
+        ["OutField"] = """
+            Holder h = default;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = h.Values;
+                MakeOut(k, out h.Values);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutElement"] = """
+            var outer = new Holder[1];
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = outer[0].Values;
+                MakeOut(k, out outer[0].Values);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutTwice"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeTwo(k, out a, out a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
+        ["OutAlsoRef"] = """
+            int[] a = null;
+            for (int k = 0; k < 2; ++k)
+            {
+                var prev = a;
+                MakeOut(k, out a);
+                Touch(ref a);
+                if (prev != null)
+                    d[i] = prev[0];
+            }
+            """,
         ["TailCall"] = """
             d[i] = Sum(0, 0, default);
             """,
@@ -3318,6 +3417,10 @@ public sealed class KernelDiagnosticTests
             {
                 foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
                 {
+                    // Metal rejects the address of an array element passed to a
+                    // helper before the loop check runs
+                    if (name == "OutElement" && backend == BackendType.Metal)
+                        continue;
                     data.Add(name, backend, RoslynOptimizationLevel.Debug);
                     data.Add(name, backend, RoslynOptimizationLevel.Release);
                 }
@@ -3325,6 +3428,14 @@ public sealed class KernelDiagnosticTests
             return data;
         }
     }
+
+    /// <summary>
+    /// Returns true if the kernel of the given name rejects the allocation in
+    /// the out helper.
+    /// </summary>
+    private static bool RejectsMakeOut(string name) =>
+        name is "OutKept" or "OutCopy" or "OutField" or "OutElement" or
+            "OutAlsoRef";
 
     /// <summary>
     /// Every iteration of a loop reuses the buffer of an array allocated in it,
@@ -3348,6 +3459,52 @@ public sealed class KernelDiagnosticTests
                 static int[] MakeShared(int k)
                 {
                     var a = new int[1];{{(name == "Helper" ? " // error" : "")}}
+                    a[0] = k;
+                    return a;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOut(int k, out int[] a)
+                {
+                    a = new int[1];{{(RejectsMakeOut(name) ? " // error" : "")}}
+                    a[0] = k;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeTwo(int k, out int[] a, out int[] b)
+                {
+                    a = new int[1];
+                    a[0] = k;
+                    b = new int[1];{{(name == "OutTwice" ? " // error" : "")}}
+                    b[0] = k;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void Touch(ref int[] a)
+                {
+                    if (a != null)
+                        a[0] += 1;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOther(out int[] a) => a = new int[1];
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeMaybe(int k, ref int[] a)
+                {
+                    var t = new int[1];{{(name == "OutMaybe" ? " // error" : "")}}
+                    t[0] = k;
+                    if (k == 1)
+                        a = t;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int MakeRead(int k, ref int[] a)
+                {
+                    var t = new int[1];{{(name == "OutRead" ? " // error" : "")}}
+                    int old = a != null ? a[0] : 0;
+                    t[0] = k + 1;
+                    a = t;
+                    return old;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int[] MakeReturned(int k, out int[] a)
+                {
+                    a = new int[1];{{(name == "OutReturned" ? " // error" : "")}}
                     a[0] = k;
                     return a;
                 }
@@ -3403,7 +3560,9 @@ public sealed class KernelDiagnosticTests
     /// Arrays allocated in a loop and used in their iteration, the array of the
     /// last iteration used after the loop, the array of the previous iteration
     /// used before the allocation, arrays allocated before a loop and swapped in
-    /// it, the arrays of a helper used in their iteration and Array.Empty build.
+    /// it, the arrays of a helper used in their iteration, also those it stores
+    /// to an out parameter, two locals filled by the same helper, and Array.Empty
+    /// build.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
@@ -3417,9 +3576,40 @@ public sealed class KernelDiagnosticTests
             {
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 static int[] MakeArray(int k) { var a = new int[2]; a[0] = k; return a; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeOut(int k, out int[] a) { a = new int[2]; a[0] = k; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeTwo(int k, out int[] a, out int[] b)
+                {
+                    a = new int[1]; a[0] = k;
+                    b = new int[1]; b[0] = k + 1;
+                }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MakeIn(out int[] a) { a = new int[4]; }
                 public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
                 {
                     int s = 0;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        MakeIn(out var a);
+                        a[0] = k;
+                        d[k] = a[0];
+                    }
+                    for (int k = 0; k < i; ++k)
+                    {
+                        MakeTwo(k, out var u, out var v);
+                        s += u[0] + v[0];
+                    }
+                    int[] o = null;
+                    for (int k = 0; k < i; ++k)
+                    {
+                        if (o != null)
+                            s += o[0];
+                        MakeOut(k, out o);
+                        o[1] = k;
+                        s += o[0] + o[1];
+                    }
+                    s += o != null ? o[1] : 0;
                     for (int k = 0; k < i; ++k)
                     {
                         var a = new int[2];
@@ -3843,6 +4033,297 @@ public sealed class KernelDiagnosticTests
             optimizationLevel);
 
     /// <summary>
+    /// A constructor with a variable argument list compiled without an error:
+    /// the constructor took its arguments from the extra values at the top of
+    /// the stack, so the object was built from the wrong values.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ArgListConstructor_FailsBuild(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            struct S
+            {
+                public int X;
+
+                public S(int x, __arglist)
+                {
+                    X = x;
+                }
+            }
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int x = new S(1, __arglist(2)).X; // error
+                    data[i] = x;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Variable argument lists are not supported in kernels: 'S..ctor' " +
+            "uses __arglist",
+            optimizationLevel);
+
+    /// <summary>
+    /// Checked arithmetic operations and conversions, which C# emits as
+    /// <c>add.ovf</c>, <c>sub.ovf</c>, <c>mul.ovf</c> and <c>conv.ovf</c> also in
+    /// Release IL, wrapped in kernels without a diagnostic, while .NET throws an
+    /// OverflowException. A kernel using them builds with one warning at its
+    /// first checked operation, also if a helper it calls has more of them.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = checked(data[i] + value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] + value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] - value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked(data[i] * value);")]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = (int)checked(u + 1u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = (int)checked(u - 1u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = (int)checked(u * 3u);")]
+    [InlineData(RoslynOptimizationLevel.Debug, "data[i] = checked((short)value);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked((byte)u);")]
+    [InlineData(RoslynOptimizationLevel.Release, "data[i] = checked((int)u);")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "data[i] = checked((int)(value * 0.5f));")]
+    [InlineData(RoslynOptimizationLevel.Debug, "checked { data[i] = data[i] + value; }")]
+    [InlineData(
+        RoslynOptimizationLevel.Release,
+        "checked { data[i] = data[i] + value; }")]
+    public async Task CheckedOperations_WarnOnce(
+        RoslynOptimizationLevel optimizationLevel,
+        string statement)
+    {
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            $$"""
+            static class K
+            {
+                static int Add(int a, int b) => checked(a + b);
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int value = data[i];
+                    uint u = (uint)value;
+                    {{statement}} // warning
+                    data[i] = Add(data[i], value);
+                }
+            }
+            """,
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Kern' uses checked arithmetic or " +
+            "conversions, which are not checked in kernels",
+            diagnostic,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// C# checks the conversions of <c>long</c> and <c>ulong</c> array indices
+    /// and lengths to native integers also in unchecked code, which warned
+    /// about checked operations the source does not have. Checked conversions
+    /// of the source still warn, also in an index.
+    /// </summary>
+    [Theory]
+    [InlineData("t[j] = 5;", false)]
+    [InlineData("t[uj] = 5;", false)]
+    [InlineData("data[i] = t[j] + t[uj];", false)]
+    [InlineData("t[j] += 2;", false)]
+    [InlineData("t[uj] = data[i] > 0 ? 1 : 2;", false)]
+    [InlineData("data[i] = (new int[Length])[j];", false)]
+    [InlineData("data[j] = data[(long)uj];", false)]
+    [InlineData("data[i] = t[checked((int)j)];", true)]
+    [InlineData("data[i] = t[checked((nint)j + 1)];", true)]
+    public async Task CompilerOverflowChecks_DoNotWarn(string statement, bool warns)
+    {
+        foreach (var optimizationLevel in new[]
+        {
+            RoslynOptimizationLevel.Debug,
+            RoslynOptimizationLevel.Release,
+        })
+        {
+            var (source, diagnostics) = await BuildDiagnosticsAsync(
+                $$"""
+                static class K
+                {
+                    const long Length = 4;
+
+                    public static void Kern(
+                        Index1D i,
+                        ArrayView1D<int, Stride1D.Dense> data)
+                    {
+                        var t = new int[4];
+                        long j = data[i] & 3;
+                        ulong uj = (ulong)j;
+                        {{statement}} // statement
+                        data[i] = t[0];
+                    }
+                }
+                """,
+                optimizationLevel);
+            if (!warns)
+            {
+                Assert.Empty(diagnostics);
+                continue;
+            }
+            int line = Array.FindIndex(
+                source.Split('\n'),
+                l => l.TrimEnd().EndsWith("// statement", StringComparison.Ordinal)) + 1;
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.StartsWith(
+                $"source0.cs({line},",
+                diagnostic,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "): warning ILGPU1220: ",
+                diagnostic,
+                StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The conversion of a <c>long</c> index of a store precedes the whole stored
+    /// value, so the instruction storing it can be arbitrarily far away. A
+    /// long value expression still does not warn about the index conversion.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CompilerOverflowChecks_LongValueExpression_DoNotWarn(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        string value = string.Join(" + ", System.Linq.Enumerable.Repeat("data[i]", 100));
+        var (_, diagnostics) = await BuildDiagnosticsAsync(
+            $$"""
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var t = new int[4];
+                    long j = data[i] & 3;
+                    t[j] = {{value}};
+                    data[i] = t[0];
+                }
+            }
+            """,
+            optimizationLevel);
+        Assert.Empty(diagnostics);
+    }
+
+    /// <summary>
+    /// Checked operations in methods of the base class library named a method
+    /// that the source does not have, at the launch of the kernel. The warning
+    /// names the method calling into the library, at the call.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CheckedLibraryOperations_WarnAtCall(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            """
+            static class K
+            {
+                static int Twice(int value) =>
+                    int.CreateChecked((long)value * 2); // warning
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    data[i] = Twice(data[i]);
+                }
+            }
+            """,
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Twice' calls 'CreateChecked', which uses " +
+            "checked arithmetic or conversions",
+            diagnostic,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The warning about checked operations names the helper that uses them,
+    /// and unchecked operations and the code of the ILGPU library give no
+    /// warning.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task CheckedOperations_WarnInHelpers(
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        const string Kernel = """
+            static class K
+            {
+                static int Add(int a, int b) => {{operation}}; // warning
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var view = data.SubView(1, 2);
+                    int value = view[i % 2] * 3 + (short)data[i] + (int)(uint)i.X;
+                    data[i] = Add(value, (int)(value * 0.5f) + data.IntExtent.X);
+                }
+            }
+            """;
+        var (source, diagnostics) = await BuildDiagnosticsAsync(
+            Kernel.Replace("{{operation}}", "checked(a + b)"),
+            optimizationLevel);
+        int line = Array.FindIndex(
+            source.Split('\n'),
+            l => l.TrimEnd().EndsWith("// warning", StringComparison.Ordinal)) + 1;
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.StartsWith($"source0.cs({line},", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(
+            "): warning ILGPU1220: Method 'Add' uses checked arithmetic",
+            diagnostic,
+            StringComparison.Ordinal);
+
+        (_, diagnostics) = await BuildDiagnosticsAsync(
+            Kernel.Replace("{{operation}}", "a + b"),
+            optimizationLevel);
+        Assert.Empty(diagnostics);
+    }
+
+    /// <summary>
+    /// Builds the given kernel class <c>K</c> for the CPU and Metal backends and
+    /// returns the diagnostics of the build.
+    /// </summary>
+    private static async Task<(string Source, string[] Diagnostics)>
+        BuildDiagnosticsAsync(
+        string kernelClass,
+        RoslynOptimizationLevel optimizationLevel)
+    {
+        var (source, compilation, analysis) = AnalyzeBuild(
+            kernelClass,
+            optimizationLevel);
+        var provider = await MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [
+                CompilationHelper.CreateBackend(BackendType.CPU),
+                CompilationHelper.CreateBackend(BackendType.Metal),
+            ],
+            new KernelCompiler(new CompilationProperties()));
+        var diagnostics = new string[provider.Diagnostics.Count];
+        for (int i = 0; i < diagnostics.Length; ++i)
+            diagnostics[i] = provider.Diagnostics[i].ToString();
+        return (source, diagnostics);
+    }
+
+    /// <summary>
     /// Creates a static method with the given IL code, which returns an int
     /// and takes a pointer to an int.
     /// </summary>
@@ -4152,8 +4633,9 @@ public sealed class KernelDiagnosticTests
 
     // Integers are traced through the native integers they were converted
     // from, such as a native integer selected from two local addresses and
-    // aligned, through fields of structures, and through native integers moved
-    // by an offset that holds the address
+    // aligned, through fields of structures, through native integers moved by
+    // an offset that holds the address, and through pointers of unknown origin
+    // moved by such an offset
     [Theory]
     [InlineData(
         nameof(Kernels.LocalAddressAlignedSelectKernel),
@@ -4170,6 +4652,11 @@ public sealed class KernelDiagnosticTests
         "Kernels.LocalAddressOffsetKernel",
         "local",
         "LocalAddressOffset")]
+    [InlineData(
+        nameof(Kernels.LoadedPointerLocalOffsetKernel),
+        "Kernels.LoadedPointerLocalOffsetKernel",
+        "local",
+        "LoadedPointerLocalOffset")]
     public void TracedLocalAddress_WithoutGenericPointers_Reports1215(
         string kernelName,
         string methodName,

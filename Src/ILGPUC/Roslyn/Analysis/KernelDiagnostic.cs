@@ -221,6 +221,12 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string ParameterSizeId = "ILGPU1219";
 
     /// <summary>
+    /// Kernel code uses checked arithmetic operations or conversions, whose
+    /// overflow checks no backend performs (a warning).
+    /// </summary>
+    public const string OverflowCheckId = "ILGPU1220";
+
+    /// <summary>
     /// A kernel contains assertions, which are not checked in kernels (a warning
     /// reported when assertions are enabled).
     /// </summary>

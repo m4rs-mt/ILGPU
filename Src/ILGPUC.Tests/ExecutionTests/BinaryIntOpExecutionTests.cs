@@ -18,6 +18,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
+using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 
 namespace ILGPUC.Tests.ExecutionTests;
 
@@ -244,6 +245,56 @@ public abstract class BinaryIntOpExecutionTests : ExecutionTestBase
             "TestPrograms/BinaryIntOp/UnsignedResultSignedUse.cs",
             ["Kernels.UnsignedResultSignedUseKernel"],
             ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// Signed divisions and remainders of the minimum values by -1, which
+    /// throw an OverflowException in .NET, give the minimum value and zero on
+    /// the GPU backends with <see cref="SignedOverflowMode.Wrap"/>. The CPU
+    /// backend runs them in .NET and throws.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task DivRemOverflow_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        const string Program = "TestPrograms/BinaryIntOp/DivRemOverflow.cs";
+        string[] kernels = ["Kernels.DivRemOverflowKernel"];
+        var props = new CompilationProperties
+        {
+            OptimizationLevel = level,
+            SignedOverflowMode = SignedOverflowMode.Wrap,
+        };
+        if (Backend == BackendType.CPU)
+        {
+            var result = await RunProgramAsync(
+                Program, kernels, props, programOptimization);
+            Assert.NotEqual(0, result.ExitCode);
+            Assert.Contains("OverflowException", result.StdErr);
+            return;
+        }
+
+        await VerifyProgramOutputAsync(
+            Program,
+            kernels,
+            [
+                "-2147483648 0 -9223372036854775808 0",
+                "-2147483647 0 -9223372036854775807 0",
+                "-2147483648 0 -9223372036854775808 0",
+                "-3 -1 -3 -1",
+                "-7 0 -7 0",
+                "-1073741824 0 -4611686018427387904 0",
+                "1 0 1 0",
+                "1 0 1 0",
+            ],
+            props,
+            programOptimization);
     }
 
     /// <summary>

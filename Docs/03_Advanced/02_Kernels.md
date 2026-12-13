@@ -11,7 +11,12 @@ Overflow checks are not supported either: `checked` operations compute like unch
 `OverflowException`, on every accelerator including the CPU.
 A checked integer conversion that overflows wraps around like the unchecked C# cast, such as `checked((byte)x)`, which
 yields 44 for `x = 300`, and checked additions, subtractions and multiplications compute like unchecked ones.
-A conversion of a floating-point value outside of the range of the integer type is undefined, as without `checked`.
+A conversion of a floating-point value outside of the range of the integer type saturates, as without `checked`.
+A kernel that uses checked arithmetic or conversions builds with warning `ILGPU1220` at its first checked operation, or
+at the call of a method of the .NET libraries that uses them, such as `int.CreateChecked`.
+The checks that C# inserts in unchecked code, such as the conversions of `long` array indices, cause no warning.
+Likewise, an explicit `checked((nint)x)` that is used directly as an element index or as the length of an allocation
+is not reported, as the C# compiler emits the same instruction for the implicit conversions of indices and lengths.
 Methods that call themselves, directly or through other methods, are compiled as recursive functions instead of being
 inlined, and the build reports each of them with warning `ILGPU1210`.
 Every recursive call uses stack memory of its thread, so keep the depth of the recursion small.
@@ -52,7 +57,8 @@ a loop reuses.
 A loop that uses the array of an iteration after its allocation has run again, such as an array kept in a variable, a
 structure or memory for the next iteration, or compared with the array of a later iteration, is rejected with error
 `ILGPU1200` at the allocation, also for the arrays that a helper method called in the loop returns or stores.
-Arrays used in their iteration and the array of the last iteration used after the loop are supported.
+Arrays used in their iteration and the array of the last iteration used after the loop are supported, also when a
+helper method returns them through an `out` parameter.
 Arrays allocated in a loop with a size that is only known at runtime or with more than 1024 elements are reused without
 being cleared, and the build does not diagnose it.
 Kernels do not clear the arrays they allocate outside of loops, so the build cannot see where such an array is
@@ -74,6 +80,26 @@ GPUs (the CPU accelerator throws a `NullReferenceException`).
 Element access of an array that is statically `null`, such as `((int[])null)[0]`, is not diagnosed.
 Accesses to the elements of arrays created in kernels are not bounds-checked: accessing an element outside of an array
 is undefined behavior on every accelerator.
+
+Integer arithmetic in kernels wraps around on overflow, like unchecked arithmetic in .NET, on the CPU accelerator and,
+on GPUs, with `--signed-overflow Wrap`: for example, `int.MaxValue + 1` is `int.MinValue`.
+With the default `--signed-overflow Fast`, signed overflow is undefined on GPUs (see
+[Integer Overflow](04_Math-Functions.md#integer-overflow)).
+Conversions of floating-point values to integers saturate as in .NET (on x64 and Arm64 since .NET 9): `NaN` converts to
+0, and values beyond the range of the integer type convert to its minimum or maximum value, such as `(int)1e20f`, which
+is `int.MaxValue`.
+These conversions saturate in every `--signed-overflow` mode, whereas the signed overflow modes only affect integer
+arithmetic.
+On Metal, ROCm and OpenCL, the fast math modes assume that there are no NaNs, so the conversion of `NaN` to 0 is only
+guaranteed without fast math there (see [Fast Math](04_Math-Functions.md#fast-math)); the CPU and CUDA keep it in every
+math mode.
+Conversions to `sbyte`, `byte`, `short`, `ushort` and `char` convert to `int` first and keep the low bits of the
+result, so `(short)70000.5f` is 4464.
+Dividing the minimum value of `int` or `long` by -1 throws an `OverflowException` in .NET, and the CPU accelerator
+throws the exception; on GPUs, the quotient is the minimum value and the remainder is 0 with `--signed-overflow Wrap`,
+and the result is undefined otherwise.
+Dividing an integer by zero gives values that differ between GPUs (the CPU accelerator throws a
+`DivideByZeroException`).
 
 The type of the first parameter must always be a supported index type in the case of implicitly grouped kernels (see
 below).

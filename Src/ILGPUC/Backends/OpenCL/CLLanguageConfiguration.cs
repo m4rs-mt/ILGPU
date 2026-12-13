@@ -173,6 +173,25 @@ sealed class CLLanguageConfiguration(
 
     /// <inheritdoc/>
     /// <remarks>
+    /// Inline functions of OpenCL C follow C99 and need an external definition
+    /// unless they are static.
+    /// </remarks>
+    public override string HelperFunctionQualifiers => "static inline";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The saturating conversions of OpenCL C round towards zero, clamp values
+    /// beyond the range of the integer type and convert NaN to zero.
+    /// </remarks>
+    public override string FormatSaturatingConversion(
+        GenerationContext context,
+        string operand,
+        ArithmeticBasicValueType sourceType,
+        ArithmeticBasicValueType targetType) =>
+        $"convert_{GetPrimitiveTypeName(targetType)}_sat_rtz({operand})";
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// OpenCL C disallows program-scope variables in any address space
     /// other than <c>constant</c>. <c>private</c> (per-thread / Local in
     /// the IR) and <c>local</c> (work-group shared / Shared in the IR)

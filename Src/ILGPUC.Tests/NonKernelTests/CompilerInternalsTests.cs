@@ -20,6 +20,10 @@ using System;
 using System.Reflection;
 using Xunit;
 
+using CallerMap = System.Collections.Generic.Dictionary<
+    System.Reflection.MethodBase,
+    (System.Reflection.MethodBase Caller, ILGPUC.IR.Location Location)>;
+
 namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
@@ -28,6 +32,45 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// </summary>
 public sealed class CompilerInternalsTests
 {
+    #region ILFrontend.RecordCaller
+
+    [Fact]
+    public void RecordCaller_PrefersUserCodeOverLibraryCode()
+    {
+        var callers = new CallerMap();
+        var callee = typeof(Math).GetMethod(nameof(Math.Abs), [typeof(int)])!;
+        var library = typeof(Context).GetMethod(nameof(Context.Create), [])!;
+        var user = typeof(CompilerInternalsTests).GetMethod(
+            nameof(RecordCaller_PrefersUserCodeOverLibraryCode))!;
+        var other = typeof(CompilerInternalsTests).GetMethod(
+            nameof(RecordCaller_KeepsTheFirstUserCaller))!;
+
+        ILFrontend.RecordCaller(callers, callee, library, Location.Unknown);
+        Assert.Equal(library, callers[callee].Caller);
+        ILFrontend.RecordCaller(callers, callee, user, Location.Unknown);
+        Assert.Equal(user, callers[callee].Caller);
+        ILFrontend.RecordCaller(callers, callee, library, Location.Unknown);
+        ILFrontend.RecordCaller(callers, callee, other, Location.Unknown);
+        Assert.Equal(user, callers[callee].Caller);
+    }
+
+    [Fact]
+    public void RecordCaller_KeepsTheFirstUserCaller()
+    {
+        var callers = new CallerMap();
+        var callee = typeof(Math).GetMethod(nameof(Math.Abs), [typeof(int)])!;
+        var first = typeof(CompilerInternalsTests).GetMethod(
+            nameof(RecordCaller_PrefersUserCodeOverLibraryCode))!;
+        var second = typeof(CompilerInternalsTests).GetMethod(
+            nameof(RecordCaller_KeepsTheFirstUserCaller))!;
+
+        ILFrontend.RecordCaller(callers, callee, first, Location.Unknown);
+        ILFrontend.RecordCaller(callers, callee, second, Location.Unknown);
+        Assert.Equal(first, callers[callee].Caller);
+    }
+
+    #endregion
+
     #region UseCollection.TryGetSingleUse
 
     [Fact]

@@ -201,7 +201,7 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
     [SkippableFact]
     public async Task BoolToHalf_ProducesCorrectOutput()
     {
-        RequireCapability(Backend, BackendCapability.Float16);
+        RequireCapability(Backend, Float16);
         await VerifyProgramOutputAsync(
             "TestPrograms/ConvertFloat/BoolToHalf.cs",
             ["Kernels.BoolToHalfKernel"],
@@ -439,5 +439,168 @@ public abstract class ConvertExecutionTests : ExecutionTestBase
             ["Kernels.RoundTripKernel", "Kernels.FieldKernel"],
             ["0 0", "1 2", "2 4", "3 6"],
             programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Conversions of NaN, infinities and values beyond the range of the
+    /// integer types saturate as in .NET; conversions to the 8- and 16-bit
+    /// types convert to int first and keep the low bits.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task SaturatingFloatToInt_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertFloat/SaturatingFloatToInt.cs",
+            ["Kernels.SaturatingFloatToIntKernel"],
+            [
+                "0 0 0 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 2147483648 2147483648 2147483648 -1 65535 -1 255",
+                "2147483520 2147483520 2147483520 2147483520 -128 65408 -128 128",
+                "-2147483648 0 -2147483904 0 0 0 0 0",
+                "2147483647 4294967295 4294967296 4294967296 -1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -9223372036854775808 " +
+                    "-1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-1 0 -1 0 -1 65535 -1 255",
+                "300 300 300 300 300 300 44 44",
+                "70000 70000 70000 70000 4464 4464 112 112",
+                "-70000 0 -70000 0 -4464 61072 -112 144",
+                "65535 65535 65535 65535 -1 65535 -1 255",
+                "-129 0 -129 0 -129 65407 127 127",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The same saturating conversions of doubles.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task SaturatingDoubleToInt_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        RequireCapability(Backend, Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertFloat/SaturatingDoubleToInt.cs",
+            ["Kernels.SaturatingDoubleToIntKernel"],
+            [
+                "0 0 0 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 2147483648 2147483648 2147483648 -1 65535 -1 255",
+                "2147483647 2147483647 2147483647 2147483647 -1 65535 -1 255",
+                "-2147483648 0 -2147483648 0 0 0 0 0",
+                "-2147483648 0 -2147483649 0 0 0 0 0",
+                "2147483647 4294967295 4294967296 4294967296 -1 65535 -1 255",
+                "2147483647 4294967295 4294967295 4294967295 -1 65535 -1 255",
+                "2147483647 4294967295 9223372036854774784 9223372036854774784 " +
+                    "-1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -9223372036854775808 " +
+                    "-1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-1 0 -1 0 -1 65535 -1 255",
+                "300 300 300 300 300 300 44 44",
+                "70000 70000 70000 70000 4464 4464 112 112",
+                "-70000 0 -70000 0 -4464 61072 -112 144",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The same saturating conversions of halves, which only exist on
+    /// backends with 16-bit floating-point support.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task SaturatingHalfToInt_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        RequireCapability(Backend, Float16);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertFloat/SaturatingHalfToInt.cs",
+            ["Kernels.SaturatingHalfToIntKernel"],
+            [
+                "0 0 0 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "65504 65504 65504 65504 -32 65504 -32 224",
+                "-65504 0 -65504 0 32 32 32 32",
+                "0 0 0 0 0 0 0 0",
+                "-1 0 -1 0 -1 65535 -1 255",
+                "300 300 300 300 300 300 44 44",
+                "-300 0 -300 0 -300 65236 -44 212",
+                "4464 4464 4464 4464 4464 4464 112 112",
+                "-129 0 -129 0 -129 65407 127 127",
+                "255 255 255 255 255 255 -1 255",
+                "2048 2048 2048 2048 2048 2048 0 0",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The conversion of NaN to 0 holds in fast math mode where the fast math
+    /// keeps NaNs, which is the case on the CPU and on CUDA. Metal, ROCm and
+    /// OpenCL assume that there are no NaNs in their fast math modes, so their
+    /// conversion of NaN is not defined there.
+    /// </summary>
+    [SkippableFact]
+    public async Task SaturatingFloatToInt_KeepsNaNInFastMath()
+    {
+        Skip.IfNot(
+            Backend is BackendType.CPU or BackendType.Cuda,
+            "The fast math of this backend assumes that there are no NaNs");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ConvertFloat/SaturatingFloatToInt.cs",
+            ["Kernels.SaturatingFloatToIntKernel"],
+            [
+                "0 0 0 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-2147483648 0 -9223372036854775808 0 0 0 0 0",
+                "2147483647 2147483648 2147483648 2147483648 -1 65535 -1 255",
+                "2147483520 2147483520 2147483520 2147483520 -128 65408 -128 128",
+                "-2147483648 0 -2147483904 0 0 0 0 0",
+                "2147483647 4294967295 4294967296 4294967296 -1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -9223372036854775808 " +
+                "-1 65535 -1 255",
+                "2147483647 4294967295 9223372036854775807 -1 -1 65535 -1 255",
+                "-1 0 -1 0 -1 65535 -1 255",
+                "300 300 300 300 300 300 44 44",
+                "70000 70000 70000 70000 4464 4464 112 112",
+                "-70000 0 -70000 0 -4464 61072 -112 144",
+                "65535 65535 65535 65535 -1 65535 -1 255",
+                "-129 0 -129 0 -129 65407 127 127",
+            ],
+            new CompilationProperties(MathMode: MathMode.Fast));
     }
 }

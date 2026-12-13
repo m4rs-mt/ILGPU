@@ -789,6 +789,26 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 binary.Type);
         }
 
+        // Signed divisions and remainders of the minimum value by -1 overflow,
+        // which wraps around if requested, unless the divisor is a constant
+        // other than -1
+        if (binary.Kind is BinaryArithmeticKind.Div or BinaryArithmeticKind.Rem &&
+            !binary.IsUnsigned &&
+            binary.ArithmeticBasicValueType is ArithmeticBasicValueType.Int32 or
+                ArithmeticBasicValueType.Int64 &&
+            WrapsSignedDivisions &&
+            !IsConstantOtherThanMinusOne(binary.Right))
+        {
+            return new Emitted(
+                context.LanguageConfig.FormatSignedDivision(
+                    context,
+                    binary.Kind == BinaryArithmeticKind.Rem,
+                    left.Text,
+                    right.Text,
+                    binary.ArithmeticBasicValueType),
+                Prec.Postfix);
+        }
+
         return EmitBinaryArithmetic(
             binary.Kind,
             left,
@@ -796,6 +816,16 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             binary.ArithmeticBasicValueType,
             binary.IsUnsigned);
     }
+
+    /// <summary>
+    /// Returns true if signed divisions and remainders of the minimum values by
+    /// -1 wrap around, as requested by <see cref="SignedOverflowMode.Wrap"/>,
+    /// which C# does not, as it throws, and the C-family languages leave
+    /// undefined.
+    /// </summary>
+    private bool WrapsSignedDivisions =>
+        context.Module.SignedOverflowMode == SignedOverflowMode.Wrap &&
+        !context.LanguageConfig.HasDotNetIntegerSemantics;
 
     /// <summary>
     /// Casts a signed 8-bit or 16-bit constant operand of an intrinsic call to
@@ -820,6 +850,15 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
                 $"({typeEmitter.GetTypeName(type)}){Parenthesize(operand, Prec.Unary)}",
                 Prec.Unary)
             : operand;
+
+    /// <summary>
+    /// Returns true if the value is an integer constant other than -1.
+    /// </summary>
+    private static bool IsConstantOtherThanMinusOne(Value value) =>
+        value is PrimitiveValue constant &&
+        (constant.BasicValueType == BasicValueType.Int32
+            ? constant.Int32Value
+            : constant.Int64Value) != -1;
 
     /// <summary>
     /// Emits a binary arithmetic operation on the given operands.
@@ -1555,6 +1594,19 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// </summary>
     private Emitted EmitConvert(ConvertValue convert)
     {
+        // Conversions of floats to integers are undefined behavior in the
+        // C-family languages for NaN and values beyond the integer range
+        if (convert.Value.BasicValueType.IsFloat() &&
+            convert.TargetType is ArithmeticBasicValueType.Int8 or
+                ArithmeticBasicValueType.Int16 or ArithmeticBasicValueType.Int32 or
+                ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt8 or
+                ArithmeticBasicValueType.UInt16 or ArithmeticBasicValueType.UInt32 or
+                ArithmeticBasicValueType.UInt64 &&
+            !context.LanguageConfig.HasDotNetIntegerSemantics)
+        {
+            return EmitSaturatingConversion(convert);
+        }
+
         var operand = Emit(convert.Value, ConvertsOperandType(convert));
         var targetType = typeEmitter.GetTypeName(convert.TargetType);
 
@@ -1641,6 +1693,41 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         return convert.IsSourceUnsigned &&
             context.LanguageConfig.GetPrimitiveTypeName(convert.SourceType) !=
             context.LanguageConfig.GetPrimitiveTypeName(sourceType);
+    }
+
+    /// <summary>
+    /// Emits a conversion of a floating-point value to an integer with the
+    /// semantics of .NET (see
+    /// <see cref="LanguageConfiguration.FormatSaturatingConversion"/>). Half
+    /// values are converted as floats, and conversions to the 8- and 16-bit
+    /// types convert to int and keep the low bits of the result.
+    /// </summary>
+    private Emitted EmitSaturatingConversion(ConvertValue convert)
+    {
+        var operand = Emit(convert.Value);
+        var sourceType = convert.SourceType;
+        if (sourceType == ArithmeticBasicValueType.Float16)
+        {
+            operand = WidenHalf(operand);
+            sourceType = ArithmeticBasicValueType.Float32;
+        }
+
+        var targetType = convert.TargetType;
+        var wideType = targetType is ArithmeticBasicValueType.UInt32 or
+            ArithmeticBasicValueType.Int64 or ArithmeticBasicValueType.UInt64
+            ? targetType
+            : ArithmeticBasicValueType.Int32;
+        var result = new Emitted(
+            context.LanguageConfig.FormatSaturatingConversion(
+                context,
+                operand.Text,
+                sourceType,
+                wideType),
+            Prec.Postfix);
+        if (wideType == targetType)
+            return result;
+        var typeName = typeEmitter.GetTypeName(targetType);
+        return new Emitted($"({typeName}){result.Text}", Prec.Unary);
     }
 
     /// <summary>

@@ -206,4 +206,19 @@ static class BinaryIntOpKernels
         result[offset + 10] = System.Math.Max((ushort)300, ushorts[index]);
         result[offset + 11] = XMath.Clamp(ushorts[index], (ushort)300, (ushort)40000);
     }
+
+    /// <summary>
+    /// Signed divisions and remainders, whose divisors may be -1 for the
+    /// minimum values.
+    /// </summary>
+    public static void DivRemOverflowKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> i32,
+        ArrayView1D<long, Stride1D.Dense> i64)
+    {
+        i32[index * 2] = i32[index * 2] / i32[index * 2 + 1];
+        i32[index * 2 + 1] = i32[index * 2] % i32[index * 2 + 1];
+        i64[index * 2] = i64[index * 2] / i64[index * 2 + 1];
+        i64[index * 2 + 1] = i64[index * 2] % i64[index * 2 + 1];
+    }
 }

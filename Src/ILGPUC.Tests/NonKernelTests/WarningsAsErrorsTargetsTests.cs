@@ -146,6 +146,23 @@ public sealed partial class WarningsAsErrorsTargetsTests
                 .Order(StringComparer.Ordinal));
 
     [Fact]
+    public async Task TreatWarningsAsErrors_ReportsKernelWarningsAsErrors()
+    {
+        var ids = Split(await EvaluateAsync(
+            "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>"));
+        Assert.Contains(KernelDiagnostic.ParameterSizeId, ids);
+        Assert.Contains(KernelDiagnostic.OverflowCheckId, ids);
+
+        ids = Split(await EvaluateAsync("""
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+                <WarningsNotAsErrors>ILGPU1219;ILGPU1220</WarningsNotAsErrors>
+            """));
+        Assert.DoesNotContain(KernelDiagnostic.ParameterSizeId, ids);
+        Assert.DoesNotContain(KernelDiagnostic.OverflowCheckId, ids);
+        Assert.Contains(BuildDiagnosticCodes.OpenLaunchSite, ids);
+    }
+
+    [Fact]
     public async Task TreatWarningsAsErrors_KeepsWarningsAsErrors()
     {
         var ids = Split(await EvaluateAsync("""

@@ -777,6 +777,14 @@
     <value>devices with a smaller kernel argument limit cannot launch it.</value>
     <comment/>
   </data>
+  <data name="KernelDiagnosticOverflowCheck" xml:space="preserve">
+    <value>Method '{0}' uses checked arithmetic or conversions, which are not checked in kernels: an overflow does not throw an OverflowException but gives the result of the unchecked operation.</value>
+    <comment/>
+  </data>
+  <data name="KernelDiagnosticOverflowCheckCall" xml:space="preserve">
+    <value>Method '{0}' calls '{1}', which uses checked arithmetic or conversions that are not checked in kernels: an overflow does not throw an OverflowException but gives the result of the unchecked operation.</value>
+    <comment/>
+  </data>
   <data name="KernelDiagnosticPointerComparison" xml:space="preserve">
     <value>Method '{0}' compares a pointer to {1} memory with a pointer to {2} memory, which {3} does not support: without generic pointers, addresses in different address spaces cannot be compared. Compare pointers into the same address space instead.</value>
     <comment/>

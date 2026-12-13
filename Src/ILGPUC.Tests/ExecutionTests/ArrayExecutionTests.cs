@@ -380,4 +380,124 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// A helper that is not inlined and stores its array to an out parameter in
+    /// a loop reuses the buffer of the array in every call, which the build used
+    /// to reject even where no iteration uses an array of an earlier iteration
+    /// after the call.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ArrayOutLoopAllocations_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ArrayOutLoopAllocations.cs",
+            ["Kernels.ArrayOutLoopAllocationKernel"],
+            ["10", "1", "31", "2", "63", "3", "106", "4"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Helpers that are not inlined return and update arrays, views and
+    /// structures holding them through out and ref parameters, which the CPU
+    /// backend used to store as raw 4-byte views.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ArrayOutParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ArrayOutParameters.cs",
+            ["Kernels.ArrayOutParameterKernel"],
+            [
+                "271", "0", "100", "2", "2065", "1000",
+                "1", "220", "110", "30907", "305", "2103",
+                "472", "31", "101", "2", "2076", "1001",
+                "2", "221", "111", "31008", "306", "2213",
+                "673", "62", "102", "2", "2087", "1002",
+                "3", "222", "112", "31109", "307", "2323",
+                "874", "93", "103", "2", "2098", "1003",
+                "4", "223", "113", "31210", "308", "2433",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Helpers that are not inlined receive references to structures nested in
+    /// structures holding arrays and views, which the CPU backend used to lay
+    /// out with 4-byte views.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ArrayNestedStructures_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ArrayNestedStructures.cs",
+            ["Kernels.ArrayNestedStructureKernel"],
+            [
+                "72110", "309", "1000", "501", "2000", "701", "614", "20017",
+                "72120", "309", "1001", "502", "2001", "702", "634", "20027",
+                "72130", "309", "1002", "503", "2002", "703", "654", "20037",
+                "72140", "309", "1003", "504", "2003", "704", "674", "20047",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Helpers that are not inlined pass references to the structures nested in
+    /// the elements of local arrays of structures holding arrays and views on to
+    /// other helpers. Metal rejects references to local memory that helpers
+    /// pass on as generic pointers.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task ArrayNestedStructureElements_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        Skip.If(
+            Backend == BackendType.Metal,
+            "Metal does not support generic pointers to local memory");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ArrayNestedStructureElements.cs",
+            ["Kernels.ArrayNestedStructureElementKernel"],
+            [
+                "41301", "12", "2000", "701",
+                "42311", "12", "2001", "702",
+                "43321", "12", "2002", "703",
+                "44331", "12", "2003", "704",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

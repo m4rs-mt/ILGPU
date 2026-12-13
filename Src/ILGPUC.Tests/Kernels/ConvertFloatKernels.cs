@@ -85,4 +85,61 @@ static class ConvertFloatKernels
     {
         data[index] = (double)value + (double)longValue;
     }
+
+    /// <summary>
+    /// Float to integer conversions, which saturate as in .NET.
+    /// </summary>
+    public static void SaturatingFloatToIntKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> input,
+        ArrayView1D<long, Stride1D.Dense> output)
+    {
+        float value = input[index];
+        output[index * 8] = (int)value;
+        output[index * 8 + 1] = (uint)value;
+        output[index * 8 + 2] = (long)value;
+        output[index * 8 + 3] = (long)(ulong)value;
+        output[index * 8 + 4] = (short)value;
+        output[index * 8 + 5] = (ushort)value;
+        output[index * 8 + 6] = (sbyte)value;
+        output[index * 8 + 7] = (byte)value;
+    }
+
+    /// <summary>
+    /// Double to integer conversions, which saturate as in .NET.
+    /// </summary>
+    public static void SaturatingDoubleToIntKernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> input,
+        ArrayView1D<long, Stride1D.Dense> output)
+    {
+        double value = input[index];
+        output[index * 8] = (int)value;
+        output[index * 8 + 1] = (uint)value;
+        output[index * 8 + 2] = (long)value;
+        output[index * 8 + 3] = (long)(ulong)value;
+        output[index * 8 + 4] = (short)value;
+        output[index * 8 + 5] = (ushort)value;
+        output[index * 8 + 6] = (sbyte)value;
+        output[index * 8 + 7] = (byte)value;
+    }
+
+    /// <summary>
+    /// Half to integer conversions, which saturate as in .NET.
+    /// </summary>
+    public static void SaturatingHalfToIntKernel(
+        Index1D index,
+        ArrayView1D<System.Half, Stride1D.Dense> input,
+        ArrayView1D<long, Stride1D.Dense> output)
+    {
+        System.Half value = input[index];
+        output[index * 8] = (int)value;
+        output[index * 8 + 1] = (uint)value;
+        output[index * 8 + 2] = (long)value;
+        output[index * 8 + 3] = (long)(ulong)value;
+        output[index * 8 + 4] = (short)value;
+        output[index * 8 + 5] = (ushort)value;
+        output[index * 8 + 6] = (sbyte)value;
+        output[index * 8 + 7] = (byte)value;
+    }
 }
