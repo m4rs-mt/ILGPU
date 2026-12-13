@@ -44,11 +44,8 @@ sealed class IncompatibleCPUKernel() :
         CompiledKernelType.Auto,
         CompiledKernelSharedMemoryMode.Static,
         8,
-        "IncompatibleCPUKernel"),
-    ICompiledKernelKind
+        "IncompatibleCPUKernel")
 {
-    public static AcceleratorType GeneralAcceleratorType => AcceleratorType.CPU;
-
     public override string DisplayName => "BrokenKernel";
 
     public override int? MaxNumThreadsPerGroup =>

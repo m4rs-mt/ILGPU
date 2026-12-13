@@ -373,6 +373,7 @@ public sealed class OpenCLNonUniformWorkGroupTests
     /// </summary>
     [SkippableTheory]
     [MemberData(nameof(GroupDimensions))]
+    [Trait("Backend", "OpenCL")]
     public async Task GroupDimension_CompilesNatively(
         int major,
         int minor,

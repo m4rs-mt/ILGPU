@@ -452,7 +452,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to it was compiled for {0}. Build the project for {1} (ILGPUBackend property) to launch it on {1}..
+        ///   Looks up a localized string similar to it was compiled for {0}. Add {1} to the ILGPUBackend property to launch it on {1}..
         /// </summary>
         internal static string KernelNotCompiledOtherAccelerator
         {

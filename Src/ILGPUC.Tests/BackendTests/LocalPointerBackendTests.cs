@@ -28,9 +28,10 @@ namespace ILGPUC.Tests.BackendTests;
 /// derived from them, flow into phis, which Metal and OpenCL need in local
 /// memory, like the parameters and return types of the helpers. Pointer locals
 /// whose addresses meet in phis and selects hold pointers into local or shared
-/// memory.
+/// memory. Each backend has a class of its own, whose trait selects the CI job
+/// with its native compiler.
 /// </summary>
-public sealed class LocalPointerBackendTests
+public static class LocalPointerBackendTests
 {
     private static readonly (Type Type, string Name)[] Kernels =
     [
@@ -70,51 +71,57 @@ public sealed class LocalPointerBackendTests
             nameof(LocalArrayKernels.TwoArraysReturnRefKernel)),
     ];
 
-    public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()
+    public static TheoryData<OptimizationLevel, string> KernelCases()
     {
-        var data = new TheoryData<BackendType, OptimizationLevel, string>();
-        var backends = new[]
+        var data = new TheoryData<OptimizationLevel, string>();
+        foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
         {
-            BackendType.Metal,
-            BackendType.Cuda,
-            BackendType.ROCm,
-            BackendType.OpenCL,
-        };
-        foreach (var backend in backends)
-        {
-            foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
-            {
-                foreach (var (type, name) in Kernels)
-                    data.Add(backend, level, $"{type.Name}.{name}");
-            }
+            foreach (var (type, name) in Kernels)
+                data.Add(level, $"{type.Name}.{name}");
         }
         return data;
     }
 
-    [SkippableTheory]
-    [MemberData(nameof(KernelCases))]
-    public async Task LocalPointer_CompilesNatively(
-        BackendType backend,
-        OptimizationLevel level,
-        string kernelName)
+    public abstract class Base(BackendType backend)
     {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(backend),
-            $"Native compiler for {backend} is not available");
+        [SkippableTheory]
+        [MemberData(
+            nameof(KernelCases),
+            MemberType = typeof(LocalPointerBackendTests))]
+        public async Task LocalPointer_CompilesNatively(
+            OptimizationLevel level,
+            string kernelName)
+        {
+            Skip.IfNot(
+                await Availability.IsCompilerAvailableAsync(backend),
+                $"Native compiler for {backend} is not available");
 
-        var (type, name) = Array.Find(
-            Kernels,
-            kernel => $"{kernel.Type.Name}.{kernel.Name}" == kernelName);
-        var kernel = type.GetMethod(name)!;
-        using var helper = new CompilationHelper(backend);
-        var result = await helper.CompileToNativeAsync(
-            kernel,
-            backend,
-            new CompilationProperties { OptimizationLevel = level });
+            var (type, name) = Array.Find(
+                Kernels,
+                kernel => $"{kernel.Type.Name}.{kernel.Name}" == kernelName);
+            var kernel = type.GetMethod(name)!;
+            using var helper = new CompilationHelper(backend);
+            var result = await helper.CompileToNativeAsync(
+                kernel,
+                backend,
+                new CompilationProperties { OptimizationLevel = level });
 
-        Assert.NotNull(result);
-        Assert.True(
-            result!.Success,
-            $"Native compilation failed: {result.StdErr}");
+            Assert.NotNull(result);
+            Assert.True(
+                result!.Success,
+                $"Native compilation failed: {result.StdErr}");
+        }
     }
+
+    [Trait("Backend", "Metal")]
+    public sealed class Metal() : Base(BackendType.Metal);
+
+    [Trait("Backend", "Cuda")]
+    public sealed class Cuda() : Base(BackendType.Cuda);
+
+    [Trait("Backend", "ROCm")]
+    public sealed class ROCm() : Base(BackendType.ROCm);
+
+    [Trait("Backend", "OpenCL")]
+    public sealed class OpenCL() : Base(BackendType.OpenCL);
 }

@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -196,9 +197,7 @@ public sealed class WarpReduceFullWarpSourceTests(ITestOutputHelper output)
     /// <summary>
     /// The native compiler of the target accepts the source with both paths.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(Cases))]
-    public async Task LoweredReduction_CompilesNatively(
+    private async Task LoweredReduction_CompilesNatively(
         BackendType backend,
         string kernel)
     {
@@ -211,4 +210,39 @@ public sealed class WarpReduceFullWarpSourceTests(ITestOutputHelper output)
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(CasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_LoweredReduction_CompilesNatively(
+        BackendType backend,
+        string kernel) =>
+        LoweredReduction_CompilesNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(CasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_LoweredReduction_CompilesNatively(
+        BackendType backend,
+        string kernel) =>
+        LoweredReduction_CompilesNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(CasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_LoweredReduction_CompilesNatively(
+        BackendType backend,
+        string kernel) =>
+        LoweredReduction_CompilesNatively(backend, kernel);
+
+    [SkippableTheory]
+    [MemberData(nameof(CasesOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_LoweredReduction_CompilesNatively(
+        BackendType backend,
+        string kernel) =>
+        LoweredReduction_CompilesNatively(backend, kernel);
+
+    public static IEnumerable<object?[]> CasesOf(BackendType backend) =>
+        BackendRows.Select(Cases, backend);
 }

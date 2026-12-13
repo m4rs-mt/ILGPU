@@ -11,6 +11,7 @@
 
 
 // disable: max_line_length
+using ILGPUC.Backends;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -200,11 +201,8 @@ sealed class KernelExtractor(
         // Skip the first parameter if it's an index type (Index1D,
         // LongIndex1D, Index2D, Index3D, KernelIndex) — these are
         // provided by the runtime, not captured from the call site.
-        int skipCount = method.Parameters.Length > 0
-            && IsIndexType(method.Parameters[0].Type)
-            ? 1 : 0;
         var parameters = ImmutableArray.CreateBuilder<CapturedParameterInfo>();
-        foreach (var param in method.Parameters.Skip(skipCount))
+        foreach (var param in GetLaunchParameters(method))
         {
             var kind = Classify(param.Type);
             parameters.Add(new CapturedParameterInfo(
@@ -1446,10 +1444,52 @@ sealed class KernelExtractor(
     /// Returns <see langword="true"/> if the type is a known ILGPU index type.
     /// </summary>
     private static bool IsIndexType(ITypeSymbol type) =>
-        type.Name is "Index1D" or "LongIndex1D"
-            or "Index2D" or "LongIndex2D"
-            or "Index3D" or "LongIndex3D"
-            or "KernelIndex";
+        GetIndexVariant(type) is not null;
+
+    /// <summary>
+    /// Returns the launch variant that passes an index of the given type to
+    /// its kernel, or null if <paramref name="type"/> is not an ILGPU index
+    /// type.
+    /// </summary>
+    private static LaunchVariant? GetIndexVariant(ITypeSymbol type) =>
+        type.Name switch
+        {
+            "Index1D" => LaunchVariant.Auto1D,
+            "LongIndex1D" => LaunchVariant.AutoLong1D,
+            "Index2D" => LaunchVariant.Auto2D,
+            "LongIndex2D" => LaunchVariant.AutoLong2D,
+            "Index3D" => LaunchVariant.Auto3D,
+            "LongIndex3D" => LaunchVariant.AutoLong3D,
+            "KernelIndex" => LaunchVariant.Grouped,
+            _ => null,
+        };
+
+    /// <summary>
+    /// Returns the launch of a kernel method that is launched as a method
+    /// group: implicitly grouped if it takes an index type that the runtime
+    /// passes, explicitly grouped otherwise.
+    /// </summary>
+    /// <param name="kernel">The kernel method.</param>
+    public static EntryPointLaunch GetMethodGroupLaunch(IMethodSymbol kernel) =>
+        KernelDescriptor.GetEntryPointLaunch(
+            kernel.Parameters.Length > 0
+                ? GetIndexVariant(kernel.Parameters[0].Type)
+                    ?? LaunchVariant.Grouped
+                : LaunchVariant.Grouped,
+            hasKernelIndex: kernel.Parameters.Length > 0
+                && kernel.Parameters[0].Type.Name is "KernelIndex");
+
+    /// <summary>
+    /// Returns the parameters of a kernel method that a launch passes,
+    /// without the index parameter that the runtime passes.
+    /// </summary>
+    /// <param name="kernel">The kernel method.</param>
+    public static IEnumerable<IParameterSymbol> GetLaunchParameters(
+        IMethodSymbol kernel) =>
+        kernel.Parameters.Skip(
+            kernel.Parameters.Length > 0
+                && IsIndexType(kernel.Parameters[0].Type)
+                ? 1 : 0);
 
     /// <summary>
     /// Returns <see langword="true"/> if <paramref name="name"/> matches a lambda

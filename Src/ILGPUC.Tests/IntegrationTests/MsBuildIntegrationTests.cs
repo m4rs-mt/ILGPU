@@ -33,8 +33,9 @@ namespace ILGPUC.Tests.IntegrationTests;
 /// test layers (IRTests/, BackendTests/, ExecutionTests/) never exercise.
 ///
 /// Backend coverage: CPU runs everywhere; Metal is gated by both the
-/// compiler and runtime availability checks (so it runs on macOS dev
-/// machines and skips on Linux CI).
+/// compiler and runtime availability checks, so it runs on macOS machines
+/// and skips elsewhere. The Metal tests carry the Metal backend and the
+/// execution category traits, which select the Metal execution job of CI.
 ///
 /// Every scenario is a nested class of its own, since xUnit runs the tests of a
 /// class one after another and different classes in parallel. Each test builds a
@@ -46,14 +47,14 @@ public static class MsBuildIntegrationTests
 {
     // -----------------------------------------------------------------------
     // Test 1: HelloKernel — happy path. Build produces all expected artifacts
-    // AND the resulting binary runs and prints the expected output.
+    // AND the resulting binary runs and prints the expected output, also from
+    // a project directory and with an assembly name that contain spaces.
     // -----------------------------------------------------------------------
 
     public sealed class HelloKernel(ITestOutputHelper output)
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_HelloKernel_ProducesArtifactsAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -102,6 +103,51 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        public async Task Build_PathAndAssemblyNameWithSpaces_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            // The sources, the project directory and the assembly name each go
+            // on a line of the response file, which ilgpuc splits at spaces
+            // outside double quotes
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output, spaceInPath: true)
+            {
+                AssemblyName = "Hello Kernel",
+            };
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["AssemblyName"] = project.AssemblyName,
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+                Assert.Contains("Program.cs", project.ReadManifest());
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_HelloKernel_ProducesArtifactsAndRuns() =>
+            Build_HelloKernel_ProducesArtifactsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -158,7 +204,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_MultiKernel_GeneratesAllKernelsAndRuns(
             BackendType backend)
         {
@@ -203,6 +248,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_MultiKernel_GeneratesAllKernelsAndRuns() =>
+            Build_MultiKernel_GeneratesAllKernelsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -221,7 +272,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_BackendPropertyOverride_HonoredInArgsRspAndRegistrar(
             BackendType backend)
         {
@@ -264,6 +314,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_BackendPropertyOverride_HonoredInArgsRspAndRegistrar() =>
+            Build_BackendPropertyOverride_HonoredInArgsRspAndRegistrar(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -445,7 +501,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_InlineLambdaKernels_CompilesAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -507,6 +562,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_InlineLambdaKernels_CompilesAndRuns() =>
+            Build_InlineLambdaKernels_CompilesAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -560,7 +621,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LaunchSiteShapes_CompilesAndRuns(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -593,6 +653,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LaunchSiteShapes_CompilesAndRuns() =>
+            Build_LaunchSiteShapes_CompilesAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -605,7 +671,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LibraryAlgorithms_ReportsNotCompiledKernel(
             BackendType backend)
         {
@@ -641,6 +706,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LibraryAlgorithms_ReportsNotCompiledKernel() =>
+            Build_LibraryAlgorithms_ReportsNotCompiledKernel(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -654,7 +725,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_NestedGenericLaunch_WarnsForOpenSiteAndRuns(
             BackendType backend)
         {
@@ -696,6 +766,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_NestedGenericLaunch_WarnsForOpenSiteAndRuns() =>
+            Build_NestedGenericLaunch_WarnsForOpenSiteAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -844,7 +920,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_TypeSpecialization_FoldsTypeTestsAndRuns(
             BackendType backend)
         {
@@ -881,6 +956,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_TypeSpecialization_FoldsTypeTestsAndRuns() =>
+            Build_TypeSpecialization_FoldsTypeTestsAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -933,7 +1014,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication(
             BackendType backend)
         {
@@ -963,6 +1043,13 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication() =>
+            Build_CrossAssemblyLaunch_RunsKernelsCompiledByTheApplication(
+                BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1018,7 +1105,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_Optimized_CompilesKernelsFromOptimizedILAndRuns(
             BackendType backend)
         {
@@ -1071,6 +1157,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_Optimized_CompilesKernelsFromOptimizedILAndRuns() =>
+            Build_Optimized_CompilesKernelsFromOptimizedILAndRuns(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1084,7 +1176,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests(
             BackendType backend)
         {
@@ -1133,6 +1224,13 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests() =>
+            Build_CrossAssemblyTypeSpecialization_FoldsExternalTypeTests(
+                BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1147,7 +1245,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_NoWarn_CompilesKernelsThatUseExperimentalApis(
             BackendType backend)
         {
@@ -1178,6 +1275,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_NoWarn_CompilesKernelsThatUseExperimentalApis() =>
+            Build_NoWarn_CompilesKernelsThatUseExperimentalApis(BackendType.Metal);
 
         /// <summary>
         /// WarningsAsErrors=nullable fails the build only on warnings that csc
@@ -1643,7 +1746,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_LateKernelRegistration_LoadsKernelAtFirstLaunch(
             BackendType backend)
         {
@@ -1677,6 +1779,12 @@ public static class MsBuildIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_LateKernelRegistration_LoadsKernelAtFirstLaunch() =>
+            Build_LateKernelRegistration_LoadsKernelAtFirstLaunch(BackendType.Metal);
     }
 
     // -----------------------------------------------------------------------
@@ -1690,7 +1798,6 @@ public static class MsBuildIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_CheckedArithmetic_WrapsUncheckedKernelArithmetic(
             BackendType backend)
         {
@@ -1718,6 +1825,501 @@ public static class MsBuildIntegrationTests
                         "-9223372036854775808 9223372036854775807 1 " +
                             "-9223372036854775808 -9223372036854775808 0",
                         "-131071 4294836225 65534 1 65025 254 1 -131072",
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_CheckedArithmetic_WrapsUncheckedKernelArithmetic() =>
+            Build_CheckedArithmetic_WrapsUncheckedKernelArithmetic(BackendType.Metal);
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 29: MultiBackend — one build for the CPU and a second backend. Every
+    // kernel gets a class per backend in a file of its own, and its
+    // *_CompiledKernel class launches the one of the accelerator it runs on.
+    // Rebuilding for the CPU alone removes the classes of the second backend.
+    // Launches on an accelerator without a class name all backends of the
+    // build. Two configurations of one backend are a build error.
+    // -----------------------------------------------------------------------
+
+    public sealed class MultiBackend(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        [Trait("Backend", "Cuda")]
+        [Trait("Category", "Execution")]
+        public Task Cuda_MultiBackend_LaunchesKernelOfEachAccelerator() =>
+            Build_MultiBackend_LaunchesKernelOfEachAccelerator(BackendType.Cuda);
+
+        private async Task Build_MultiBackend_LaunchesKernelOfEachAccelerator(
+            BackendType backend)
+        {
+            // The kernels of the second backend embed their source, so only
+            // running them needs a device of it. CUDA loads binaries only, and a
+            // build that is run on a CUDA device compiles them with nvcc, which
+            // it then needs, too: Metal and OpenCL compile the source at runtime.
+            await RequireBackendAsync(BackendType.CPU);
+            if (backend == BackendType.Metal)
+                await RequireBackendAsync(backend);
+            var hasDevice = Availability.HasRuntimeDevice(backend);
+            var compile = backend == BackendType.Cuda && hasDevice;
+            if (compile)
+            {
+                Skip.IfNot(
+                    await Availability.IsCompilerAvailableAsync(backend)
+                        .ConfigureAwait(false),
+                    $"Native compiler for {backend} is not available on this machine");
+            }
+
+            using var project = new IntegrationProjectFixture(
+                "MultiBackend",
+                hasDevice ? backend : BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ILGPU_BACKEND)"] = $"CPU;{backend}",
+                    ["$(ACCELERATOR_TYPES)"] =
+                        $"AcceleratorType.CPU, AcceleratorType.{backend}",
+                });
+            try
+            {
+                var build = await project.BuildAsync(
+                    compile
+                        ? new Dictionary<string, string> { ["ILGPUCompile"] = "true" }
+                        : null);
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var generated = project.ListGenerated();
+                Assert.Contains("DoubleKernel_CompiledKernel.cs", generated);
+                Assert.Contains("DoubleKernel_CompiledKernel_CPU.cs", generated);
+                Assert.Contains($"DoubleKernel_CompiledKernel_{backend}.cs", generated);
+                Assert.Contains("CPUKernelRegistrar.cs", generated);
+                Assert.Contains($"{backend}KernelRegistrar.cs", generated);
+
+                const string Results = "0 2 4 6 | 5 6 7 8 | 0 3 6 9";
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        $"CPU: {Results}",
+                        hasDevice ? $"{backend}: {Results}" : $"{backend}: no device",
+                    ]);
+
+                // The classes of the second backend must not outlive it
+                var cpuBuild = await project.BuildAsync(
+                    new Dictionary<string, string> { ["ILGPUBackend"] = "CPU" });
+                Assert.True(cpuBuild.Succeeded,
+                    $"dotnet build for the CPU failed (exit {cpuBuild.ExitCode}). " +
+                    $"Stdout: {cpuBuild.FullStdOut}\nStderr: {cpuBuild.StdErr}");
+                generated = project.ListGenerated();
+                Assert.DoesNotContain(
+                    generated,
+                    p => p.Contains("_CompiledKernel_", StringComparison.Ordinal));
+                Assert.DoesNotContain($"{backend}KernelRegistrar.cs", generated);
+
+                run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        $"CPU: {Results}",
+                        hasDevice
+                            ? $"{backend}: KernelNotCompiledException"
+                            : $"{backend}: no device",
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        public async Task Build_MultiBackend_ReportsAllBackendsOnOtherAccelerator()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            // The GPU kernels embed their source, so the build needs no native
+            // compiler, and the launches on the CPU find no kernel for it
+            using var project = new IntegrationProjectFixture(
+                "MultiBackend",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ILGPU_BACKEND)"] = "Cuda;OpenCL",
+                    ["$(ACCELERATOR_TYPES)"] = "AcceleratorType.CPU",
+                });
+            try
+            {
+                var build = await project.BuildAsync();
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["CPU: KernelNotCompiledException"]);
+                Assert.Contains(
+                    "Kernel 'MultiBackend.Kernels.DoubleKernel' was not compiled " +
+                    "for CPU: it was " +
+                    "compiled for Cuda, OpenCL. Add CPU to the ILGPUBackend property",
+                    run.StdErr,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        public async Task Build_TwoConfigurationsOfOneBackend_FailsWithError()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel", BackendType.CPU, output);
+            try
+            {
+                // Launches cannot choose between two CPU kernels
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["ILGPUBackendOptions"] = "--simd-width 4 8",
+                    });
+                Assert.False(build.Succeeded,
+                    "Expected the build for two CPU configurations to fail.");
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.Contains(
+                    "error : Kernels can be compiled for one CPU configuration " +
+                    "only, but the options select 2.",
+                    combined,
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_MultiBackend_LaunchesKernelOfEachAccelerator() =>
+            Build_MultiBackend_LaunchesKernelOfEachAccelerator(BackendType.Metal);
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 30: Incremental — changing ILGPUCompilationOptions or
+    // ILGPUBackendOptions on the command line reruns ILGPUKernelCompile with
+    // the new options, and building again with the same options skips it.
+    // Options quoted with single quotes and backends separated by an escaped
+    // semicolon (%3B) on the command line build as well.
+    // -----------------------------------------------------------------------
+
+    public sealed class IncrementalOptionChange(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_Incremental_RebuildsWhenOptionsChange()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(CONTEXT_SETUP)"] =
+                        "ILGPU.Runtime.CPU.CPUContextExtensions.CPU(b, 4)"
+                });
+            try
+            {
+                var options = new Dictionary<string, string>();
+                async Task<DateTime> BuildAsync()
+                {
+                    // Clear the filesystem's timestamp resolution
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+                    var build = await project.BuildAsync(options);
+                    Assert.True(build.Succeeded,
+                        $"dotnet build failed (exit {build.ExitCode}). " +
+                        $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+                    return File.GetLastWriteTimeUtc(project.ManifestPath);
+                }
+
+                var first = await BuildAsync();
+
+                options["ILGPUCompilationOptions"] = "--optimization-level O0";
+                var second = await BuildAsync();
+                Assert.True(second > first,
+                    $"Expected the kernels to be rebuilt after changing " +
+                    $"ILGPUCompilationOptions. First={first:O}, Second={second:O}");
+                Assert.Contains(
+                    "--optimization-level O0",
+                    project.ReadResponseFile(),
+                    StringComparison.Ordinal);
+
+                var third = await BuildAsync();
+                Assert.Equal(second, third);
+
+                options["ILGPUBackendOptions"] = "--simd-width 4";
+                var fourth = await BuildAsync();
+                Assert.True(fourth > third,
+                    $"Expected the kernels to be rebuilt after changing " +
+                    $"ILGPUBackendOptions. Third={third:O}, Fourth={fourth:O}");
+                Assert.Contains(
+                    "SIMDWidth = 4;",
+                    File.ReadAllText(Path.Combine(
+                        project.GeneratedDir, "DoubleKernel_CompiledKernel.cs")),
+                    StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        [SkippableFact]
+        public async Task Build_QuotedOptionsAndEscapedBackends_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(CONTEXT_SETUP)"] =
+                        "ILGPU.Runtime.CPU.CPUContextExtensions.CPU(b, 4)"
+                });
+            try
+            {
+                // Options with values in single quotes, as a Unix shell accepted
+                // them when they were part of the command line, and backends
+                // separated by an escaped semicolon. The Cuda kernel embeds its
+                // source, so the build needs no native compiler.
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["ILGPUBackend"] = "CPU%3BCuda",
+                        ["ILGPUCompilationOptions"] = "--optimization-level 'O1'",
+                        ["ILGPUBackendOptions"] = "--simd-width '4'",
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var rsp = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains("\n-b\nCPU\nCuda\n", rsp, StringComparison.Ordinal);
+                Assert.Contains(
+                    "\n--simd-width \"4\"\n--optimization-level \"O1\"\n",
+                    rsp,
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "SIMDWidth = 4;",
+                    File.ReadAllText(Path.Combine(
+                        project.GeneratedDir, "DoubleKernel_CompiledKernel_CPU.cs")),
+                    StringComparison.Ordinal);
+                Assert.Contains(
+                    "DoubleKernel_CompiledKernel_Cuda.cs",
+                    project.ListGenerated());
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// A word in single quotes after an equals sign is put in double quotes
+        /// as well.
+        /// </summary>
+        [SkippableFact]
+        public async Task Build_QuotedWordAfterEquals_BuildsAndRuns()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "HelloKernel",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(CONTEXT_SETUP)"] =
+                        "ILGPU.Runtime.CPU.CPUContextExtensions.CPU(b, 4)"
+                });
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["ILGPUCompilationOptions"] = "--optimization-level='O1'",
+                        ["ILGPUBackendOptions"] = "--simd-width='4'",
+                    });
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Stdout: {build.FullStdOut}\nStderr: {build.StdErr}");
+
+                var rsp = project.ReadResponseFile().ReplaceLineEndings("\n");
+                Assert.Contains(
+                    "\n--simd-width=\"4\"\n--optimization-level=\"O1\"\n",
+                    rsp,
+                    StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.Equal(0, run.ExitCode);
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected: ["0", "2", "4", "6"]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 31: WarningsAsErrors — the classes generated for the kernels compile
+    // without warnings, so projects with TreatWarningsAsErrors build for every
+    // backend alone and for all of them at once, also with ILGPU's debug mode.
+    // The generated files are marked as generated code, which every analyzer
+    // of AnalysisMode=All skips.
+    // -----------------------------------------------------------------------
+
+    public sealed class WarningsAsErrors(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData("CPU")]
+        [InlineData("CPU;Metal;Cuda;OpenCL;ROCm")]
+        public Task Build_TreatWarningsAsErrors_BuildsAndRuns(string backends) =>
+            BuildsAndRunsAsync(backends);
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("Metal");
+
+        [SkippableFact]
+        [Trait("Backend", "Cuda")]
+        [Trait("Category", "Execution")]
+        public Task Cuda_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("Cuda");
+
+        [SkippableFact]
+        [Trait("Backend", "OpenCL")]
+        [Trait("Category", "Execution")]
+        public Task OpenCL_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("OpenCL");
+
+        [SkippableFact]
+        [Trait("Backend", "ROCm")]
+        [Trait("Category", "Execution")]
+        public Task ROCm_TreatWarningsAsErrors_BuildsAndRuns() =>
+            BuildsAndRunsAsync("ROCm");
+
+        private async Task BuildsAndRunsAsync(string backends)
+        {
+            // The kernels of the GPU backends embed their source, so the build
+            // needs no native compiler and only running them needs a device.
+            // CUDA and ROCm load binaries only: a build that is run on a device
+            // of them compiles the kernels of all its backends, so that the row
+            // skips where the compiler of one of them is missing.
+            var types = backends.Split(';');
+            var compile = types.Any(t =>
+                t is "Cuda" or "ROCm" &&
+                Availability.HasRuntimeDevice(Enum.Parse<BackendType>(t)));
+            if (compile)
+            {
+                foreach (var type in types.Where(t => t != "CPU"))
+                {
+                    Skip.IfNot(
+                        await Availability.IsCompilerAvailableAsync(
+                            Enum.Parse<BackendType>(type)).ConfigureAwait(false),
+                        $"Native compiler for {type} is not available on this machine");
+                }
+            }
+            using var project = new IntegrationProjectFixture(
+                "MultiBackend",
+                BackendType.CPU,
+                output,
+                new Dictionary<string, string>
+                {
+                    ["$(ILGPU_BACKEND)"] = backends,
+                    ["$(ACCELERATOR_TYPES)"] = string.Join(
+                        ", ",
+                        types.Select(t => $"AcceleratorType.{t}")),
+                });
+            try
+            {
+                var build = await project.BuildAsync(
+                    new Dictionary<string, string>
+                    {
+                        ["TreatWarningsAsErrors"] = "true",
+                        // Every analyzer rule as a warning
+                        ["AnalysisMode"] = "All",
+                        // Assertions give the CPU kernels string temporaries
+                        ["ILGPUCompilationOptions"] = "--debug",
+                        ["ILGPUCompile"] = compile ? "true" : "false",
+                    });
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Output: {combined}");
+                Assert.DoesNotContain("warning CS", combined, StringComparison.Ordinal);
+
+                const string Results = "0 2 4 6 | 5 6 7 8 | 0 3 6 9";
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        .. types.Select(t =>
+                            Availability.HasRuntimeDevice(Enum.Parse<BackendType>(t))
+                                ? $"{t}: {Results}"
+                                : $"{t}: no device"),
                     ]);
             }
             catch

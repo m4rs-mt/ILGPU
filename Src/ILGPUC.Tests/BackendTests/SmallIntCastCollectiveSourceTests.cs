@@ -16,6 +16,7 @@ using ILGPUC.Backends.OpenCL;
 using ILGPUC.Compilers;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using Xunit;
@@ -145,9 +146,7 @@ public sealed class SmallIntCastCollectiveSourceTests
     /// The native compiler of the target accepts the generated code, which is
     /// ocloc for both OpenCL targets. Skipped where the compiler is not available.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(nameof(Kernels))]
-    public async Task SmallIntCastOperation_CompilesNatively(
+    private async Task SmallIntCastOperation_CompilesNatively(
         string kernelName,
         string target)
     {
@@ -163,4 +162,39 @@ public sealed class SmallIntCastCollectiveSourceTests
         Assert.NotNull(compiled);
         Assert.True(compiled.Success, compiled.StdErr);
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelsOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_SmallIntCastOperation_CompilesNatively(
+        string kernelName,
+        string target) =>
+        SmallIntCastOperation_CompilesNatively(kernelName, target);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelsOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_SmallIntCastOperation_CompilesNatively(
+        string kernelName,
+        string target) =>
+        SmallIntCastOperation_CompilesNatively(kernelName, target);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelsOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_SmallIntCastOperation_CompilesNatively(
+        string kernelName,
+        string target) =>
+        SmallIntCastOperation_CompilesNatively(kernelName, target);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelsOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_SmallIntCastOperation_CompilesNatively(
+        string kernelName,
+        string target) =>
+        SmallIntCastOperation_CompilesNatively(kernelName, target);
+
+    public static IEnumerable<object?[]> KernelsOf(BackendType backend) =>
+        BackendRows.Select(Kernels(), row => GetBackendType((string)row[1]!) == backend);
 }

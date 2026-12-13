@@ -37,7 +37,6 @@ sealed class IntegrationProjectFixture : IDisposable
 {
     private static readonly Lazy<string> s_repoRoot = new(FindRepoRoot);
 
-    private readonly string _projectName;
     private readonly ITestOutputHelper _output;
     private bool _failed;
 
@@ -49,6 +48,12 @@ sealed class IntegrationProjectFixture : IDisposable
 
     /// <summary>Backend the project was configured for.</summary>
     public BackendType Backend { get; }
+
+    /// <summary>
+    /// The name of the built assembly, which is the project name unless the
+    /// test builds it with another <c>AssemblyName</c>.
+    /// </summary>
+    public string AssemblyName { get; set; }
 
     /// <summary>Repo root containing <c>Src/ILGPU.sln</c>.</summary>
     public static string RepoRoot => s_repoRoot.Value;
@@ -88,9 +93,10 @@ sealed class IntegrationProjectFixture : IDisposable
         string projectName,
         BackendType backend,
         ITestOutputHelper output,
-        IReadOnlyDictionary<string, string>? extraTokens = null)
+        IReadOnlyDictionary<string, string>? extraTokens = null,
+        bool spaceInPath = false)
     {
-        _projectName = projectName;
+        AssemblyName = projectName;
         Backend = backend;
         _output = output;
 
@@ -120,8 +126,12 @@ sealed class IntegrationProjectFixture : IDisposable
                 $"ILGPUC.Tests.csproj.");
         }
 
+        // Paths with spaces have to be quoted wherever they are passed on
         WorkingDir = Path.Combine(
-            Path.GetTempPath(), $"ilgpuc_msbuild_{Guid.NewGuid():N}");
+            Path.GetTempPath(),
+            spaceInPath
+                ? $"ilgpuc msbuild {Guid.NewGuid():N}"
+                : $"ilgpuc_msbuild_{Guid.NewGuid():N}");
         Directory.CreateDirectory(WorkingDir);
         _output.WriteLine($"Integration working dir: {WorkingDir}");
 
@@ -146,6 +156,9 @@ sealed class IntegrationProjectFixture : IDisposable
             // backends (Metal etc.) need preferCPU: false so the runtime
             // resolves a matching accelerator.
             ["$(PREFER_CPU)"] = backend == BackendType.CPU ? "true" : "false",
+            // The setup of the context of the program, which tests that compile the
+            // kernels for another SIMD width replace by a CPU device of that width
+            ["$(CONTEXT_SETUP)"] = "b.Default()",
         };
         if (extraTokens is not null)
         {
@@ -301,7 +314,7 @@ sealed class IntegrationProjectFixture : IDisposable
 
     /// <summary>Resolve the path of the built executable .dll.</summary>
     public string ResolveBuiltDll() => Path.Combine(
-        WorkingDir, "bin", "Debug", "net10.0", $"{_projectName}.dll");
+        WorkingDir, "bin", "Debug", "net10.0", $"{AssemblyName}.dll");
 
     /// <summary>
     /// Mark the fixture as failed so the temp directory is preserved on

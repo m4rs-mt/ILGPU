@@ -205,9 +205,7 @@ public sealed class NullableBoxBackendTests
         return data;
     }
 
-    [SkippableTheory]
-    [MemberData(nameof(KernelCases))]
-    public async Task NullableBoxes_CompileNatively(
+    private async Task NullableBoxes_CompileNatively(
         BackendType backend,
         OptimizationLevel level,
         string kernelName)
@@ -227,4 +225,43 @@ public sealed class NullableBoxBackendTests
             result!.Success,
             $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_NullableBoxes_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        NullableBoxes_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_NullableBoxes_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        NullableBoxes_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_NullableBoxes_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        NullableBoxes_CompileNatively(backend, level, kernelName);
+
+    [SkippableTheory]
+    [MemberData(nameof(KernelCasesOf), BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_NullableBoxes_CompileNatively(
+        BackendType backend,
+        OptimizationLevel level,
+        string kernelName) =>
+        NullableBoxes_CompileNatively(backend, level, kernelName);
+
+    public static IEnumerable<object?[]> KernelCasesOf(BackendType backend) =>
+        BackendRows.Select(KernelCases(), backend);
 }

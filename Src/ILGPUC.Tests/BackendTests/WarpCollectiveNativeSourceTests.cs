@@ -524,34 +524,7 @@ public sealed class WarpCollectiveNativeSourceTests
     /// the device library functions, and the Metal compiler, and so do the
     /// shuffles that the float and half collectives keep on ROCm.
     /// </summary>
-    [SkippableTheory]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceAddInt))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinUInt))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.ReduceXorInt))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.BitCounts))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddInt))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinUInt))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ReduceXorInt))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddLong))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMaxFloat))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanAddFloat))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinHalf))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanMaxInt))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ExclusiveScanMinInt))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.BitCounts))]
-    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.BitCounts))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt16))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt16))]
-    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt16))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
-    [InlineData(
-        BackendType.Metal,
-        nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
-    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt64))]
-    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt64))]
-    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt64))]
-    public async Task NativeForms_CompileNatively(BackendType backend, string kernel)
+    private async Task NativeForms_CompileNatively(BackendType backend, string kernel)
     {
         Skip.IfNot(
             await Availability.IsCompilerAvailableAsync(backend),
@@ -563,6 +536,47 @@ public sealed class WarpCollectiveNativeSourceTests
         Assert.NotNull(result);
         Assert.True(result!.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceAddInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.AllReduceMinUInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.ReduceXorInt))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(BackendType.Cuda, nameof(NativeWarpKernels.WarpRadixSortInt64))]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_NativeForms_CompileNatively(BackendType backend, string kernel) =>
+        NativeForms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinUInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ReduceXorInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceAddLong))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMaxFloat))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanAddFloat))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.AllReduceMinHalf))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.InclusiveScanMaxInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.ExclusiveScanMinInt))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(BackendType.ROCm, nameof(NativeWarpKernels.WarpRadixSortInt64))]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_NativeForms_CompileNatively(BackendType backend, string kernel) =>
+        NativeForms_CompileNatively(backend, kernel);
+
+    [SkippableTheory]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.BitCounts))]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt16))]
+    [InlineData(
+        BackendType.Metal,
+        nameof(NativeWarpKernels.WarpRadixSortDescendingUInt8))]
+    [InlineData(BackendType.Metal, nameof(NativeWarpKernels.WarpRadixSortInt64))]
+    [Trait("Backend", "Metal")]
+    public Task Metal_NativeForms_CompileNatively(BackendType backend, string kernel) =>
+        NativeForms_CompileNatively(backend, kernel);
 
     /// <summary>
     /// Asserts the number of ballot counts and ranks in the source.

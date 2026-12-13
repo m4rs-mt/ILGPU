@@ -141,6 +141,7 @@ public sealed class OpenCLWarpDimensionSourceTests
     /// </summary>
     [SkippableTheory]
     [MemberData(nameof(Kernels))]
+    [Trait("Backend", "OpenCL")]
     public async Task GenericTarget_CompilesWithOcloc(string kernelName)
     {
         Skip.IfNot(

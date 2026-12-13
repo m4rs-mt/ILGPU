@@ -41,8 +41,15 @@ name: CI
 #  - the four compile-only jobs run inside the GHCR-published Docker images
 #    that bundle the .NET 10 SDK + the native GPU compiler (see
 #    .github/workflows/docker-publish.yml and Src/docker/)
-#  - the four `*-execution` jobs run the `Metal_*`/`Cuda_*`/`ROCm_*`/`OpenCL_*`
-#    execution test classes; Metal is required and adds a hard preflight that
+#  - the ILGPUC.Tests jobs select their tests by xUnit traits: tests with a
+#    `Backend` trait of a GPU backend run in that backend's compile-only job,
+#    or in its execution job if they also have the `Category=Execution`
+#    trait, and test-cpu runs every other test, so each test is selected by
+#    exactly one job (checked by CheckTestSelection.py in test-cpu); a test
+#    that needs a GPU but lacks its trait fails in test-cpu instead of
+#    skipping (ILGPU_TEST_NO_GPU_SKIPS)
+#  - the four `*-execution` jobs run the tests with `Backend=<backend>` and
+#    `Category=Execution`; Metal is required and adds a hard preflight that
 #    asserts a Metal device is enumerable, the three Linux execution jobs are
 #    advisory and pass-through-skip when no GPU device is present
 # ---------------------------------------------------------------------------
@@ -346,6 +353,22 @@ jobs:
   # Gated behind `build-samples` so a sample compilation regression fails
   # fast and skips the 30-minute CPU test run instead of wasting runner
   # minutes on work that will be cascade-skipped by the aggregator anyway.
+  #
+  # ILGPUC.Tests marks the tests that need the native compiler or a device of
+  # a GPU backend with the xUnit trait `Backend=<Metal|Cuda|ROCm|OpenCL>`,
+  # and those that need a device also with `Category=Execution`; the
+  # generated per-backend classes in BackendTests/ and ExecutionTests/ carry
+  # them, too. The GPU jobs below select these traits, and this job runs
+  # everything else, so a test without a GPU trait can never fall through:
+  #   - test-<backend>-compile:   Backend=<backend>&Category!=Execution
+  #   - test-<backend>-execution: Backend=<backend>&Category=Execution
+  #   - test-cpu:                 Backend!=<every GPU backend>
+  #
+  # CheckTestSelection.py lists the tests that the filter of every job selects
+  # and fails if a test is selected by no job or by several jobs. A selected
+  # test can still skip: ILGPU_TEST_NO_GPU_SKIPS=1 makes every test that asks
+  # for the native compiler or a device of a GPU backend fail here, as it
+  # lacks the trait that runs it in the job of that backend.
 
   test-cpu:
     name: CPU tests (IR + NonKernel + CPU backend + integration)
@@ -386,32 +409,18 @@ jobs:
           dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj
           dotnet restore Src/ILGPUC.CompilerService.Tests/ILGPUC.CompilerService.Tests.csproj
 
-      # The OpenCL compiler for AMD (ClangOpenCLCompiler) compiles with
-      # /usr/bin/clang, translates with llvm-spirv and links the module with
-      # spirv-link of the SPIR-V tools, which the runner does not have. The clang
-      # of the runner translates to SPIR-V itself and leaves OpenCL built-ins such
-      # as sub_group_barrier unresolved, so this job compiles with clang 18 and
-      # llvm-spirv-18, which clang 18 runs as llvm-spirv. Compiling and linking an
-      # empty file fails this step if any of it is missing.
-      - name: Install the SPIR-V toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang-18 llvm-spirv-18 spirv-tools
-          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
-          sudo ln -sf "$(command -v llvm-spirv-18)" /usr/local/bin/llvm-spirv
-          clang --version | head -1
-          spirv-link --version
-          clang -target spirv64-unknown-unknown -cl-std=CL2.0 -x cl \
-            -o /dev/null /dev/null
+      - name: Check the test selection of the CI jobs
+        run: python3 .github/workflows/Scripts/CheckTestSelection.py
 
       - name: Run ILGPUC.Tests (CPU + IR + source + integration)
+        env:
+          ILGPU_TEST_NO_GPU_SKIPS: 1
         run: |
           dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
             --no-build --no-restore \
             --blame-hang-timeout 900s \
             --logger "trx;LogFileName=cpu.trx" \
-            --filter "FullyQualifiedName~IRTests|FullyQualifiedName~NonKernelTests|FullyQualifiedName~ExecutionTests.CPU|FullyQualifiedName~CPUBackendTests|FullyQualifiedName~IntegrationTests|FullyQualifiedName~SourceTests|FullyQualifiedName~LauncherAlignmentTests|FullyQualifiedName~GenericAddressSpaceTests|FullyQualifiedName~CultureInvarianceTests"
+            --filter "Backend!=Metal&Backend!=Cuda&Backend!=ROCm&Backend!=OpenCL"
 
       - name: Run ILGPUC.CompilerService.Tests
         run: |
@@ -867,7 +876,7 @@ jobs:
             --no-build --no-restore \
             --blame-hang-timeout 900s \
             --logger "trx;LogFileName=metal.trx" \
-            --filter "FullyQualifiedName~MetalBackendTests"
+            --filter "Backend=Metal&Category!=Execution"
 
       - name: Upload test results
         if: always()
@@ -935,7 +944,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=cuda.trx" \
-                   --filter "FullyQualifiedName~CudaBackendTests"
+                   --filter "Backend=Cuda&Category!=Execution"
             '
 
       - name: Upload test results
@@ -999,7 +1008,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=rocm.trx" \
-                   --filter "FullyQualifiedName~ROCmBackendTests"
+                   --filter "Backend=ROCm&Category!=Execution"
             '
 
       - name: Upload test results
@@ -1058,7 +1067,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=opencl.trx" \
-                   --filter "FullyQualifiedName~OpenCLBackendTests"
+                   --filter "Backend=OpenCL&Category!=Execution"
             '
 
       - name: Upload test results
@@ -1080,10 +1089,11 @@ jobs:
   #
   #   1. `needs:` points at the matching compile-only job — there is no point
   #      paying for a runner if codegen is already broken.
-  #   2. `dotnet test --filter` selects the per-platform execution prefixes
-  #      (`Metal_`, `Cuda_`, `ROCm_`, `OpenCL_`) emitted by
-  #      `Src/ILGPUC.Tests/ExecutionTests/Backends.Generated.tt`, not the
-  #      `*BackendTests` classes.
+  #   2. `dotnet test --filter` selects the tests with the `Backend` trait of
+  #      the platform and the `Category=Execution` trait: the per-platform
+  #      execution classes (`Metal_`, `Cuda_`, `ROCm_`, `OpenCL_`) emitted by
+  #      `Src/ILGPUC.Tests/ExecutionTests/Backends.Generated.tt` and the other
+  #      tests that need a device, not the compile-only tests.
   #
   # Required vs. advisory contract (see Tier 4 aggregator):
   #
@@ -1167,7 +1177,7 @@ jobs:
             --no-build --no-restore \
             --blame-hang-timeout 900s \
             --logger "trx;LogFileName=metal-execution.trx" \
-            --filter "FullyQualifiedName~Metal_"
+            --filter "Backend=Metal&Category=Execution"
 
       - name: Upload test results
         if: always()
@@ -1233,7 +1243,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=cuda-execution.trx" \
-                   --filter "FullyQualifiedName~Cuda_"
+                   --filter "Backend=Cuda&Category=Execution"
             '
 
       - name: Upload test results
@@ -1297,7 +1307,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=rocm-execution.trx" \
-                   --filter "FullyQualifiedName~ROCm_"
+                   --filter "Backend=ROCm&Category=Execution"
             '
 
       - name: Upload test results
@@ -1356,7 +1366,7 @@ jobs:
                    --no-build --no-restore \
                    --blame-hang-timeout 900s \
                    --logger "trx;LogFileName=opencl-execution.trx" \
-                   --filter "FullyQualifiedName~OpenCL_"
+                   --filter "Backend=OpenCL&Category=Execution"
             '
 
       - name: Upload test results

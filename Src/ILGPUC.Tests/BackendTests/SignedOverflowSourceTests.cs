@@ -429,12 +429,7 @@ public sealed class SignedOverflowSourceTests
     /// <summary>
     /// The sources that wrap around compile with the native compilers.
     /// </summary>
-    [SkippableTheory]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    [InlineData(BackendType.OpenCL)]
-    [InlineData(BackendType.Metal)]
-    public async Task Wrap_CompilesNatively(BackendType backendType)
+    private async Task Wrap_CompilesNatively(BackendType backendType)
     {
         Skip.IfNot(
             await Availability.IsCompilerAvailableAsync(backendType),
@@ -448,4 +443,28 @@ public sealed class SignedOverflowSourceTests
         Assert.NotNull(result);
         Assert.True(result.Success, $"Native compilation failed: {result.StdErr}");
     }
+
+    [SkippableTheory]
+    [InlineData(BackendType.Cuda)]
+    [Trait("Backend", "Cuda")]
+    public Task Cuda_Wrap_CompilesNatively(BackendType backendType) =>
+        Wrap_CompilesNatively(backendType);
+
+    [SkippableTheory]
+    [InlineData(BackendType.ROCm)]
+    [Trait("Backend", "ROCm")]
+    public Task ROCm_Wrap_CompilesNatively(BackendType backendType) =>
+        Wrap_CompilesNatively(backendType);
+
+    [SkippableTheory]
+    [InlineData(BackendType.OpenCL)]
+    [Trait("Backend", "OpenCL")]
+    public Task OpenCL_Wrap_CompilesNatively(BackendType backendType) =>
+        Wrap_CompilesNatively(backendType);
+
+    [SkippableTheory]
+    [InlineData(BackendType.Metal)]
+    [Trait("Backend", "Metal")]
+    public Task Metal_Wrap_CompilesNatively(BackendType backendType) =>
+        Wrap_CompilesNatively(backendType);
 }

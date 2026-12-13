@@ -912,7 +912,9 @@ compile for `ilgpuc` is error `ILGPU1007`. See `Src/ILGPUC/build/README.md` for 
 ## Inspecting Compiled Kernels
 
 The build writes the compiled kernels to the `ilgpu/generated` directory of the intermediate output (typically
-`obj/Debug/net10.0/ilgpu/generated/`): one `<Kernel>_CompiledKernel.cs` file per kernel.
+`obj/Debug/net10.0/ilgpu/generated/`): one `<Kernel>_CompiledKernel.cs` file per kernel. A build for several backends
+writes one `<Kernel>_CompiledKernel_<Backend>.cs` file per kernel and backend, and `<Kernel>_CompiledKernel.cs`
+dispatches each launch to the class of the accelerator of its stream.
 For the GPU backends, it embeds the generated CUDA, HIP, OpenCL C or Metal source, or the native binary when the
 native compilers are invoked at build time (`<ILGPUCompile>true</ILGPUCompile>`); for the CPU backend, it holds the
 generated C# code of the kernel.

@@ -226,6 +226,7 @@ public sealed class OpenCLSubGroupBallotSourceTests
     [InlineData(nameof(BallotKernels.BitCounts), false)]
     [InlineData(nameof(BallotKernels.BarrierPopCount), true)]
     [InlineData(nameof(BallotKernels.BarrierPopCount), false)]
+    [Trait("Backend", "OpenCL")]
     public async Task GenericSource_CompilesWithAndWithoutTheExtension(
         string kernel,
         bool extension)

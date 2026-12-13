@@ -24,6 +24,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// Verifies that Metal copies and memsets of 4 GiB or more cover the whole view
 /// instead of the length modulo 2^32.
 /// </summary>
+[Trait("Backend", "Metal")]
+[Trait("Category", "Execution")]
 public sealed unsafe class MetalLargeCopyTests
 {
     /// <summary>

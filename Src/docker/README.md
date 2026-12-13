@@ -15,7 +15,7 @@ ILGPU's CUDA / ROCm backends. The same images plug straight into the
 |-------------------|----------------------------------------------------|----------------------|--------------------------------|
 | `Dockerfile.cuda` | `ubuntu:24.04` + CUDA 13.2 toolkit from NVIDIA's apt repository (`cuda-minimal-build-13-2`) | `linux/amd64`, `linux/arm64` (SBSA) | `nvcc`, `ptxas` at `/usr/local/cuda/bin/` |
 | `Dockerfile.rocm` | `ubuntu:24.04` + `rocm-hip-runtime-dev` (ROCm 7.1.1) | `linux/amd64` only   | `hipcc`, `amdclang++` at `/opt/rocm/bin/` |
-| `Dockerfile.opencl` | `ubuntu:24.04` + `intel-ocloc` from Intel's apt repository | `linux/amd64` only | `ocloc` |
+| `Dockerfile.opencl` | `ubuntu:24.04` + `intel-ocloc` from Intel's apt repository + Ubuntu's `clang`, `llvm-spirv-18` and `spirv-tools` | `linux/amd64` only | `ocloc`, `clang` (with `llvm-spirv` and `spirv-link`) |
 
 All three images:
 
@@ -54,7 +54,9 @@ license:
 - **ROCm** (`Dockerfile.rocm`): AMD's ROCm components (MIT, Apache-2.0 with
   LLVM exception, NCSA).
 - **OpenCL** (`Dockerfile.opencl`): Intel's `ocloc` and Graphics Compiler
-  (MIT), installed from Intel's apt repository.
+  (MIT), installed from Intel's apt repository, and Ubuntu's clang and LLVM
+  (Apache-2.0 with LLVM exceptions), `llvm-spirv` (NCSA) and SPIRV-Tools
+  (Apache-2.0) for the OpenCL target for AMD.
 
 Each image lists the licenses of everything it contains at
 `/usr/share/doc/ilgpuc/NOTICES`.

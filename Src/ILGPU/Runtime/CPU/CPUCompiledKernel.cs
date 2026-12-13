@@ -23,8 +23,14 @@ public class CPUCompiledKernel(
     CompiledKernelSharedMemoryMode sharedMemoryMode,
     int simdWidth,
     string kernelClassName) :
-    CompiledKernel(guid, kernelName, kernelType, sharedMemoryMode)
+    CompiledKernel(guid, kernelName, kernelType, sharedMemoryMode),
+    ICompiledKernelKind
 {
+    /// <summary>
+    /// Returns the <see cref="AcceleratorType.CPU"/> accelerator type.
+    /// </summary>
+    public static AcceleratorType GeneralAcceleratorType => AcceleratorType.CPU;
+
     /// <summary>
     /// Returns the SIMD width used for vectorized execution.
     /// </summary>

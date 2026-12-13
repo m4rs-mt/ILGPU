@@ -270,12 +270,8 @@ sealed class CompilationHelper : DisposeBase
         CompilationProperties? props = null)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backendInstance.BackendType, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(
+            method, properties, backendInstance.BackendType);
 
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
     }
@@ -345,6 +341,41 @@ sealed class CompilationHelper : DisposeBase
             displayName: displayName,
             embedSource: properties.EmbedKernelSource);
         return (compiled, kernelGen.Generate().SourceCode);
+    }
+
+    /// <summary>
+    /// Stage 2a: generate backend source code and the compiled kernel class
+    /// as the build command generates them for a launch site, with the
+    /// user-facing parameter type names and struct field accessors of the
+    /// launch.
+    /// </summary>
+    public (CodeGenerationResult Compiled, CompiledKernelGenerationResult Kernel)
+        GenerateCompiledKernel(
+            MethodInfo method,
+            BackendType backend,
+            EntryPointLaunch launch,
+            string[] launchParamTypeNames,
+            string[]?[] launchParamFieldAccessors,
+            CompilationProperties? props = null)
+    {
+        var properties = props ?? new CompilationProperties();
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
+
+        var backendInstance = CreateBackend(backend);
+        var compiled = backendInstance.GenerateCode(
+            properties, _typeManager, optimizedModule, launch);
+
+        using var kernelGen = new CompiledKernelGenerator(
+            backendInstance.CreateCompiledKernelEmitter(),
+            backendInstance.CreateLauncherEmitter(),
+            optimizedModule,
+            compiled,
+            Guid.NewGuid(),
+            kernelName: method.Name,
+            launchParamTypeNames: launchParamTypeNames,
+            launchParamFieldAccessors: launchParamFieldAccessors,
+            launch: launch);
+        return (compiled, kernelGen.Generate());
     }
 
     /// <summary>
@@ -435,12 +466,7 @@ sealed class CompilationHelper : DisposeBase
         CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(

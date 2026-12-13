@@ -443,6 +443,7 @@ public sealed class BackendMathModeTests
     [InlineData(MathMode.Fast, FusedMultiplyAddMode.Fast, true)]
     [InlineData(MathMode.Fast, FusedMultiplyAddMode.Off, false)]
     [InlineData(MathMode.Fast32BitOnly, FusedMultiplyAddMode.Off, true)]
+    [Trait("Backend", "ROCm")]
     public async Task ROCm_NativeCompilation(
         MathMode mathMode,
         FusedMultiplyAddMode fusedMultiplyAdd,

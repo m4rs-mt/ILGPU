@@ -26,6 +26,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// leaving them in the autorelease pool of the calling thread. .NET threads have no
 /// pool of their own, so objects left there live until the thread exits.
 /// </summary>
+[Trait("Backend", "Metal")]
+[Trait("Category", "Execution")]
 public sealed partial class MetalAutoreleasePoolTests
 {
     /// <summary>

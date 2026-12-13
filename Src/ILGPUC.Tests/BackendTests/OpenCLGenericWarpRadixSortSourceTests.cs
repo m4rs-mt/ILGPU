@@ -168,6 +168,7 @@ public sealed class OpenCLGenericWarpRadixSortSourceTests
     /// </summary>
     [SkippableTheory]
     [MemberData(nameof(Kernels))]
+    [Trait("Backend", "OpenCL")]
     public async Task GenericTarget_CompilesWithOcloc(string kernelName)
     {
         Skip.IfNot(

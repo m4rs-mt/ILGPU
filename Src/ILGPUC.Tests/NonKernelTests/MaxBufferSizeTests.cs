@@ -49,12 +49,34 @@ public sealed class MaxBufferSizeTests
             Assert.Equal(long.MaxValue, device.MaxBufferSize);
     }
 
-    [SkippableTheory]
-    [InlineData(BackendType.Cuda)]
-    [InlineData(BackendType.ROCm)]
-    [InlineData(BackendType.Metal)]
-    [InlineData(BackendType.OpenCL)]
-    public void GPU_ReportsBufferLimit(BackendType backend)
+    [SkippableFact]
+    [Trait("Backend", "Cuda")]
+    [Trait("Category", "Execution")]
+    public void Cuda_ReportsBufferLimit() =>
+        AssertReportsBufferLimit(BackendType.Cuda);
+
+    [SkippableFact]
+    [Trait("Backend", "ROCm")]
+    [Trait("Category", "Execution")]
+    public void ROCm_ReportsBufferLimit() =>
+        AssertReportsBufferLimit(BackendType.ROCm);
+
+    [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
+    public void Metal_ReportsBufferLimit() =>
+        AssertReportsBufferLimit(BackendType.Metal);
+
+    [SkippableFact]
+    [Trait("Backend", "OpenCL")]
+    [Trait("Category", "Execution")]
+    public void OpenCL_ReportsBufferLimit() =>
+        AssertReportsBufferLimit(BackendType.OpenCL);
+
+    /// <summary>
+    /// Verifies the buffer limits of the devices of the given GPU backend.
+    /// </summary>
+    private static void AssertReportsBufferLimit(BackendType backend)
     {
         Skip.IfNot(
             Availability.IsRuntimeAvailable(backend),
@@ -134,6 +156,8 @@ public sealed class MaxBufferSizeTests
     }
 
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_AllocateRaw_RejectsBufferAboveLimit()
     {
         Skip.IfNot(

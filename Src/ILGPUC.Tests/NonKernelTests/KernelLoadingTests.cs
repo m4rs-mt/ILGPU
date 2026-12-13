@@ -77,20 +77,13 @@ public sealed partial class KernelLoadingTests
             CompiledKernelType.Auto,
             CompiledKernelSharedMemoryMode.Static,
             8,
-            "TestCPUKernel"),
-        ICompiledKernelKind
+            "TestCPUKernel")
     {
         private int _numLoads;
 
         public TestCPUKernel(Func<Exception?>? failure = null, int loadDelay = 0)
             : this(Guid.NewGuid(), failure, loadDelay)
         { }
-
-        /// <summary>
-        /// Allows registering the kernel with
-        /// <see cref="Context.RegisterKernels{TKernel}"/>.
-        /// </summary>
-        public static AcceleratorType GeneralAcceleratorType => AcceleratorType.CPU;
 
         /// <summary>
         /// Returns how often an accelerator loaded this kernel.
@@ -827,6 +820,8 @@ public sealed partial class KernelLoadingTests
     /// compiler, and Metal does not build it again.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_InvalidSource_ReportsCompilerError()
     {
         using var context = CreateMetalContext();
@@ -857,6 +852,8 @@ public sealed partial class KernelLoadingTests
     /// autorelease pool of the loading thread, which drains it without crashing.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_InvalidSource_LeavesErrorToAutoreleasePool()
     {
         using var context = CreateMetalContext();
@@ -877,6 +874,8 @@ public sealed partial class KernelLoadingTests
     /// loading thread, which drains it without crashing.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_InvalidBinary_LeavesErrorToAutoreleasePool()
     {
         using var context = CreateMetalContext();
@@ -898,6 +897,8 @@ public sealed partial class KernelLoadingTests
     /// device and reported with the family it requires; Metal does not build it.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_NewerGPUFamily_IsIncompatible()
     {
         using var context = CreateMetalContext();
@@ -919,6 +920,8 @@ public sealed partial class KernelLoadingTests
     /// Threads that launch a Metal kernel first at the same time build it once.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_FirstLaunchesOnManyThreads_LoadKernelOnce()
     {
         using var context = CreateMetalContext();
@@ -942,6 +945,8 @@ public sealed partial class KernelLoadingTests
     /// another accelerator of the same device was disposed.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_Accelerators_LaunchTheirOwnKernels()
     {
         using var context = CreateMetalContext();
@@ -1132,6 +1137,8 @@ public sealed partial class KernelLoadingTests
     /// rejects run the pipeline of the kernel, and Metal builds the variant once.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_InvalidSingleWarpVariant_RunsKernel()
     {
         using var context = CreateMetalContext();
@@ -1281,6 +1288,8 @@ public sealed partial class KernelLoadingTests
     /// fallback variant for the family of the device, which Metal builds.
     /// </summary>
     [SkippableFact]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
     public void Metal_NewerGPUFamily_LoadsItsFallbackVariant()
     {
         using var context = CreateMetalContext();

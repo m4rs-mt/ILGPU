@@ -68,8 +68,9 @@ sealed class ManifestWriter(string outputDir)
         string? projectDir = null)
     {
         // Kernel class names depend on the whole program (a second instantiation
-        // or launch shape renames a kernel), and the targets compile everything
-        // in rewritten/ and generated/, so remove the files of the previous build
+        // or launch shape renames a kernel) and on the backends, and the targets
+        // compile everything in rewritten/ and generated/, so remove the files of
+        // the previous build
         Clean(outputDir);
         Directory.CreateDirectory(_rewrittenDir);
         Directory.CreateDirectory(_generatedDir);

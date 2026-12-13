@@ -25,20 +25,15 @@ namespace ILGPUC.Tests.BackendTests;
 /// memory. The pointer is also stored to a pointer local whose address is
 /// taken or held in a structure, and to a pointer local and a structure whose
 /// addresses escape to helpers or to a structure stored to global memory, as
-/// generic pointers that only CUDA and ROCm support.
+/// generic pointers that only CUDA and ROCm support. Each backend
+/// has a class of its own, whose trait selects the CI job with its native
+/// compiler.
 /// </summary>
-public sealed class FixedArrayBackendTests
+public static class FixedArrayBackendTests
 {
-    public static TheoryData<BackendType, OptimizationLevel, string> KernelCases()
+    public static TheoryData<OptimizationLevel, string> KernelCases()
     {
-        var data = new TheoryData<BackendType, OptimizationLevel, string>();
-        var backends = new[]
-        {
-            BackendType.Metal,
-            BackendType.Cuda,
-            BackendType.ROCm,
-            BackendType.OpenCL,
-        };
+        var data = new TheoryData<OptimizationLevel, string>();
         var kernels = new[]
         {
             nameof(LocalArrayKernels.FixedKernel),
@@ -48,48 +43,90 @@ public sealed class FixedArrayBackendTests
             nameof(LocalArrayKernels.FixedPointerLocalKernel),
             nameof(LocalArrayKernels.HolderLocalKernel),
         };
-        var genericKernels = new[]
+        foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
+        {
+            foreach (var kernel in kernels)
+                data.Add(level, kernel);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// The kernels whose pointers are generic pointers into local memory, which
+    /// only CUDA and ROCm support.
+    /// </summary>
+    public static TheoryData<OptimizationLevel, string> GenericKernelCases()
+    {
+        var data = new TheoryData<OptimizationLevel, string>();
+        var kernels = new[]
         {
             nameof(LocalArrayKernels.FixedPointerHelperKernel),
             nameof(LocalArrayKernels.FixedPointerHolderKernel),
             nameof(LocalArrayKernels.StoredHolderKernel),
         };
-        foreach (var backend in backends)
+        foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
         {
-            foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
-            {
-                foreach (var kernel in kernels)
-                    data.Add(backend, level, kernel);
-                if (backend is BackendType.Metal or BackendType.OpenCL)
-                    continue;
-                foreach (var kernel in genericKernels)
-                    data.Add(backend, level, kernel);
-            }
+            foreach (var kernel in kernels)
+                data.Add(level, kernel);
         }
         return data;
     }
 
-    [SkippableTheory]
-    [MemberData(nameof(KernelCases))]
-    public async Task FixedArray_CompilesNatively(
-        BackendType backend,
-        OptimizationLevel level,
-        string kernelName)
+    public abstract class Base(BackendType backend)
     {
-        Skip.IfNot(
-            await Availability.IsCompilerAvailableAsync(backend),
-            $"Native compiler for {backend} is not available");
+        [SkippableTheory]
+        [MemberData(nameof(KernelCases), MemberType = typeof(FixedArrayBackendTests))]
+        public Task FixedArray_CompilesNatively(
+            OptimizationLevel level,
+            string kernelName) =>
+            CompileNativelyAsync(level, kernelName);
 
-        var kernel = typeof(LocalArrayKernels).GetMethod(kernelName)!;
-        using var helper = new CompilationHelper(backend);
-        var result = await helper.CompileToNativeAsync(
-            kernel,
-            backend,
-            new CompilationProperties { OptimizationLevel = level });
+        /// <summary>
+        /// Compiles the given kernel with the native compiler of the backend.
+        /// </summary>
+        protected async Task CompileNativelyAsync(
+            OptimizationLevel level,
+            string kernelName)
+        {
+            Skip.IfNot(
+                await Availability.IsCompilerAvailableAsync(backend),
+                $"Native compiler for {backend} is not available");
 
-        Assert.NotNull(result);
-        Assert.True(
-            result!.Success,
-            $"Native compilation failed: {result.StdErr}");
+            var kernel = typeof(LocalArrayKernels).GetMethod(kernelName)!;
+            using var helper = new CompilationHelper(backend);
+            var result = await helper.CompileToNativeAsync(
+                kernel,
+                backend,
+                new CompilationProperties { OptimizationLevel = level });
+
+            Assert.NotNull(result);
+            Assert.True(
+                result!.Success,
+                $"Native compilation failed: {result.StdErr}");
+        }
     }
+
+    public abstract class GenericBase(BackendType backend) : Base(backend)
+    {
+        [SkippableTheory]
+        [MemberData(
+            nameof(GenericKernelCases),
+            MemberType = typeof(FixedArrayBackendTests))]
+        public Task GenericFixedArray_CompilesNatively(
+            OptimizationLevel level,
+            string kernelName) =>
+            CompileNativelyAsync(level, kernelName);
+    }
+
+    [Trait("Backend", "Metal")]
+    public sealed class Metal() : Base(BackendType.Metal);
+
+    [Trait("Backend", "Cuda")]
+    public sealed class Cuda() : GenericBase(BackendType.Cuda);
+
+    [Trait("Backend", "ROCm")]
+    public sealed class ROCm() : GenericBase(BackendType.ROCm);
+
+    [Trait("Backend", "OpenCL")]
+    public sealed class OpenCL() : Base(BackendType.OpenCL);
 }

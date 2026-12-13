@@ -188,9 +188,11 @@
     <!-- Ensure output dir exists -->
     <MakeDir Directories="$(ILGPUOutputDir)" />
 
-    <!-- Split ILGPUBackend on semicolons (e.g. "CPU;Metal" → two items) -->
+    <!-- Split ILGPUBackend on semicolons (e.g. "CPU;Metal" → two items),
+         including escaped ones from the command line (-p:ILGPUBackend=CPU%3BMetal).
+         Backends separated by spaces stay one line, which ilgpuc splits. -->
     <ItemGroup>
-      <_ILGPUBackendItem Include="$(ILGPUBackend)" />
+      <_ILGPUBackendItem Include="$([MSBuild]::Unescape('$(ILGPUBackend)'))" />
     </ItemGroup>
 
     <!-- Split ILGPUCompilerServices on semicolons; each URL becomes its own
@@ -207,17 +209,29 @@
       <_ILGPUWarningsNotAsErrorsItem Include="$(WarningsNotAsErrors)" />
     </ItemGroup>
 
-    <!-- Write response file -->
+    <!-- The user's options are split like the rest of the response file: on
+         whitespace outside double quotes. Words in single quotes, which a Unix
+         shell accepted when the options were part of the command line (such
+         as the level 'O1' of an optimization-level option), are put in double
+         quotes. -->
+    <PropertyGroup>
+      <_ILGPUSingleQuotedWord>(?&lt;=^|[\s=])'([^']*)'(?=\s|$)</_ILGPUSingleQuotedWord>
+      <_ILGPUBackendOptions>$([System.Text.RegularExpressions.Regex]::Replace('$(ILGPUBackendOptions)', '$(_ILGPUSingleQuotedWord)', '&quot;$1&quot;'))</_ILGPUBackendOptions>
+      <_ILGPUCompilationOptions>$([System.Text.RegularExpressions.Regex]::Replace('$(ILGPUCompilationOptions)', '$(_ILGPUSingleQuotedWord)', '&quot;$1&quot;'))</_ILGPUCompilationOptions>
+    </PropertyGroup>
+
+    <!-- Write response file. Paths and names are quoted, since ilgpuc splits
+         every line on whitespace outside double quotes. -->
     <ItemGroup>
       <_ILGPURspLines Include="build" />
       <_ILGPURspLines Include="--compile-items" />
-      <_ILGPURspLines Include="%(Compile.FullPath)" />
+      <_ILGPURspLines Include="&quot;%(Compile.FullPath)&quot;" />
       <_ILGPURspLines Include="--references" />
-      <_ILGPURspLines Include="%(ReferencePath.FullPath)" />
+      <_ILGPURspLines Include="&quot;%(ReferencePath.FullPath)&quot;" />
       <_ILGPURspLines Include="--output-dir" />
-      <_ILGPURspLines Include="$(ILGPUOutputDir)" />
+      <_ILGPURspLines Include="&quot;$(ILGPUOutputDir)&quot;" />
       <_ILGPURspLines Include="--project-dir" />
-      <_ILGPURspLines Include="$(MSBuildProjectDirectory)" />
+      <_ILGPURspLines Include="&quot;$(MSBuildProjectDirectory)&quot;" />
       <_ILGPURspLines Include="--output-type" Condition="'$(OutputType)' != ''" />
       <_ILGPURspLines Include="$(OutputType)" Condition="'$(OutputType)' != ''" />
       <_ILGPURspLines Include="-b" />
@@ -264,7 +278,7 @@
       <_ILGPURspLines Include="$(ILGPUMaxGenericInstantiations)"
                       Condition="'$(ILGPUMaxGenericInstantiations)' != ''" />
       <_ILGPURspLines Include="--assembly-name" />
-      <_ILGPURspLines Include="$(AssemblyName)" />
+      <_ILGPURspLines Include="&quot;$(AssemblyName)&quot;" />
       <_ILGPURspLines Include="--warn-open-public-entry-points"
                       Condition="'$(ILGPUWarnOnOpenPublicEntryPoints)' == 'true'" />
       <_ILGPURspLines Include="--single-warp-variants"
@@ -279,16 +293,22 @@
            as csc -->
       <_ILGPURspLines Include="--analyzers"
                       Condition="'@(Analyzer)' != ''" />
-      <_ILGPURspLines Include="%(Analyzer.FullPath)"
+      <_ILGPURspLines Include="&quot;%(Analyzer.FullPath)&quot;"
                       Condition="'@(Analyzer)' != ''" />
       <_ILGPURspLines Include="--additional-files"
                       Condition="'@(AdditionalFiles)' != ''" />
-      <_ILGPURspLines Include="%(AdditionalFiles.FullPath)"
+      <_ILGPURspLines Include="&quot;%(AdditionalFiles.FullPath)&quot;"
                       Condition="'@(AdditionalFiles)' != ''" />
       <_ILGPURspLines Include="--analyzer-config-files"
                       Condition="'@(EditorConfigFiles)' != ''" />
-      <_ILGPURspLines Include="%(EditorConfigFiles.FullPath)"
+      <_ILGPURspLines Include="&quot;%(EditorConfigFiles.FullPath)&quot;"
                       Condition="'@(EditorConfigFiles)' != ''" />
+      <!-- The user's options go last, as on a command line. They are part of
+           the response file so that changing them reruns ilgpuc. -->
+      <_ILGPURspLines Include="$([MSBuild]::Escape('$(_ILGPUBackendOptions)'))"
+                      Condition="'$(ILGPUBackendOptions)' != ''" />
+      <_ILGPURspLines Include="$([MSBuild]::Escape('$(_ILGPUCompilationOptions)'))"
+                      Condition="'$(ILGPUCompilationOptions)' != ''" />
     </ItemGroup>
 
     <WriteLinesToFile
@@ -334,7 +354,7 @@
           Outputs="$(ILGPUManifest)">
 
     <!-- Run the ILGPUC build command -->
-    <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot; $(ILGPUBackendOptions) $(ILGPUCompilationOptions)"
+    <Exec Command="$(ILGPUCompilerTool) @&quot;$(ILGPUResponseFile)&quot;"
           ConsoleToMsBuild="true" />
 
     <!-- ILGPUC writes the manifest even when MSBuild turns one of its warnings

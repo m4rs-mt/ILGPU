@@ -44,7 +44,6 @@ public static class SampleFamilyIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_AdvancedViews_PinsFamilyA1(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -69,6 +68,12 @@ public static class SampleFamilyIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_AdvancedViews_PinsFamilyA1() =>
+            Build_AdvancedViews_PinsFamilyA1(BackendType.Metal);
     }
 
     /// <summary>
@@ -81,7 +86,6 @@ public static class SampleFamilyIntegrationTests
     {
         [SkippableTheory]
         [InlineData(BackendType.CPU)]
-        [InlineData(BackendType.Metal)]
         public async Task Build_GenericKernel_PinsFamilyA2(BackendType backend)
         {
             await RequireBackendAsync(backend);
@@ -107,6 +111,12 @@ public static class SampleFamilyIntegrationTests
                 throw;
             }
         }
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_GenericKernel_PinsFamilyA2() =>
+            Build_GenericKernel_PinsFamilyA2(BackendType.Metal);
     }
 
     /// <summary>

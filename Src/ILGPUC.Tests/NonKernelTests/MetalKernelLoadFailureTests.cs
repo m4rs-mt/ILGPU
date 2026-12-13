@@ -35,6 +35,8 @@ public sealed class MetalKernelLoadFailureCollection { }
 /// tells whether they are still alive.
 /// </summary>
 [Collection(nameof(MetalKernelLoadFailureTests))]
+[Trait("Backend", "Metal")]
+[Trait("Category", "Execution")]
 public sealed partial class MetalKernelLoadFailureTests
 {
     /// <summary>

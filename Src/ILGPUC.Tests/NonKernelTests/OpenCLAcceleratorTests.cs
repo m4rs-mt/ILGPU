@@ -31,6 +31,8 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// the devices that the default context does not register, and checks accelerator
 /// creation, copies between host and device memory and a kernel launch.
 /// </summary>
+[Trait("Backend", "OpenCL")]
+[Trait("Category", "Execution")]
 public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
 {
     /// <summary>
@@ -40,7 +42,9 @@ public sealed class OpenCLAcceleratorTests(ITestOutputHelper output)
     /// </summary>
     private static Context CreateContext(bool withCPU = false)
     {
-        Skip.IfNot(CLAPI.CurrentAPI.IsSupported, "No OpenCL runtime is installed");
+        Skip.IfNot(
+            Availability.IsRuntimeAvailable(BackendType.OpenCL),
+            "No OpenCL runtime or device is available on this machine");
         var context = Context.Create(builder =>
         {
             builder.OpenCL(_ => true);
