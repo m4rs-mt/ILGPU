@@ -22,7 +22,7 @@ using ILGPUC.Tests.Framework;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Threading;
+using System.Runtime.ExceptionServices;
 using Xunit;
 using IRModule = ILGPUC.IR.ModuleValues.Module;
 
@@ -234,23 +234,9 @@ public sealed class FixPointAnalysisIRTests
     /// </summary>
     private static void RunOnThread(int stackSize, System.Action action)
     {
-        System.Exception? failure = null;
-        var thread = new Thread(
-            () =>
-            {
-                try
-                {
-                    action();
-                }
-                catch (System.Exception exception)
-                {
-                    failure = exception;
-                }
-            },
-            stackSize);
-        thread.Start();
-        thread.Join();
-        Assert.Null(failure);
+        var failure = SmallStackRunner.Run(stackSize, 0, action);
+        if (failure is not null)
+            ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     /// <summary>

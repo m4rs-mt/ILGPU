@@ -185,6 +185,11 @@ public sealed class ExpressionNestingTests
     private const int LargeStackSize = 256 << 20;
 
     /// <summary>
+    /// The time that the ilgpuc tool gets to compile the deep chain.
+    /// </summary>
+    private static readonly TimeSpan ToolTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The location of the launch site errors without a source location are
     /// reported at.
     /// </summary>
@@ -199,92 +204,25 @@ public sealed class ExpressionNestingTests
 
     /// <summary>
     /// Compiles the given kernel for the given backend on a thread with a stack of
-    /// <see cref="StackSize"/> bytes and returns the error it fails with. With a stack
-    /// budget, the compilation runs with only that many bytes of the stack left, see
-    /// <see cref="RunWithStackBudget(int, Action)"/>.
+    /// the given size, of which only the given budget is left to the compilation (a
+    /// fresh stack of that size without a budget), and returns the error it fails
+    /// with. See <see cref="SmallStackRunner.RunWithStackBudget(int, Action)"/>.
     /// </summary>
     private static Exception? CompileOnSmallStack(
         string kernelName,
         BackendType backendType = BackendType.CPU,
         int stackSize = StackSize,
-        int stackBudget = 0)
-    {
-        Exception? error = null;
-        var thread = new Thread(
+        int stackBudget = 0) =>
+        SmallStackRunner.Run(
+            stackSize,
+            stackBudget > 0
+                ? stackBudget
+                : SmallStackRunner.FreshBudget(stackSize),
             () =>
             {
-                try
-                {
-                    void Compile()
-                    {
-                        using var helper = new CompilationHelper(backendType);
-                        helper.GenerateBackendCode(
-                            GetKernel(kernelName),
-                            backendType);
-                    }
-
-                    if (stackBudget > 0)
-                        RunWithStackBudget(stackBudget, Compile);
-                    else
-                        Compile();
-                }
-                catch (Exception exception)
-                {
-                    error = exception;
-                }
-            },
-            stackSize);
-        thread.Start();
-        thread.Join();
-        return error;
-    }
-
-    /// <summary>
-    /// The bytes of stack each frame of <see cref="CountFrames"/> and
-    /// <see cref="Burn(int, Action)"/> takes at least.
-    /// </summary>
-    private const int BurnFrameSize = 4096;
-
-    /// <summary>
-    /// Runs the given action on the current thread with only about the given number
-    /// of bytes left until <c>TryEnsureSufficientExecutionStack</c> fails, whatever
-    /// the real size of the stack is. The C library recycles the stacks of exited
-    /// threads, and may hand a thread a recycled stack of up to four times the
-    /// requested size, so the size passed to the constructor of a thread is only a
-    /// lower bound of its stack.
-    /// </summary>
-    private static void RunWithStackBudget(int budget, Action action) =>
-        Burn(Math.Max(CountFrames() - budget / BurnFrameSize, 0), action);
-
-    /// <summary>
-    /// Counts the frames of <see cref="BurnFrameSize"/> bytes the stack of the current
-    /// thread holds until <c>TryEnsureSufficientExecutionStack</c> fails. The frames
-    /// read their stack, so that the JIT cannot remove it.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int CountFrames()
-    {
-        Span<byte> frame = stackalloc byte[BurnFrameSize];
-        frame[0] = 1;
-        return RuntimeHelpers.TryEnsureSufficientExecutionStack()
-            ? 1 + CountFrames() + frame[0] - 1
-            : 0;
-    }
-
-    /// <summary>
-    /// Runs the given action below the given number of frames of
-    /// <see cref="BurnFrameSize"/> bytes.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Burn(int frames, Action action)
-    {
-        Span<byte> frame = stackalloc byte[BurnFrameSize];
-        frame[0] = 1;
-        if (frames > 0)
-            Burn(frames - 1 + frame[0] - 1, action);
-        else
-            action();
-    }
+                using var helper = new CompilationHelper(backendType);
+                helper.GenerateBackendCode(GetKernel(kernelName), backendType);
+            });
 
     /// <summary>
     /// Optimizes the deep chain on a thread with a large stack, which inlines the
@@ -293,30 +231,21 @@ public sealed class ExpressionNestingTests
     private static IRModule OptimizeDeepChain()
     {
         IRModule? module = null;
-        Exception? error = null;
-        var thread = new Thread(
+        var error = SmallStackRunner.Run(
+            LargeStackSize,
+            0,
             () =>
             {
-                try
-                {
-                    var properties = new CompilationProperties();
-                    using var helper = new CompilationHelper(BackendType.CPU);
-                    var rawModule = helper.CompileToModule(
-                        GetKernel(nameof(Kernels.DeepChainKernel)),
-                        properties);
-                    module = properties.OptimizationLevel.CreateTransformer().Apply(
-                        properties,
-                        helper.TypeManager,
-                        rawModule);
-                }
-                catch (Exception exception)
-                {
-                    error = exception;
-                }
-            },
-            LargeStackSize);
-        thread.Start();
-        thread.Join();
+                var properties = new CompilationProperties();
+                using var helper = new CompilationHelper(BackendType.CPU);
+                var rawModule = helper.CompileToModule(
+                    GetKernel(nameof(Kernels.DeepChainKernel)),
+                    properties);
+                module = properties.OptimizationLevel.CreateTransformer().Apply(
+                    properties,
+                    helper.TypeManager,
+                    rawModule);
+            });
         if (error is not null)
             throw new InvalidOperationException("Failed to optimize", error);
         return module!;
@@ -329,23 +258,10 @@ public sealed class ExpressionNestingTests
     private static Exception? WalkOnSmallStack(Action<IRModule> walk)
     {
         var module = OptimizeDeepChain();
-        Exception? error = null;
-        var thread = new Thread(
-            () =>
-            {
-                try
-                {
-                    walk(module);
-                }
-                catch (Exception exception)
-                {
-                    error = exception;
-                }
-            },
-            WalkStackSize);
-        thread.Start();
-        thread.Join();
-        return error;
+        return SmallStackRunner.Run(
+            WalkStackSize,
+            SmallStackRunner.FreshBudget(WalkStackSize),
+            () => walk(module));
     }
 
     /// <summary>
@@ -563,7 +479,18 @@ public sealed class ExpressionNestingTests
             using var process = Process.Start(startInfo)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            using var timeout = new CancellationTokenSource(ToolTimeout);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Kill(entireProcessTree: true);
+                Assert.Fail(
+                    $"ilgpuc did not exit within {ToolTimeout}." +
+                    $"\n{await output}\n{await error}");
+            }
 
             Assert.True(
                 process.ExitCode == 0,
