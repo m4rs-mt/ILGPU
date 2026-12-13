@@ -109,12 +109,16 @@ partial class BasicBlockBuilder
     /// The broadcast origin (thread index within a group or a warp).
     /// </param>
     /// <param name="kind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the broadcast values are unsigned integers.
+    /// </param>
     /// <returns>A node that represents the broadcast operation.</returns>
     public Value? CreateBroadcast(
         Location location,
         Value? variable,
         Value? origin,
-        BroadcastKind kind)
+        BroadcastKind kind,
+        bool isUnsigned = false)
     {
         if (variable is null || origin is null) return null;
 
@@ -126,7 +130,8 @@ partial class BasicBlockBuilder
                 GetInitializer(location),
                 variable,
                 origin,
-                kind));
+                kind,
+                isUnsigned));
     }
 
     /// <summary>
@@ -136,12 +141,16 @@ partial class BasicBlockBuilder
     /// <param name="variable">The variable.</param>
     /// <param name="origin">The shuffle origin (depends on the operation).</param>
     /// <param name="kind">The operation kind.</param>
+    /// <param name="isUnsigned">
+    /// True if the shuffled values are unsigned integers.
+    /// </param>
     /// <returns>A node that represents the shuffle operation.</returns>
     public Value? CreateShuffle(
         Location location,
         Value? variable,
         Value? origin,
-        ShuffleKind kind)
+        ShuffleKind kind,
+        bool isUnsigned = false)
     {
         if (variable is null || origin is null) return null;
 
@@ -151,7 +160,8 @@ partial class BasicBlockBuilder
                 GetInitializer(location),
                 variable,
                 origin,
-                kind));
+                kind,
+                isUnsigned));
     }
 
     /// <summary>
@@ -169,7 +179,8 @@ partial class BasicBlockBuilder
     /// <param name="flags">
     /// The flags of the recognized operation, which are
     /// <see cref="ArithmeticFlags.Unsigned"/> for an unsigned minimum or maximum
-    /// and <see cref="ArithmeticFlags.None"/> otherwise.
+    /// or an operation that narrows to byte or ushort values, and
+    /// <see cref="ArithmeticFlags.None"/> otherwise.
     /// </param>
     /// <returns>The recognized kind, or null if unrecognized.</returns>
     internal static BinaryArithmeticKind? TryRecognizeOperation(
@@ -187,7 +198,15 @@ partial class BasicBlockBuilder
             return null;
         if (TryRecognizeMethodBody(method) is not BinaryArithmeticValue arith)
             return null;
-        flags = GetCollectiveFlags(arith.Kind, arith.Flags);
+        // An operation that narrows to byte or ushort values, as conv.u1 and
+        // conv.u2 do, works on unsigned values: their collective narrows its
+        // 32-bit result back as unsigned, so that uses extend it with zeros
+        flags = method.ExitBlock?.TerminationValue is ConvertValue
+        {
+            IsResultUnsigned: true,
+        }
+            ? ArithmeticFlags.Unsigned
+            : GetCollectiveFlags(arith.Kind, arith.Flags, arith.BasicValueType);
         return arith.Kind;
     }
 
@@ -213,35 +232,43 @@ partial class BasicBlockBuilder
     /// <summary>
     /// Returns the flags that a collective keeps for its operation: the unsigned
     /// flag of a minimum or maximum, the only operations of a collective whose
-    /// result depends on the signedness of their operands, and no flags for any
-    /// other operation.
+    /// result depends on the signedness of their operands, the unsigned flag of
+    /// any operation of byte or ushort values, which the lowering computes in 32
+    /// bits and narrows back with this signedness, and no flags otherwise.
     /// </summary>
     /// <param name="kind">The operation of the collective.</param>
     /// <param name="flags">The flags of the operation.</param>
+    /// <param name="type">The type of the values of the collective.</param>
     /// <returns>The flags of the collective.</returns>
     internal static ArithmeticFlags GetCollectiveFlags(
         BinaryArithmeticKind kind,
-        ArithmeticFlags flags) =>
+        ArithmeticFlags flags,
+        BasicValueType type) =>
         kind is BinaryArithmeticKind.Min or BinaryArithmeticKind.Max
+            || type is BasicValueType.Int8 or BasicValueType.Int16
             ? flags & ArithmeticFlags.Unsigned
             : ArithmeticFlags.None;
 
     /// <summary>
     /// Inspects a method body for a binary arithmetic return value: the method
     /// must return the operation applied to two of its parameters and do nothing
-    /// else, as <c>(a, b) => a + b</c> or <c>Math.Max</c> do. A body such as
+    /// else, as <c>(a, b) => a + b</c> or <c>Math.Max</c> do, or an operation of
+    /// values below 32 bits that C# computes in 32 bits and narrows back to the type
+    /// of the values (see <see cref="TryGetNarrowedOperation"/>). A body such as
     /// <c>(a, b) => a + b + 1</c>, one with side effects, or one that computes the
-    /// operation on converted parameters is not recognized. Returns null if the
-    /// method body is not yet compiled (Blocks collection uninitialized).
+    /// operation on otherwise converted parameters is not recognized. Returns null
+    /// if the method body is not yet compiled (Blocks collection uninitialized).
     /// </summary>
     private static BinaryArithmeticValue? TryRecognizeMethodBody(Method method)
     {
         try
         {
-            if (method.ExitBlock?.TerminationValue is not BinaryArithmeticValue arith
+            var result = method.ExitBlock?.TerminationValue;
+            if ((result as BinaryArithmeticValue ?? TryGetNarrowedOperation(result))
+                    is not BinaryArithmeticValue arith
                 || !IsCollectiveOperation(arith.Kind)
-                || arith.Left is not Parameter left
-                || arith.Right is not Parameter right
+                || GetOperand(arith.Left, result) is not Parameter left
+                || GetOperand(arith.Right, result) is not Parameter right
                 || left == right
                 || left.Method != method
                 || right.Method != method)
@@ -264,6 +291,51 @@ partial class BasicBlockBuilder
             return null;
         }
     }
+
+    /// <summary>
+    /// Returns the operation that the given return value narrows: C# computes
+    /// <c>+</c>, <c>*</c>, <c>&amp;</c>, <c>|</c> and <c>^</c> of
+    /// <c>byte</c>, <c>sbyte</c>, <c>short</c> and <c>ushort</c> values in 32 bits,
+    /// so their operation is written <c>(a, b) => (byte)(a * b)</c>. The low bits of
+    /// these operations depend only on the low bits of their operands, so the
+    /// narrowed operation of the extended values is the operation in the type of
+    /// the values, which wraps around as the lambda does. A minimum or maximum,
+    /// whose result depends on the extension, has its own overloads of these types
+    /// and is not recognized narrowed.
+    /// </summary>
+    /// <param name="result">The return value of the method.</param>
+    /// <returns>The narrowed operation, or null.</returns>
+    private static BinaryArithmeticValue? TryGetNarrowedOperation(Value? result) =>
+        result is ConvertValue
+        {
+            BasicValueType: BasicValueType.Int8 or BasicValueType.Int16,
+            Value: BinaryArithmeticValue
+            {
+                Kind: BinaryArithmeticKind.Add or BinaryArithmeticKind.Mul or
+                    BinaryArithmeticKind.And or BinaryArithmeticKind.Or or
+                    BinaryArithmeticKind.Xor,
+                BasicValueType: BasicValueType.Int32 or BasicValueType.Int64,
+            } arith,
+        }
+            ? arith
+            : null;
+
+    /// <summary>
+    /// Returns the operand of an operation that the given return value of its
+    /// method returns: the operand itself, or, for a narrowed operation (see
+    /// <see cref="TryGetNarrowedOperation"/>), the value that the operand extends
+    /// if it has the type of the narrowed result.
+    /// </summary>
+    /// <param name="operand">The operand of the operation.</param>
+    /// <param name="result">The return value of the method.</param>
+    /// <returns>The operand, or null.</returns>
+    private static Value? GetOperand(Value operand, Value? result) =>
+        result is not ConvertValue narrowed
+            ? operand
+            : operand is ConvertValue extended
+                && extended.Value.Type == narrowed.Type
+                ? extended.Value
+                : null;
 
     /// <summary>
     /// Returns true if the recognized operation is idempotent:
@@ -298,7 +370,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind));
     }
 
@@ -373,7 +445,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }
@@ -442,8 +514,8 @@ partial class BasicBlockBuilder
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
-                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
-                    == ArithmeticFlags.Unsigned))
+                (GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType) &
+                    ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned))
         {
             return data;
         }
@@ -452,7 +524,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }
@@ -517,8 +589,8 @@ partial class BasicBlockBuilder
                 identity,
                 intrinsicOp,
                 data.BasicValueType,
-                (GetCollectiveFlags(intrinsicOp, flags) & ArithmeticFlags.Unsigned)
-                    == ArithmeticFlags.Unsigned))
+                (GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType) &
+                    ArithmeticFlags.Unsigned) == ArithmeticFlags.Unsigned))
         {
             return data;
         }
@@ -527,7 +599,7 @@ partial class BasicBlockBuilder
             GetInitializer(location),
             data,
             intrinsicOp,
-            GetCollectiveFlags(intrinsicOp, flags),
+            GetCollectiveFlags(intrinsicOp, flags, data.BasicValueType),
             kind,
             identity));
     }

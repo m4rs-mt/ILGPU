@@ -73,6 +73,38 @@ public sealed class ExpressionNestingTests
             data[index] = Steps2048(Steps512(data[index]));
         }
 
+        private static int Product(int x, int y) => x * y;
+
+        private static int Collective(int x) =>
+            Warp.AllReduce(x, Product); // Collective
+
+        private static int Collectives2(int x) => Collective(Collective(x));
+        private static int Collectives4(int x) => Collectives2(Collectives2(x));
+        private static int Collectives8(int x) => Collectives4(Collectives4(x));
+        private static int Collectives16(int x) => Collectives8(Collectives8(x));
+        private static int Collectives32(int x) => Collectives16(Collectives16(x));
+        private static int Collectives64(int x) => Collectives32(Collectives32(x));
+        private static int Collectives128(int x) => Collectives64(Collectives64(x));
+        private static int Collectives256(int x) => Collectives128(Collectives128(x));
+        private static int Collectives512(int x) => Collectives256(Collectives256(x));
+        private static int Collectives1024(int x) => Collectives512(Collectives512(x));
+        private static int Collectives2048(int x) => Collectives1024(Collectives1024(x));
+
+        /// <summary>
+        /// A sequence of 2,048 warp collectives, which the values of a block chain
+        /// one after the other instead of nesting them as operands of a single
+        /// expression.
+        /// </summary>
+        public static void CollectiveChainKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data)
+        {
+            // The condition of the branch ends the block with the last collective,
+            // so the uses of the chain are computed from its end
+            if (Collectives2048(data[index]) > 0)
+                data[index] = 1;
+        }
+
         /// <summary>
         /// A chain of 3,072 operations.
         /// </summary>
@@ -134,9 +166,18 @@ public sealed class ExpressionNestingTests
     /// The stack size of the thread that runs a single walk over the deep chain. The
     /// frames of a walk are small in the optimized (Release) build of the compiler,
     /// where a stack of <see cref="StackSize"/> bytes holds the whole chain, so the
-    /// walks run on a stack that even the optimized walks run out of.
+    /// walks run on a stack that even the optimized walks run out of. The thread
+    /// compiling the long block runs on the same stack, the smallest that .NET
+    /// provides, which keeps the sequence of collectives short.
     /// </summary>
     private const int WalkStackSize = 1 << 18;
+
+    /// <summary>
+    /// The stack left to the compilation of the long block, which is far less than
+    /// the chain of collectives needs, even in the optimized build, whatever the real
+    /// size of the stack of the compiling thread is.
+    /// </summary>
+    private const int LongBlockStackBudget = 64 << 10;
 
     /// <summary>
     /// The stack size of the thread preparing the deep chain for the walks.
@@ -158,11 +199,15 @@ public sealed class ExpressionNestingTests
 
     /// <summary>
     /// Compiles the given kernel for the given backend on a thread with a stack of
-    /// <see cref="StackSize"/> bytes and returns the error it fails with.
+    /// <see cref="StackSize"/> bytes and returns the error it fails with. With a stack
+    /// budget, the compilation runs with only that many bytes of the stack left, see
+    /// <see cref="RunWithStackBudget(int, Action)"/>.
     /// </summary>
     private static Exception? CompileOnSmallStack(
         string kernelName,
-        BackendType backendType = BackendType.CPU)
+        BackendType backendType = BackendType.CPU,
+        int stackSize = StackSize,
+        int stackBudget = 0)
     {
         Exception? error = null;
         var thread = new Thread(
@@ -170,18 +215,75 @@ public sealed class ExpressionNestingTests
             {
                 try
                 {
-                    using var helper = new CompilationHelper(backendType);
-                    helper.GenerateBackendCode(GetKernel(kernelName), backendType);
+                    void Compile()
+                    {
+                        using var helper = new CompilationHelper(backendType);
+                        helper.GenerateBackendCode(
+                            GetKernel(kernelName),
+                            backendType);
+                    }
+
+                    if (stackBudget > 0)
+                        RunWithStackBudget(stackBudget, Compile);
+                    else
+                        Compile();
                 }
                 catch (Exception exception)
                 {
                     error = exception;
                 }
             },
-            StackSize);
+            stackSize);
         thread.Start();
         thread.Join();
         return error;
+    }
+
+    /// <summary>
+    /// The bytes of stack each frame of <see cref="CountFrames"/> and
+    /// <see cref="Burn(int, Action)"/> takes at least.
+    /// </summary>
+    private const int BurnFrameSize = 4096;
+
+    /// <summary>
+    /// Runs the given action on the current thread with only about the given number
+    /// of bytes left until <c>TryEnsureSufficientExecutionStack</c> fails, whatever
+    /// the real size of the stack is. The C library recycles the stacks of exited
+    /// threads, and may hand a thread a recycled stack of up to four times the
+    /// requested size, so the size passed to the constructor of a thread is only a
+    /// lower bound of its stack.
+    /// </summary>
+    private static void RunWithStackBudget(int budget, Action action) =>
+        Burn(Math.Max(CountFrames() - budget / BurnFrameSize, 0), action);
+
+    /// <summary>
+    /// Counts the frames of <see cref="BurnFrameSize"/> bytes the stack of the current
+    /// thread holds until <c>TryEnsureSufficientExecutionStack</c> fails. The frames
+    /// read their stack, so that the JIT cannot remove it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int CountFrames()
+    {
+        Span<byte> frame = stackalloc byte[BurnFrameSize];
+        frame[0] = 1;
+        return RuntimeHelpers.TryEnsureSufficientExecutionStack()
+            ? 1 + CountFrames() + frame[0] - 1
+            : 0;
+    }
+
+    /// <summary>
+    /// Runs the given action below the given number of frames of
+    /// <see cref="BurnFrameSize"/> bytes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Burn(int frames, Action action)
+    {
+        Span<byte> frame = stackalloc byte[BurnFrameSize];
+        frame[0] = 1;
+        if (frames > 0)
+            Burn(frames - 1 + frame[0] - 1, action);
+        else
+            action();
     }
 
     /// <summary>
@@ -286,10 +388,10 @@ public sealed class ExpressionNestingTests
 
         Assert.Equal("ILGPU1200", exception.Id);
         Assert.Equal(
-            "An expression in method 'DeepChainKernel' is nested too deeply to be " +
-            "compiled. Compute long chains of operations in a loop instead of " +
-            "unrolling them, or split them across methods marked with " +
-            "MethodImplOptions.NoInlining.",
+            "An expression or a block in method 'DeepChainKernel' is nested too " +
+            "deeply or too long to be compiled. Compute long chains of operations " +
+            "in a loop instead of unrolling them, or split them across methods " +
+            "marked with MethodImplOptions.NoInlining.",
             exception.Message);
         var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
         Assert.Equal(
@@ -303,7 +405,7 @@ public sealed class ExpressionNestingTests
             LaunchSite,
             out var diagnostic));
         Assert.Equal("ILGPU1200", diagnostic!.Id);
-        Assert.Contains("is nested too deeply", diagnostic.Message);
+        Assert.Contains("nested too deeply or too long", diagnostic.Message);
         var span = diagnostic.Location.GetLineSpan();
         Assert.Equal(location.FileName, span.Path);
         Assert.Equal(location.StartLine, span.StartLinePosition.Line + 1);
@@ -390,6 +492,33 @@ public sealed class ExpressionNestingTests
         var exception = Assert.IsType<KernelCompilationException>(
             WalkOnSmallStack(Walk));
         Assert.Equal("ILGPU1200", exception.Id);
+    }
+
+    /// <summary>
+    /// The values of a block use their predecessor, so a long sequence of
+    /// operations that cannot be reordered, such as warp collectives, recurses as
+    /// deeply as a nested expression.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.OpenCL)]
+    public void LongBlock_ReportsLocatedNestingError(BackendType backendType)
+    {
+        var exception = Assert.IsType<KernelCompilationException>(
+            CompileOnSmallStack(
+                nameof(Kernels.CollectiveChainKernel),
+                backendType,
+                WalkStackSize,
+                LongBlockStackBudget));
+
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains("a block in method", exception.Message);
+        Assert.Contains("nested too deeply or too long", exception.Message);
+        var location = Assert.IsAssignableFrom<FileLocation>(exception.Location);
+        Assert.Equal(
+            nameof(ExpressionNestingTests) + ".cs",
+            Path.GetFileName(location.FileName));
+        Assert.Equal(GetMarkedLine("Collective"), location.StartLine);
     }
 
     [Fact]

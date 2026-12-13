@@ -19,8 +19,9 @@ namespace ILGPUC.IR;
 
 /// <summary>
 /// Guards the walks that recurse into the operands of a value, and therefore once
-/// per nesting level of an expression: an expression nested too deeply for the
-/// stack of the compiling thread is reported as
+/// per nesting level of an expression and once per value of a block, whose values
+/// use their predecessor: an expression nested too deeply, or a block that is too
+/// long, for the stack of the compiling thread is reported as
 /// <see cref="KernelDiagnostic.UnsupportedConstructId"/> at its location instead
 /// of overflowing the stack, which would terminate the process.
 /// </summary>

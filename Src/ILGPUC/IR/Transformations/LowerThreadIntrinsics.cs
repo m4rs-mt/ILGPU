@@ -104,6 +104,7 @@ sealed class LowerThreadIntrinsics(
             throw CollectiveDiagnostics.UnsupportedType(sourceValue, variable?.Type);
         }
         Value value = variable;
+        bool isUnsigned = IsUnsignedOperation(sourceValue);
         if (primitiveType.BasicValueType < BasicValueType.Int32)
         {
             // Widen the identity with the variable, so that both have one type.
@@ -111,7 +112,7 @@ sealed class LowerThreadIntrinsics(
             // they compare in 32 bits as they do in their own type.
             var int32Type = transform.ModuleBuilder.GetPrimitiveType(
                 BasicValueType.Int32);
-            var widenFlags = IsUnsignedOperation(sourceValue)
+            var widenFlags = isUnsigned
                 ? ConvertFlags.SourceUnsigned
                 : ConvertFlags.None;
             value = transform.CreateConvert(
@@ -132,21 +133,31 @@ sealed class LowerThreadIntrinsics(
         var result = handler(transform, sourceValue, value, identity);
         if (primitiveType.BasicValueType < BasicValueType.Int32)
         {
+            // Narrow unsigned results as conv.u1 and conv.u2 do: uses of the
+            // narrowed result extend it with the signedness of this conversion,
+            // such as a byte broadcast widened to int, which extends with zeros
             result = transform.CreateConvert(
                 sourceValue.Location,
                 result,
-                variable.Type);
+                variable.Type,
+                isUnsigned
+                    ? ConvertFlags.SourceUnsigned | ConvertFlags.TargetUnsigned
+                    : ConvertFlags.None);
         }
         return result;
     }
 
     /// <summary>
-    /// Returns true if the given thread value computes an unsigned operation,
-    /// an unsigned minimum or maximum.
+    /// Returns true if the given thread value works on unsigned values: a
+    /// broadcast or shuffle of unsigned values, or an unsigned operation, an
+    /// unsigned minimum or maximum. These are the only operations of byte and
+    /// ushort values that reductions and scans recognize.
     /// </summary>
     private static bool IsUnsignedOperation(ThreadValue value) =>
         value switch
         {
+            Broadcast broadcast => broadcast.IsUnsigned,
+            Shuffle shuffle => shuffle.IsUnsigned,
             WarpReduce reduce => reduce.IsUnsigned,
             WarpScan scan => scan.IsUnsigned,
             GroupReduce reduce => reduce.IsUnsigned,

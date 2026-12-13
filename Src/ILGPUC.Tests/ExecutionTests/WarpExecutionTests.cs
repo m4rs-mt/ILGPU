@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -231,5 +232,36 @@ public abstract class WarpExecutionTests : ExecutionTestBase
                 "Kernels.LongAllReduce",
             ],
             ["ShortPopCount 0", "SBytePopCount 0", "LongAllReduce 0"]);
+    }
+
+    /// <summary>
+    /// Broadcasts, shuffles, reductions and scans of byte, sbyte, ushort and short
+    /// values with the top bit set extend their results with the signedness of
+    /// their types.
+    /// </summary>
+    [SkippableFact]
+    public async Task SmallIntBroadcastShuffle_ProducesCorrectOutput()
+    {
+        string[] types = ["byte", "sbyte", "ushort", "short"];
+        string[] collectives =
+        [
+            "Group.Broadcast",
+            "Warp.Broadcast",
+            "Warp.Shuffle",
+            "Warp.ShuffleDown",
+            "Warp.ShuffleUp",
+            "Warp.ShuffleXor",
+            "Warp.AllReduce",
+            "Warp.InclusiveScan",
+            "Group.AllReduce",
+            "Group.ExclusiveScan",
+        ];
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/SmallIntBroadcastShuffle.cs",
+            ["Kernels.SmallIntBroadcastShuffleKernel"],
+            [
+                .. types.SelectMany(type => collectives.Select(
+                    collective => $"{type} {collective} mismatches 0")),
+            ]);
     }
 }

@@ -1483,7 +1483,7 @@ namespace ILGPU.Resources {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to An expression in method &apos;{0}&apos; is nested too deeply to be compiled. Compute long chains of operations in a loop instead of unrolling them, or split them across methods marked with MethodImplOptions.NoInlining..
+        ///   Looks up a localized string similar to An expression or a block in method &apos;{0}&apos; is nested too deeply or too long to be compiled. Compute long chains of operations in a loop instead of unrolling them, or split them across methods marked with MethodImplOptions.NoInlining..
         /// </summary>
         internal static string KernelDiagnosticExpressionNesting {
             get {

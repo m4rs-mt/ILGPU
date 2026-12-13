@@ -359,6 +359,458 @@ sealed class LowerWarpCollectives(
         MapBasicBlockValue<WarpRadixSort>(LowerRadixSort);
     }
 
+    #region Loops
+
+    /// <summary>
+    /// Lowers the collectives of the module, and then the collectives whose
+    /// lowering splits their block: the reductions without native support of a
+    /// known warp size (see <see cref="LowerReduceSites(Module)"/>), or, if the
+    /// warp size is unknown at compile time, the loops (see
+    /// <see cref="LowerLoopSites(Module)"/>).
+    /// </summary>
+    protected override Module TransformInternal(Module module)
+    {
+        var current = base.TransformInternal(module);
+        return _warpSize.HasValue
+            ? LowerReduceSites(current)
+            : LowerLoopSites(current);
+    }
+
+    /// <summary>
+    /// If the warp size is unknown at compile time, such as the sub-group size of
+    /// the generic OpenCL target, lowers a reduction or scan without a native
+    /// function to a loop over the shuffle offsets 1, 2, 4, ... below the number
+    /// of lanes of the warp, and a radix sort to loops over the bits of its keys
+    /// and the lanes of the warp. The loops split the block of a collective, so
+    /// every pass over the module lowers the first of them in every block, and the
+    /// next pass the collectives that its split moved to a new block, until none
+    /// is left.
+    /// </summary>
+    private Module LowerLoopSites(Module module)
+    {
+        var current = module;
+        for (int sites = CountLoopSites(current); sites > 0;)
+        {
+            current = Transformer.Create(
+                transformArgs => new LowerWarpCollectiveLoops(transformArgs, this))
+                .Apply(Properties, TypeInformationManager, current);
+
+            // Every pass lowers at least one collective and adds none
+            int remaining = CountLoopSites(current);
+            if (remaining >= sites)
+            {
+                throw new InvalidOperationException(
+                    "The lowering of warp collectives to loops made no progress");
+            }
+            sites = remaining;
+        }
+        return current;
+    }
+
+    /// <summary>
+    /// Returns the number of collectives in the module that are lowered to loops.
+    /// </summary>
+    private int CountLoopSites(Module module)
+    {
+        int count = 0;
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block.Values)
+                {
+                    if (IsLoopSite(value))
+                        ++count;
+                }
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Returns true if the given value is a reduction or scan without a native
+    /// function, or a radix sort, which is lowered to a loop as the warp size is
+    /// unknown at compile time. The loops count with sub-group counts, a ballot or
+    /// a sum depending on the target (see
+    /// <see cref="LowerReduceLoop"/> and <see cref="LowerRadixSortLoop"/>).
+    /// </summary>
+    internal bool IsLoopSite(Value value) =>
+        !_warpSize.HasValue && value switch
+        {
+            WarpReduce reduce => reduce.HasIntrinsicOperation &&
+                !SupportsNativeWarpReduce(
+                    reduce.IntrinsicOp!.Value,
+                    reduce.BasicValueType),
+            WarpScan scan => scan.HasIntrinsicOperation &&
+                !SupportsNativeWarpScan(scan),
+            WarpRadixSort => true,
+            _ => false,
+        };
+
+    /// <summary>
+    /// Lowers a reduction, scan or radix sort of a warp size unknown at compile
+    /// time: splits its block at the collective, emits the loop in new blocks, and
+    /// continues with the rest of the block after the last of them.
+    /// </summary>
+    internal void LowerLoopSite(
+        MethodTransform transform,
+        BasicBlockValue site)
+    {
+        var location = site.Location;
+        var oldBlock = site.BasicBlock;
+        var preHeader = transform.GetBasicBlockTransform(oldBlock);
+        var current = transform.CreateBasicBlock(location, "warpCollective")
+            .AsNotNullCast<BasicBlockTransform>();
+        var exit = transform.CreateBasicBlock(location, "warpCollectiveExit")
+            .AsNotNullCast<BasicBlockTransform>();
+
+        // Move the values after the collective to the exit block
+        preHeader.UpdateLastByTerminatingAfter(site);
+        transform.AppendTo(exit, toAppend: site.Next);
+        preHeader.CreateUnconditionalTermination(current.BasicBlock);
+
+        var result = site switch
+        {
+            WarpReduce reduce => LowerReduceLoop(transform, ref current, reduce),
+            WarpScan scan => LowerScanLoop(transform, ref current, scan),
+            WarpRadixSort sort => LowerRadixSortLoop(transform, ref current, sort),
+            _ => throw new NotSupportedException(),
+        };
+        current.CreateUnconditionalTermination(exit.BasicBlock);
+
+        transform.CompleteBlockSplit(preHeader, exit, oldBlock);
+        transform.Replace(site, result);
+    }
+
+    /// <summary>
+    /// Lowers a reduction of a warp size unknown at compile time to a loop: in the
+    /// step with offset k, every lane i whose lane i + k runs combines its value
+    /// with the value of that lane, so lane i holds the reduction of the lanes
+    /// [i, i + 2k), and after the last step, whose offset is below the number of
+    /// lanes, lane 0 holds the reduction of the warp. An all-reduce broadcasts it.
+    /// </summary>
+    /// <remarks>
+    /// The number of running lanes is a native reduction, as the warp dimension
+    /// can be more than the number of lanes that run, such as in the last warp of
+    /// an implicitly grouped launch, whose threads beyond its extent return. The
+    /// steps ignore the values of lanes that do not run, so constants, whose
+    /// shuffles are folded, are reduced over the running lanes as well.
+    /// </remarks>
+    private Value LowerReduceLoop(
+        MethodTransform method,
+        ref BasicBlockTransform transform,
+        WarpReduce reduce)
+    {
+        var location = reduce.Location;
+        var data = transform.Rewrite(reduce.Variable).AsNotNull();
+        var laneCount = CreateRunningLaneCount(transform, location);
+        var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
+
+        var value = CreateOffsetLoop(
+            method,
+            ref transform,
+            location,
+            data,
+            laneCount,
+            (loop, offset, current) => CreateRunningLaneReduceStep(
+                loop, location, reduce, current, offset, laneIdx, laneCount));
+        return CreateReduceResult(transform, location, reduce, value);
+    }
+
+    /// <summary>
+    /// Lowers a scan of a warp size unknown at compile time to a loop: in the step
+    /// with offset k, every lane i &gt;= k combines the value of lane i - k with its
+    /// own (Hillis-Steele), until the offset reaches the warp dimension. An
+    /// exclusive scan shifts the inclusive scan up by one lane and gives the first
+    /// lane the identity.
+    /// </summary>
+    private Value LowerScanLoop(
+        MethodTransform method,
+        ref BasicBlockTransform transform,
+        WarpScan scan)
+    {
+        var location = scan.Location;
+        var data = transform.Rewrite(scan.Variable).AsNotNull();
+        var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
+
+        // A short last warp runs the same steps: its lanes read lower lanes only
+        var inclusive = CreateOffsetLoop(
+            method,
+            ref transform,
+            location,
+            data,
+            transform.CreateSubGroupDimensionValue(location),
+            (loop, offset, current) =>
+            {
+                var shuffled = loop.CreateShuffle(
+                    location,
+                    current,
+                    offset,
+                    ShuffleKind.Up).AsNotNull();
+                var applied = InlineApply(loop, location, scan, current, shuffled);
+                var inRange = loop.CreateCompare(
+                    location,
+                    laneIdx,
+                    offset,
+                    CompareKind.GreaterEqual).AsNotNull();
+                return loop.CreatePredicate(location, inRange, applied, current)
+                    .AsNotNull();
+            });
+
+        if (scan.Kind == WarpScanKind.Inclusive)
+            return inclusive;
+        var identity = CreateFirstLaneIdentity(transform, scan, out var scanIdentity);
+        return CreateExclusiveScan(
+            transform,
+            scan,
+            location,
+            inclusive,
+            identity,
+            scanIdentity);
+    }
+
+    /// <summary>
+    /// Emits a loop whose steps have the offsets 1, 2, 4, ... below the given
+    /// number of lanes, at least one, and continues <paramref name="transform"/> in
+    /// the block after it.
+    /// </summary>
+    /// <remarks>
+    /// The number of lanes is the same in every lane of a warp, so all lanes run
+    /// the same steps. The offset and the value that a step passes to the next
+    /// live in local variables, which <see cref="SSAConstruction"/> turns into phi
+    /// values.
+    /// </remarks>
+    /// <param name="method">The method that the loop is added to.</param>
+    /// <param name="transform">The current block.</param>
+    /// <param name="location">The location of the collective.</param>
+    /// <param name="data">The value of the current lane.</param>
+    /// <param name="laneCount">The number of lanes.</param>
+    /// <param name="step">
+    /// Emits a step in the given block, given its offset and the value of the
+    /// previous step, and returns the value of the step.
+    /// </param>
+    /// <returns>The value of the last step.</returns>
+    private static BasicBlockValue CreateOffsetLoop(
+        MethodTransform method,
+        ref BasicBlockTransform transform,
+        Location location,
+        Value data,
+        Value laneCount,
+        Func<BasicBlockTransform, Value, Value, Value> step)
+    {
+        var intType = transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32);
+        var offsetVariable = transform.CreateAlloca(location, intType).AsNotNull();
+        transform.CreateStore(
+            location,
+            offsetVariable,
+            transform.CreatePrimitiveValue(location, 1));
+        var valueVariable = transform.CreateAlloca(location, data.Type).AsNotNull();
+        transform.CreateStore(location, valueVariable, data);
+
+        var loop = method.CreateBasicBlock(location, "warpCollectiveStep")
+            .AsNotNullCast<BasicBlockTransform>();
+        var exit = method.CreateBasicBlock(location, "warpCollectiveStepsDone")
+            .AsNotNullCast<BasicBlockTransform>();
+        transform.CreateUnconditionalTermination(loop.BasicBlock);
+
+        var offset = loop.CreateLoad(location, offsetVariable).AsNotNull();
+        var current = loop.CreateLoad(location, valueVariable).AsNotNull();
+        loop.CreateStore(location, valueVariable, step(loop, offset, current));
+
+        // The next step, if its offset is below the number of lanes
+        var nextOffset = loop.CreateArithmetic(
+            location,
+            offset,
+            offset,
+            BinaryArithmeticKind.Add).AsNotNull();
+        loop.CreateStore(location, offsetVariable, nextOffset);
+        var hasNextStep = loop.CreateCompare(
+            location,
+            nextOffset,
+            laneCount,
+            CompareKind.LessThan).AsNotNull();
+        loop.CreateConditionalTermination(
+            hasNextStep,
+            loop.BasicBlock,
+            exit.BasicBlock);
+
+        transform = exit;
+        return exit.CreateLoad(location, valueVariable).AsNotNull();
+    }
+
+    /// <summary>
+    /// Lowers a radix sort of a warp size unknown at compile time to two nested
+    /// loops: one step per bit of the key, from the lowest bit up, and in every
+    /// step a loop over the running lanes, from which every lane takes the value
+    /// whose new lane it is.
+    /// </summary>
+    /// <remarks>
+    /// Every step sorts the values stably by one bit: a value with the bit 0
+    /// moves to the lane given by the number of such values in lower lanes, a
+    /// value with the bit 1 behind all values with the bit 0, at the number of
+    /// values with the bit 1 in lower lanes. These numbers are sub-group counts (a
+    /// ballot or a sum, depending on the target) of the running lanes, and so is
+    /// the number of running lanes, which may be less than the warp dimension, such
+    /// as in the last warp of an implicitly grouped launch, whose threads beyond
+    /// its extent return.
+    /// </remarks>
+    private static Value LowerRadixSortLoop(
+        MethodTransform method,
+        ref BasicBlockTransform transform,
+        WarpRadixSort sort)
+    {
+        var location = sort.Location;
+        var data = transform.Rewrite(sort.Variable).AsNotNull();
+
+        // A key without bits keeps the order of the lanes
+        if (sort.NumBits <= 0)
+            return data;
+        var defaultValue = transform.Rewrite(sort.DefaultValue).AsNotNull();
+        var extract = transform.Rewrite(sort.ExtractRadixBitsMethod)
+            .AsNotNullCast<Method>();
+        var zero = transform.CreatePrimitiveValue(location, 0);
+        var one = transform.CreatePrimitiveValue(location, 1);
+        var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
+        var laneCount = transform.CreateWarpReduce(
+            location,
+            one,
+            BinaryArithmeticKind.Add,
+            ArithmeticFlags.None,
+            WarpReduceKind.AllReduce).AsNotNull();
+
+        // The bit, the lane and the values that a step passes to the next live
+        // in local variables, which SSAConstruction turns into phi values
+        var intType = transform.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32);
+        var bitVariable = transform.CreateAlloca(location, intType).AsNotNull();
+        var laneVariable = transform.CreateAlloca(location, intType).AsNotNull();
+        var valueVariable = transform.CreateAlloca(location, data.Type).AsNotNull();
+        var sortedVariable = transform.CreateAlloca(location, data.Type).AsNotNull();
+        transform.CreateStore(location, bitVariable, zero);
+        transform.CreateStore(location, valueVariable, data);
+
+        var bitStep = method.CreateBasicBlock(location, "warpRadixSortBit")
+            .AsNotNullCast<BasicBlockTransform>();
+        var laneStep = method.CreateBasicBlock(location, "warpRadixSortLane")
+            .AsNotNullCast<BasicBlockTransform>();
+        var lanesDone = method.CreateBasicBlock(location, "warpRadixSortLanesDone")
+            .AsNotNullCast<BasicBlockTransform>();
+        var exit = method.CreateBasicBlock(location, "warpRadixSortDone")
+            .AsNotNullCast<BasicBlockTransform>();
+        transform.CreateUnconditionalTermination(bitStep.BasicBlock);
+
+        // The new lane of the value of this lane
+        var bit = bitStep.CreateLoad(location, bitVariable).AsNotNull();
+        var value = bitStep.CreateLoad(location, valueVariable).AsNotNull();
+        var call = bitStep.CreateCall(location, extract);
+        call.Add(value);
+        call.Add(bit);
+        call.Add(one);
+        var isZero = bitStep.CreateCompare(
+            location,
+            call.Seal(),
+            zero,
+            CompareKind.Equal).AsNotNull();
+        var zeroCount = bitStep.CreatePredicate(location, isZero, one, zero)
+            .AsNotNull();
+        var zerosUpToLane = bitStep.CreateWarpScan(
+            location,
+            zeroCount,
+            BinaryArithmeticKind.Add,
+            ArithmeticFlags.None,
+            WarpScanKind.Inclusive).AsNotNull();
+        var zeros = bitStep.CreateWarpReduce(
+            location,
+            zeroCount,
+            BinaryArithmeticKind.Add,
+            ArithmeticFlags.None,
+            WarpReduceKind.AllReduce).AsNotNull();
+        // A value with the bit 1 moves behind the zeros, past the ones below it:
+        // zeros + (laneIdx - zerosUpToLane)
+        var zeroTarget = bitStep.CreateArithmetic(
+            location,
+            zerosUpToLane,
+            one,
+            BinaryArithmeticKind.Sub).AsNotNull();
+        var onesBelow = bitStep.CreateArithmetic(
+            location,
+            laneIdx,
+            zerosUpToLane,
+            BinaryArithmeticKind.Sub).AsNotNull();
+        var oneTarget = bitStep.CreateArithmetic(
+            location,
+            zeros,
+            onesBelow,
+            BinaryArithmeticKind.Add).AsNotNull();
+        var target = bitStep.CreatePredicate(location, isZero, zeroTarget, oneTarget)
+            .AsNotNull();
+        bitStep.CreateStore(location, laneVariable, zero);
+        bitStep.CreateStore(location, sortedVariable, defaultValue);
+        bitStep.CreateUnconditionalTermination(laneStep.BasicBlock);
+
+        // Take the value of the lane whose new lane is this lane
+        var lane = laneStep.CreateLoad(location, laneVariable).AsNotNull();
+        var sorted = laneStep.CreateLoad(location, sortedVariable).AsNotNull();
+        var laneTarget = laneStep.CreateShuffle(
+            location,
+            target,
+            lane,
+            ShuffleKind.Generic).AsNotNull();
+        var laneValue = laneStep.CreateShuffle(
+            location,
+            value,
+            lane,
+            ShuffleKind.Generic).AsNotNull();
+        var isTarget = laneStep.CreateCompare(
+            location,
+            laneTarget,
+            laneIdx,
+            CompareKind.Equal).AsNotNull();
+        laneStep.CreateStore(
+            location,
+            sortedVariable,
+            laneStep.CreatePredicate(location, isTarget, laneValue, sorted)
+                .AsNotNull());
+        var nextLane = laneStep.CreateArithmetic(
+            location,
+            lane,
+            one,
+            BinaryArithmeticKind.Add).AsNotNull();
+        laneStep.CreateStore(location, laneVariable, nextLane);
+        laneStep.CreateConditionalTermination(
+            laneStep.CreateCompare(
+                location,
+                nextLane,
+                laneCount,
+                CompareKind.LessThan).AsNotNull(),
+            laneStep.BasicBlock,
+            lanesDone.BasicBlock);
+
+        // The next bit, if any
+        lanesDone.CreateStore(
+            location,
+            valueVariable,
+            lanesDone.CreateLoad(location, sortedVariable).AsNotNull());
+        var nextBit = lanesDone.CreateArithmetic(
+            location,
+            lanesDone.CreateLoad(location, bitVariable).AsNotNull(),
+            one,
+            BinaryArithmeticKind.Add).AsNotNull();
+        lanesDone.CreateStore(location, bitVariable, nextBit);
+        lanesDone.CreateConditionalTermination(
+            lanesDone.CreateCompare(
+                location,
+                nextBit,
+                lanesDone.CreatePrimitiveValue(location, sort.NumBits),
+                CompareKind.LessThan).AsNotNull(),
+            bitStep.BasicBlock,
+            exit.BasicBlock);
+
+        transform = exit;
+        return exit.CreateLoad(location, valueVariable).AsNotNull();
+    }
+
+    #endregion
+
     /// <summary>
     /// Inlines the intrinsic binary operation of a reduce node, producing a
     /// single <see cref="BinaryArithmeticValue"/>. A custom operation is rejected
@@ -494,23 +946,23 @@ sealed class LowerWarpCollectives(
             return reduce;
         }
 
-        // Kept as it is: a target without a known warp size is left to the backend
-        // emitter, and the lowering of every other reduction splits the block of
-        // the reduction, which happens after the values of the module are mapped
-        // (see LowerReduceSite)
+        // A target without a known warp size is lowered to a loop (see
+        // TransformInternal); every other reduction is lowered after the values of
+        // the module are mapped, as its lowering splits the block (see
+        // LowerReduceSite)
         return reduce;
     }
 
     #region Reduction sites
 
     /// <summary>
-    /// Lowers the collectives of the module, and then the reductions without native
-    /// support (see <see cref="LowerReduceSite"/>) in a single pass over the module:
-    /// a block with several reductions is split at every one of them, in order.
+    /// Lowers the reductions without native support of a known warp size (see
+    /// <see cref="LowerReduceSite"/>) in a single pass over the module: a block
+    /// with several reductions is split at every one of them, in order.
     /// </summary>
-    protected override Module TransformInternal(Module module)
+    private Module LowerReduceSites(Module module)
     {
-        var current = base.TransformInternal(module);
+        var current = module;
         if (!HasReduceSites(current))
             return current;
 
@@ -686,25 +1138,59 @@ sealed class LowerWarpCollectives(
         var value = data;
         for (int offset = warpSize / 2; offset >= 1; offset >>= 1)
         {
-            var offsetValue = transform.CreatePrimitiveValue(location, offset);
-            var shuffled = transform.CreateShuffle(
-                location, value, offsetValue, ShuffleKind.Down).AsNotNull();
-            var applied = InlineApply(transform, location, reduce, value, shuffled);
-            var source = transform.CreateArithmetic(
+            value = CreateRunningLaneReduceStep(
+                transform,
                 location,
+                reduce,
+                value,
+                transform.CreatePrimitiveValue(location, offset),
                 laneIdx,
-                offsetValue,
-                BinaryArithmeticKind.Add).AsNotNull();
-            var inRange = transform.CreateCompare(
-                location,
-                source,
-                laneCount,
-                CompareKind.LessThan).AsNotNull();
-            value = transform.CreatePredicate(location, inRange, applied, value)
-                .AsNotNull();
+                laneCount);
         }
+        return CreateReduceResult(transform, location, reduce, value);
+    }
 
-        // Lane 0 holds the reduction of the warp
+    /// <summary>
+    /// Creates a step of the reduction of the running lanes, whose offset is the
+    /// given value: every lane whose lane at the offset below it runs combines its
+    /// value with that of the lane, and the other lanes keep their value.
+    /// </summary>
+    private static Value CreateRunningLaneReduceStep(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value value,
+        Value offset,
+        Value laneIdx,
+        Value laneCount)
+    {
+        var shuffled = transform.CreateShuffle(
+            location, value, offset, ShuffleKind.Down).AsNotNull();
+        var applied = InlineApply(transform, location, reduce, value, shuffled);
+        var source = transform.CreateArithmetic(
+            location,
+            laneIdx,
+            offset,
+            BinaryArithmeticKind.Add).AsNotNull();
+        var inRange = transform.CreateCompare(
+            location,
+            source,
+            laneCount,
+            CompareKind.LessThan).AsNotNull();
+        return transform.CreatePredicate(location, inRange, applied, value)
+            .AsNotNull();
+    }
+
+    /// <summary>
+    /// Returns the result of a reduction whose lane 0 holds the reduction of the
+    /// warp: lane 0 for a reduce, and every lane for an all-reduce.
+    /// </summary>
+    private static Value CreateReduceResult(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value value)
+    {
         if (reduce.Kind != WarpReduceKind.AllReduce)
             return value;
         return transform.CreateBroadcast(
@@ -786,6 +1272,28 @@ sealed class LowerWarpCollectives(
         // Exclusive scan: compute inclusive scan, then shift right by 1
         // and insert identity at lane 0 using Predicate (select).
         var inclusive = LowerInclusiveScan(transform, scan, location, data, ws);
+        return CreateExclusiveScan(
+            transform,
+            scan,
+            location,
+            inclusive,
+            identity,
+            scanIdentity);
+    }
+
+    /// <summary>
+    /// Shifts an inclusive scan up by one lane, gives lane 0 the given first-lane
+    /// identity and applies the identity of the scan once, if there is one (see
+    /// <see cref="CreateFirstLaneIdentity"/>).
+    /// </summary>
+    private static Value CreateExclusiveScan(
+        BasicBlockTransform transform,
+        WarpScan scan,
+        Location location,
+        Value inclusive,
+        Value? identity,
+        Value? scanIdentity)
+    {
         var one = transform.CreatePrimitiveValue(location, 1);
         var shifted = transform.CreateShuffle(
             location, inclusive, one, ShuffleKind.Up)!;
@@ -913,6 +1421,7 @@ sealed class LowerWarpCollectives(
         BasicBlockTransform transform,
         WarpRadixSort sort)
     {
+        // No warp size known: lowered to loops (see TransformInternal)
         if (!_warpSize.HasValue)
             return sort;
 
@@ -1227,5 +1736,39 @@ sealed class LowerWarpReduceSites(
 
         foreach (var site in sites)
             lowering.LowerReduceSite(transform, site);
+    }
+}
+
+/// <summary>
+/// Lowers the first reduction, scan or radix sort of every block that is lowered to
+/// a loop as the warp size is unknown at compile time (see
+/// <see cref="LowerWarpCollectives"/>).
+/// </summary>
+/// <param name="args">The transformation args.</param>
+/// <param name="lowering">The lowering of the collectives.</param>
+sealed class LowerWarpCollectiveLoops(
+    TransformationArgs args,
+    LowerWarpCollectives lowering) : Transformation(args)
+{
+    /// <inheritdoc/>
+    protected override void OnTransform(MethodTransform transform)
+    {
+        base.OnTransform(transform);
+
+        var sites = new List<BasicBlockValue>();
+        foreach (var block in transform.OldMethod.Blocks)
+        {
+            foreach (var value in block.Values)
+            {
+                if (value is BasicBlockValue site && lowering.IsLoopSite(site))
+                {
+                    sites.Add(site);
+                    break;
+                }
+            }
+        }
+
+        foreach (var site in sites)
+            lowering.LowerLoopSite(transform, site);
     }
 }

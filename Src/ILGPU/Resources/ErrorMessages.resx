@@ -710,7 +710,7 @@
     <comment/>
   </data>
   <data name="KernelDiagnosticExpressionNesting" xml:space="preserve">
-    <value>An expression in method '{0}' is nested too deeply to be compiled. Compute long chains of operations in a loop instead of unrolling them, or split them across methods marked with MethodImplOptions.NoInlining.</value>
+    <value>An expression or a block in method '{0}' is nested too deeply or too long to be compiled. Compute long chains of operations in a loop instead of unrolling them, or split them across methods marked with MethodImplOptions.NoInlining.</value>
     <comment/>
   </data>
   <data name="KernelDiagnosticUnsupportedCollectiveOperation" xml:space="preserve">
