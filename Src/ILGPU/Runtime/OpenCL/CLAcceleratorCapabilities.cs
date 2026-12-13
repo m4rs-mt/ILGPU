@@ -107,6 +107,14 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// <summary>
     /// Returns true if sub-groups are supported.
     /// </summary>
+    /// <remarks>
+    /// Kernels require them if their generated code uses sub-group functions. This
+    /// includes the group reductions, scans, radix sorts and votes of implicitly
+    /// grouped kernels, which use the generic lowering with sub-group functions
+    /// instead of the native work-group functions (and pin the sub-group size on
+    /// the Intel target): a device with the work-group functions but without
+    /// sub-groups does not load them.
+    /// </remarks>
     public bool SubGroups { get; init; }
 
     /// <summary>
@@ -115,6 +123,16 @@ public record class CLAcceleratorCapabilities : AcceleratorCapabilities
     /// <c>work_group_scan_inclusive_min</c>: always in OpenCL C 2.0, optional in
     /// OpenCL C 3.0.
     /// </summary>
+    /// <remarks>
+    /// Explicitly grouped kernels require them if they use a group broadcast or
+    /// a group vote, or if they are compiled for OpenCL C 2.0 or later and use a
+    /// group reduction, scan or radix sort of a kind that has a native
+    /// work-group function. Devices without them do not load such kernels.
+    /// Implicitly grouped kernels never require them: their group broadcasts,
+    /// votes, reductions, scans and radix sorts are lowered to sub-group
+    /// functions and shared memory, so they require <see cref="SubGroups"/>
+    /// instead.
+    /// </remarks>
     public bool WorkGroupCollectives { get; init; }
 
     /// <summary>

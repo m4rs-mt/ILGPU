@@ -40,10 +40,4 @@ enum KernelFeatures
 
     /// <summary>The kernel uses sub-group (warp) functions.</summary>
     SubGroups = 1 << 3,
-
-    /// <summary>
-    /// The kernel uses work-group collective functions (broadcasts, reductions and
-    /// scans), which OpenCL C 3.0 makes optional.
-    /// </summary>
-    WorkGroupCollectives = 1 << 4,
 }

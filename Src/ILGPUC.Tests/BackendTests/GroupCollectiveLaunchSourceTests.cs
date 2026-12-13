@@ -106,10 +106,10 @@ public sealed class GroupCollectiveLaunchSourceTests
         "threadgroup_barrier(mem_flags::mem_threadgroup)";
 
     /// <summary>
-    /// The group barrier of each GPU backend that lowers these collectives
-    /// (OpenCL has native work-group reductions, scans and radix sort ranks),
-    /// and whether its implicitly grouped launches leave out the init of the
-    /// slots too.
+    /// The group barrier of each GPU backend that lowers these collectives in
+    /// both launches (explicitly grouped OpenCL kernels use the native
+    /// work-group reductions, scans and radix sort ranks), and whether its
+    /// implicitly grouped launches leave out the init of the slots too.
     /// </summary>
     public static TheoryData<BackendType, string, bool> Barriers => new()
     {

@@ -330,14 +330,14 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.WarpBarrierKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, 1)]
     [InlineData(nameof(Kernels.WarpVoteKernel), Target.Intel, 1)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 0)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 0)]
-    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel, 1)]
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Generic, 1)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd32, 0)]
-    [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel, 0)]
+    [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel, 1)]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.AddKernel), Target.Generic, 0)]
     public void WarpUsage_NamesTheEmittedSubGroupFunctions(
@@ -517,14 +517,13 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     /// <summary>
     /// Kernels without sub-group functions do not depend on the sub-group size and
     /// keep the choice of the compiler, including kernels that read the folded warp
-    /// dimension, kernels with group-level votes and work-group reductions, and the
-    /// AMD and generic targets do not use the Intel attribute.
+    /// dimension, and the AMD and generic targets do not use the Intel attribute.
+    /// Implicitly grouped kernels lower their group reductions and votes to
+    /// sub-group functions instead.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel)]
-    [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel)]
-    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic)]
@@ -554,7 +553,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         "public override int RequiredSubGroupSize => 64;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32,
         "public override int RequiredSubGroupSize => 32;", false)]
-    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd32,
+    [InlineData(nameof(Kernels.GroupReduceKernel), Target.Amd32,
         "public override int RequiredSubGroupSize => 32;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic,
         "public override int MinSubGroupSize => 8;", false)]

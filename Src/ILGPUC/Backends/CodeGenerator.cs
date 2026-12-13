@@ -58,6 +58,10 @@ readonly record struct LauncherGenerationResult(
 /// The hardware warp operations of the generated code, if the backend
 /// determines them.
 /// </param>
+/// <param name="UsesNativeGroupCollectives">
+/// True if the generated code calls native group collective functions, such
+/// as the OpenCL work-group functions, if the backend determines them.
+/// </param>
 /// <param name="MaxNumThreadsPerGroup">
 /// The maximum number of threads per group the shared memory of the kernel is
 /// sized for, or <see langword="null"/> if the kernel uses no shared memory.
@@ -76,6 +80,7 @@ readonly record struct CodeGenerationResult(
     string? EntryPointIndexTypeName = null,
     KernelFeatures RequiredFeatures = KernelFeatures.None,
     WarpUsage WarpUsage = WarpUsage.None,
+    bool UsesNativeGroupCollectives = false,
     int? MaxNumThreadsPerGroup = null,
     SingleWarpVariant? SingleWarpVariant = null);
 
