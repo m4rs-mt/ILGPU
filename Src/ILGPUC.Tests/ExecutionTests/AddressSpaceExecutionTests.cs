@@ -292,4 +292,64 @@ public abstract class AddressSpaceExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// References and pointers to a local selected with references and
+    /// pointers to view elements on the IL stack, a pointer to a local selected
+    /// with null in a helper that is not inlined, pointers to one of two
+    /// pointer locals or pointer fields holding the addresses of a local and
+    /// of a view element or storing the address of a view element, and
+    /// pointers to nested structures holding addresses of locals, and pointers
+    /// selecting allocations of different types, void pointers to a structure
+    /// and its field and the fields of local array elements, compiled in
+    /// Debug and in Release (Metal and OpenCL reject them, see
+    /// GenericAddressSpaceTests).
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task MixedPointerSelects_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.GenericAddressSpace);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/AddressSpace/MixedPointerSelects.cs",
+            [
+                "Kernels.LocalOrElementRefKernel",
+                "Kernels.LocalOrElementKernel",
+                "Kernels.ElementOrLocalKernel",
+                "Kernels.LoadedOrLocalKernel",
+                "Kernels.HelperLocalNullSelectKernel",
+                "Kernels.MixedPointerLocalsKernel",
+                "Kernels.MixedPointerFieldsKernel",
+                "Kernels.NestedFieldSelectKernel",
+                "Kernels.NestedFieldPhiKernel",
+                "Kernels.MergedGlobalStoreKernel",
+                "Kernels.ForeignAllocationSelectKernel",
+                "Kernels.VoidElementSelectKernel",
+                "Kernels.ElementFieldSelectKernel",
+            ],
+            [
+                "10111 120021 30131 140041",
+                "10111 120021 30131 140041",
+                "110011 20121 130031 40141",
+                "110011 20121 130031 40141",
+                "11 -1 31 -1",
+                "22 40 62 80",
+                "33 60 93 120",
+                "21012 21042 41032 41062",
+                "21012 21042 41032 41062",
+                "110012 21120 130032 41140",
+                "111012 21122 131032 41142",
+                "111012 121022 131032 141042",
+                "111012 21122 131032 41142",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

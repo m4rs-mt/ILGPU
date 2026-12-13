@@ -52,6 +52,15 @@ sealed class InferAddressSpaces : Transformation
     private readonly Dictionary<ValueId, bool> _canRetype = [];
 
     /// <summary>
+    /// Maps all allocations whose addresses do not escape, and the phis,
+    /// predicates and pointer casts merging their addresses, to their accesses
+    /// and to the first field of the allocated type they point to.
+    /// </summary>
+    private readonly Dictionary<
+        Value,
+        (PointerAddressSpaces.AllocationAccesses Accesses, int Field)> _accesses = [];
+
+    /// <summary>
     /// Analyzes the address spaces of the given module. Loads from allocations
     /// that may change their type read the values stored into them: such an
     /// allocation takes the address spaces of these values (see
@@ -62,11 +71,63 @@ sealed class InferAddressSpaces : Transformation
         : base(args)
     {
         _generation = args.Module.Generation;
+        CollectAccesses(args.Module);
         _results = PointerAddressSpaces.AnalyzeModule(
             args.Module.EntryPoint,
             PointerAddressSpaces.AnalysisFlags.IgnoreGenericAddressSpace,
-            CanRetype);
+            CanTrack);
     }
+
+    /// <summary>
+    /// Collects the accesses of all allocations holding addresses whose
+    /// addresses do not escape (see
+    /// <see cref="PointerAddressSpaces.TryCollectAccesses(Alloca)"/>).
+    /// </summary>
+    private void CollectAccesses(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+            method.ForEachValue<Alloca>(alloca =>
+            {
+                if (!alloca.AllocType.HasFlags(TypeFlags.AddressSpaceDependent) ||
+                    _accesses.ContainsKey(alloca) ||
+                    PointerAddressSpaces.TryCollectAccesses(alloca) is not { } accesses)
+                {
+                    return;
+                }
+                foreach (var allocation in accesses.Allocations)
+                    _accesses[allocation] = (accesses, 0);
+                foreach (var (merge, field) in accesses.Merges)
+                    _accesses[merge] = (accesses, field);
+            });
+        }
+    }
+
+    /// <summary>
+    /// Returns true if the given allocations and the phis, predicates and
+    /// pointer casts merging their addresses may change their types: they
+    /// change them together.
+    /// </summary>
+    private bool CanRetype(PointerAddressSpaces.AllocationAccesses accesses)
+    {
+        if (!accesses.Allocations.TrueForAll(CanRetype))
+            return false;
+        foreach (var merge in accesses.Merges.Keys)
+        {
+            if (!CanRetype(merge))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Returns true if the loads from the given allocation may read the values
+    /// stored into it: the allocation may change its type.
+    /// </summary>
+    private bool CanTrack(Alloca alloca) =>
+        _accesses.TryGetValue(alloca, out var entry) && CanRetype(entry.Accesses);
 
     /// <summary>
     /// Caches the specialized types of all method parameters (null if a
@@ -227,6 +288,7 @@ sealed class InferAddressSpaces : Transformation
 
         MapMethodValue<Parameter>(RewriteParameter);
         MapPureValue<Predicate>(RewritePredicate);
+        MapPureValue<PointerCast>(RewritePointerCast);
         MapPureValue<SetField>(RewriteSetField);
     }
 
@@ -266,6 +328,8 @@ sealed class InferAddressSpaces : Transformation
                 {
                     phiType = specializedType;
                 }
+                if (phiType is PointerType pointerType)
+                    phiType = SpecializeElementType(transform, phi, pointerType);
 
                 var builder = transform.GetBasicBlockTransform(block).CreatePhi(
                     phi.Location,
@@ -340,55 +404,120 @@ sealed class InferAddressSpaces : Transformation
     }
 
     /// <summary>
+    /// Returns the specialized type of the given allocations, or null if they
+    /// keep their type. Examines all stores into the allocations, including
+    /// stores through addresses derived from them (such as field addresses or
+    /// the address of a pointer local taken by <c>int** pp = &amp;q</c>), and
+    /// merges their analysis results field by field to determine the best
+    /// element type. Allocations whose addresses meet in phis or predicates,
+    /// such as the pointer locals of <c>int** p = c ? &amp;q : &amp;r</c>,
+    /// take the same type. The result is computed again for every phi, predicate
+    /// and allocation that uses the accesses and walks all their stores, which
+    /// is cheap for the few pointer locals of a kernel; it would have to be
+    /// cached per <see cref="PointerAddressSpaces.AllocationAccesses"/> if
+    /// kernels with very many merged pointer locals became common.
+    /// </summary>
+    private TypeValue? GetSpecializedAllocType(
+        ITypeRewriter transform,
+        PointerAddressSpaces.AllocationAccesses accesses)
+    {
+        // All writes must be stores through addresses derived from the
+        // allocations; writes through escaping addresses could store anything.
+        if (accesses.Stores.Count < 1 || !CanRetype(accesses))
+            return null;
+
+        var allocType = accesses.Allocations[0].AllocType;
+        var fields = new AddressSpaceInfo[
+            PointerAddressSpaces.GetNumFields(allocType)];
+        foreach (var (store, field) in accesses.Stores)
+            MergeStore(store, field, fields);
+
+        var data = new AddressSpaceInfo();
+        foreach (var field in fields)
+            data = AddressSpaceInfo.Merge(data, field);
+        return SpecializeType(
+            transform.ModuleBuilder,
+            transform.Rewrite(allocType),
+            allocType is StructureType
+                ? new AnalysisValue<AddressSpaceInfo>(data, fields)
+                : new AnalysisValue<AddressSpaceInfo>(data));
+    }
+
+    /// <summary>
+    /// Returns the given (rewritten) pointer type of a phi, a predicate or a
+    /// pointer cast merging addresses of allocations that change their type
+    /// (see <see cref="PointerAddressSpaces.AllocationAccesses.Merges"/>): it
+    /// points to the specialized allocated type or to the specialized field it
+    /// points to, also as a pointer to another pointer in the same address
+    /// space (such as <c>void**</c> for <c>int**</c>). Otherwise, the merged
+    /// addresses would be converted to pointers to elements in other address
+    /// spaces than the elements in memory. Merges of other element types keep
+    /// their allocations generic (see
+    /// <see cref="PointerAddressSpaces.TryCollectAccesses(Alloca)"/>).
+    /// </summary>
+    private PointerType SpecializeElementType(
+        ITypeRewriter transform,
+        Value value,
+        PointerType type)
+    {
+        var element = type.ElementType;
+        if (element is VoidType ||
+            !_accesses.TryGetValue(value, out var entry) ||
+            GetSpecializedAllocType(transform, entry.Accesses) is not { } specialized)
+        {
+            return type;
+        }
+
+        var allocType = transform.Rewrite(entry.Accesses.Allocations[0].AllocType);
+        if (entry.Field != 0 || !element.Equals(allocType))
+        {
+            if (allocType is StructureType structureType &&
+                specialized is StructureType specializedStructure)
+            {
+                allocType = structureType[entry.Field];
+                specialized = specializedStructure[entry.Field];
+            }
+            if (!element.Equals(allocType))
+            {
+                if (element is not AddressSpaceType elementType ||
+                    allocType is not AddressSpaceType fieldType ||
+                    elementType.AddressSpace != fieldType.AddressSpace ||
+                    specialized is not AddressSpaceType specializedField)
+                {
+                    // An internal error: the analysis only merges addresses of
+                    // allocations whose merged element types follow the
+                    // allocated type (see IsMergedElement of the collector)
+                    throw value.Location.GetInvalidOperationException(
+                        $"Cannot specialize the element type of {value}");
+                }
+                specialized = transform.ModuleBuilder.SpecializeAddressSpaceType(
+                    elementType,
+                    specializedField.AddressSpace);
+            }
+        }
+        return transform.ModuleBuilder.CreatePointerType(
+            specialized,
+            type.AddressSpace);
+    }
+
+    /// <summary>
     /// Rewrites alloca values to use more specific address spaces when the
-    /// values stored into them have been specialized. Examines all stores into
-    /// the alloca, including stores through addresses derived from it (such as
-    /// field addresses or the address of a pointer local taken by
-    /// <c>int** pp = &amp;q</c>), and merges their analysis results field by
-    /// field to determine the best element type. Values derived from loads of
-    /// the alloca itself (such as <c>h.P++</c> or <c>a = cond ? a : b</c> in a
+    /// values stored into them have been specialized (see
+    /// <see cref="GetSpecializedAllocType"/>). Values derived from loads of the
+    /// alloca itself (such as <c>h.P++</c> or <c>a = cond ? a : b</c> in a
     /// loop) point into the address spaces of the values stored into it, since
     /// the analysis tracks the loads of allocas that may change their type.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Alloca RewriteAlloca(BasicBlockTransform transform, Alloca alloca)
     {
-        var allocType = alloca.AllocType;
-
         // Only specialize types that have address space dependencies
-        if (!allocType.HasFlags(TypeFlags.AddressSpaceDependent))
-            return alloca;
-
-        // Determine address space from values stored into this alloca. All
-        // writes must be stores through addresses derived from the alloca;
-        // writes through escaping addresses could store anything.
-        var stores = new List<(Store Store, int Field)>();
-        if (!PointerAddressSpaces.TryCollectAccesses(alloca, stores) ||
-            stores.Count < 1 ||
-            !CanRetype(alloca))
+        if (!alloca.AllocType.HasFlags(TypeFlags.AddressSpaceDependent) ||
+            !_accesses.TryGetValue(alloca, out var entry) ||
+            GetSpecializedAllocType(transform, entry.Accesses) is not { } specializedType)
         {
             return alloca;
         }
-
-        var fields = new AddressSpaceInfo[
-            allocType is StructureType structureType ? structureType.NumFields : 1];
-        foreach (var (store, field) in stores)
-            MergeStore(store, field, fields);
-
-        // Try to specialize the alloca's element type
-        var data = new AddressSpaceInfo();
-        foreach (var field in fields)
-            data = AddressSpaceInfo.Merge(data, field);
-        var newAllocType = transform.Rewrite(allocType);
-        var specializedType = SpecializeType(
-            transform.ModuleBuilder,
-            newAllocType,
-            allocType is StructureType
-                ? new AnalysisValue<AddressSpaceInfo>(data, fields)
-                : new AnalysisValue<AddressSpaceInfo>(data));
-
-        if (specializedType == null)
-            return alloca;
 
         // Create new alloca with specialized type
         if (alloca.IsStaticAllocation(out var arrayLength))
@@ -447,22 +576,42 @@ sealed class InferAddressSpaces : Transformation
     }
 
     /// <summary>
-    /// Rewrites predicates whose selected values have been retyped differently
+    /// Rewrites predicates (see <see cref="ConvertPredicate"/>).
+    /// </summary>
+    private Value RewritePredicate(PureValueTransform transform, Predicate predicate) =>
+        ConvertPredicate(transform, predicate) ?? predicate;
+
+    /// <summary>
+    /// Converts a predicate whose selected values have been retyped differently
     /// to convert both values into a common type: the type of the predicate,
-    /// specialized if both values point into the same address space.
+    /// specialized if both values point into the same address space, and
+    /// pointing to the specialized type of the allocations whose addresses it
+    /// selects (see <see cref="SpecializeElementType"/>). Returns null if the
+    /// standard rewrite applies.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private Value RewritePredicate(PureValueTransform transform, Predicate predicate)
+    private Value? ConvertPredicate<TTransform>(
+        TTransform transform,
+        Predicate predicate)
+        where TTransform : PureValueBuilder, IRewriter, ITypeRewriter
     {
         if (!predicate.Type.HasFlags(TypeFlags.AddressSpaceDependent))
-            return predicate;
+            return null;
+
+        // Predicates merging addresses used by calls and stores are converted
+        // first (see ConvertOperands)
+        if (_accesses.ContainsKey(predicate) &&
+            transform.TryGetReplaced(predicate, out var replaced))
+        {
+            return replaced;
+        }
 
         var trueValue = transform.Rewrite(predicate.TrueValue);
         var falseValue = transform.Rewrite(predicate.FalseValue);
         if (trueValue is null || falseValue is null ||
             trueValue.Type.Equals(falseValue.Type))
         {
-            return predicate;
+            return null;
         }
 
         var type = SpecializeType(
@@ -470,6 +619,8 @@ sealed class InferAddressSpaces : Transformation
             transform.Rewrite(predicate.Type),
             _results.GetAnalysisValue(predicate))
             ?? transform.Rewrite(predicate.Type);
+        if (type is PointerType pointerType)
+            type = SpecializeElementType(transform, predicate, pointerType);
         return transform.CreatePredicate(
             predicate.Location,
             transform.Rewrite(predicate.Condition),
@@ -478,6 +629,40 @@ sealed class InferAddressSpaces : Transformation
             transform.CreateAddressSpaceCoercion(
                 predicate.Location, falseValue, type))
             ?? predicate;
+    }
+
+    /// <summary>
+    /// Rewrites pointer casts (see <see cref="ConvertPointerCast"/>).
+    /// </summary>
+    private Value RewritePointerCast(PureValueTransform transform, PointerCast cast) =>
+        ConvertPointerCast(transform, cast) ?? cast;
+
+    /// <summary>
+    /// Converts a pointer cast of a merged <c>void*</c> address of allocations
+    /// back to a pointer, such as the address of a pointer local selected on
+    /// the IL stack, into a pointer to the specialized allocated type (see
+    /// <see cref="SpecializeElementType"/>). Returns null if the standard
+    /// rewrite applies.
+    /// </summary>
+    private Value? ConvertPointerCast<TTransform>(TTransform transform, PointerCast cast)
+        where TTransform : PureValueBuilder, IRewriter, ITypeRewriter
+    {
+        if (!_accesses.ContainsKey(cast))
+            return null;
+
+        // Casts used by calls and stores are converted first
+        if (transform.TryGetReplaced(cast, out var replaced))
+            return replaced;
+        if (transform.Rewrite(cast.Source) is not { Type: PointerType sourceType } source)
+            return null;
+
+        var type = SpecializeElementType(
+            transform,
+            cast,
+            transform.ModuleBuilder.CreatePointerType(
+                transform.Rewrite(cast.TargetElementType),
+                sourceType.AddressSpace));
+        return transform.CreatePointerCast(cast.Location, source, type.ElementType);
     }
 
     /// <summary>
@@ -534,20 +719,28 @@ sealed class InferAddressSpaces : Transformation
     /// <summary>
     /// Rewrites a value used by a call or a store. Calls and stores are
     /// rewritten before the pure values they use are mapped, so the field
-    /// insertions among these values are converted first.
+    /// insertions, predicates and pointer casts among these values are
+    /// converted first.
     /// </summary>
-    private static Value? RewriteOperand(BasicBlockTransform transform, Value value)
+    private Value? RewriteOperand(BasicBlockTransform transform, Value value)
     {
-        ConvertSetFields(transform, value, []);
+        // Only pure values that carry addresses have operands to convert
+        if (value is PureValue &&
+            value.Type.HasFlags(TypeFlags.AddressSpaceDependent))
+        {
+            ConvertOperands(transform, value, []);
+        }
         return transform.Rewrite(value);
     }
 
     /// <summary>
     /// Converts the field insertions among the given value and its operands
     /// that carry addresses (see
-    /// <see cref="ConvertSetField{TTransform}(TTransform, SetField)"/>).
+    /// <see cref="ConvertSetField{TTransform}(TTransform, SetField)"/>) and the
+    /// predicates and pointer casts among them that merge addresses of
+    /// allocations (see <see cref="SpecializeElementType"/>).
     /// </summary>
-    private static void ConvertSetFields(
+    private void ConvertOperands(
         BasicBlockTransform transform,
         Value value,
         HashSet<Value> visited)
@@ -561,12 +754,17 @@ sealed class InferAddressSpaces : Transformation
 
         StackGuard.EnsureSufficientStack(value, transform.BasicBlock.Method);
         foreach (var operand in value.Values)
-            ConvertSetFields(transform, operand, visited);
-        if (value is SetField setField &&
-            ConvertSetField(transform, setField) is Value converted)
+            ConvertOperands(transform, operand, visited);
+        var converted = value switch
         {
-            transform.Replace(setField, converted);
-        }
+            SetField setField => ConvertSetField(transform, setField),
+            Predicate predicate when _accesses.ContainsKey(predicate) =>
+                ConvertPredicate(transform, predicate),
+            PointerCast cast => ConvertPointerCast(transform, cast),
+            _ => null,
+        };
+        if (converted is not null)
+            transform.Replace(value, converted);
     }
 
     /// <summary>

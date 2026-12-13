@@ -11,6 +11,8 @@
 
 using ILGPU;
 using ILGPU.Runtime;
+using ILGPUC.Tests.Framework;
+using System.Runtime.CompilerServices;
 
 namespace ILGPUC.Tests.Kernels;
 
@@ -224,5 +226,136 @@ static class LocalArrayKernels
         int[] values = (index.X & 1) == 0 ? new int[4] : new int[2];
         Fill(values, index.X);
         output[index] = SumThroughVoid(values);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void Advance(int** pointer) => *pointer += 1;
+
+    /// <summary>
+    /// Copy the pointer pinned on a local array into a pointer local whose
+    /// address is passed to a helper that is not inlined, which advances it to
+    /// the second element (CPU, CUDA and ROCm only: Metal and OpenCL reject
+    /// pointers to local memory stored in memory whose address escapes to a
+    /// helper).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void FixedPointerHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 10;
+        fixed (int* f = local)
+        {
+            int* p = f;
+            int** pp = &p;
+            Advance(pp);
+            output[index] = **pp;
+        }
+    }
+
+    internal unsafe struct PointerHolder
+    {
+        public int* P;
+        public int Step;
+    }
+
+    private static unsafe PointerHolder Hold(int* pointer, int step)
+    {
+        PointerHolder holder;
+        holder.P = pointer;
+        holder.Step = step;
+        return holder;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void Advance(PointerHolder* holder) =>
+        holder->P += holder->Step;
+
+    /// <summary>
+    /// Hold the pointer pinned on a local array in a structure built by an
+    /// inlined helper, whose address is passed to a helper that is not inlined
+    /// (CPU, CUDA and ROCm only: Metal and OpenCL reject pointers to local
+    /// memory stored in memory whose address escapes to a helper).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void FixedPointerHolderKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 20;
+        fixed (int* f = local)
+        {
+            PointerHolder holder = Hold(f, 1);
+            Advance(&holder);
+            output[index] = *holder.P;
+        }
+    }
+
+    /// <summary>
+    /// Assign the pointer pinned on a local array to a field of a structure
+    /// loaded from a view and store the structure back (CPU, CUDA and ROCm
+    /// only: Metal and OpenCL reject pointers to local memory stored to global
+    /// memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void StoredHolderKernel(
+        Index1D index,
+        ArrayView1D<PointerHolder, Stride1D.Dense> holders,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 60;
+        fixed (int* f = local)
+        {
+            PointerHolder holder = holders[index];
+            holder.P = f;
+            holder.Step = 1;
+            holders[index] = holder;
+            output[index] = holders[index].P[holders[index].Step];
+        }
+    }
+
+    /// <summary>
+    /// Hold the pointer pinned on a local array in a structure built by an
+    /// inlined helper, and advance it through a void pointer to the field of
+    /// the structure whose address does not escape, which stays in local
+    /// memory on every backend.
+    /// </summary>
+    public static unsafe void HolderLocalKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 20;
+        fixed (int* f = local)
+        {
+            PointerHolder holder = Hold(f, 1);
+            PointerHolder* h = &holder;
+            void** field = (void**)&h->P;
+            *field = (int*)*field + h->Step;
+            output[index] = *h->P;
+        }
+    }
+
+    /// <summary>
+    /// Advance the pointer pinned on a local array through the address of a
+    /// pointer local, which stays in local memory.
+    /// </summary>
+    public static unsafe void FixedPointerLocalKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 30;
+        fixed (int* f = local)
+        {
+            int* p = f;
+            int** pp = &p;
+            *pp += 1;
+            output[index] = **pp;
+        }
     }
 }

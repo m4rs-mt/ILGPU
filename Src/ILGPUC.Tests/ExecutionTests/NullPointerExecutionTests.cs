@@ -64,4 +64,37 @@ public abstract class NullPointerExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Pointers to view elements selected with null on the IL stack, in the
+    /// kernel and in helpers that are not inlined, and pointers to a pointer
+    /// local that are null unless a condition holds, compiled in Debug and in
+    /// Release.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NullSelects_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/NullPointer/NullSelects.cs",
+            [
+                "Kernels.NullFirstSelectKernel",
+                "Kernels.HelperNullSelectKernel",
+                "Kernels.NestedNullPointerKernel",
+            ],
+            [
+                "-1 21 -1 41",
+                "-90 1999 -70 3999",
+                "11 120 131 140",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

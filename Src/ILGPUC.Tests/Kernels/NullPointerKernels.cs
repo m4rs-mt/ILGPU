@@ -172,4 +172,56 @@ static class NullPointerKernels
                 ReadRefOrDefault(ref Unsafe.NullRef<int>(), 60)
             : ReadRefOrDefault(ref Unsafe.NullRef<int>(), 7);
     }
+
+    /// <summary>
+    /// A pointer to a view element selected with null as the first operand.
+    /// </summary>
+    public static unsafe void NullFirstSelectKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        int* p = (index.X & 1) == 0 ? null : element;
+        data[index] = p != null ? *p + 1 : -1;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int* SelectOrNull(int* p, bool c) => c ? p : null;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int* NullOrSelect(int* p, bool c) => c ? null : p;
+
+    /// <summary>
+    /// Helpers that select their pointer parameters with null and return them,
+    /// called with pointers to a view element.
+    /// </summary>
+    public static unsafe void HelperNullSelectKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        bool even = (index.X & 1) == 0;
+        int* p = SelectOrNull(element, even);
+        int* q = NullOrSelect(element, even);
+        data[index] = (p != null ? *p : -1) + 100 * (q != null ? *q : -1);
+    }
+
+    /// <summary>
+    /// Pointers to a pointer local holding the address of a view element that
+    /// are null unless a condition holds, merged in a phi and in a select.
+    /// </summary>
+    public static unsafe void NestedNullPointerKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int* q = (int*)Unsafe.AsPointer(ref data[index]);
+        int** pp = null;
+        if (data[index] > 15)
+            pp = &q;
+        int** selected = (index.X & 1) == 0 ? &q : null;
+        if (pp != null)
+            **pp += 100;
+        if (selected != null)
+            **selected += 1;
+    }
 }

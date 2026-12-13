@@ -659,4 +659,176 @@ static unsafe class PointerFieldKernels
         **b += 10;
         data[index] = (a == b ? 1000 : 0) + (a != b ? 100 : 0) + x + **b;
     }
+
+    /// <summary>
+    /// Pointers to a pointer local holding the address of a local that are
+    /// null unless a condition holds, merged in a phi and in a select, whose
+    /// address is a void* on the IL stack.
+    /// </summary>
+    public static void NestedLocalNullKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        int* q = &value;
+        int** pp = null;
+        if (value > 15)
+            pp = &q;
+        int** selected = (index.X & 1) == 0 ? &q : null;
+        if (pp != null)
+            **pp += 100;
+        if (selected != null)
+            **selected += 1;
+        data[index] = value;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer locals holding addresses of locals.
+    /// </summary>
+    public static void MergedPointerLocalsKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        int* r = &b;
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        data[index] = **p;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer locals that writes the address of a
+    /// third local into it.
+    /// </summary>
+    public static void MergedPointerStoreKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int c = data[index] + 3;
+        int* q = &a;
+        int* r = &b;
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        *p = &c;
+        **p += 100;
+        data[index] = *q * 1000 + *r;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer locals selected in a loop.
+    /// </summary>
+    public static void MergedPointerLoopKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index];
+        int b = 2 * data[index];
+        int* q = &a;
+        int* r = &b;
+        int** p = &q;
+        int sum = 0;
+        for (int k = 0; k < 4; ++k)
+        {
+            sum += **p;
+            p = ((k + index.X) & 1) == 0 ? &r : &q;
+        }
+        data[index] = sum;
+    }
+
+    /// <summary>
+    /// A pointer to a pointer local holding the address of shared memory or
+    /// null (in groups of up to 1024 threads).
+    /// </summary>
+    public static void SharedPointerLocalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        var shared = Group.GetSharedMemory<int>(1024);
+        int g = Group.Index;
+        shared[g] = data[index];
+        Group.Barrier();
+        int* q = (int*)Unsafe.AsPointer(ref shared[g]);
+        int** pp = (g & 1) == 0 ? &q : null;
+        if (pp != null)
+            **pp += 5;
+        Group.Barrier();
+        data[index] = shared[g];
+    }
+
+    /// <summary>
+    /// A pointer to a structure local holding the address of a local or null.
+    /// </summary>
+    public static void MergedHolderKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index];
+        Holder h;
+        h.P = &x;
+        h.N = 100;
+        Holder* ph = (index.X & 1) == 0 ? &h : null;
+        if (ph != null)
+            *ph->P += ph->N;
+        data[index] = x;
+    }
+
+    /// <summary>
+    /// A structure holding a structure with a nested structure that holds a
+    /// pointer.
+    /// </summary>
+    public struct DeepField
+    {
+        public int M;
+        public NestedField O;
+    }
+
+    /// <summary>
+    /// A pointer to one of the pointer fields of the nested structures of two
+    /// structure locals, which hold addresses of locals.
+    /// </summary>
+    public static void NestedPointerFieldKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        DeepField d1;
+        d1.M = 0;
+        d1.O.N = 1;
+        d1.O.I.P = &a;
+        d1.O.I.K = 10;
+        DeepField d2;
+        d2.M = 0;
+        d2.O.N = 2;
+        d2.O.I.P = &b;
+        d2.O.I.K = 20;
+        int** pp = (index.X & 1) == 0 ? &d1.O.I.P : &d2.O.I.P;
+        **pp += 100;
+        data[index] = a * 1000 + b;
+    }
+
+    /// <summary>
+    /// Two pointer locals holding addresses of locals swapped in a loop through
+    /// pointers to them, which are selected and compared.
+    /// </summary>
+    public static void MergedPointerSwapKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        int* r = &b;
+        for (int k = 0; k <= index.X; ++k)
+        {
+            int** p = (k & 1) == 0 ? &q : &r;
+            int** o = p == &q ? &r : &q;
+            int* t = *p;
+            *p = *o;
+            *o = t;
+        }
+        data[index] = *q * 1000 + *r;
+    }
 }

@@ -180,7 +180,19 @@ public sealed class GenericAddressSpaceTests
     /// another field. The error is located in the kernel instead of failing the
     /// native build, and it is reported instead of comparisons of the pointers
     /// loaded from memory whose address escapes, which do not point to global
-    /// memory (ILGPU1216).
+    /// memory (ILGPU1216). The pointer pinned on a local array is reported at
+    /// O1 and O2 as well, where it is selected by a predicate. The cases of
+    /// <see cref="MixedSelectCases"/> are
+    /// pointers and references to locals selected on the IL stack with pointers
+    /// to view elements, also loaded from a view, or with null in a helper that
+    /// is not inlined, whose operands failed to join in a phi, pointers to one
+    /// of two pointer locals or pointer fields holding the addresses of a local
+    /// and of a view element or storing the address of a view element, and
+    /// pointers to nested structures holding addresses of locals in two
+    /// structure locals, which the specialized structure locals would not
+    /// follow, and pointers selecting a pointer local and a pointer field, a
+    /// structure and its field as void pointers or the fields of two local array
+    /// elements, which cannot be retyped together.
     /// </summary>
     [Theory]
     [InlineData(
@@ -295,6 +307,115 @@ public sealed class GenericAddressSpaceTests
         typeof(PointerFieldKernels),
         nameof(PointerFieldKernels.LaterGlobalCounterKernel),
         StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHelperKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.FixedPointerHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.StoredHolderKernel),
+        StoredLocal)]
+    [MemberData(nameof(MixedSelectCases))]
     public void GenericLocalPointer_ReportsLocatedError(
         BackendType backend,
         OptimizationLevel opt,
@@ -323,6 +444,52 @@ public sealed class GenericAddressSpaceTests
     }
 
     /// <summary>
+    /// The kernels of pointers and references to locals selected on the IL
+    /// stack with pointers to view elements or with null, with the reasons for
+    /// which Metal and OpenCL reject them, at every optimization level.
+    /// </summary>
+    public static TheoryData<BackendType, OptimizationLevel, Type, string, string>
+        MixedSelectCases()
+    {
+        const string Mixed = "can point to global and local memory";
+        var kernels = new[]
+        {
+            (nameof(AddressSpaceKernels.LocalOrElementRefKernel), Mixed),
+            (nameof(AddressSpaceKernels.LocalOrElementKernel), Mixed),
+            (nameof(AddressSpaceKernels.ElementOrLocalKernel), Mixed),
+            (nameof(AddressSpaceKernels.LoadedOrLocalKernel), Mixed),
+            (nameof(AddressSpaceKernels.HelperLocalNullSelectKernel),
+                "in 'AddressSpaceKernels.SelectOrNull' points to local memory but " +
+                "is passed to or returned from a helper method as a generic pointer"),
+            (nameof(AddressSpaceKernels.MixedPointerLocalsKernel), Mixed),
+            (nameof(AddressSpaceKernels.MixedPointerFieldsKernel), StoredLocal),
+            (nameof(AddressSpaceKernels.NestedFieldSelectKernel), StoredLocal),
+            (nameof(AddressSpaceKernels.NestedFieldPhiKernel), StoredLocal),
+            (nameof(AddressSpaceKernels.MergedGlobalStoreKernel), Mixed),
+            (nameof(AddressSpaceKernels.ForeignAllocationSelectKernel), StoredLocal),
+            (nameof(AddressSpaceKernels.VoidElementSelectKernel), StoredLocal),
+            (nameof(AddressSpaceKernels.ElementFieldSelectKernel), StoredLocal),
+        };
+        var data =
+            new TheoryData<BackendType, OptimizationLevel, Type, string, string>();
+        foreach (var backend in new[] { BackendType.Metal, BackendType.OpenCL })
+        {
+            foreach (var level in new[]
+            {
+                OptimizationLevel.O0,
+                OptimizationLevel.O1,
+                OptimizationLevel.O2,
+            })
+            {
+                foreach (var (name, reason) in kernels)
+                    data.Add(
+                        backend, level, typeof(AddressSpaceKernels), name, reason);
+            }
+        }
+        return data;
+    }
+
+    /// <summary>
     /// A reference selected from two elements of the same address space keeps
     /// that address space.
     /// </summary>
@@ -342,8 +509,8 @@ public sealed class GenericAddressSpaceTests
     /// <summary>
     /// Pointers that provably point into a single address space compile at
     /// every optimization level, including generic pointers left in the method
-    /// body when nothing is inlined and pointers to locals held in a pointer
-    /// local whose address is taken.
+    /// body when nothing is inlined and pointers to locals or into local arrays
+    /// held in a pointer local whose address is taken.
     /// </summary>
     [Theory]
     [InlineData(BackendType.Metal, OptimizationLevel.O0)]
@@ -366,6 +533,10 @@ public sealed class GenericAddressSpaceTests
                 nameof(AddressSpaceKernels.SharedRefSelectKernel))!,
             typeof(AddressSpaceKernels).GetMethod(
                 nameof(AddressSpaceKernels.LocalAddressInLocalPointerKernel))!,
+            typeof(LocalArrayKernels).GetMethod(
+                nameof(LocalArrayKernels.FixedPointerLocalKernel))!,
+            typeof(LocalArrayKernels).GetMethod(
+                nameof(LocalArrayKernels.HolderLocalKernel))!,
         };
         var properties = new CompilationProperties(OptimizationLevel: level);
         foreach (var kernel in kernels)

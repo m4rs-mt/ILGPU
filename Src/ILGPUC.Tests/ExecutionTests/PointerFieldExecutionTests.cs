@@ -194,4 +194,44 @@ public abstract class PointerFieldExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    // Metal and OpenCL kept pointer locals whose addresses meet in phis and
+    // selects generic and rejected the addresses of local memory stored into
+    // them
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task MergedPointerLocals_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/PointerField/MergedPointerLocals.cs",
+            [
+                "Kernels.NestedLocalNullKernel",
+                "Kernels.MergedPointerLocalsKernel",
+                "Kernels.MergedPointerStoreKernel",
+                "Kernels.MergedPointerLoopKernel",
+                "Kernels.SharedPointerLocalKernel",
+                "Kernels.MergedHolderKernel",
+                "Kernels.NestedPointerFieldKernel",
+                "Kernels.MergedPointerSwapKernel",
+            ],
+            [
+                "11 120 131 140",
+                "11 22 31 42",
+                "113012 21123 133032 41143",
+                "60 100 180 200",
+                "15 20 35 40",
+                "110 20 130 40",
+                "111012 21122 131032 41142",
+                "12011 21022 32031 41042",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

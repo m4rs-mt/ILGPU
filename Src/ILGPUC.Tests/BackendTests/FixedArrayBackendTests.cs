@@ -22,7 +22,10 @@ namespace ILGPUC.Tests.BackendTests;
 /// O0 and O2. At O0, the pointer to the first element of an array whose
 /// length is not a constant is merged with the null pointer in a phi, also
 /// when it is cast to a void pointer, which Metal and OpenCL need in local
-/// memory.
+/// memory. The pointer is also stored to a pointer local whose address is
+/// taken or held in a structure, and to a pointer local and a structure whose
+/// addresses escape to helpers or to a structure stored to global memory, as
+/// generic pointers that only CUDA and ROCm support.
 /// </summary>
 public sealed class FixedArrayBackendTests
 {
@@ -42,12 +45,24 @@ public sealed class FixedArrayBackendTests
             nameof(LocalArrayKernels.FixedNullKernel),
             nameof(LocalArrayKernels.FixedSelectKernel),
             nameof(LocalArrayKernels.FixedVoidKernel),
+            nameof(LocalArrayKernels.FixedPointerLocalKernel),
+            nameof(LocalArrayKernels.HolderLocalKernel),
+        };
+        var genericKernels = new[]
+        {
+            nameof(LocalArrayKernels.FixedPointerHelperKernel),
+            nameof(LocalArrayKernels.FixedPointerHolderKernel),
+            nameof(LocalArrayKernels.StoredHolderKernel),
         };
         foreach (var backend in backends)
         {
             foreach (var level in new[] { OptimizationLevel.O0, OptimizationLevel.O2 })
             {
                 foreach (var kernel in kernels)
+                    data.Add(backend, level, kernel);
+                if (backend is BackendType.Metal or BackendType.OpenCL)
+                    continue;
+                foreach (var kernel in genericKernels)
                     data.Add(backend, level, kernel);
             }
         }

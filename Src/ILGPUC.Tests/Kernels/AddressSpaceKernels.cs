@@ -43,6 +43,24 @@ unsafe struct NestedTaggedPointer
 }
 
 /// <summary>
+/// A pointer and a value in a structure nested in another one.
+/// </summary>
+unsafe struct TaggedField
+{
+    public int* P;
+    public int K;
+}
+
+/// <summary>
+/// A structure with a nested structure holding a pointer.
+/// </summary>
+struct NestedField
+{
+    public int N;
+    public TaggedField I;
+}
+
+/// <summary>
 /// Kernel definitions for address space inference: references into shared,
 /// local and global memory that flow through phis and helper methods.
 /// </summary>
@@ -451,5 +469,255 @@ static class AddressSpaceKernels
             int* q = index.X % 2 == 0 ? p : null;
             data[index] = q == null ? -1 : *q;
         }
+    }
+
+    /// <summary>
+    /// A reference to a local or to a view element, selected on the IL stack
+    /// (CPU, CUDA and ROCm only: Metal and OpenCL reject references that can
+    /// point to global and local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static void LocalOrElementRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        ref int r = ref (index.X & 1) == 0 ? ref x : ref data[index];
+        r += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer to a local or to a view element, selected on the IL stack
+    /// (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void LocalOrElementKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        int* p = (index.X & 1) == 0 ? &x : element;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer to a view element or to a local, selected on the IL stack
+    /// (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void ElementOrLocalKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        int* element = (int*)Unsafe.AsPointer(ref data[index]);
+        int* p = (index.X & 1) == 0 ? element : &x;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    /// <summary>
+    /// A pointer loaded from a view of structures or a pointer to a local,
+    /// selected on the IL stack (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void LoadedOrLocalKernel(
+        Index1D index,
+        ArrayView1D<TaggedPointer, Stride1D.Dense> pointers,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        pointers[index].P = (int*)Unsafe.AsPointer(ref data[index]);
+        pointers[index].Tag = index;
+        int x = data[index] + 1;
+        int* p = (index.X & 1) == 0 ? pointers[index].P : &x;
+        *p += 100;
+        data[index] = data[index] * 1000 + x;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int* SelectOrNull(int* p, bool c) => c ? p : null;
+
+    /// <summary>
+    /// A helper that selects a pointer to a local with null and returns it
+    /// (CPU, CUDA and ROCm only: Metal and OpenCL reject pointers to local
+    /// memory passed to helpers as generic pointers).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void HelperLocalNullSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int value = data[index];
+        int* p = SelectOrNull(&value, (index.X & 1) == 0);
+        data[index] = p != null ? *p + 1 : -1;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer locals holding the address of a local
+    /// and the address of a view element (CPU, CUDA and ROCm only: Metal and
+    /// OpenCL reject the pointer loaded through it, which can point to global
+    /// and local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void MixedPointerLocalsKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int* q = &a;
+        int* r = (int*)Unsafe.AsPointer(ref data[index]);
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        int value = **p;
+        data[index] = value * 2;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer fields of a structure local holding the
+    /// address of a local and the address of a view element (CPU, CUDA and
+    /// ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void MixedPointerFieldsKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int x = data[index] + 1;
+        PointerFieldKernels.PointerPair pair;
+        pair.A = &x;
+        pair.B = (int*)Unsafe.AsPointer(ref data[index]);
+        int** p = (index.X & 1) == 0 ? &pair.A : &pair.B;
+        int value = **p;
+        data[index] = value * 3;
+    }
+
+    /// <summary>
+    /// A pointer to one of the nested structures of two structure locals, which
+    /// hold the addresses of locals (CPU, CUDA and ROCm only: Metal and OpenCL
+    /// keep structure locals whose nested structures are selected generic and
+    /// reject the addresses of locals stored into them).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void NestedFieldSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        NestedField n1;
+        n1.N = 1;
+        n1.I.P = &a;
+        n1.I.K = 10;
+        NestedField n2;
+        n2.N = 2;
+        n2.I.P = &b;
+        n2.I.K = 20;
+        TaggedField* field = (index.X & 1) == 0 ? &n1.I : &n2.I;
+        *field->P += field->K;
+        data[index] = a * 1000 + b;
+    }
+
+    /// <summary>
+    /// A pointer to one of the nested structures of two structure locals,
+    /// merged in a phi (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void NestedFieldPhiKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        NestedField n1;
+        n1.N = 1;
+        n1.I.P = &a;
+        n1.I.K = 10;
+        NestedField n2;
+        n2.N = 2;
+        n2.I.P = &b;
+        n2.I.K = 20;
+        TaggedField* field;
+        if ((index.X & 1) == 0)
+            field = &n1.I;
+        else
+            field = &n2.I;
+        *field->P += field->K;
+        data[index] = a * 1000 + b;
+    }
+
+    /// <summary>
+    /// A pointer to one of two pointer locals holding addresses of locals that
+    /// stores the address of a view element into it (CPU, CUDA and ROCm only:
+    /// Metal and OpenCL reject the pointer loaded through it, which can point
+    /// to global and local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void MergedGlobalStoreKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        int* r = &b;
+        int** p = (index.X & 1) == 0 ? &q : &r;
+        *p = (int*)Unsafe.AsPointer(ref data[index]);
+        **p += 100;
+        data[index] = *q * 1000 + *r;
+    }
+
+    /// <summary>
+    /// A pointer to one of a pointer local and a pointer field of a structure
+    /// local, which hold addresses of locals: the allocations have different
+    /// types, so that their addresses cannot be retyped together (CPU, CUDA
+    /// and ROCm only: Metal and OpenCL reject the addresses of locals stored
+    /// into them).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void ForeignAllocationSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        int* q = &a;
+        PointerFieldKernels.PointerPair pair;
+        pair.A = &b;
+        pair.B = null;
+        int** p = (index.X & 1) == 0 ? &q : &pair.A;
+        **p += 100;
+        data[index] = a * 1000 + b;
+    }
+
+    /// <summary>
+    /// A void pointer to a structure local holding the addresses of locals or
+    /// to its first pointer field, which have the same address but different
+    /// element types (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void VoidElementSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        PointerFieldKernels.PointerPair pair;
+        pair.A = &a;
+        pair.B = &b;
+        void* v = (index.X & 1) == 0 ? (void*)&pair : (void*)&pair.A;
+        int* t = *(int**)v;
+        *t += 100;
+        data[index] = a * 1000 + b;
+    }
+
+    /// <summary>
+    /// A pointer to the pointer fields of two elements of a local array of
+    /// structures holding the addresses of locals (CPU, CUDA and ROCm only).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void ElementFieldSelectKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int a = data[index] + 1;
+        int b = data[index] + 2;
+        var pairs = new PointerFieldKernels.PointerPair[2];
+        pairs[0].A = &a;
+        pairs[1].A = &b;
+        int** p = (index.X & 1) == 0
+            ? (int**)Unsafe.AsPointer(ref pairs[0])
+            : (int**)Unsafe.AsPointer(ref pairs[1]);
+        **p += 100;
+        data[index] = a * 1000 + b;
     }
 }

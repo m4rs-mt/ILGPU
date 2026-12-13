@@ -147,6 +147,77 @@ public abstract class BasicCallExecutionTests : ExecutionTestBase
             ["2", "5", "6"]);
     }
 
+    private static readonly string[] LoopHelperInBranchesKernels =
+    [
+        "Kernels.ElseArmKernel",
+        "Kernels.ThenArmKernel",
+        "Kernels.SameHelperKernel",
+        "Kernels.TwoHelpersKernel",
+        "Kernels.NestedBranchesKernel",
+    ];
+
+    private static readonly string[] LoopHelperInBranchesOutput =
+    [
+        "20", "30", "7", "7", "7", "7", "7", "7",
+        "5", "5", "3", "9", "18", "30", "45", "63",
+        "20", "30", "8", "10", "13", "17", "22", "28",
+        "20", "30", "10", "14", "20", "28", "38", "50",
+        "5", "9", "14", "7", "13", "21", "15", "21",
+    ];
+
+    /// <summary>
+    /// Helpers with a loop inlined into the arms of if/else branches that merge a
+    /// value, which if-conversion must keep as branches.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task LoopHelperInBranches_ProducesCorrectOutput(OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicCall/LoopHelperInBranches.cs",
+            LoopHelperInBranchesKernels,
+            LoopHelperInBranchesOutput,
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    private static readonly string[] HelperReturnBetweenLoopsKernels =
+    [
+        "Kernels.BetweenLoopsKernel",
+        "Kernels.BeforeLoopKernel",
+        "Kernels.AfterLoopKernel",
+        "Kernels.BetweenLoopsArmKernel",
+        "Kernels.ReturnsBothArmsKernel",
+    ];
+
+    private static readonly string[] HelperReturnBetweenLoopsOutput =
+    [
+        "3", "9", "18", "30", "45", "21", "28", "36",
+        "0", "1", "3", "6", "10", "15", "60", "70",
+        "1", "1", "2", "4", "7", "11", "30", "42",
+        "3", "9", "18", "30", "1", "1", "1", "1",
+        "2", "4", "7", "11", "14", "59", "69", "79",
+    ];
+
+    /// <summary>
+    /// Helpers with an early return between two loops, before a loop and after a
+    /// loop, inlined once and into the arms of if/else branches.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task HelperReturnBetweenLoops_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/BasicCall/HelperReturnBetweenLoops.cs",
+            HelperReturnBetweenLoopsKernels,
+            HelperReturnBetweenLoopsOutput,
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
     /// <summary>
     /// Helpers that return references and pointers to parameters passed by reference,
     /// to fields of structures passed by reference, to memory behind a pointer passed

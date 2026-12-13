@@ -12,8 +12,11 @@
 using ILGPU;
 using ILGPU.Util;
 using ILGPUC.IR;
+using ILGPUC.IR.Analyses;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using System.Reflection;
@@ -125,6 +128,105 @@ public sealed class IfConversionIRTests : DisposeBase
             }
             return result;
         }
+
+        private static int Sum(int n)
+        {
+            int sum = 0;
+            for (int i = 0; i < n; i++)
+                sum += i;
+            return sum;
+        }
+
+        private static int SumEven(int n)
+        {
+            int sum = 1;
+            for (int i = 0; i < n; i++)
+                sum += 2 * i;
+            return sum;
+        }
+
+        private static int ReturnBetweenLoops(int n)
+        {
+            int sum = 0;
+            for (int i = 0; i < n; i++)
+                sum += i;
+            if (sum > 20)
+                return sum;
+            for (int i = 0; i < n; i++)
+                sum += 2 * i;
+            return sum;
+        }
+
+        private static int ReturnBeforeLoop(int n)
+        {
+            if (n > 5)
+                return n * 10;
+            int sum = 0;
+            for (int i = 0; i < n; i++)
+                sum += i + 1;
+            return sum;
+        }
+
+        public static int LoopInElseArm(int a)
+        {
+            int result;
+            if (a > 1)
+                result = 7;
+            else
+                result = Sum(a + 5) * 2;
+            return result;
+        }
+
+        public static int LoopInThenArm(int a)
+        {
+            int result;
+            if (a > 1)
+                result = Sum(a) * 3;
+            else
+                result = 5;
+            return result;
+        }
+
+        public static int SameLoopInBothArms(int a)
+        {
+            int result;
+            if (a > 1)
+                result = Sum(a) + 7;
+            else
+                result = Sum(a + 5) * 2;
+            return result;
+        }
+
+        public static int LoopsInBothArms(int a)
+        {
+            int result;
+            if (a > 1)
+                result = SumEven(a) + 7;
+            else
+                result = Sum(a + 5) * 2;
+            return result;
+        }
+
+        public static int NestedLoopArms(int a)
+        {
+            int result;
+            if (a > 2)
+            {
+                if (a > 5)
+                    result = Sum(a);
+                else
+                    result = SumEven(a);
+            }
+            else
+            {
+                result = ReturnBetweenLoops(a + 1);
+            }
+            return result;
+        }
+
+        public static int ReturnBetweenLoopsOnce(int a) => ReturnBetweenLoops(a + 2);
+
+        public static int ReturnBeforeLoopOnce(int a) => ReturnBeforeLoop(a);
     }
 
     #endregion
@@ -169,6 +271,36 @@ public sealed class IfConversionIRTests : DisposeBase
             if (block.TerminationKind == BlockTerminationKind.Conditional)
                 ++count;
         }
+        return count;
+    }
+
+    /// <summary>
+    /// Returns the number of values of the given type in the method.
+    /// </summary>
+    private static int CountValues<T>(Method method)
+        where T : Value
+    {
+        int count = 0;
+        foreach (var block in method.Blocks)
+        {
+            foreach (var value in block.Values)
+            {
+                if (value is T)
+                    ++count;
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Returns the number of loops of the given method.
+    /// </summary>
+    private static int CountLoops(Method method)
+    {
+        var loops = method.CreateLoops();
+        int count = 0;
+        foreach (var loop in loops.TopLevelLoops)
+            count += 1 + loop.Children.Length;
         return count;
     }
 
@@ -256,6 +388,29 @@ public sealed class IfConversionIRTests : DisposeBase
         var method = ApplyIfConversion(
             GetSnippet(nameof(Snippets.NestedDivisionCondition)));
         Assert.Equal(1, CountBranches(method));
+    }
+
+    [Theory]
+    [InlineData(nameof(Snippets.LoopInElseArm), 2)]
+    [InlineData(nameof(Snippets.LoopInThenArm), 2)]
+    [InlineData(nameof(Snippets.SameLoopInBothArms), 3)]
+    [InlineData(nameof(Snippets.LoopsInBothArms), 3)]
+    [InlineData(nameof(Snippets.NestedLoopArms), 7)]
+    [InlineData(nameof(Snippets.ReturnBetweenLoopsOnce), 3)]
+    [InlineData(nameof(Snippets.ReturnBeforeLoopOnce), 2)]
+    public void LoopInArm_KeepsTheBranches(string snippet, int numBranches)
+    {
+        // The predicates would read the results of the loops of inlined helpers,
+        // whose blocks become dead with the arms holding them, so every branch
+        // stays, including the branches of the loops
+        var method = ApplyIfConversion(GetSnippet(snippet));
+        Assert.Equal(numBranches, CountBranches(method));
+
+        // No arm became a predicate: the loops and the phis that join the
+        // arms are kept
+        Assert.Equal(0, CountValues<Predicate>(method));
+        Assert.True(CountValues<PhiValue>(method) > 0);
+        Assert.True(CountLoops(method) > 0);
     }
 
     #endregion

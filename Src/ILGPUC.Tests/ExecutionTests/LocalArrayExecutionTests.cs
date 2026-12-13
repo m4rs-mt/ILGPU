@@ -221,4 +221,74 @@ public abstract class LocalArrayExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// The pointer pinned on a local array stored to a pointer local and to a
+    /// structure whose addresses escape to helpers that are not inlined, also
+    /// when the array is held in a structure field, and to a view of structures.
+    /// These hold generic pointers to local memory, which Metal and OpenCL
+    /// reject (see GenericAddressSpaceTests). At O1 and O2, the pointer is
+    /// selected by a predicate before it is stored.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task FixedPointerHelpers_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        RequireCapability(Backend, BackendCapability.GenericAddressSpace);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/FixedPointerHelpers.cs",
+            [
+                "Kernels.AdvanceKernel",
+                "Kernels.AdvanceRefKernel",
+                "Kernels.AdvanceReturnKernel",
+                "Kernels.FieldArrayKernel",
+                "Kernels.HolderKernel",
+                "Kernels.StoredHolderKernel",
+            ],
+            [
+                "10", "11", "12", "13",
+                "20", "21", "22", "23",
+                "30", "31", "32", "33",
+                "40", "41", "42", "43",
+                "50", "51", "52", "53",
+                "60", "61", "62", "63",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The pointer pinned on a local array stored to a pointer local and to a
+    /// structure whose addresses are taken but do not escape, which stay in
+    /// local memory on every backend. At O1 and O2, the pointer is selected by
+    /// a predicate before it is stored.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task FixedPointerLocal_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/LocalArray/FixedPointerLocal.cs",
+            ["Kernels.PointerLocalKernel", "Kernels.HolderLocalKernel"],
+            [
+                "10", "11", "12", "13",
+                "20", "21", "22", "23",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

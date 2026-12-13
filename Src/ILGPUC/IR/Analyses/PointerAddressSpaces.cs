@@ -372,99 +372,301 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
         type is StructureType structureType ? structureType.NumFields : 1;
 
     /// <summary>
+    /// The loads and stores through the addresses of allocations of the same
+    /// type whose addresses meet in phis or predicates, such as the pointer
+    /// locals of <c>int** p = c ? &amp;q : &amp;r</c>, which hold values of
+    /// the same type (see <see cref="TryCollectAccesses"/>).
+    /// </summary>
+    internal sealed class AllocationAccesses
+    {
+        /// <summary>
+        /// Returns the allocations, which all have the same type.
+        /// </summary>
+        public List<Alloca> Allocations { get; } = [];
+
+        /// <summary>
+        /// Returns the stores into the allocations with the first (flattened)
+        /// field of the allocated type they write.
+        /// </summary>
+        public List<(Store Store, int Field)> Stores { get; } = [];
+
+        /// <summary>
+        /// Returns the loads from the allocations with the first (flattened)
+        /// field of the allocated type they read.
+        /// </summary>
+        public List<(Load Load, int Field)> Loads { get; } = [];
+
+        /// <summary>
+        /// Returns the phis and predicates merging the addresses of the
+        /// allocations and the casts of these addresses from <c>void*</c> back
+        /// to pointers, with the first (flattened) field they point to: unlike
+        /// other addresses, their element types do not follow their sources.
+        /// </summary>
+        public Dictionary<Value, int> Merges { get; } = [];
+    }
+
+    /// <summary>
+    /// Collects the accesses through the addresses of a group of allocations.
+    /// </summary>
+    /// <param name="allocType">The allocated type of all allocations.</param>
+    private sealed class AccessCollector(TypeValue allocType)
+    {
+        /// <summary>
+        /// The number of (flattened) fields of the allocated type.
+        /// </summary>
+        private readonly int _numFields = GetNumFields(allocType);
+
+        /// <summary>
+        /// Maps all addresses derived from the allocations to the first field
+        /// they point to and to the element type they had before a cast to
+        /// <c>void*</c> (or null).
+        /// </summary>
+        private readonly Dictionary<Value, (int Field, TypeValue? Void)> _addresses =
+            [];
+
+        /// <summary>
+        /// The phis and predicates merging addresses, in the order found.
+        /// </summary>
+        private readonly List<Value> _merges = [];
+
+        /// <summary>
+        /// Returns the collected accesses.
+        /// </summary>
+        public AllocationAccesses Accesses { get; } = new();
+
+        /// <summary>
+        /// Collects the accesses through the addresses of the given allocation
+        /// and of all allocations whose addresses meet them in phis or
+        /// predicates. All other operands of these phis and predicates must be
+        /// null pointers.
+        /// </summary>
+        public bool TryCollect(Alloca root)
+        {
+            var allocations = Accesses.Allocations;
+            allocations.Add(root);
+            for (int i = 0; i < allocations.Count; ++i)
+            {
+                if (!TryCollect(allocations[i], 0, null))
+                    return false;
+
+                // Continue with the allocations of the other operands
+                foreach (var merge in _merges)
+                {
+                    foreach (var operand in GetOperands(merge))
+                    {
+                        if (operand is NullValue || _addresses.ContainsKey(operand))
+                            continue;
+                        if (FindAllocation(operand, []) is not Alloca other ||
+                            !other.AllocType.Equals(allocType))
+                        {
+                            return false;
+                        }
+                        if (!allocations.Contains(other))
+                            allocations.Add(other);
+                    }
+                }
+            }
+
+            // All operands of a merge are addresses pointing to the same field
+            foreach (var merge in _merges)
+            {
+                var address = _addresses[merge];
+                foreach (var operand in GetOperands(merge))
+                {
+                    if (operand is not NullValue &&
+                        (!_addresses.TryGetValue(operand, out var other) ||
+                        other.Field != address.Field ||
+                        !Equals(other.Void, address.Void)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // Merges must point to elements whose types follow the allocated
+            // type when it is specialized
+            foreach (var (merge, field) in Accesses.Merges)
+            {
+                if (!IsMergedElement(merge.Type, field))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Returns true if the given type of a merge pointing to the given
+        /// field is a pointer to <c>void</c>, to the allocated type, to the
+        /// (flattened) field or to another pointer or view in the address space
+        /// of the field. Pointers to other elements, such as a nested structure
+        /// holding a pointer, would not follow the specialized allocated type.
+        /// Such merges keep their allocations generic, which backends without
+        /// generic pointers report as a generic pointer that is stored to memory;
+        /// backends with generic pointers accept them.
+        /// </summary>
+        private bool IsMergedElement(TypeValue type, int field)
+        {
+            if (type is not PointerType { ElementType: var element })
+                return false;
+            if (element is VoidType || field == 0 && element.Equals(allocType))
+                return true;
+            return IsPointeeType(
+                allocType is StructureType structureType
+                    ? structureType[field]
+                    : allocType,
+                element);
+        }
+
+        /// <summary>
+        /// Returns the merged operands of the given phi or predicate.
+        /// </summary>
+        private static ReadOnlySpan<Value> GetOperands(Value merge) =>
+            merge is PhiValue phi ? phi.Arguments : merge.Values[1..];
+
+        /// <summary>
+        /// Returns an allocation the given address may be derived from.
+        /// </summary>
+        private static Alloca? FindAllocation(Value value, HashSet<Value> visited)
+        {
+            while (visited.Add(value))
+            {
+                switch (value)
+                {
+                    case Alloca alloca:
+                        return alloca;
+                    case BaseAddressSpaceCast or
+                        LoadFieldAddress or
+                        LoadElementAddress:
+                        value = value.Values[0];
+                        break;
+                    case PhiValue or Predicate:
+                        foreach (var operand in GetOperands(value))
+                        {
+                            if (FindAllocation(operand, visited) is { } alloca)
+                                return alloca;
+                        }
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Collects all loads and stores through the given address, which
+        /// points to the given field of the allocated type, possibly as a
+        /// <c>void*</c> converted from a pointer to the given element type.
+        /// </summary>
+        private bool TryCollect(Value address, int field, TypeValue? voidSource)
+        {
+            _addresses[address] = (field, voidSource);
+            foreach (var use in address.Uses)
+            {
+                switch (use.Target)
+                {
+                    case Store store when use.Index == 0:
+                        if (field + GetNumFields(store.Value.Type) > _numFields)
+                            return false;
+                        Accesses.Stores.Add((store, field));
+                        break;
+                    case Load load:
+                        if (field + GetNumFields(load.Type) > _numFields)
+                            return false;
+                        Accesses.Loads.Add((load, field));
+                        break;
+                    case CompareValue:
+                        // Comparisons only read the address itself
+                        break;
+                    case PhiValue or Predicate when use.Target is PhiValue ||
+                        use.Index > 0:
+                        if (!TryMerge(use.Target, field, voidSource))
+                            return false;
+                        break;
+                    case LoadFieldAddress fieldAddress when use.Index == 0 &&
+                        voidSource is null:
+                        if (!TryCollect(
+                            fieldAddress,
+                            field + fieldAddress.FieldSpan.Index,
+                            null))
+                        {
+                            return false;
+                        }
+                        break;
+                    case PointerCast cast when use.Index == 0 && IsPointeeCast(cast):
+                        if (!TryCollect(cast, field, voidSource))
+                            return false;
+                        break;
+                    case PointerCast cast when use.Index == 0 &&
+                        voidSource is null &&
+                        cast.TargetElementType is VoidType:
+                        // Addresses of pointer locals are void* on the IL stack
+                        if (!TryCollect(cast, field, cast.SourceElementType))
+                            return false;
+                        break;
+                    case PointerCast cast when use.Index == 0 &&
+                        voidSource is not null &&
+                        IsPointeeType(voidSource, cast.TargetElementType):
+                        Accesses.Merges[cast] = field;
+                        if (!TryCollect(cast, field, null))
+                            return false;
+                        break;
+                    case PointerCast cast when use.Index == 0:
+                        // Reinterpreted addresses may only be read
+                        if (!IsReadOnly(cast))
+                            return false;
+                        break;
+                    case LoadElementAddress elementAddress when use.Index == 0 &&
+                        (voidSource is not null ||
+                        _numFields > 1 &&
+                        (field != 0 ||
+                        elementAddress.Type is not PointerType
+                        {
+                            ElementType: var type
+                        } ||
+                        !type.Equals(allocType))):
+                        // Element addresses relative to a field can reach any field
+                        return false;
+                    case AddressSpaceCast or LoadElementAddress when use.Index == 0:
+                        if (!TryCollect(use.Target, field, voidSource))
+                            return false;
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Collects the accesses through the given phi or predicate, which
+        /// merges an address pointing to the given field.
+        /// </summary>
+        private bool TryMerge(Value merge, int field, TypeValue? voidSource)
+        {
+            if (_addresses.TryGetValue(merge, out var address))
+                return address.Field == field && Equals(address.Void, voidSource);
+            _merges.Add(merge);
+            Accesses.Merges[merge] = field;
+            return TryCollect(merge, field, voidSource);
+        }
+    }
+
+    /// <summary>
     /// Collects all loads and stores through addresses derived from the given
     /// allocation, such as field addresses or the address of a pointer local
     /// taken by <c>int** pp = &amp;q</c>, with the first (flattened) field of
-    /// the allocated type they access.
+    /// the allocated type they access. Allocations of the same type whose
+    /// addresses meet in phis or predicates are collected together, such as
+    /// the pointer locals of <c>int** p = c ? &amp;q : &amp;r</c>.
     /// </summary>
     /// <returns>
-    /// False if the address escapes or is reinterpreted before writes, so that
-    /// anything could be stored into the allocation.
+    /// Null if an address escapes or is reinterpreted before writes, so that
+    /// anything could be stored into the allocations.
     /// </returns>
-    public static bool TryCollectAccesses(
-        Alloca alloca,
-        List<(Store Store, int Field)> stores,
-        List<(Load Load, int Field)>? loads = null) =>
-        TryCollectFieldAccesses(
-            alloca,
-            alloca.AllocType,
-            0,
-            GetNumFields(alloca.AllocType),
-            stores,
-            loads);
-
-    /// <summary>
-    /// Collects all loads and stores through the given address, which points to
-    /// the given field of the allocated type.
-    /// </summary>
-    private static bool TryCollectFieldAccesses(
-        Value address,
-        TypeValue allocType,
-        int field,
-        int numFields,
-        List<(Store Store, int Field)> stores,
-        List<(Load Load, int Field)>? loads)
+    public static AllocationAccesses? TryCollectAccesses(Alloca alloca)
     {
-        foreach (var use in address.Uses)
-        {
-            switch (use.Target)
-            {
-                case Store store when use.Index == 0:
-                    if (field + GetNumFields(store.Value.Type) > numFields)
-                        return false;
-                    stores.Add((store, field));
-                    break;
-                case Load load:
-                    if (field + GetNumFields(load.Type) > numFields)
-                        return false;
-                    loads?.Add((load, field));
-                    break;
-                case CompareValue:
-                    // Comparisons only read the address itself
-                    break;
-                case LoadFieldAddress fieldAddress when use.Index == 0:
-                    if (!TryCollectFieldAccesses(
-                        fieldAddress,
-                        allocType,
-                        field + fieldAddress.FieldSpan.Index,
-                        numFields,
-                        stores,
-                        loads))
-                    {
-                        return false;
-                    }
-                    break;
-                case PointerCast cast when use.Index == 0 && !IsPointeeCast(cast):
-                    // Reinterpreted addresses may only be read
-                    if (!IsReadOnly(cast))
-                        return false;
-                    break;
-                case LoadElementAddress elementAddress when use.Index == 0 &&
-                    numFields > 1 &&
-                    (field != 0 ||
-                    elementAddress.Type is not PointerType { ElementType: var type } ||
-                    !type.Equals(allocType)):
-                    // Element addresses relative to a field can reach any field
-                    return false;
-                case AddressSpaceCast or
-                    PointerCast or
-                    LoadElementAddress when use.Index == 0:
-                    if (!TryCollectFieldAccesses(
-                        use.Target,
-                        allocType,
-                        field,
-                        numFields,
-                        stores,
-                        loads))
-                    {
-                        return false;
-                    }
-                    break;
-                default:
-                    return false;
-            }
-        }
-        return true;
+        var collector = new AccessCollector(alloca.AllocType);
+        return collector.TryCollect(alloca) ? collector.Accesses : null;
     }
 
     /// <summary>
@@ -474,9 +676,17 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
     /// keep the address space of the source (see <see cref="PointerCast"/>).
     /// </summary>
     private static bool IsPointeeCast(PointerCast cast) =>
-        cast.SourceElementType.Equals(cast.TargetElementType) ||
-        cast.SourceElementType is AddressSpaceType sourceElement &&
-        cast.TargetElementType is AddressSpaceType targetElement &&
+        IsPointeeType(cast.SourceElementType, cast.TargetElementType);
+
+    /// <summary>
+    /// Returns true if pointers to the given element types access the same
+    /// values: both types are equal, or both are pointers or views into the
+    /// same address space.
+    /// </summary>
+    private static bool IsPointeeType(TypeValue source, TypeValue target) =>
+        source.Equals(target) ||
+        source is AddressSpaceType sourceElement &&
+        target is AddressSpaceType targetElement &&
         sourceElement.AddressSpace == targetElement.AddressSpace;
 
     /// <summary>
@@ -511,29 +721,33 @@ sealed class PointerAddressSpaces(PointerAddressSpaces.AnalysisFlags flags) :
     /// predicate accepts: these loads read the values stored into the
     /// allocation, including values derived from earlier loads (such as a
     /// pointer field incremented in a loop), instead of addresses of unknown
-    /// origin.
+    /// origin. Allocations whose addresses meet in phis or predicates are
+    /// tracked together, and only if the predicate accepts all of them.
     /// </summary>
     private void TrackAllocations(Module module, Func<Alloca, bool>? canTrack)
     {
-        var loads = new List<(Load Load, int Field)>();
+        var collected = new HashSet<Alloca>();
         foreach (var method in module.Methods)
         {
             if (!method.HasImplementation)
                 continue;
             method.ForEachValue<Alloca>(alloca =>
             {
-                if (!alloca.AllocType.HasFlags(TypeFlags.AddressSpaceDependent))
-                    return;
-                var stores = new List<(Store Store, int Field)>();
-                loads.Clear();
-                if (!TryCollectAccesses(alloca, stores, loads) ||
-                    stores.Count < 1 ||
-                    canTrack?.Invoke(alloca) == false)
+                if (!alloca.AllocType.HasFlags(TypeFlags.AddressSpaceDependent) ||
+                    collected.Contains(alloca) ||
+                    TryCollectAccesses(alloca) is not { } accesses)
                 {
                     return;
                 }
-                foreach (var (load, field) in loads)
-                    _trackedLoads[load] = (stores, field);
+                collected.UnionWith(accesses.Allocations);
+                if (accesses.Stores.Count < 1 ||
+                    canTrack is not null &&
+                    !accesses.Allocations.TrueForAll(canTrack.Invoke))
+                {
+                    return;
+                }
+                foreach (var (load, field) in accesses.Loads)
+                    _trackedLoads[load] = (accesses.Stores, field);
             });
         }
     }
