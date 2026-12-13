@@ -237,7 +237,10 @@ class OpenCLBackend(
     /// a variant with the generic lowering of these collectives (sub-group
     /// functions and shared memory), which the accelerator loads on devices
     /// without <see cref="CLAcceleratorCapabilities.WorkGroupCollectives"/>.
-    /// Implicitly grouped kernels use the generic lowering anyway.
+    /// Implicitly grouped kernels use the generic lowering anyway. The variant
+    /// keeps <see cref="GroupCollectiveFeatures.BallotRank"/>, which needs no
+    /// work-group function: it counts and ranks the lanes of a sub-group like the
+    /// kernel does.
     /// </remarks>
     protected override ArchitectureSpecification? GetFallbackVariantSpecification(
         ArchitectureSpecification specification,
@@ -245,9 +248,20 @@ class OpenCLBackend(
         Module module) =>
         result.UsesNativeGroupCollectives &&
         specification.AllThreadsReachGroupCollectives &&
-        specification.GroupFeatures != GroupCollectiveFeatures.None
-            ? specification with { GroupFeatures = GroupCollectiveFeatures.None }
+        (specification.GroupFeatures & WorkGroupFeatures) != 0
+            ? specification with
+            {
+                GroupFeatures = specification.GroupFeatures & ~WorkGroupFeatures,
+            }
             : null;
+
+    /// <summary>
+    /// The features of the native work-group reductions and scans, which OpenCL C
+    /// 3.0 makes optional.
+    /// </summary>
+    private const GroupCollectiveFeatures WorkGroupFeatures =
+        GroupCollectiveFeatures.WorkGroupReduce |
+        GroupCollectiveFeatures.WorkGroupScan;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -260,6 +274,12 @@ class OpenCLBackend(
     /// work-items all reach the group collectives (see
     /// <see cref="ArchitectureSpecification.AllThreadsReachGroupCollectives"/>).
     /// Implicitly grouped kernels lower them to the generic code.
+    /// The ballot ranks count the lanes of a sub-group with <c>sub_group_ballot</c>
+    /// in the source of the generic target if the device compiler defines
+    /// <c>cl_khr_subgroup_ballot</c>, and with the sub-group sums and exclusive
+    /// prefix sums of <c>cl_khr_subgroups</c> otherwise and in the SPIR-V of the
+    /// Intel and AMD targets, whose offline compilers cannot tell what the device
+    /// has (see <see cref="CLLanguageConfiguration"/>).
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -276,10 +296,11 @@ class OpenCLBackend(
             // Arrays in the global address space at program scope need OpenCL C 2.x;
             // C 1.x does not have them and C 3.0 makes them an optional feature
             SupportsProgramScopeGlobals: clcMajor == 2,
-            GroupFeatures: clcMajor >= 2
-                ? GroupCollectiveFeatures.WorkGroupReduce |
-                    GroupCollectiveFeatures.WorkGroupScan
-                : GroupCollectiveFeatures.None);
+            GroupFeatures: GroupCollectiveFeatures.BallotRank |
+                (clcMajor >= 2
+                    ? GroupCollectiveFeatures.WorkGroupReduce |
+                        GroupCollectiveFeatures.WorkGroupScan
+                    : GroupCollectiveFeatures.None));
 
     /// <summary>
     /// Returns the OpenCL build options of the math mode, flushing denormals to

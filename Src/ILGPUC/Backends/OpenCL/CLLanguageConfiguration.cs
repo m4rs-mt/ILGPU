@@ -13,6 +13,7 @@
 // disable: max_line_length
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using System.Collections.Generic;
 
@@ -352,6 +353,103 @@ sealed class CLLanguageConfiguration(
         // the offline compilers and for builds of the source at runtime
         if (module.FusedMultiplyAddMode == FusedMultiplyAddMode.Off)
             yield return "#pragma OPENCL FP_CONTRACT OFF";
+
+        if (UsesSubGroupCounts(module))
+        {
+            foreach (var line in vendor == CLVendor.Generic
+                ? SubGroupCountMacros
+                : SubGroupSumMacros)
+            {
+                yield return line;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The macro that counts the lanes of a sub-group whose predicate holds.
+    /// </summary>
+    public const string SubGroupPopCount = "ILGPU_SUB_GROUP_POPCOUNT";
+
+    /// <summary>
+    /// The macro that counts the lanes of a sub-group below the current lane whose
+    /// predicate holds.
+    /// </summary>
+    public const string SubGroupExclusivePopCount = "ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT";
+
+    /// <summary>
+    /// The definitions of <see cref="SubGroupPopCount"/> and
+    /// <see cref="SubGroupExclusivePopCount"/> as the sum and the exclusive prefix
+    /// sum of the sub-group functions of <c>cl_khr_subgroups</c> over the
+    /// predicate as 1 or 0, which count the lanes that run.
+    /// </summary>
+    /// <remarks>
+    /// The Intel and AMD targets compile the source to SPIR-V offline, where
+    /// the macro of <c>cl_khr_subgroup_ballot</c> does not say what the device
+    /// has: ocloc compiles for a fixed device (the broadest one), and the SPIR-V
+    /// target of clang defines the macros of all extensions. A guard on the macro
+    /// would always take the ballot, whose SPIR-V capability a device that lacks
+    /// the extension rejects when it builds the program. These targets therefore
+    /// use the sums, which need <c>cl_khr_subgroups</c> only, as kernels using
+    /// sub-groups already require.
+    /// </remarks>
+    private static readonly string[] SubGroupSumMacros =
+    [
+        $"#define {SubGroupPopCount}(p) sub_group_reduce_add((p) ? 1 : 0)",
+        $"#define {SubGroupExclusivePopCount}(p) " +
+            "sub_group_scan_exclusive_add((p) ? 1 : 0)",
+    ];
+
+    /// <summary>
+    /// The definitions of <see cref="SubGroupPopCount"/> and
+    /// <see cref="SubGroupExclusivePopCount"/> of the generic target.
+    /// </summary>
+    /// <remarks>
+    /// Whether a device has <c>cl_khr_subgroup_ballot</c> is unknown when the
+    /// kernel is generated, whereas the compiler of the device defines the macro
+    /// of the extension while it builds the source of the generic target. Without
+    /// the extension, the counts are the sum and the exclusive prefix sum of the
+    /// sub-group functions of <c>cl_khr_subgroups</c> over the predicate as 1 or
+    /// 0. Both count the lanes that run only. The targets that embed SPIR-V use
+    /// <see cref="SubGroupSumMacros"/> instead.
+    /// </remarks>
+    // Declared after SubGroupSumMacros, which it includes
+    private static readonly string[] SubGroupCountMacros =
+    [
+        "#if defined(cl_khr_subgroup_ballot)",
+        $"#define {SubGroupPopCount}(p) " +
+            "((int)sub_group_ballot_bit_count(sub_group_ballot(p)))",
+        $"#define {SubGroupExclusivePopCount}(p) " +
+            "((int)sub_group_ballot_exclusive_scan(sub_group_ballot(p)))",
+        "#else",
+        .. SubGroupSumMacros,
+        "#endif",
+    ];
+
+    /// <summary>
+    /// Returns true if a method of the module counts the lanes of a sub-group
+    /// whose predicate holds.
+    /// </summary>
+    private static bool UsesSubGroupCounts(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block)
+                {
+                    if (value.Value is PredicateBarrier
+                        {
+                            Kind: PredicateBarrierKind.WarpLevel,
+                            PredicateKind: PredicateBarrierPredicateKind.PopCount or
+                                PredicateBarrierPredicateKind.ExclusivePopCount,
+                        })
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /// <inheritdoc/>

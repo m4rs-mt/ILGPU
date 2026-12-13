@@ -93,7 +93,7 @@ public sealed class PredicateBarrierSourceTests
     [InlineData(
         BackendType.OpenCL,
         WarpPopCount,
-        "= (" + CLWarpBarrier + "sub_group_reduce_add((")]
+        "= (" + CLWarpBarrier + "ILGPU_SUB_GROUP_POPCOUNT(")]
     [InlineData(BackendType.OpenCL, WarpAnd, "= (" + CLWarpBarrier + "(sub_group_all(")]
     [InlineData(BackendType.OpenCL, WarpOr, "= (" + CLWarpBarrier + "(sub_group_any(")]
     [InlineData(

@@ -93,6 +93,16 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
             data[i] = Group.RadixSort<int, AscendingInt32>(data[i]);
         }
 
+        // A group reduction next to a warp radix sort, which ranks its lanes
+        // with sub-group counts
+        public static void AllReduceAddWarpRadixSortInt(
+            KernelIndex index, ArrayView1D<int, Stride1D.Dense> data)
+        {
+            int i = GetIndex(index);
+            data[i] = Warp.RadixSort<int, AscendingInt32>(
+                Group.AllReduce(data[i], 0, Add));
+        }
+
         // A kernel without views, whose compiled kernel class builds alone
         public static void AllReduceAddScalar(KernelIndex index, int value)
         {
@@ -265,6 +275,32 @@ public sealed partial class OpenCLWorkGroupFallbackSourceTests(
         // fallback has none
         Assert.Equal(target != "source", compiled.SingleWarpVariant is not null);
         Assert.Null(fallback.SingleWarpVariant);
+    }
+
+    /// <summary>
+    /// The fallback variant drops the work-group functions only: a warp radix sort
+    /// next to the group reduction still ranks its lanes with the sub-group counts
+    /// instead of the shuffles of the running lane count, like the kernel does.
+    /// Warp radix sorts need a known sub-group size, which the generic target lacks.
+    /// </summary>
+    [Theory]
+    [InlineData("intel")]
+    [InlineData("amd")]
+    public void FallbackVariant_KeepsTheBallotRanks(string target)
+    {
+        var compiled = Generate(
+            nameof(FallbackKernels.AllReduceAddWarpRadixSortInt),
+            target);
+        var fallback = Assert.IsType<FallbackVariant>(compiled.FallbackVariant).Code;
+
+        Assert.Matches(WorkGroupFunctionRegex(), compiled.SourceCode);
+        Assert.DoesNotMatch(WorkGroupFunctionRegex(), fallback.SourceCode);
+        foreach (var code in new[] { compiled.SourceCode, fallback.SourceCode })
+        {
+            Assert.Contains("ILGPU_SUB_GROUP_EXCLUSIVE_POPCOUNT(", code);
+            Assert.DoesNotContain("shuffle_up(", code);
+            Assert.DoesNotContain("sub_group_reduce_add(1)", code);
+        }
     }
 
     /// <summary>

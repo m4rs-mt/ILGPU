@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -175,5 +177,105 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "Kernels.ShuffleInt8Kernel"
             ],
             expected);
+    }
+
+    private static readonly string[] PartialWarpKernels =
+    [
+        "Kernels.AscendingInt32Kernel",
+        "Kernels.DescendingInt32Kernel",
+        "Kernels.AscendingInt16Kernel",
+        "Kernels.AscendingInt64Kernel",
+        "Kernels.LowBitsKernel"
+    ];
+
+    private static readonly string[] PartialWarpKinds =
+    [
+        "int32 ascending", "int32 descending", "int16 ascending", "int64 ascending",
+        "low bits stable"
+    ];
+
+    private static readonly string[] Int8PartialWarpKernels =
+    [
+        "Kernels.AscendingInt8Kernel",
+        "Kernels.AscendingUInt8Kernel",
+        "Kernels.DescendingUInt8Kernel"
+    ];
+
+    private static readonly string[] Int8PartialWarpKinds =
+        ["int8 ascending", "uint8 ascending", "uint8 descending"];
+
+    /// <summary>
+    /// The lanes of every warp of groups of whole warps sort the values of their
+    /// lanes for 16-, 32- and 64-bit keys in both directions, and keep the order
+    /// of equal keys.
+    /// </summary>
+    [SkippableFact]
+    public Task WarpRadixSort_FullWarps_ProducesCorrectOutput() =>
+        VerifyPartialWarpProgramAsync(
+            "WarpRadixSortPartialWarps.cs",
+            PartialWarpKernels,
+            PartialWarpKinds,
+            partial: false);
+
+    /// <summary>
+    /// The lanes of a last warp with fewer lanes than the warp size sort the
+    /// values of their lanes, for 16-, 32- and 64-bit keys in both directions,
+    /// and keep the order of equal keys.
+    /// </summary>
+    [SkippableFact]
+    public Task WarpRadixSort_PartialWarps_ProducesCorrectOutput()
+    {
+        return VerifyPartialWarpProgramAsync(
+            "WarpRadixSortPartialWarps.cs",
+            PartialWarpKernels,
+            PartialWarpKinds,
+            partial: true);
+    }
+
+    /// <summary>
+    /// The lanes of every warp, including a last warp with fewer lanes than the
+    /// warp size, sort the values of their lanes for 8-bit keys.
+    /// </summary>
+    [SkippableFact]
+    public Task WarpRadixSortInt8_PartialWarps_ProducesCorrectOutput()
+    {
+        return VerifyPartialWarpProgramAsync(
+            "WarpRadixSortInt8PartialWarps.cs",
+            Int8PartialWarpKernels,
+            Int8PartialWarpKinds,
+            partial: true);
+    }
+
+    /// <summary>
+    /// Runs a program of partial warp sorts, which prints the number of wrong
+    /// values of every kind for groups of whole warps and then for groups with a
+    /// partial last warp, and checks that the lines of whole warps (and those of
+    /// partial warps, if requested) report no wrong value.
+    /// </summary>
+    private async Task VerifyPartialWarpProgramAsync(
+        string program,
+        string[] kernels,
+        string[] kinds,
+        bool partial)
+    {
+        var result = await RunProgramAsync(
+            "TestPrograms/WarpRadixSortRuntime/" + program,
+            kernels);
+        Assert.False(result.TimedOut, "Test program timed out");
+        Assert.Equal(0, result.ExitCode);
+        // Only a warp of one lane has no partial warps, which the program reports
+        // as skipped
+        string partialResult = result.StdOutLines.Any(
+            line => line.EndsWith(" partial skipped", StringComparison.Ordinal))
+            ? "skipped"
+            : "0";
+        string[] expected =
+        [
+            .. Array.ConvertAll(kinds, kind => $"{kind} full 0"),
+            .. Array.ConvertAll(kinds, kind => $"{kind} partial {partialResult}")
+        ];
+        int lines = partial ? expected.Length : kinds.Length;
+        Assert.True(result.StdOutLines.Length >= lines, "Missing output lines");
+        OutputVerifier.Verify(result.StdOutLines[..lines], expected[..lines]);
     }
 }

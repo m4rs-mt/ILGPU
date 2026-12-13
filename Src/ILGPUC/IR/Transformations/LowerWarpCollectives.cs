@@ -29,11 +29,14 @@ namespace ILGPUC.IR.Transformations;
 /// </summary>
 /// <remarks>
 /// The <see cref="ArchitectureSpecification.GroupFeatures"/> of CUDA and ROCm keep
-/// the nodes that the target reduces or scans natively, and turn sums and prefix
-/// sums of values that are 0 or 1 into counts of a warp ballot. The native forms
-/// combine the active lanes only, which is correct for the full warps and the
-/// partial last warp of a group (a prefix of active lanes) that the warp
-/// collectives support.
+/// the nodes that the target reduces or scans natively. Targets with ballot ranks
+/// (CUDA, ROCm, Metal and OpenCL) turn sums and prefix sums of values that are 0 or
+/// 1 into counts of a warp ballot (warp predicate barriers, which Metal emits as
+/// SIMD-group sums and prefix sums, and OpenCL as a ballot or as sub-group sums and
+/// prefix sums, see <c>CLLanguageConfiguration</c>), and rank the lanes of a warp
+/// radix sort with them. The native forms combine the active lanes only, which is
+/// correct for the full warps and the partial last warp of a group (a prefix of
+/// active lanes) that the warp collectives support.
 /// </remarks>
 /// <param name="args">The transformation args.</param>
 /// <param name="specification">The target architecture specification.</param>
@@ -489,7 +492,9 @@ sealed class LowerWarpCollectives(
     /// <summary>
     /// Lowers a <see cref="WarpRadixSort"/> into an unrolled shuffle-based
     /// radix sort sequence. The algorithm processes one bit at a time,
-    /// performing an inclusive scan and per-lane scatter via shuffles.
+    /// performing an inclusive scan and per-lane scatter via shuffles. Targets
+    /// with ballot ranks rank the lanes of every bit with warp ballots instead
+    /// of the scans.
     /// </summary>
     /// <remarks>
     /// A warp can run fewer lanes than the warp size, such as the last warp of a
@@ -524,6 +529,8 @@ sealed class LowerWarpCollectives(
         Value? lastLane = null;
         var bitMaskOne = transform.CreatePrimitiveValue(location, 1);
         var extractTarget = (ModuleValues.Method)extractMethod;
+        bool ballots =
+            specification.HasGroupFeatures(GroupCollectiveFeatures.BallotRank);
 
         // Outer loop: one bit at a time (fully unrolled)
         for (int bitIdx = 0; bitIdx < numBits; ++bitIdx)
@@ -540,6 +547,19 @@ sealed class LowerWarpCollectives(
             // key0 = (key == 0) ? 1 : 0
             var keyIsZero = transform.CreateCompare(
                 location, key, zero, CompareKind.Equal);
+            if (ballots)
+            {
+                value = LowerRadixSortBitWithBallots(
+                    transform,
+                    location,
+                    value,
+                    defaultValue,
+                    keyIsZero.AsNotNull(),
+                    laneIdx,
+                    ws);
+                continue;
+            }
+
             var key0 = transform.CreatePredicate(
                 location, keyIsZero, one, zero).AsNotNull();
             // key1 = 1 - key0
@@ -612,5 +632,64 @@ sealed class LowerWarpCollectives(
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// Sorts the values of a warp by one bit of their keys with warp ballots. A
+    /// lane whose bit is 0 moves to the number of lanes below it whose bit is 0;
+    /// a lane whose bit is 1 moves behind all lanes whose bit is 0, to their
+    /// number plus the number of lanes below it whose bit is 1. Lanes with the
+    /// same bit keep their order.
+    /// </summary>
+    /// <remarks>
+    /// The ballots count the active lanes only, and every lane below an active
+    /// lane is active, as the active lanes of the partial last warp of a group
+    /// are a prefix. The scatter reads the targets and values of all lanes, those
+    /// of the inactive lanes being undefined; it reads them from the last lane to
+    /// the first, so that the active lane that moves to a lane, which is below
+    /// every inactive lane, is applied last. Metal counts the lanes with
+    /// SIMD-group sums and prefix sums instead of ballots (see
+    /// <c>MetalIntrinsicEmitter.EmitPredicateBarrier</c>).
+    /// </remarks>
+    private static Value LowerRadixSortBitWithBallots(
+        BasicBlockTransform transform,
+        Location location,
+        Value value,
+        Value defaultValue,
+        Value keyIsZero,
+        Value laneIdx,
+        int warpSize)
+    {
+        var zerosBelow = transform.CreateBarrier(
+            location,
+            PredicateBarrierKind.WarpLevel,
+            keyIsZero,
+            PredicateBarrierPredicateKind.ExclusivePopCount).AsNotNull();
+        var zeros = transform.CreateBarrier(
+            location,
+            PredicateBarrierKind.WarpLevel,
+            keyIsZero,
+            PredicateBarrierPredicateKind.PopCount).AsNotNull();
+        var onesBelow = transform.CreateArithmetic(
+            location, laneIdx, zerosBelow, BinaryArithmeticKind.Sub).AsNotNull();
+        var oneTarget = transform.CreateArithmetic(
+            location, zeros, onesBelow, BinaryArithmeticKind.Add).AsNotNull();
+        var target = transform.CreatePredicate(
+            location, keyIsZero, zerosBelow, oneTarget).AsNotNull();
+
+        var newElement = defaultValue;
+        for (int k = warpSize - 1; k >= 0; --k)
+        {
+            var kValue = transform.CreatePrimitiveValue(location, k);
+            var targetLane = transform.CreateShuffle(
+                location, target, kValue, ShuffleKind.Generic).AsNotNull();
+            var retrievedElement = transform.CreateShuffle(
+                location, value, kValue, ShuffleKind.Generic).AsNotNull();
+            var isMyLane = transform.CreateCompare(
+                location, targetLane, laneIdx, CompareKind.Equal);
+            newElement = transform.CreatePredicate(
+                location, isMyLane, retrievedElement, newElement).AsNotNull();
+        }
+        return newElement;
     }
 }
