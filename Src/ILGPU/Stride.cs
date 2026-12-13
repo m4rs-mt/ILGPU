@@ -11,7 +11,6 @@
 
 using ILGPU.Resources;
 using System;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace ILGPU;
@@ -385,9 +384,13 @@ partial class Stride2D
         /// Constructs a new dense X stride.
         /// </summary>
         /// <param name="yStride">The stride of the Y dimension.</param>
+        /// <exception cref="System.ArgumentOutOfRangeException">
+        /// Thrown on the host if <paramref name="yStride"/> is less than 1.
+        /// Inside kernels, the check is a debug assertion instead.
+        /// </exception>
         public DenseX(int yStride)
         {
-            Trace.Assert(yStride >= 1, "yStride out of range");
+            ArgumentChecks.YStrideInRange(yStride >= 1, "yStride out of range");
 
             YStride = yStride;
         }
@@ -637,9 +640,13 @@ partial class Stride2D
         /// Constructs a new dense Y stride.
         /// </summary>
         /// <param name="xStride">The stride of the X dimension.</param>
+        /// <exception cref="System.ArgumentOutOfRangeException">
+        /// Thrown on the host if <paramref name="xStride"/> is less than 1.
+        /// Inside kernels, the check is a debug assertion instead.
+        /// </exception>
         public DenseY(int xStride)
         {
-            Trace.Assert(xStride >= 1, "xStride out of range");
+            ArgumentChecks.XStrideInRange(xStride >= 1, "xStride out of range");
 
             XStride = xStride;
         }
@@ -899,11 +906,18 @@ partial class Stride3D
         /// </summary>
         /// <param name="yStride">The stride of the Y dimension.</param>
         /// <param name="zStride">The stride of the Z dimension.</param>
+        /// <exception cref="System.ArgumentOutOfRangeException">
+        /// Thrown on the host if a stride is less than 1 or if
+        /// <paramref name="zStride"/> is less than <paramref name="yStride"/>.
+        /// Inside kernels, the check is a debug assertion instead.
+        /// </exception>
         public DenseXY(int yStride, int zStride)
         {
-            Trace.Assert(yStride >= 1, "yStride out of range");
-            Trace.Assert(zStride >= 1, "zStride out of range");
-            Trace.Assert(zStride >= yStride, "zStride out of range");
+            ArgumentChecks.YStrideInRange(yStride >= 1, "yStride out of range");
+            ArgumentChecks.ZStrideInRange(zStride >= 1, "zStride out of range");
+            ArgumentChecks.ZStrideNotBelowYStride(
+                zStride >= yStride,
+                "zStride out of range");
 
             YStride = yStride;
             ZStride = zStride;
@@ -1174,11 +1188,18 @@ partial class Stride3D
         /// </summary>
         /// <param name="xStride">The stride of the X dimension.</param>
         /// <param name="yStride">The stride of the Y dimension.</param>
+        /// <exception cref="System.ArgumentOutOfRangeException">
+        /// Thrown on the host if a stride is less than 1 or if
+        /// <paramref name="xStride"/> is less than <paramref name="yStride"/>.
+        /// Inside kernels, the check is a debug assertion instead.
+        /// </exception>
         public DenseZY(int xStride, int yStride)
         {
-            Trace.Assert(xStride >= 1, "xStride out of range");
-            Trace.Assert(yStride >= 1, "yStride out of range");
-            Trace.Assert(xStride >= yStride, "xStride out of range");
+            ArgumentChecks.XStrideInRange(xStride >= 1, "xStride out of range");
+            ArgumentChecks.YStrideInRange(yStride >= 1, "yStride out of range");
+            ArgumentChecks.XStrideNotBelowYStride(
+                xStride >= yStride,
+                "xStride out of range");
 
             XStride = xStride;
             YStride = yStride;

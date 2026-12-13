@@ -375,10 +375,14 @@ public static partial class <#= className #>
         /// Creates a new general <#= def.Dimension #>D stride.
         /// </summary>
         /// <param name="stride">The underlying stride information.</param>
+        /// <exception cref="System.ArgumentOutOfRangeException">
+        /// Thrown on the host if a dimension of <paramref name="stride"/> is negative.
+        /// Inside kernels, the check is a debug assertion instead.
+        /// </exception>
         public General(<#= indexName #> stride)
         {
 <#      for (int i = 0; i < def.Dimension; ++i) { #>
-            Trace.Assert(
+            ArgumentChecks.StrideNotNegative(
                 stride.<#= IndexDimensions[i] #> >= 0,
                 "stride out of range");
 <#      } #>

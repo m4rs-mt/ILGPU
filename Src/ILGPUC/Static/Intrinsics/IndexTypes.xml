@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Intrinsics>
+    <!-- The host methods throw an OverflowException; kernels keep debug assertions -->
+    <Type Name="IndexTypeExtensions">
+        <Remapping>
+            <Remap Name="AssertIntIndex"
+                Target="IndexTypeExtensions.KernelImplementations.AssertIntIndex" />
+            <Remap Name="AssertIntIndexRange"
+                Target="IndexTypeExtensions.KernelImplementations.AssertIntIndexRange" />
+        </Remapping>
+    </Type>
+</Intrinsics>

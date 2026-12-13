@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Intrinsics>
+    <!-- The host methods throw an ArgumentOutOfRangeException; kernels keep debug
+         assertions -->
+    <Type Name="ArgumentChecks">
+        <Remapping>
+            <Remap Name="SubViewInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="SubViewExtentInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="ExtentInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="XStrideInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="YStrideInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="ZStrideInRange" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="XStrideNotBelowYStride" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="ZStrideNotBelowYStride" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="StrideNotNegative" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+            <Remap Name="DenseStrideCompatible" Target="Trace.Assert">
+                <Specialization TargetType="System.Boolean,System.String" />
+            </Remap>
+        </Remapping>
+    </Type>
+</Intrinsics>

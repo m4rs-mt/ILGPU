@@ -294,6 +294,12 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// <param name="index">The starting offset.</param>
     /// <param name="extent">The extent of the new sub view.</param>
     /// <returns>The raw sub view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the sub view is out of the range of this view
+    /// (parameter <c>index</c> if the offset is negative or behind the view, and
+    /// parameter <c>extent</c> if the extent does not fit behind the offset).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly <#= typeName #><T, TStride> SubView(
         <#= index #> index,
@@ -302,13 +308,18 @@ public readonly partial struct <#= typeName #><T, TStride> :
 <#      for (int i = 0; i < dim.Dimension; ++i) { #>
 <#          var iName = IndexDimensions[i].PropertyName; #>
 <#          var thisExtent = $"({baseType})Extent.{iName}"; #>
-        Trace.Assert(
+        ArgumentChecks.SubViewInRange(
             Bitwise.And(
                 index.<#= iName #> >= 0,
+                index.<#= iName #> <= <#= thisExtent #>),
+            "Index <#= iName #> out of bounds");
+        ArgumentChecks.SubViewExtentInRange(
+            Bitwise.And(
+                extent.<#= iName #> >= 0,
                 Bitwise.Or(
-                    index.<#= iName #> + extent.<#= iName #> <= <#= thisExtent #>,
+                    extent.<#= iName #> <= <#= thisExtent #> - index.<#= iName #>,
                     Bitwise.And(index.<#= iName #> == 0, extent.<#= iName #> == 0))),
-            "Index/Extent <#= iName #> out of bounds");
+            "Extent <#= iName #> out of bounds");
 <#      } #>
         <#= baseType #> offset = ComputeLinearIndex(index);
         <#= baseType #> length = Stride.ComputeBufferLength(extent);
@@ -331,10 +342,15 @@ public readonly partial struct <#= typeName #><T, TStride> :
     /// Converts this array view into a dense version.
     /// </summary>
     /// <returns>The updated array view.</returns>
+    /// <exception cref="System.ArgumentOutOfRangeException">
+    /// Thrown on the host if the stride of this view is not compatible with
+    /// a dense view (parameter <c>stride</c>).
+    /// Inside kernels, the check is a debug assertion instead.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly <#= typeName #><T, <#= strideName #>.Dense> AsDense()
     {
-        Trace.Assert(
+        ArgumentChecks.DenseStrideCompatible(
             Stride.StrideExtent == <#= intIndexType #>.One,
             "Incompatible dense stride");
         return new <#= typeName #><T, <#= strideName #>.Dense>(
