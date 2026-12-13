@@ -103,10 +103,14 @@ public sealed class CLAccelerator : Accelerator
         NativePtr = contextPtr;
 
         Bind();
-        DefaultStream = CreateStreamInternal(AcceleratorStreamFlags.None);
 
+        // Resolve the warp size first: every stream, the default stream included,
+        // derives its number of warps per group from it
         InitVendorFeatures();
         InitSubGroupSupport(description);
+        InitWarpSizeFallback();
+
+        DefaultStream = CreateStreamInternal(AcceleratorStreamFlags.None);
 
         OnAcceleratorCreated();
     }
@@ -183,8 +187,10 @@ public sealed class CLAccelerator : Accelerator
                     CLKernelSubGroupInfoType
                         .CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR,
                     localGroupSizes,
-                    out IntPtr subGroupSize);
-                WarpSize = subGroupSize.ToInt32();
+                    out IntPtr subGroupSize) &&
+                    subGroupSize.ToInt32() > 0;
+                if (hasSubGroups)
+                    WarpSize = subGroupSize.ToInt32();
             }
             catch (AccessViolationException)
             {
@@ -209,6 +215,26 @@ public sealed class CLAccelerator : Accelerator
                 Device.Capabilities with { SubGroups = true });
         }
     }
+
+    /// <summary>
+    /// Uses a warp size of 1 if neither the device, nor the preferred work-group
+    /// size multiple, nor the sub-group size gave one (e.g. an Intel device without
+    /// sub-groups or a driver that answers 0). The host uses the warp size only to
+    /// split groups into warps, and without sub-groups every thread is a warp of its
+    /// own: kernels that use warp intrinsics require sub-groups and are not loaded.
+    /// </summary>
+    private void InitWarpSizeFallback() => WarpSize = ResolveWarpSize(WarpSize);
+
+    /// <summary>
+    /// Returns the warp size that the accelerator uses for the given warp size that
+    /// the device, the preferred work-group size multiple or the sub-group size
+    /// reported: the reported size if it is positive, and 1 if the device reported
+    /// none (0) or an invalid size.
+    /// </summary>
+    /// <param name="reportedWarpSize">The reported warp size.</param>
+    /// <returns>The warp size of at least 1.</returns>
+    internal static int ResolveWarpSize(int reportedWarpSize) =>
+        reportedWarpSize < 1 ? 1 : reportedWarpSize;
 
     #endregion
 

@@ -1178,7 +1178,12 @@ unsafe partial class CLAPI
     {
         var clStream = stream.AsNotNullCast<CLStream>();
         CLException.ThrowIfFailed(EnqueueBarrier(clStream.CommandQueue));
-        return clEnqueueFillBuffer(
+
+        // Request the event of the fill command although it is not needed: Apple's
+        // OpenCL driver does not use the given pattern for fill commands that are
+        // enqueued without an event and fills the buffer with unrelated bytes.
+        IntPtr fillEvent;
+        var errorStatus = clEnqueueFillBuffer(
             clStream.CommandQueue,
             buffer,
             Unsafe.AsPointer(ref pattern),
@@ -1187,7 +1192,10 @@ unsafe partial class CLAPI
             size,
             0,
             null,
-            null);
+            &fillEvent);
+        return errorStatus == CLError.CL_SUCCESS
+            ? clReleaseEvent(fillEvent)
+            : errorStatus;
     }
 
     /// <summary>
