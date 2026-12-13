@@ -1,0 +1,25 @@
+// AlgorithmsUnsupportedOperation: a Reduce call with a subtraction, which the group
+// and warp collectives of the algorithm do not support. The build must fail with
+// exactly one error ILGPU1223, at the lambda of the call in this file.
+
+using System;
+using ILGPU;
+using ILGPU.Runtime;
+using ILGPU.ScanReduce;
+
+namespace AlgorithmsUnsupportedOperation;
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var buffer = stream.Allocate1D<int>(4);
+        int result = stream.Reduce(buffer.View, 0, (a, b) => a - b, (ref int t, int v) => Atomic.Add(ref t, v));
+        Console.WriteLine(result);
+    }
+}

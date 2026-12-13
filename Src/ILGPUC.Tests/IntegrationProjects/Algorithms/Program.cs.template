@@ -1,0 +1,101 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: Program.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+// Algorithms: calls every built-in algorithm the way the samples do (Initialize,
+// Sequence, Transform, Reduce, the scans, RadixSort and Permute), without planned
+// temporary buffers, in a project with TreatWarningsAsErrors, Nullable and
+// ImplicitUsings. ILGPUC compiles every call as the call site of its kernels.
+// Expected output: one line per algorithm, see the integration test.
+
+using ILGPU;
+using ILGPU.Initialization;
+using ILGPU.Permutation;
+using ILGPU.RadixSort;
+using ILGPU.Random;
+using ILGPU.Runtime;
+using ILGPU.ScanReduce;
+
+namespace Algorithms;
+
+public struct Pair
+{
+    public int First;
+    public int Second;
+}
+
+static class Program
+{
+    const int N = 1000;
+
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+
+        using var buffer = stream.Allocate1D<int>(N);
+        using var target = stream.Allocate1D<int>(N);
+        using var pairs = stream.Allocate1D<Pair>(N);
+
+        stream.Initialize(buffer.View, 23);
+        stream.Synchronize();
+        Console.WriteLine($"Initialize {buffer.GetAsArray1D().All(v => v == 23)}");
+
+        stream.Sequence(buffer.View, i => (int)i);
+        stream.Synchronize();
+        var data = buffer.GetAsArray1D();
+        Console.WriteLine($"Sequence {data.SequenceEqual(Enumerable.Range(0, N))}");
+
+        stream.Transform(buffer.View, pairs.View, value =>
+            new Pair { First = value, Second = value * value });
+        stream.Synchronize();
+        var transformed = pairs.GetAsArray1D();
+        Console.WriteLine(
+            $"Transform {transformed.Select((p, i) =>
+                p.First == i && p.Second == i * i).All(b => b)}");
+
+        int sum = stream.Reduce(
+            buffer.View,
+            identity: 0,
+            apply: (a, b) => a + b,
+            atomicApply: (ref int t, int v) => Atomic.Add(ref t, v));
+        Console.WriteLine($"Reduce {sum}");
+
+        stream.InclusiveScan(buffer.View, target.View, 0, (a, b) => a + b);
+        stream.Synchronize();
+        var inclusive = target.GetAsArray1D();
+        Console.WriteLine(
+            $"InclusiveScan {inclusive.Select((v, i) =>
+                v == i * (i + 1) / 2).All(b => b)}");
+
+        stream.ExclusiveScan(buffer.View, target.View, 0, (a, b) => a + b);
+        stream.Synchronize();
+        var exclusive = target.GetAsArray1D();
+        Console.WriteLine(
+            $"ExclusiveScan {exclusive.Select((v, i) =>
+                v == i * (i - 1) / 2).All(b => b)}");
+
+        stream.Sequence(buffer.View, i => (int)(N - 1 - i));
+        stream.RadixSort<int, AscendingInt32>(buffer.View);
+        stream.Synchronize();
+        data = buffer.GetAsArray1D();
+        Console.WriteLine($"RadixSort {data.SequenceEqual(Enumerable.Range(0, N))}");
+
+        stream.Permute<int, XorShift64Star>(buffer.View);
+        stream.Synchronize();
+        data = buffer.GetAsArray1D();
+        bool moved = !data.SequenceEqual(Enumerable.Range(0, N));
+        Array.Sort(data);
+        Console.WriteLine(
+            $"Permute {moved && data.SequenceEqual(Enumerable.Range(0, N))}");
+    }
+}

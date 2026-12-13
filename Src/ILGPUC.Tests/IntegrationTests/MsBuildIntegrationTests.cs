@@ -16,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -774,8 +775,9 @@ public static class MsBuildIntegrationTests
 
     // -----------------------------------------------------------------------
     // Test 12b: AlgorithmsFriendLibrary — a library that makes its internals
-    // visible to its friend application calls ILGPU algorithms from internal
-    // methods, and the application calls them and the same algorithms itself.
+    // visible to its friend application calls ILGPU algorithms (Initialize,
+    // Reduce, InclusiveScan and RadixSort) from internal non-generic methods, and
+    // the application calls them and the same algorithms with equal closed types.
     // Both build with TreatWarningsAsErrors (no ILGPU1111 for the copies of the
     // algorithms, no CS0436 for their kernels) and give correct results.
     // -----------------------------------------------------------------------
@@ -806,7 +808,11 @@ public static class MsBuildIntegrationTests
                 Assert.Equal(0, run.ExitCode);
                 OutputVerifier.Verify(
                     run.StdOutLines,
-                    expected: ["0 2 4 6", "7 7 7 7", "7 7 7 7", "0 1 2 3"]);
+                    expected:
+                    [
+                        "0 2 4 6", "7 7 7 7", "7 7 7 7", "0 1 2 3",
+                        "6 6", "0 1 3 6", "0 1 3 6", "0 1 2 3", "0 1 2 3",
+                    ]);
             }
             catch
             {
@@ -820,6 +826,184 @@ public static class MsBuildIntegrationTests
         [Trait("Category", "Execution")]
         public Task Metal_AlgorithmsFriendLibrary_RunsTheAlgorithms() =>
             Build_AlgorithmsFriendLibrary_RunsTheAlgorithms(BackendType.Metal);
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 12c: Algorithms — every built-in algorithm called the way the samples
+    // call it (Initialize, Sequence, Transform, Reduce, the scans, RadixSort and
+    // Permute), without planned temporary buffers, in a project with
+    // TreatWarningsAsErrors, Nullable and ImplicitUsings, builds and gives
+    // correct results.
+    // -----------------------------------------------------------------------
+
+    public sealed class Algorithms(ITestOutputHelper output)
+    {
+        [SkippableTheory]
+        [InlineData(BackendType.CPU)]
+        public Task Build_Algorithms_RunsEveryAlgorithm(BackendType backend) =>
+            BuildsAndRunsAsync(backend);
+
+        [SkippableFact]
+        [Trait("Backend", "Metal")]
+        [Trait("Category", "Execution")]
+        public Task Metal_Algorithms_RunsEveryAlgorithm() =>
+            BuildsAndRunsAsync(BackendType.Metal);
+
+        [SkippableFact]
+        [Trait("Backend", "Cuda")]
+        [Trait("Category", "Execution")]
+        public Task Cuda_Algorithms_RunsEveryAlgorithm() =>
+            BuildsAndRunsAsync(BackendType.Cuda);
+
+        [SkippableFact]
+        [Trait("Backend", "OpenCL")]
+        [Trait("Category", "Execution")]
+        public Task OpenCL_Algorithms_RunsEveryAlgorithm() =>
+            BuildsAndRunsAsync(BackendType.OpenCL);
+
+        [SkippableFact]
+        [Trait("Backend", "ROCm")]
+        [Trait("Category", "Execution")]
+        public Task ROCm_Algorithms_RunsEveryAlgorithm() =>
+            BuildsAndRunsAsync(BackendType.ROCm);
+
+        private async Task BuildsAndRunsAsync(BackendType backend)
+        {
+            await RequireBackendAsync(backend);
+
+            // CUDA and ROCm load binaries only
+            using var project = new IntegrationProjectFixture(
+                "Algorithms", backend, output);
+            try
+            {
+                var build = await project.BuildAsync(
+                    backend is BackendType.Cuda or BackendType.ROCm
+                        ? new Dictionary<string, string> { ["ILGPUCompile"] = "true" }
+                        : null);
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.True(build.Succeeded,
+                    $"dotnet build failed (exit {build.ExitCode}). " +
+                    $"Output: {combined}");
+                Assert.DoesNotContain("warning CS", combined, StringComparison.Ordinal);
+
+                var run = await project.RunAsync();
+                Assert.False(run.TimedOut, "Binary timed out");
+                Assert.True(run.ExitCode == 0,
+                    $"Binary failed (exit {run.ExitCode}). Stderr: {run.StdErr}");
+                OutputVerifier.Verify(
+                    run.StdOutLines,
+                    expected:
+                    [
+                        "Initialize True",
+                        "Sequence True",
+                        "Transform True",
+                        "Reduce 499500",
+                        "InclusiveScan True",
+                        "ExclusiveScan True",
+                        "RadixSort True",
+                        "Permute True",
+                    ]);
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 12d: AlgorithmsUnsupportedOperation — a Reduce call with a
+    // subtraction, which the collectives of the algorithm do not support, fails
+    // the build with exactly one error ILGPU1223, at the original line and column
+    // of the lambda in the user's file.
+    // -----------------------------------------------------------------------
+
+    public sealed class AlgorithmsUnsupportedOperation(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_UnsupportedOperation_FailsWithILGPU1223AtTheLambda()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "AlgorithmsUnsupportedOperation", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.False(build.Succeeded,
+                    $"Expected the build to fail with ILGPU1223, got:\n{combined}");
+                AssertSingleError(
+                    combined,
+                    "ILGPU1223",
+                    "Program.cs(22,52): error ILGPU1223");
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test 12e: AlgorithmsOpenGeneric — a library whose public generic wrapper
+    // calls an ILGPU algorithm with its open type argument fails the build with
+    // exactly one error ILGPU1016, at the original line and column of the call.
+    // -----------------------------------------------------------------------
+
+    public sealed class AlgorithmsOpenGeneric(ITestOutputHelper output)
+    {
+        [SkippableFact]
+        public async Task Build_OpenGenericWrapper_FailsWithILGPU1016AtTheCall()
+        {
+            await RequireBackendAsync(BackendType.CPU);
+
+            using var project = new IntegrationProjectFixture(
+                "AlgorithmsOpenGeneric", BackendType.CPU, output);
+            try
+            {
+                var build = await project.BuildAsync();
+                var combined = build.FullStdOut + "\n" + build.StdErr;
+                Assert.False(build.Succeeded,
+                    $"Expected the build to fail with ILGPU1016, got:\n{combined}");
+                AssertSingleError(
+                    combined,
+                    "ILGPU1016",
+                    "GenericCalls.cs(28,9): error ILGPU1016");
+            }
+            catch
+            {
+                project.MarkFailed();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asserts that the build output reports exactly one error, the given one at
+    /// the given location, besides the failure of the command that ran ILGPUC
+    /// (MSB3073). MSBuild prints a diagnostic several times, with and without the
+    /// node prefix, as it happens and in its summary.
+    /// </summary>
+    private static void AssertSingleError(
+        string buildOutput,
+        string errorId,
+        string expectedLocation)
+    {
+        var errors = buildOutput
+            .Split('\n')
+            .Where(line => line.Contains(": error ", StringComparison.Ordinal))
+            .Where(line => !line.Contains("error MSB3073", StringComparison.Ordinal))
+            .Select(line => Regex.Replace(line.Trim(), @"^\d+>", string.Empty))
+            .Distinct()
+            .ToArray();
+        Assert.True(
+            errors.Length == 1 &&
+            errors[0].Contains(expectedLocation, StringComparison.Ordinal),
+            $"Expected exactly one error {errorId} at '{expectedLocation}', got:\n" +
+            string.Join("\n", errors));
     }
 
     // -----------------------------------------------------------------------

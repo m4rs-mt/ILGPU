@@ -11,13 +11,17 @@
 
 // AlgorithmsFriendLibrary: the friend application of a library that calls ILGPU
 // algorithms from internal methods calls them and the same algorithms itself, both
-// built with TreatWarningsAsErrors.
-// Expected output: 0 2 4 6, 7 7 7 7, 7 7 7 7, 0 1 2 3
+// built with TreatWarningsAsErrors, with equal closed types.
+// Expected output: 0 2 4 6, 7 7 7 7, 7 7 7 7, 0 1 2 3, then for the library's and the
+// application's own calls of Reduce, InclusiveScan and RadixSort: 6 6, 0 1 3 6 twice,
+// 0 1 2 3 twice
 
 using System;
 using ILGPU;
 using ILGPU.Initialization;
+using ILGPU.RadixSort;
 using ILGPU.Runtime;
+using ILGPU.ScanReduce;
 using AlgorithmsLibrary;
 
 namespace AlgorithmsFriendLibrary;
@@ -46,6 +50,30 @@ static class Program
         Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
 
         stream.Sequence(buffer.View, index => (int)index);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+
+        // The library's calls and the application's own calls of the same
+        // algorithms with the same closed types
+        int librarySum = LibraryCalls.Sum(stream, buffer.View);
+        int sum = stream.Reduce(
+            buffer.View, 0, (a, b) => a + b, (ref int t, int v) => Atomic.Add(ref t, v));
+        Console.WriteLine($"{librarySum} {sum}");
+
+        using var target = stream.Allocate1D<int>(4);
+        LibraryCalls.PrefixSums(stream, buffer.View, target.View);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", target.GetAsArray1D()));
+        stream.InclusiveScan(buffer.View, target.View, 0, (a, b) => a + b);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", target.GetAsArray1D()));
+
+        stream.Sequence(buffer.View, index => (int)(3 - index));
+        LibraryCalls.Sort(stream, buffer.View);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
+        stream.Sequence(buffer.View, index => (int)(3 - index));
+        stream.RadixSort<int, AscendingInt32>(buffer.View);
         stream.Synchronize();
         Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
     }

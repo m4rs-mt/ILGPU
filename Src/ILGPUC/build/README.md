@@ -261,9 +261,9 @@ a kernel.
 
 ### ILGPU algorithms
 
-The algorithms of ILGPU (`Initialize`, `Sequence`, `Transform`, `Reorder` and
-`FillUniform`, and the algorithms ported to the same scheme) are compiled at each of
-their calls: a direct call such as `stream.Transform(source, target, x => x * 2)` is
+The algorithms of ILGPU (`Initialize`, `Sequence`, `Transform`, `Reorder`,
+`FillUniform`, `Reduce`, `InclusiveScan`, `ExclusiveScan`, `RadixSort`,
+`RadixSortPairs` and `Permute`) are compiled at each of their calls: a direct call such as `stream.Transform(source, target, x => x * 2)` is
 the call site of the algorithm's kernels, completed with the code the call supplies.
 `ilgpuc` copies the algorithm's sources for the call's type arguments into
 `generated/Algorithms/ILGPUAlgorithm_<assembly>_Call<k>.g.cs`, calls the copy
@@ -277,6 +277,28 @@ Calls that `ilgpuc` did not compile throw a `KernelNotCompiledException` before 
 allocate memory or launch a kernel. `ilgpuc` compiles the sources of the ILGPU
 version it ships with; a project that references another ILGPU version gets warning
 `ILGPU1021`.
+An algorithm that calls another one (`Permute` sorts with `RadixSortPairs`) compiles
+the kernels of both at the call.
+
+`Reduce` and the scans combine values with group and warp collectives, which support
+one operation of the two operands: `+`, `*`, `&`, `|`, `^`, `Math.Min` or `Math.Max`,
+as in `(a, b) => a + b`. Other operations, including operations on structures, are
+error `ILGPU1223` at the operation of the call (when `ilgpuc` cannot locate the
+operation, the call reports error `ILGPU1018` with the message of the collective).
+
+| Diagnostic | Severity | Meaning |
+|---|---|---|
+| `ILGPU1016` | error | An algorithm is called with open type arguments (from a generic method); call it from non-generic code |
+| `ILGPU1017` | error | An algorithm is used other than by a direct call (method group, delegate, expression tree, conditional access, `dynamic` arguments) |
+| `ILGPU1018` | error | The code generated for a call, or one of its kernels, does not compile |
+| `ILGPU1020` | warning | An algorithm is called in source-generated code, which is not rewritten: the call throws at run time |
+| `ILGPU1021` | warning | The project references another ILGPU version than the one whose algorithm sources `ilgpuc` compiles |
+| `ILGPU1223` | error | The operation passed to `Reduce` or a scan is not one that group and warp collectives support |
+
+Without planned temporary buffers (`stream.ConfigureTemporaryBuffers()` with the
+planners of the algorithms, such as `AddRadixSortBuffer`), `Reduce`, the scans, the
+radix sorts and `Permute` allocate their own memory and complete synchronously; see
+the kernel documentation (`Docs/03_Advanced/02_Kernels.md`, "Built-in Algorithms").
 
 ### Generic kernels across assemblies
 
