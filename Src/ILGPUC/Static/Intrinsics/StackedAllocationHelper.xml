@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Intrinsics>
+    <!-- Host views start at multiples of their element size in their buffer -->
+    <Type Name="ILGPU.Runtime.StackedAllocationHelper">
+        <Remapping>
+            <Remap Name="AlignOffset"
+                Target="ILGPU.Runtime.StackedAllocationHelper.KernelImplementations.AlignOffset" />
+        </Remapping>
+    </Type>
+</Intrinsics>

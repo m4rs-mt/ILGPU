@@ -238,6 +238,39 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// A StackedAllocationHelper places each allocation at the next offset after the
+    /// previous one that is aligned to the element size, so that values written
+    /// through the views land in disjoint parts of the region and nothing is written
+    /// past the allocated bytes.
+    /// </summary>
+    [SkippableFact]
+    public async Task StackedAllocation_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocation.cs",
+            ["Kernels.StackedAllocationKernel"],
+            [
+                "28 2 1 3 1 | 10 20 4294967326 40 41 42 50 | 0",
+                "28 2 1 3 1 | 11 21 4294967327 41 42 43 51 | 0",
+                "28 2 1 3 1 | 12 22 4294967328 42 43 44 52 | 0",
+                "28 2 1 3 1 | 13 23 4294967329 43 44 45 53 | 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Zero-length allocations of a StackedAllocationHelper return empty views and
+    /// leave the allocated bytes unchanged, also after the region has been filled.
+    /// </summary>
+    [SkippableFact]
+    public async Task StackedAllocationZeroLength_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationZeroLength.cs",
+            ["Kernels.StackedAllocationZeroLengthKernel"],
+            ["0 1 1 0 8 8 0 | 1 2", "0 1 1 0 8 8 0 | 2 3"]);
+    }
+
+    /// <summary>
     /// AlignTo splits a view into the elements before the first element at an
     /// aligned address and the remaining elements, for views of bytes, ints, shorts,
     /// longs and 12-byte structures, for a view of shared memory, and for views that
@@ -262,4 +295,61 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             ],
             new CompilationProperties(OptimizationLevel: opt));
     }
+
+    /// <summary>
+    /// A StackedAllocationHelper over a region that starts at an odd address places
+    /// each allocation at the next address that is aligned to its element size.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task StackedAllocationUnaligned_ProducesCorrectOutput(
+        OptimizationLevel opt)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationUnaligned.cs",
+            ["Kernels.StackedAllocationUnalignedKernel"],
+            [
+                "25 1 2 1 1 | a0 00 00 01 02 03 04 05 06 07 08 00 00 00 00 09 0a 0b " +
+                    "0c 0d 0e 0f 10 11 12 00 | 0",
+                "23 1 2 1 1 | a1 01 02 03 04 05 06 07 08 00 00 00 00 09 0a 0b 0c 0d " +
+                    "0e 0f 10 11 12 00 00 00 | 0",
+                "21 1 2 1 1 | a2 00 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f " +
+                    "10 11 12 00 00 00 00 00 | 0",
+                "19 1 2 1 1 | a3 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 " +
+                    "12 00 00 00 00 00 00 00 | 0",
+            ],
+            new CompilationProperties(OptimizationLevel: opt));
+    }
+
+    /// <summary>
+    /// A StackedAllocationHelper returns an empty view for an allocation that does
+    /// not fit into its region behind the padding to its aligned address, and keeps
+    /// the allocated bytes unchanged, so that nothing is written past the region.
+    /// Allocations that fit are placed as before.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public Task StackedAllocationOverflow_ReturnsEmptyViews(OptimizationLevel opt) =>
+        VerifyStackedAllocationOverflowAsync(
+            new CompilationProperties(OptimizationLevel: opt));
+
+    /// <summary>
+    /// The same in Release mode, which drops the assertions of kernels.
+    /// </summary>
+    [SkippableFact]
+    public Task StackedAllocationOverflow_Release_ReturnsEmptyViews() =>
+        VerifyStackedAllocationOverflowAsync(
+            new CompilationProperties().WithMode(CompilationMode.Release));
+
+    private Task VerifyStackedAllocationOverflowAsync(CompilationProperties props) =>
+        VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/StackedAllocationOverflow.cs",
+            ["Kernels.StackedAllocationOverflowKernel"],
+            [
+                "3 1 0 1 0 0 | a0 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "3 1 0 1 0 0 | a1 11 12 00 00 00 00 00 00 00 00 00 | 0",
+                "11 1 1 0 0 0 | a2 00 00 09 0a 0b 0c 0d 0e 0f 10 00 | 0",
+                "11 1 1 1 0 0 | a3 09 0a 0b 0c 0d 0e 0f 10 11 12 00 | 0",
+            ],
+            props);
 }
