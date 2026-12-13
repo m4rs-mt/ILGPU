@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -105,12 +106,20 @@ partial class PureValueBuilder
         // padding fields hold data, such as the elements of fixed buffers
         bool hasRuntimeLayout = !typeInfo.RuntimeOffsets.IsEmpty;
         var instanceBuilder = CreateStructure(location, structureType);
+        MethodInfo? inlineArrayElementReader = null;
         for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
         {
             if (hasRuntimeLayout)
                 AddRuntimePaddingFields(ref instanceBuilder, location);
             var field = typeInfo.Fields[i];
-            var rawFieldValue = field.GetValue(instance).AsNotNull();
+
+            // Inline arrays repeat their element field (see GetLayoutFields), whose
+            // value is always the first element: read the i-th element instead
+            var rawFieldValue = (i > 0 && field == typeInfo.Fields[0]
+                ? (inlineArrayElementReader ??=
+                    GetInlineArrayElementMethod.MakeGenericMethod(field.FieldType))
+                    .Invoke(null, [instance, i])
+                : field.GetValue(instance)).AsNotNull();
             Value fieldValue = CreateObjectValue(
                 location,
                 rawFieldValue);
@@ -151,6 +160,27 @@ partial class PureValueBuilder
             AddRuntimePaddingFields(ref instanceBuilder, location);
         return instanceBuilder.Seal();
     }
+
+    /// <summary>
+    /// The method info of <see cref="GetInlineArrayElement{T}(object, int)"/>.
+    /// </summary>
+    private static readonly MethodInfo GetInlineArrayElementMethod =
+        typeof(PureValueBuilder).GetMethod(
+            nameof(GetInlineArrayElement),
+            BindingFlags.NonPublic | BindingFlags.Static)
+        .AsNotNull();
+
+    /// <summary>
+    /// Returns an element of a boxed inline array.
+    /// </summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="instance">The boxed instance of the inline array.</param>
+    /// <param name="index">The element index.</param>
+    /// <returns>The boxed element.</returns>
+    private static object? GetInlineArrayElement<T>(object instance, int index) =>
+        // The data of a boxed value follows the header of the object, where
+        // the value of a boxed element would be
+        Unsafe.Add(ref Unsafe.As<StrongBox<T>>(instance).Value!, index);
 
     /// <summary>
     /// Fills the padding fields that the structure expects next with zeros. These

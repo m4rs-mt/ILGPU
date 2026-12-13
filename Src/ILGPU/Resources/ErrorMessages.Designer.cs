@@ -673,6 +673,33 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Cannot call &apos;{0}&apos;, which takes an array as a System.Array parameter: kernels do not support System.Array objects. Use a typed array, such as int[], or pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string NotSupportedArrayParameter {
+            get {
+                return ResourceManager.GetString("NotSupportedArrayParameter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Array initializers of multi-dimensional arrays and of arrays created outside the initializing method are not supported in kernels. Use a one-dimensional array with an initializer instead..
+        /// </summary>
+        internal static string NotSupportedArrayInitializer {
+            get {
+                return ResourceManager.GetString("NotSupportedArrayInitializer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Lookup tables in spans over constant data, such as &apos;ReadOnlySpan&lt;int&gt; table = [1, 2, 3];&apos; or UTF-8 literals, are not supported in kernels. Pass the table to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string NotSupportedSpanTable {
+            get {
+                return ResourceManager.GetString("NotSupportedSpanTable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Cannot load from the static array &apos;{0}&apos;: its elements can change at run time. Use a static readonly ImmutableArray, pass the data to the kernel in an ArrayView, or compile with &apos;--arrays InlineMutableStaticArrays&apos; to use the contents the array has at compile time..
         /// </summary>
         internal static string NotSupportedLoadFromStaticArray {
@@ -1554,6 +1581,15 @@ namespace ILGPU.Resources {
             }
         }
         
+        /// <summary>
+        ///   Looks up a localized string similar to Spans over arrays are not supported in kernels: &apos;{0}&apos; creates a span or a reference from an array, as &apos;Span&lt;int&gt; span = array;&apos;, &apos;array.AsSpan()&apos; and MemoryMarshal.GetArrayDataReference do. Index the array directly, or pass the data to the kernel in an ArrayView instead..
+        /// </summary>
+        internal static string KernelDiagnosticArraySpan {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticArraySpan", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to The compare-exchange operation of Atomic.MakeAtomic, {0}, is not supported. Atomic.MakeAtomic supports only Atomic.CompareExchange as its compare-exchange delegate: pass Atomic.CompareExchange, or a lambda, local function or method that only returns Atomic.CompareExchange(ref target, compare, value) of its parameters in this order. The compare-and-swap loop of the atomic always uses Atomic.CompareExchange..
         /// </summary>

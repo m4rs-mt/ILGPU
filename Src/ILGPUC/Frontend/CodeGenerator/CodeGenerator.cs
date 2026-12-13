@@ -183,6 +183,12 @@ sealed partial class CodeGenerator
     private List<(int Start, int End)>? _loopRanges;
 
     /// <summary>
+    /// Maps the arrays created in this method to their managed element types;
+    /// see <see cref="InitializeArray"/>.
+    /// </summary>
+    private readonly Dictionary<Value, Type> _arrayElementTypes = [];
+
+    /// <summary>
     /// Records why calls could not be evaluated at compile time.
     /// </summary>
     private readonly Dictionary<MethodBase, string> _evaluationFailures = [];

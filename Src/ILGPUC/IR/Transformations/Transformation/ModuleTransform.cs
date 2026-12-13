@@ -114,6 +114,14 @@ sealed class ModuleTransform : ModuleBuilder, IModuleRewriter, ITransform, IType
     }
 
 
+    /// <summary>
+    /// Returns the declaration of the method that replaces the given method
+    /// (see <see cref="Transformation.RewriteDeclaration"/>).
+    /// </summary>
+    /// <param name="oldMethod">The method to replace.</param>
+    internal MethodDeclaration RewriteDeclaration(Method oldMethod) =>
+        _parent.RewriteDeclaration(this, oldMethod);
+
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsReplacedOrRemoved(Value? oldValue) => TryGetReplaced(oldValue, out _);

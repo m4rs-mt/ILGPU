@@ -17,61 +17,43 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
 using System;
 using System.Reflection;
-using System.Runtime.InteropServices;
 
 namespace ILGPUC.Frontend.Intrinsic;
 
 partial class Intrinsics
 {
     /// <summary>
-    /// Initializes arrays.
+    /// Initializes arrays with the data of a field (see
+    /// <see cref="CodeGenerator.InitializeArray"/>).
     /// </summary>
     /// <param name="context">The current invocation context.</param>
-    private static unsafe Value? RuntimeHelpers_InitializeArray(
+    /// <remarks>
+    /// The <c>newarr</c> that precedes this call in the instruction pattern of
+    /// array initializers is not cleared in loops (see
+    /// <c>CodeGenerator.IsInitializedRightAway</c>): both depend on this
+    /// handler storing every element, and on the pattern that the C# compiler
+    /// emits, so they have to change together.
+    /// </remarks>
+    private static Value? RuntimeHelpers_InitializeArray(
         ref InvocationContext context)
     {
-        var builder = context.Builder;
-        var location = context.Location;
-
-        // Resolve the array data
         var handle = context[1].AsNotNullCast<HandleValue>();
-        var fieldInfo = handle.GetHandle<FieldInfo>();
-        var value = fieldInfo.GetValue(null).AsNotNull();
-        int valueSize = Marshal.SizeOf(value);
-
-        // Load the associated array data
-        byte* data = stackalloc byte[valueSize];
-        Marshal.StructureToPtr(value, new IntPtr(data), true);
-
-        // Convert unsafe data into target chunks and emit
-        // appropriate store instructions
-        Value target = builder.CreateArrayToViewCast(location, context[0]).AsNotNull();
-        var arrayType = target.Type.AsNotNullCast<ViewType>();
-        var elementType = fieldInfo.FieldType.GetElementType().ThrowIfNull();
-
-        // Convert values to IR values
-        int elementSize = elementType.SizeOf();
-        for (int i = 0, e = valueSize / elementSize; i < e; ++i)
-        {
-            byte* address = data + elementSize * i;
-            var instance =
-                Marshal.PtrToStructure(new IntPtr(address), elementType).AsNotNull();
-
-            // Convert element to IR value
-            var irValue = builder.CreateValue(location, instance, elementType);
-            var targetIndex = builder.CreatePrimitiveValue(location, i);
-
-            // Store element
-            builder.CreateStore(
-                location,
-                builder.CreateLoadElementAddress(
-                    location,
-                    target,
-                    targetIndex),
-                irValue);
-        }
+        context.CodeGenerator.InitializeArray(
+            context[0],
+            handle.GetHandle<FieldInfo>());
         return context.Builder.UndefinedValue;
     }
+
+    /// <summary>
+    /// Rejects <c>RuntimeHelpers.CreateSpan&lt;T&gt;(RuntimeFieldHandle)</c>,
+    /// which the C# compiler calls for spans over constant data of elements
+    /// larger than one byte. Its library body asks the runtime for the address
+    /// of the data, which kernels cannot do.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    private static Value? RuntimeHelpers_CreateSpan(ref InvocationContext context) =>
+        throw context.Location.GetNotSupportedException(
+            ErrorMessages.NotSupportedSpanTable);
 
     /// <summary>
     /// Converts basic reinterpret casts.
@@ -360,7 +342,15 @@ partial class Intrinsics
     /// the same reference as a writable one, and
     /// <c>Unsafe.AsRef&lt;T&gt;(void* source)</c>, which converts the pointer
     /// into a reference.
+    /// <para>C# reads the elements of read-only inline arrays through this method,
+    /// such as the elements of static readonly fields, ref readonly locals and in
+    /// parameters, and those of read-only spans over inline arrays, which
+    /// <c>MemoryMarshal.CreateReadOnlySpan</c> creates.</para>
     /// </summary>
+    /// <remarks>
+    /// The IR does not distinguish read-only from mutable references, so the
+    /// reference is returned unchanged and keeps its address space.
+    /// </remarks>
     private static Value? Unsafe_AsRef(ref InvocationContext context) =>
         context.Method.GetParameters()[0].ParameterType.IsPointer
             ? context.CodeGenerator.CreateConversion(

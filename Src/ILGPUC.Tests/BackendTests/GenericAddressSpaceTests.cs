@@ -171,17 +171,26 @@ public sealed class GenericAddressSpaceTests
     private const string StoredLocal =
         "points to local memory but is stored to memory as a generic pointer";
 
+    private const string MixedHelperReference =
+        "in 'LocalArrayKernels.Increment' can point to global and local memory";
+
+    private const string MixedReturnedReference =
+        "in 'LocalArrayKernels.ElementOrView' can point to global and local memory";
+
     /// <summary>
     /// Pointers to locals in structure fields and in pointer locals that cannot
     /// stay in local memory: the address of the holder or pointer local escapes
     /// to a helper, they point to global memory on other loop iterations or, at
     /// O0, after a loop, they are selected with pointers loaded from global
     /// memory, or they are stored through an element address relative to
-    /// another field. The error is located in the kernel instead of failing the
-    /// native build, and it is reported instead of comparisons of the pointers
-    /// loaded from memory whose address escapes, which do not point to global
-    /// memory (ILGPU1216). The pointer pinned on a local array is reported at
-    /// O1 and O2 as well, where it is selected by a predicate. The cases of
+    /// another field, and references to an element of a local array and to an
+    /// element of a view passed to or returned from the same helper. The error
+    /// is located in the kernel instead of failing the native build, and it is
+    /// reported instead of comparisons of the pointers loaded from memory whose
+    /// address escapes, which do not point to global memory (ILGPU1216). The
+    /// pointer pinned on a local array is reported at O1 and O2 as well, where
+    /// it is selected by a predicate.
+    /// The cases of
     /// <see cref="MixedSelectCases"/> are
     /// pointers and references to locals selected on the IL stack with pointers
     /// to view elements, also loaded from a view, or with null in a helper that
@@ -415,6 +424,42 @@ public sealed class GenericAddressSpaceTests
         typeof(LocalArrayKernels),
         nameof(LocalArrayKernels.StoredHolderKernel),
         StoredLocal)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayAndViewRefHelperKernel),
+        MixedHelperReference)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayAndViewRefHelperKernel),
+        MixedHelperReference)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayAndViewRefHelperKernel),
+        MixedHelperReference)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O0,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
+    [InlineData(
+        BackendType.OpenCL,
+        OptimizationLevel.O1,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
+    [InlineData(
+        BackendType.Metal,
+        OptimizationLevel.O2,
+        typeof(LocalArrayKernels),
+        nameof(LocalArrayKernels.ArrayOrViewReturnRefKernel),
+        MixedReturnedReference)]
     [MemberData(nameof(MixedSelectCases))]
     public void GenericLocalPointer_ReportsLocatedError(
         BackendType backend,
@@ -503,6 +548,29 @@ public sealed class GenericAddressSpaceTests
         using var helper = new CompilationHelper(backend);
 
         var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+        Assert.False(string.IsNullOrEmpty(source));
+    }
+
+    /// <summary>
+    /// A structure that holds the pointer pinned on a local array and that is
+    /// passed to a helper by value compiles: address space inference runs for
+    /// the structure although the pointer is not an argument itself.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Metal, OptimizationLevel.O0)]
+    [InlineData(BackendType.Metal, OptimizationLevel.O2)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O0)]
+    [InlineData(BackendType.OpenCL, OptimizationLevel.O2)]
+    public void HolderArgument_Compiles(BackendType backend, OptimizationLevel opt)
+    {
+        var kernel = typeof(LocalArrayKernels).GetMethod(
+            nameof(LocalArrayKernels.HolderArgumentKernel))!;
+        using var helper = new CompilationHelper(backend);
+
+        var source = helper.GenerateBackendCode(
+            kernel,
+            backend,
+            new CompilationProperties { OptimizationLevel = opt }).SourceCode;
         Assert.False(string.IsNullOrEmpty(source));
     }
 

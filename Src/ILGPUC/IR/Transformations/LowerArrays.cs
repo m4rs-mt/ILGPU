@@ -347,13 +347,18 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
     }
 
     /// <summary>
-    /// Returns true if the given module, whose arrays have been lowered, casts
-    /// the address of an element of a local array back to the generic address
-    /// space (see <see cref="KeepAddressSpace"/>). The address of the first
-    /// element is the global of the array or the pointer of its lowered view.
+    /// Returns true if the given module, whose arrays have been lowered, uses
+    /// the address of an element of a local array as a generic pointer: it
+    /// casts the address back to the generic address space (see
+    /// <see cref="KeepAddressSpace"/>), passes it, or an address derived from
+    /// it, to a generic parameter of a helper method, which keeps its type
+    /// (such as <c>Increment(ref a[i])</c>), or returns it from a method whose
+    /// return type is generic (such as <c>ref int At(int[] a, int i)</c>). The
+    /// address of the first element is the global of the array or the pointer
+    /// of its lowered view.
     /// </summary>
     /// <param name="module">The module to test.</param>
-    public static bool CastsElementAddressesToGeneric(Module module)
+    public static bool UsesElementAddressesAsGeneric(Module module)
     {
         bool result = false;
         foreach (var method in module.Methods)
@@ -362,8 +367,75 @@ sealed class LowerArrays(TransformationArgs args, bool viewTablesAsLocalArrays =
                 result |= cast.TargetAddressSpace == MemoryAddressSpace.Generic &&
                     cast.Source is LoadElementAddress or GetField or Global &&
                     cast.SourceType.AddressSpace == MemoryAddressSpace.Local);
+            method.ForEachValue<MethodCall>(call =>
+                result |= PassesLocalAddressAsGeneric(call));
+            result |= ReturnsLocalAddressAsGeneric(method);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Returns true if a value of the given type is a pointer or view into local
+    /// memory, or a structure holding one in a field, that is used as a value of
+    /// the given generic type.
+    /// </summary>
+    /// <param name="type">The type of the value.</param>
+    /// <param name="usedType">The type the value is used as.</param>
+    private static bool IsLocalAsGeneric(TypeValue type, TypeValue usedType)
+    {
+        if (type is StructureType structure &&
+            usedType is StructureType usedStructure &&
+            structure.NumFields == usedStructure.NumFields)
+        {
+            // Structures that hold such pointers in their fields
+            for (int i = 0; i < structure.NumFields; ++i)
+            {
+                if (IsLocalAsGeneric(structure[i], usedStructure[i]))
+                    return true;
+            }
+            return false;
+        }
+        return type is AddressSpaceType { AddressSpace: MemoryAddressSpace.Local } &&
+            usedType is AddressSpaceType { AddressSpace: MemoryAddressSpace.Generic };
+    }
+
+    /// <summary>
+    /// Returns true if the given call passes a pointer or view into local
+    /// memory to a generic parameter of a method with an implementation.
+    /// </summary>
+    /// <param name="call">The call to test.</param>
+    private static bool PassesLocalAddressAsGeneric(MethodCall call)
+    {
+        var target = call.Target;
+        if (!target.HasImplementation)
+            return false;
+        var arguments = call.Arguments;
+        for (int i = 0; i < arguments.Length; ++i)
+        {
+            if (IsLocalAsGeneric(arguments[i].Type, target.Parameters[i].Type))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if the given method returns a pointer or view into local
+    /// memory as its generic return type.
+    /// </summary>
+    /// <param name="method">The method to test.</param>
+    private static bool ReturnsLocalAddressAsGeneric(Method method)
+    {
+        if (!method.HasImplementation)
+            return false;
+        foreach (var block in method.Blocks)
+        {
+            if (ReturnView.TryCreate(block, out var returnView) &&
+                IsLocalAsGeneric(returnView.ReturnValue.Type, method.Type))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

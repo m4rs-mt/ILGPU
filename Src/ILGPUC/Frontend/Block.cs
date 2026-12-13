@@ -11,6 +11,7 @@
 
 using ILGPU.Resources;
 using ILGPU.Util;
+using ILGPUC.Frontend.Intrinsic;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.BasicBlockValues.Construction;
@@ -263,10 +264,29 @@ sealed partial class Block
         for (int i = parameters.Length - 1; i >= 0; --i)
         {
             var param = parameters[i];
-            var argument = Pop(
-                ModuleBuilder.CreateType(param.ParameterType),
-                param.ParameterType.IsUnsignedInt() ?
-                    ConvertFlags.TargetUnsigned : ConvertFlags.None);
+
+            // Parameters of type System.Array take any concrete array as it is,
+            // which only intrinsics, such as RuntimeHelpers.InitializeArray,
+            // support: the bodies of other methods would use the array as a
+            // System.Array object
+            Value argument;
+            if (param.ParameterType == typeof(Array))
+            {
+                if (!Intrinsics.HasIntrinsicGenerator(methodBase))
+                {
+                    throw location.GetNotSupportedException(
+                        ErrorMessages.NotSupportedArrayParameter,
+                        FrontendDisplay.Format(methodBase));
+                }
+                argument = Pop();
+            }
+            else
+            {
+                argument = Pop(
+                    ModuleBuilder.CreateType(param.ParameterType),
+                    param.ParameterType.IsUnsignedInt() ?
+                        ConvertFlags.TargetUnsigned : ConvertFlags.None);
+            }
             result.Add(argument);
         }
 

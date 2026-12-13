@@ -612,4 +612,113 @@ public abstract class StructureExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// Static readonly inline arrays, of integers, of structures with padding, of
+    /// inline arrays and of a generic element type, and a structure holding them
+    /// keep the values of all of their elements.
+    /// Inline arrays repeat their element field in the kernel type, and every
+    /// element of their constants was read from this field, which holds the first
+    /// element. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task StaticInlineArrays_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/StaticInlineArrays.cs",
+            ["Kernels.StaticKernel"],
+            [
+                "10 11 12 13",
+                "7 1 2 3 4 9",
+                "20 30 21 31 22 32",
+                "10 11 12 13",
+                "60 61 62 63 70 71 72 73",
+                "40 50 41 51",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Structure parameters holding views of tuples and of structures that no
+    /// value of the kernel uses compile and launch, whether the kernel leaves them
+    /// unused or reads only the fields next to the views. The element types of
+    /// these views were not declared in the generated source, which failed to
+    /// compile on the CPU. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task UnusedViewParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/UnusedViewParameters.cs",
+            [
+                "Kernels.UnusedKernel",
+                "Kernels.FieldKernel",
+            ],
+            [
+                "6 7 8 9",
+                "345 346 347 348",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// Elements of inline arrays are read through read-only references: static
+    /// readonly fields, ref readonly locals and in parameters, with constant and
+    /// dynamic indices, through read-only spans and with foreach loops, and written
+    /// through spans and references of a local inline array and through the
+    /// references <c>Unsafe.AsRef</c> returns, also fields of structures with
+    /// padding through a span of them. The read-only paths call
+    /// <c>Unsafe.AsRef</c>, and dynamic indices go through span indexers, whose
+    /// bounds checks failed as exceptions in kernels. The expected values are those
+    /// of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task InlineArrayReads_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/InlineArrayReads.cs",
+            ["Kernels.ReadKernel", "Kernels.WriteKernel", "Kernels.PairWriteKernel"],
+            [
+                "12 10 51 11 13 10 23 26 104 92 4646 1955",
+                "12 11 52 21 22 21 44 25 114 172 8646 1955",
+                "12 12 53 31 31 32 65 24 124 252 12646 1955",
+                "12 13 51 41 40 43 86 23 134 332 16646 1955",
+                "1010 11 12 113",
+                "31 1021 122 23",
+                "52 131 1032 33",
+                "173 41 42 1043",
+                "20 1030 42 31 22 32",
+                "20 30 21 1030 45 32",
+                "42 28 21 31 22 1032",
+                "20 1030 45 31 22 29",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

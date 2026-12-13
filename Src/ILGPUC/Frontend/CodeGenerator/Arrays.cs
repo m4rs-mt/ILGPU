@@ -9,6 +9,7 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Resources;
 using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
@@ -16,6 +17,8 @@ using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace ILGPUC.Frontend;
 
@@ -41,10 +44,84 @@ partial class CodeGenerator
                 Location,
                 Block.PopInt(Location, ConvertFlags.None)));
         var array = arrayBuilder.Seal();
-        ReinitializeArrayInLoop(array);
+        if (!IsInitializedRightAway())
+            ReinitializeArrayInLoop(array);
+        _arrayElementTypes[array] = managedElementType;
 
         // Push array instance
         Block.Push(array);
+    }
+
+    /// <summary>
+    /// Returns true if the array of the current <c>newarr</c> instruction is
+    /// passed to <c>RuntimeHelpers.InitializeArray</c> right away, as the C#
+    /// compiler emits array initializers (<c>newarr</c>, <c>dup</c>,
+    /// <c>ldtoken</c>, <c>call</c>). <see cref="InitializeArray"/> stores every
+    /// element, so the array does not have to be cleared in loops. The pattern
+    /// is the one of the <c>RuntimeHelpers.InitializeArray</c> intrinsic, whose
+    /// handler depends on it as well.
+    /// </summary>
+    private bool IsInitializedRightAway()
+    {
+        int index = CurrentInstructionIndex;
+        if (index + 3 >= DisassembledMethod.Count)
+            return false;
+        var call = DisassembledMethod[index + 3];
+        return DisassembledMethod[index + 1].InstructionType == ILInstructionType.Dup &&
+            DisassembledMethod[index + 2].InstructionType == ILInstructionType.LdToken &&
+            call.InstructionType == ILInstructionType.Call &&
+            call.Argument is MethodBase method &&
+            method.DeclaringType == typeof(RuntimeHelpers) &&
+            method.Name == nameof(RuntimeHelpers.InitializeArray);
+    }
+
+    /// <summary>
+    /// Stores the elements that <c>RuntimeHelpers.InitializeArray</c> copies
+    /// from the data of the given field into an array created in this method,
+    /// as the C# compiler emits it for array initializers of primitive types
+    /// and enums.
+    /// </summary>
+    /// <param name="array">The array to initialize.</param>
+    /// <param name="field">The field with the data of the elements.</param>
+    /// <remarks>
+    /// The elements are read by initializing an array of the same length on the
+    /// host, which applies the checks, element sizes and byte order of .NET.
+    /// Every element is stored, so arrays created in loops, which are not
+    /// cleared beyond <see cref="MaxNumArrayElementsToReinitialize"/>
+    /// elements, start from their initial elements in every iteration.
+    /// </remarks>
+    internal void InitializeArray(Value array, FieldInfo field)
+    {
+        if (array is not ArrayValue { NumDimensions: 1 } arrayValue ||
+            !_arrayElementTypes.TryGetValue(array, out var managedElementType))
+        {
+            throw Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedArrayInitializer);
+        }
+        if (arrayValue.Dimensions[0] is not PrimitiveValue length)
+        {
+            throw Location.GetNotSupportedException(
+                ErrorMessages.NotSupportNonConstArrayDimension,
+                0);
+        }
+
+        // Read the elements on the host
+        var elements = Array.CreateInstance(managedElementType, length.Int32Value);
+        RuntimeHelpers.InitializeArray(elements, field.FieldHandle);
+
+        for (int i = 0; i < elements.Length; ++i)
+        {
+            var laeaBuilder = Builder.CreateLoadArrayElementAddress(
+                Location,
+                arrayValue);
+            laeaBuilder.Add(Builder.CreatePrimitiveValue(Location, i));
+            CreateStore(
+                laeaBuilder.Seal(),
+                Builder.CreateValue(
+                    Location,
+                    elements.GetValue(i).AsNotNull(),
+                    managedElementType));
+        }
     }
 
     /// <summary>

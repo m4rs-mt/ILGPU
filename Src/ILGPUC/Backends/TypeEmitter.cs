@@ -328,14 +328,24 @@ sealed class TypeEmitter(GenerationContext context)
 
             visiting.Add(type);
 
-            // Visit dependencies first
+            // Visit dependencies first, including the element types of views and
+            // pointers: types that only structure fields refer to have no uses
+            // and are not part of the module, such as the element types of
+            // views in unused structure parameters. Pointer and view types are
+            // listed as well, although only structures are emitted: a structure
+            // that holds a pointer or view field needs the structure of its
+            // element type to be declared first.
             if (type is StructureType structure)
             {
                 foreach (var fieldType in structure.Fields)
                 {
-                    if (fieldType is StructureType)
+                    if (fieldType is StructureType or AddressSpaceType)
                         Visit(fieldType);
                 }
+            }
+            else if (type is AddressSpaceType addressSpaceType)
+            {
+                Visit(addressSpaceType.ElementType);
             }
 
             visiting.Remove(type);

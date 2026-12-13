@@ -127,6 +127,229 @@ static class LocalArrayKernels
         output[index] = local[0].A * 10 + local[1].B;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Increment(ref int value) => value += 1;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Forward(ref int value) => Increment(ref value);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Twice(in int value) => value * 2;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddAndIncrement(ref int target, ref int value)
+    {
+        target += value;
+        value += 1;
+    }
+
+    /// <summary>
+    /// A reference to an element of a local array at an index that is not a
+    /// constant is passed to a helper.
+    /// </summary>
+    public static void RefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        local[index.X & 3] = index.X * 10;
+        Increment(ref local[index.X & 3]);
+        output[index] = local[index.X & 3] * 10 + local[(index.X + 1) & 3];
+    }
+
+    /// <summary>
+    /// An in reference to an element of a local array is passed to a helper.
+    /// </summary>
+    public static void InHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        local[index.X & 3] = index.X + 5;
+        output[index] = Twice(in local[index.X & 3]);
+    }
+
+    /// <summary>
+    /// A reference to the first element of a local array is passed to a helper
+    /// and to a helper that forwards it to the first one.
+    /// </summary>
+    public static void ConstantRefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = 7;
+        Increment(ref local[0]);
+        Forward(ref local[0]);
+        output[index] = local[0] * 10 + local[1];
+    }
+
+    /// <summary>
+    /// A reference to a field of an element of a local array of structures is
+    /// passed to a helper.
+    /// </summary>
+    public static void FieldRefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        Pair[] local = new Pair[2];
+        local[index.X & 1].A = index.X;
+        local[index.X & 1].B = index.X * 10;
+        Increment(ref local[index.X & 1].B);
+        output[index] = local[index.X & 1].A * 100 + local[index.X & 1].B;
+    }
+
+    /// <summary>
+    /// References to elements of two local arrays are passed to a helper, one
+    /// after the other, and to a helper taking both.
+    /// </summary>
+    public static void TwoArraysRefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] a = new int[4];
+        int[] b = new int[2];
+        a[index.X & 3] = index.X;
+        b[index.X & 1] = index.X * 10;
+        Increment(ref a[index.X & 3]);
+        Increment(ref b[index.X & 1]);
+        AddAndIncrement(ref a[index.X & 3], ref b[index.X & 1]);
+        output[index] = a[index.X & 3] * 100 + b[index.X & 1];
+    }
+
+    /// <summary>
+    /// A reference to an element of a local array and a reference to a local
+    /// variable are passed to the same helper.
+    /// </summary>
+    public static void ArrayAndLocalRefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        int value = index.X * 20;
+        local[index.X & 3] = index.X;
+        Increment(ref local[index.X & 3]);
+        Increment(ref value);
+        output[index] = local[index.X & 3] * 100 + value;
+    }
+
+    /// <summary>
+    /// A reference to an element of a local array and a reference to an
+    /// element of a view are passed to the same helper (CPU, CUDA and ROCm
+    /// only: Metal and OpenCL reject pointers that can point to global and
+    /// local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static void ArrayAndViewRefHelperKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        local[index.X & 3] = index.X;
+        output[index] = index.X * 10;
+        Increment(ref local[index.X & 3]);
+        Increment(ref output[index]);
+        output[index] += local[index.X & 3];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int At(int[] values, int index) => ref values[index];
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int FieldAt(Pair[] pairs, int index) => ref pairs[index].B;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int Same(ref int value) => ref value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int Either(int[] a, int[] b, int index)
+    {
+        if ((index & 1) == 0)
+            return ref a[index & 3];
+        return ref b[index & 1];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int ElementOrView(
+        int[] values,
+        ArrayView1D<int, Stride1D.Dense> view,
+        int index)
+    {
+        if ((index & 1) == 0)
+            return ref values[index & 3];
+        return ref view[index];
+    }
+
+    /// <summary>
+    /// A helper returns a reference to an element of a local array, written
+    /// through directly and through a ref local.
+    /// </summary>
+    public static void ReturnRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        local[index.X & 3] = index.X * 10;
+        At(local, index.X & 3) += 1;
+        ref int next = ref At(local, (index.X + 1) & 3);
+        next += 7;
+        output[index] = local[index.X & 3] * 10 + local[(index.X + 1) & 3];
+    }
+
+    /// <summary>
+    /// A helper returns a reference to a field of an element of a local array
+    /// of structures.
+    /// </summary>
+    public static void FieldReturnRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        Pair[] local = new Pair[2];
+        local[index.X & 1].A = index.X;
+        FieldAt(local, index.X & 1) = index.X * 10 + 2;
+        FieldAt(local, index.X & 1) += 1;
+        output[index] = local[index.X & 1].A * 100 + local[index.X & 1].B;
+    }
+
+    /// <summary>
+    /// A helper takes and returns references to an element of a local array
+    /// and to a field of an element of a local array of structures, and a
+    /// returned reference is passed to another helper.
+    /// </summary>
+    public static void PassRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        Pair[] pairs = new Pair[2];
+        local[index.X & 3] = index.X;
+        pairs[index.X & 1].A = index.X * 2;
+        Same(ref local[index.X & 3]) += 5;
+        Same(ref pairs[index.X & 1].A) += 1;
+        Increment(ref At(local, index.X & 3));
+        output[index] = local[index.X & 3] * 100 + pairs[index.X & 1].A;
+    }
+
+    /// <summary>
+    /// A helper returns a reference to an element of one of two local arrays
+    /// on two paths.
+    /// </summary>
+    public static void TwoArraysReturnRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] a = new int[4];
+        int[] b = new int[2];
+        Either(a, b, index.X) = index.X + 1;
+        output[index] = a[index.X & 3] * 10 + b[index.X & 1];
+    }
+
+    /// <summary>
+    /// A helper returns a reference to an element of a local array on one path
+    /// and to an element of a view on another (CPU, CUDA and ROCm only: Metal
+    /// and OpenCL reject pointers that can point to global and local memory).
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static void ArrayOrViewReturnRefKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[4];
+        local[index.X & 3] = index.X;
+        output[index] = index.X * 10;
+        ElementOrView(local, output, index.X) += 1;
+        output[index] += local[index.X & 3];
+    }
+
     /// <summary>
     /// Pin a local array with fixed and write through the pointer.
     /// </summary>
@@ -290,6 +513,28 @@ static class LocalArrayKernels
             PointerHolder holder = Hold(f, 1);
             Advance(&holder);
             output[index] = *holder.P;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int ReadHeld(PointerHolder holder) =>
+        holder.P[holder.Step];
+
+    /// <summary>
+    /// Pass a structure holding the pointer pinned on a local array by value
+    /// to a helper that is not inlined.
+    /// </summary>
+    [RequiresCapability(BackendCapability.GenericAddressSpace)]
+    public static unsafe void HolderArgumentKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[2];
+        local[0] = index.X;
+        local[1] = index.X + 20;
+        fixed (int* f = local)
+        {
+            PointerHolder holder = Hold(f, 1);
+            output[index] = ReadHeld(holder);
         }
     }
 

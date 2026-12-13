@@ -1153,7 +1153,8 @@ public sealed class KernelDiagnosticTests
         string message,
         RoslynOptimizationLevel optimizationLevel = RoslynOptimizationLevel.Release,
         MetadataReference[]? additionalReferences = null,
-        BackendType backend = BackendType.CPU)
+        BackendType backend = BackendType.CPU,
+        OptimizationLevel kernelOptimization = OptimizationLevel.O1)
     {
         var (source, compilation, analysis) = AnalyzeBuild(
             kernelClass,
@@ -1164,7 +1165,8 @@ public sealed class KernelDiagnosticTests
                 compilation,
                 analysis,
                 [CompilationHelper.CreateBackend(backend)],
-                new KernelCompiler()));
+                new KernelCompiler(new CompilationProperties(
+                    OptimizationLevel: kernelOptimization))));
         int line = Array.FindIndex(
             source.Split('\n'),
             l => l.TrimEnd().EndsWith("// error", StringComparison.Ordinal)) + 1;
@@ -4566,6 +4568,432 @@ public sealed class KernelDiagnosticTests
             diagnostic,
             StringComparison.Ordinal);
     }
+
+    #endregion
+
+    #region Span Lookup Tables (ILGPU1200)
+
+    /// <summary>
+    /// Kernels reading lookup tables in spans over constant data, keyed by
+    /// name. The C# compiler creates spans of ints with
+    /// RuntimeHelpers.CreateSpan and spans of bytes from the address of the
+    /// data.
+    /// </summary>
+    private static readonly Dictionary<string, string> SpanTables = new()
+    {
+        ["IntCollection"] = """
+            ReadOnlySpan<int> table = [1, 2, 3, 4]; // error
+            d[i] = table[i & 3];
+            """,
+        ["ByteArray"] = """
+            ReadOnlySpan<byte> table = new byte[] { 1, 2, 3, 4 }; // error
+            d[i] = table[i & 3];
+            """,
+        ["Utf8"] = """
+            ReadOnlySpan<byte> table = "abcd"u8; // error
+            d[i] = table[i & 3];
+            """,
+        ["IntProperty"] = """
+            d[i] = Table[i & 3]; // error
+            """,
+    };
+
+    /// <summary>
+    /// The kernels of <see cref="SpanTables"/> on the CPU and Metal, from
+    /// Debug and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        string,
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> SpanTablesData
+    {
+        get
+        {
+            var data = new TheoryData<
+                string,
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var name in SpanTables.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    foreach (var il in new[]
+                    {
+                        RoslynOptimizationLevel.Debug,
+                        RoslynOptimizationLevel.Release,
+                    })
+                    {
+                        data.Add(name, backend, il, OptimizationLevel.O0);
+                        data.Add(name, backend, il, OptimizationLevel.O1);
+                        data.Add(name, backend, il, OptimizationLevel.O2);
+                    }
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Lookup tables in spans over constant data failed with errors about type
+    /// handles in RuntimeHelpers.CreateSpan for elements larger than a byte,
+    /// and about exceptions in the indexer of the span, reported at the
+    /// launch, for bytes. They are reported as unsupported at the span.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SpanTablesData))]
+    public Task SpanTable_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            $$"""
+            static class K
+            {
+                static ReadOnlySpan<int> Table => [1, 2, 3, 4];
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+            {{SpanTables[name]}}
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Lookup tables in spans over constant data, such as " +
+            "'ReadOnlySpan<int> table = [1, 2, 3];' or UTF-8 literals, are not " +
+            "supported in kernels. Pass the table to the kernel in an ArrayView " +
+            "instead.",
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
+
+    #endregion
+
+    #region System.Array Parameters (ILGPU1200)
+
+    /// <summary>
+    /// Calls of methods with System.Array parameters, keyed by name, with the
+    /// method that the error names.
+    /// </summary>
+    private static readonly Dictionary<string, (string Call, string Method)>
+        ArrayParameters = new()
+    {
+        ["Clear"] = ("Array.Clear(t);", "Array.Clear"),
+        ["Copy"] = ("Array.Copy(t, u, 2);", "Array.Copy"),
+        ["Helper"] = ("u[0] = LengthOf(t);", "K.LengthOf"),
+        ["InlinedHelper"] = ("u[0] = InlinedLengthOf(t);", "K.InlinedLengthOf"),
+    };
+
+    /// <summary>
+    /// The calls of <see cref="ArrayParameters"/> on the CPU and Metal, from
+    /// Debug and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        string,
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> ArrayParameterData
+    {
+        get
+        {
+            var data = new TheoryData<
+                string,
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var name in ArrayParameters.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    foreach (var il in new[]
+                    {
+                        RoslynOptimizationLevel.Debug,
+                        RoslynOptimizationLevel.Release,
+                    })
+                    {
+                        data.Add(name, backend, il, OptimizationLevel.O0);
+                        data.Add(name, backend, il, OptimizationLevel.O1);
+                        data.Add(name, backend, il, OptimizationLevel.O2);
+                    }
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Methods with System.Array parameters, such as Array.Clear, Array.Copy
+    /// and helpers reading the Length of the array, failed with internal
+    /// compiler errors while converting the arrays. They are reported as
+    /// unsupported at the call, whether the helper is inlined or not. Only
+    /// intrinsics, such as RuntimeHelpers.InitializeArray, take the arrays.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ArrayParameterData))]
+    public Task ArrayParameter_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            $$"""
+            using System.Runtime.CompilerServices;
+            static class K
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static int LengthOf(Array a) => a.Length;
+
+                static int InlinedLengthOf(Array a) => a.Length;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    int[] t = new int[4];
+                    int[] u = new int[4];
+                    t[1] = d[i];
+                    {{ArrayParameters[name].Call}} // error
+                    d[i] = t[1] + u[0] + u[1];
+                }
+            }
+            """,
+            "ILGPU1200",
+            $"Cannot call '{ArrayParameters[name].Method}', which takes an array " +
+            "as a System.Array parameter: kernels do not support System.Array " +
+            "objects. Use a typed array, such as int[], or pass the data to the " +
+            "kernel in an ArrayView instead.",
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
+
+    /// <summary>
+    /// The CPU and Metal, from Debug and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> MultiDimensionalArrayInitializerData
+    {
+        get
+        {
+            var data = new TheoryData<
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            {
+                foreach (var il in new[]
+                {
+                    RoslynOptimizationLevel.Debug,
+                    RoslynOptimizationLevel.Release,
+                })
+                {
+                    data.Add(backend, il, OptimizationLevel.O0);
+                    data.Add(backend, il, OptimizationLevel.O1);
+                    data.Add(backend, il, OptimizationLevel.O2);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// The initializer of a multi-dimensional array is copied from constant data
+    /// like the one of a one-dimensional array, but is not supported. It is
+    /// reported at the declaration instead of failing with an internal compiler
+    /// error.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MultiDimensionalArrayInitializerData))]
+    public Task MultiDimensionalArrayInitializer_FailsBuild(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            """
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    int[,] t = new int[2, 2] { { 1, 2 }, { 3, 4 } }; // error
+                    d[i] = t[1, 0];
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Array initializers of multi-dimensional arrays and of arrays created " +
+            "outside the initializing method are not supported in kernels. Use a " +
+            "one-dimensional array with an initializer instead.",
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
+
+    /// <summary>
+    /// RuntimeHelpers.InitializeArray initializes only one-dimensional arrays
+    /// created in the same method, as the C# compiler emits it. Other arrays,
+    /// such as the null array, are reported as unsupported instead of failing
+    /// with an internal compiler error.
+    /// </summary>
+    [Fact]
+    public void InitializeArrayOfOtherArray_IsUnsupported()
+    {
+        var type = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("KernelDiagnosticInitializeArray"),
+            AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("KernelDiagnosticInitializeArray")
+            .DefineType("Methods", TypeAttributes.Public);
+        var data = type.DefineInitializedData(
+            "Data",
+            [1, 0, 0, 0, 2, 0, 0, 0],
+            FieldAttributes.Private | FieldAttributes.Static);
+        var builder = type.DefineMethod(
+            "Method",
+            MethodAttributes.Public | MethodAttributes.Static,
+            typeof(int),
+            [typeof(int)]);
+        var il = builder.GetILGenerator();
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Ldtoken, data);
+        il.Emit(
+            OpCodes.Call,
+            typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.InitializeArray))!);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ret);
+        var method = type.CreateType().GetMethod(builder.Name)!;
+
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var exception = Assert.Throws<InternalCompilerException>(() =>
+            helper.CompileToModule(method));
+        var notSupported = Assert.IsType<NotSupportedException>(
+            exception.InnerException);
+        Assert.StartsWith(
+            "Array initializers of multi-dimensional arrays and of arrays created " +
+            "outside the initializing method are not supported in kernels.",
+            notSupported.Message,
+            StringComparison.Ordinal);
+    }
+
+    #endregion
+
+    #region Spans over Arrays (ILGPU1200)
+
+    /// <summary>
+    /// Kernels creating spans or references from arrays, keyed by name, with
+    /// the method that the error names.
+    /// </summary>
+    private static readonly Dictionary<string, (string Body, string Message)>
+        ArraySpans = new()
+    {
+        ["Conversion"] = (
+            """
+            ReadOnlySpan<int> span = values; // error
+            d[i] = span.Length;
+            """,
+            "'ReadOnlySpan<Int32>.op_Implicit' creates a span"),
+        ["Constructor"] = (
+            """
+            var span = new Span<int>(values); // error
+            d[i] = span[2];
+            """,
+            "'Span<Int32>..ctor' creates a span"),
+        ["AsSpan"] = (
+            """
+            d[i] = values.AsSpan(1, 2)[0]; // error
+            """,
+            "'MemoryExtensions.AsSpan<Int32>' creates a span"),
+        ["DataReference"] = (
+            """
+            ref int first = ref MemoryMarshal.GetArrayDataReference(values); // error
+            d[i] = first;
+            """,
+            "'MemoryMarshal.GetArrayDataReference<Int32>' creates a span"),
+        ["Helper"] = (
+            """
+            d[i] = Length(values); // error
+            """,
+            "'ReadOnlySpan<Int32>.op_Implicit' creates a span"),
+        ["Fill"] = (
+            """
+            Array.Fill(values, 3); // error
+            d[i] = values[i & 3];
+            """,
+            "'K.Kern' calls 'Array.Fill<Int32>', which could not be compiled: " +
+            "Spans over arrays are not supported in kernels: 'Span<Int32>..ctor' " +
+            "creates a span"),
+    };
+
+    /// <summary>
+    /// The kernels of <see cref="ArraySpans"/> on the CPU and Metal, from Debug
+    /// and Release IL, at every optimization level.
+    /// </summary>
+    public static TheoryData<
+        string,
+        BackendType,
+        RoslynOptimizationLevel,
+        OptimizationLevel> ArraySpansData
+    {
+        get
+        {
+            var data = new TheoryData<
+                string,
+                BackendType,
+                RoslynOptimizationLevel,
+                OptimizationLevel>();
+            foreach (var name in ArraySpans.Keys)
+            {
+                foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+                {
+                    foreach (var il in new[]
+                    {
+                        RoslynOptimizationLevel.Debug,
+                        RoslynOptimizationLevel.Release,
+                    })
+                    {
+                        data.Add(name, backend, il, OptimizationLevel.O0);
+                        data.Add(name, backend, il, OptimizationLevel.O1);
+                        data.Add(name, backend, il, OptimizationLevel.O2);
+                    }
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Spans over arrays reached the first element through
+    /// MemoryMarshal.GetArrayDataReference, whose library body calls itself:
+    /// the program crashed with a stack overflow on the CPU, Metal reported
+    /// recursion at the launch, and indexers and other members failed on
+    /// exceptions reported at the launch. They are reported as unsupported
+    /// where the span is created.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ArraySpansData))]
+    public Task ArraySpan_FailsBuild(
+        string name,
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel,
+        OptimizationLevel kernelOptimization) =>
+        AssertBuildErrorAsync(
+            $$"""
+            using System.Runtime.InteropServices;
+            static class K
+            {
+                static int Length(ReadOnlySpan<int> span) => span.Length;
+
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+                {
+                    int[] values = new int[4];
+                    values[2] = d[i];
+            {{ArraySpans[name].Body}}
+                }
+            }
+            """,
+            "ILGPU1200",
+            ArraySpans[name].Message,
+            optimizationLevel,
+            backend: backend,
+            kernelOptimization: kernelOptimization);
 
     #endregion
 

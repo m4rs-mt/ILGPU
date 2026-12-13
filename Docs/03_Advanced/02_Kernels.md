@@ -144,6 +144,9 @@ Memory allocation is performed via so called `memory buffers`, which are classes
 CPU.
 Since they cannot be passed directly to kernels, you can pass `views` (`Span<T>` like data structures) to these buffers
 by value as kernel arguments.
+Indexing a `Span<T>` or `ReadOnlySpan<T>` in a kernel, such as the spans that C# uses to index inline arrays with
+non-constant indices, does not check the index, like indexing an `ArrayView` or an array: an index outside of the span
+is undefined behavior instead of throwing an `IndexOutOfRangeException`.
 
 Note that you must not pass pointers to non-accessible memory regions since these are also passed by value and cannot be
 marshalled automatically by ILGPU when launching kernels.
@@ -172,6 +175,13 @@ For example, in the project file:
 or with `EnableMetalNullSafeLocals = false` in the `CompilationProperties` passed to the compiler.
 The Metal runtime then writes a warning to `System.Diagnostics.Trace` when it loads such a kernel on the Apple
 Paravirtual device; the other backends do not warn.
+
+Known issue on Metal: Apple's GPU compiler can fail to create the pipeline of a kernel with thousands of straight-line
+stores into a local array, such as a large array initializer (`int[] table = [...]`) or a long run of stores at constant
+indices.
+The device reports "AGXMetalG16X ... Internal compiler error", and ILGPU reports that the kernel is not loaded on Metal.
+The failure does not follow a strict size; it has been seen from about 2,500 stores.
+Fill large tables in a loop instead, or pass them to the kernel in an `ArrayView`.
 
 Kernel code can convert pointers to integers and native integers (`nint`, `nuint`, `IntPtr` or `UIntPtr`), such as
 `(long)p` or `(nint)Unsafe.AsPointer(ref view[i])`, for example to test the alignment of an address with
