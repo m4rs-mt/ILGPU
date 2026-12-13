@@ -240,4 +240,323 @@ public abstract class ValueTupleExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// A structure parameter holding a view next to tuples with 35 bytes of
+    /// padding is passed on Metal, which has 31 buffers for arguments. Metal and
+    /// OpenCL passed every padding byte of these structures as an argument of its
+    /// own, and the kernel did not compile on Metal. The expected values are
+    /// those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task PaddedViewHolders_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/PaddedViewHolders.cs",
+            ["Kernels.PaddedKernel"],
+            ["300647710845 300647710846"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/NullableTuples.cs</c>.
+    /// </summary>
+    private static readonly string[] NullableTuplesKernels =
+        [
+            "Kernels.BufferKernel",
+            "Kernels.LocalKernel",
+            "Kernels.ArrayKernel",
+            "Kernels.WideKernel",
+            "Kernels.NestedBufferKernel",
+            "Kernels.LayoutKernel",
+        ];
+
+    /// <summary>
+    /// Tuples holding Nullable&lt;T&gt; values, such as (byte, int?), and
+    /// structures holding them in buffers that the host wrote and reads back, as
+    /// locals and in static readonly fields are read and written at the offsets
+    /// of the host, and their sizes and field offsets are those of the host,
+    /// also for Int128? values, which the runtime places at an offset of 16.
+    /// The offsets of these tuples were measured with type arguments that the
+    /// runtime does not accept for Nullable&lt;T&gt;, and static readonly
+    /// Nullable&lt;T&gt; values were read as their underlying values or as null,
+    /// which both failed with internal compiler errors. Static readonly arrays of
+    /// Nullable&lt;T&gt; elements, also in tuples and structures, hold their
+    /// values and missing values. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NullableTuples_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/NullableTuples.cs",
+            NullableTuplesKernels,
+            [
+                "11 12 13 -2 15 584115552256 18 19 20",
+                "12 null 13 1099511627776 17 0 257698037760 18 null 120",
+                "21 -1 23 206158430208 25 927712935936 28 -4 30",
+                "22 210 23 206158430209 27 1 429496729600 28 null 130",
+                "31 32 33 292057776128 35 -3 38 39 40",
+                "32 null 33 292057776129 37 2 601295421440 38 null 140",
+                "1 0 -2 0 -4 43 -39 -60 68719476736 16",
+                "2 -1 1 8589934592 377957122049 43 -39 -60 68719476736 16",
+                "3 20 2 17179869184 -2 43 -39 -60 68719476736 16",
+                "1 4 5 4 17179869184 6 11 -9",
+                "-1 6 -2 9 -3 6 11 -8",
+                "3 7 8 14 240518168576 6 11 -7",
+                "11 12 111669149696",
+                "12 null null",
+                "21 -1 -2",
+                "22 1 1099511627776",
+                "31 32 283467841536",
+                "32 null null",
+                "11 1 14 1 21 221360928884514619405 " +
+                    "19014759003423441022450548080630 7083549724304467820551",
+                "12 19014759003423441022450548080630 14 221360928884514619405 116",
+                "21 0 24 1 31 0 31691265005705735037417580134380 " +
+                    "7083549724304467820551",
+                "22 31691265005705735037417580134380 24 null 126",
+                "31 1 34 0 41 590295810358705651745 0 7083549724304467820551",
+                "32 null 34 590295810358705651745 136",
+                "16 0 4 24 8 32 8 16 8 32 8 24 48 16 64 16 48",
+                "16 0 4 24 8 32 8 16 8 32 8 24 48 16 64 16 48",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/NullableTupleParameters.cs</c>.
+    /// </summary>
+    private static readonly string[] NullableTupleParametersKernels =
+        ["Kernels.ParameterKernel"];
+
+    /// <summary>
+    /// Kernel parameters of tuples holding Nullable&lt;T&gt; values, also from
+    /// tuple literals of int values, and of a structure holding one are read as
+    /// the host passed them. The CPU launcher passes structures field by field
+    /// and cannot reach the private fields of Nullable&lt;T&gt;, which it
+    /// reports with ILGPU1200 naming the parameter.
+    /// The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NullableTupleParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        const string Program = "TestPrograms/ValueTuple/NullableTupleParameters.cs";
+        var props = new CompilationProperties { OptimizationLevel = level };
+        if (Backend == BackendType.CPU)
+        {
+            var exception = await Assert.ThrowsAsync<KernelCompilationException>(
+                () => RunProgramAsync(
+                    Program,
+                    NullableTupleParametersKernels,
+                    props,
+                    programOptimization));
+            Assert.Equal("ILGPU1200", exception.Id);
+            Assert.Contains(
+                "kernel parameter 'small' of type 'ValueTuple<byte, Nullable<int>>'",
+                exception.Message);
+            return;
+        }
+
+        await VerifyProgramOutputAsync(
+            Program,
+            NullableTupleParametersKernels,
+            [
+                "11 12 13 -2 15 584115552256 18 163208757248 20",
+                "21 -1 23 412316860416 25 -3 28 -4 30",
+                "31 32 33 34 35 -3 38 39 40",
+            ],
+            props,
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The programs of <see cref="NullableTuples_ProducesCorrectOutput"/> and
+    /// <see cref="NullableTupleParameters_ProducesCorrectOutput"/> build with the
+    /// native compiler of the backend also without a device.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task NullableTuples_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.If(
+            Backend == BackendType.CPU,
+            "The CPU rejects the parameters and runs the other program");
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        var props = new CompilationProperties { OptimizationLevel = level };
+        using (var builder = new ProgramBuilder(Backend))
+        {
+            builder.BuildExecutable(
+                [GetTestProgramPath("TestPrograms/ValueTuple/NullableTuples.cs")],
+                NullableTuplesKernels,
+                props);
+        }
+        using (var builder = new ProgramBuilder(Backend))
+        {
+            builder.BuildExecutable(
+                [GetTestProgramPath(
+                    "TestPrograms/ValueTuple/NullableTupleParameters.cs")],
+                NullableTupleParametersKernels,
+                props);
+        }
+    }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/LaunchSiteConversions.cs</c>.
+    /// </summary>
+    private static readonly string[] LaunchSiteConversionsKernels =
+        ["Kernels.ConversionKernel"];
+
+    /// <summary>
+    /// Kernel parameters whose arguments in launch lambdas C# converts to the
+    /// parameter types, such as the tuple literal (11, 12) of type (int, int)
+    /// for a (byte, long) parameter, an int literal and a captured int for long
+    /// parameters, a default literal and a buffer for a view, are read as the
+    /// host passed them. The launchers took the types of the arguments instead
+    /// of the types of the parameters, which the host-layout check rejected at
+    /// the launch. The expected values are those of .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task LaunchSiteConversions_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ValueTuple/LaunchSiteConversions.cs",
+            LaunchSiteConversionsKernels,
+            [
+                "11 12 13 481036337152 15 16 0 0 32",
+                "200 -22 23 -1649267441664 -25 -2147483648 0 0 32",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="LaunchSiteConversions_ProducesCorrectOutput"/>
+    /// builds with the native compiler of the backend also without a device.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task LaunchSiteConversions_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        using var builder = new ProgramBuilder(Backend);
+        builder.BuildExecutable(
+            [GetTestProgramPath("TestPrograms/ValueTuple/LaunchSiteConversions.cs")],
+            LaunchSiteConversionsKernels,
+            new CompilationProperties { OptimizationLevel = level });
+    }
+
+    /// <summary>
+    /// The kernels of <c>TestPrograms/ValueTuple/NullableParameters.cs</c>.
+    /// </summary>
+    private static readonly string[] NullableParametersKernels =
+        ["Kernels.ParameterKernel"];
+
+    /// <summary>
+    /// Nullable&lt;T&gt; kernel parameters, such as int?, long? and the
+    /// nullable value of a structure, are read as the host passed them, also
+    /// from literals that C# converts to them. The launchers of Metal and OpenCL
+    /// set these arguments with methods for unmanaged types, which
+    /// Nullable&lt;T&gt; values are not, and did not compile. The CPU launcher
+    /// cannot reach the private fields of Nullable&lt;T&gt;, which it reports
+    /// with ILGPU1200 naming the parameter. The expected values are those of
+    /// .NET.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task NullableParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        const string Program = "TestPrograms/ValueTuple/NullableParameters.cs";
+        var props = new CompilationProperties { OptimizationLevel = level };
+        if (Backend == BackendType.CPU)
+        {
+            var exception = await Assert.ThrowsAsync<KernelCompilationException>(
+                () => RunProgramAsync(
+                    Program,
+                    NullableParametersKernels,
+                    props,
+                    programOptimization));
+            Assert.Equal("ILGPU1200", exception.Id);
+            Assert.Contains(
+                "kernel parameter 'small' of type 'Nullable<int>'",
+                exception.Message);
+            return;
+        }
+
+        await VerifyProgramOutputAsync(
+            Program,
+            NullableParametersKernels,
+            [
+                "11 412316860416 13 120259084288 15",
+                "-1 -2 -3 -4 -5",
+                "21 -2 23 -24 25",
+            ],
+            props,
+            programOptimization);
+    }
+
+    /// <summary>
+    /// The program of <see cref="NullableParameters_ProducesCorrectOutput"/>
+    /// builds with the native compiler of the backend also without a device.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task NullableParameters_BuildsLaunchers(OptimizationLevel level)
+    {
+        Skip.If(
+            Backend == BackendType.CPU,
+            "The CPU rejects the parameters");
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(Backend),
+            $"Native compiler for {Backend} is not available on this machine");
+
+        using var builder = new ProgramBuilder(Backend);
+        builder.BuildExecutable(
+            [GetTestProgramPath("TestPrograms/ValueTuple/NullableParameters.cs")],
+            NullableParametersKernels,
+            new CompilationProperties { OptimizationLevel = level });
+    }
 }

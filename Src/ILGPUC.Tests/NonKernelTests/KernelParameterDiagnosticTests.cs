@@ -22,20 +22,15 @@ namespace ILGPUC.Tests.NonKernelTests;
 
 /// <summary>
 /// Kernel arguments that launchers cannot pass are reported at the launch
-/// site as <see cref="KernelDiagnostic.UnsupportedArgumentId"/>: nullable
-/// value types and structs with nullable fields, as parameters of kernel
-/// methods called by launch lambdas and as captures of inline kernels, also
-/// when only the type arguments of a generic launching method make them
-/// nullable, kernel method parameters passed by reference, and reference types
-/// and structs with fields of reference types.
+/// site as <see cref="KernelDiagnostic.UnsupportedArgumentId"/>: kernel method
+/// parameters passed by reference, and reference types and structs with fields
+/// of reference types. Nullable value types and structs with nullable fields
+/// are accepted, as parameters of kernel methods called by launch lambdas and
+/// as captures of inline kernels, also when only the type arguments of a
+/// generic launching method make them nullable.
 /// </summary>
 public sealed class KernelParameterDiagnosticTests
 {
-    private const string NullableMessage =
-        "Kernel parameter 'value' of 'NullableKernel' has the nullable type " +
-        "'int?', which cannot be passed to a kernel. Pass the value and a " +
-        "separate flag that tells whether it is set instead.";
-
     /// <summary>
     /// Analyzes the given statements in a method that can use <c>stream</c>
     /// and <c>view</c>, next to the given kernel class, compiled with the
@@ -125,12 +120,13 @@ public sealed class KernelParameterDiagnosticTests
 
     /// <summary>
     /// An int literal passed to an int? parameter, which converts to the
-    /// parameter type at the call, and an int? argument are both rejected.
+    /// parameter type at the call, an int? argument and null are accepted:
+    /// launchers pass Nullable&lt;T&gt; values like other values.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void NullableParameter_Reports1103(RoslynOptimizationLevel level)
+    public void NullableParameter_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             NullableKernel,
@@ -142,60 +138,49 @@ public sealed class KernelParameterDiagnosticTests
             """,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("3", NullableMessage),
-            ("exact", NullableMessage),
-            ("null", NullableMessage));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
-    /// An omitted optional int? argument is reported at the kernel call.
+    /// An omitted optional int? argument is accepted.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void OmittedNullableParameter_Reports1103(RoslynOptimizationLevel level)
+    public void OmittedNullableParameter_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             NullableKernel,
             "stream.Launch((Index1D)1, i => Kernels.OptionalKernel(i, view));",
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("Kernels.OptionalKernel(i, view)",
-                "Kernel parameter 'value' of 'OptionalKernel' has the nullable " +
-                "type 'int?'"));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
-    /// A generic kernel method instantiated with int? has an int? parameter.
+    /// A generic kernel method instantiated with int?, which has an int?
+    /// parameter, is accepted.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void NullableTypeArgument_Reports1103(RoslynOptimizationLevel level)
+    public void NullableTypeArgument_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             NullableKernel,
             "stream.Launch((Index1D)1, i => Kernels.GenericKernel<int?>(i, view, 3));",
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("3",
-                "Kernel parameter 'value' of 'GenericKernel' has the nullable " +
-                "type 'int?'"));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
-    /// An inline kernel capturing an int? local is rejected at the capture.
+    /// An inline kernel capturing an int? local is accepted.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void NullableCapture_Reports1103(RoslynOptimizationLevel level)
+    public void NullableCapture_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             "",
@@ -209,12 +194,7 @@ public sealed class KernelParameterDiagnosticTests
             """,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("value",
-                "Inline kernel captures 'value' of nullable type 'int?', which " +
-                "cannot be passed to a kernel. Capture the value and a separate " +
-                "flag that tells whether it is set instead."));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
@@ -426,18 +406,14 @@ public sealed class KernelParameterDiagnosticTests
         }
         """;
 
-    private const string FieldAdvice =
-        "which cannot be passed to a kernel. Store the value and a separate flag " +
-        "that tells whether it is set instead.";
-
     /// <summary>
     /// Structs with a nullable field, also in a nested struct, a tuple and a
-    /// generic struct instantiated with int?, are rejected at their arguments.
+    /// generic struct instantiated with int?, are accepted at their arguments.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void NullableField_Reports1103(RoslynOptimizationLevel level)
+    public void NullableField_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             GenericKernels + FieldKernels,
@@ -453,32 +429,16 @@ public sealed class KernelParameterDiagnosticTests
             """,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("h",
-                "Kernel parameter 'h' of 'HolderKernel' has the type 'Holder', " +
-                "whose field 'Value' has the nullable type 'int?', " + FieldAdvice),
-            ("o",
-                "Kernel parameter 'o' of 'OuterKernel' has the type 'Outer', " +
-                "whose field 'Inner.Value' has the nullable type 'int?', " +
-                FieldAdvice),
-            ("t",
-                "Kernel parameter 't' of 'TupleKernel' has the type " +
-                "'(int? A, int B)', whose field '"),
-            ("g",
-                "Kernel parameter 'g' of 'ClosedKernel' has the type " +
-                "'Generic<int?>', whose field 'Value' has the nullable type " +
-                "'int?', " + FieldAdvice));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
-    /// An inline kernel capturing a struct with a nullable field is rejected at
-    /// the capture.
+    /// An inline kernel capturing a struct with a nullable field is accepted.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void NullableFieldCapture_Reports1103(RoslynOptimizationLevel level)
+    public void NullableFieldCapture_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = Analyze(
             GenericKernels + FieldKernels,
@@ -488,11 +448,7 @@ public sealed class KernelParameterDiagnosticTests
             """,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("h",
-                "Inline kernel captures 'h' of type 'Holder', whose field " +
-                "'Value' has the nullable type 'int?', " + FieldAdvice));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
@@ -587,15 +543,14 @@ public sealed class KernelParameterDiagnosticTests
         """;
 
     /// <summary>
-    /// A generic method launching a kernel method with its T value, which the
-    /// launch site cannot reject, is reported at the argument for the type
-    /// arguments that make the parameter nullable: int? directly and long?
-    /// through a generic method that forwards its type argument.
+    /// A generic method launching a kernel method with its T value is accepted
+    /// for the type arguments that make the parameter nullable: int? directly
+    /// and long? through a generic method that forwards its type argument.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void GenericWrapper_Reports1103(RoslynOptimizationLevel level)
+    public void GenericWrapper_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = AnalyzeGeneric(
             """
@@ -604,26 +559,17 @@ public sealed class KernelParameterDiagnosticTests
             """ + NonNullableCalls,
             level);
 
-        AssertDiagnosticsInAnyOrder(
-            analysis,
-            ("value",
-                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
-                "<int?> has the nullable type 'int?', which cannot be passed to a " +
-                "kernel. Pass the value and a separate flag that tells whether it " +
-                "is set instead."),
-            ("value",
-                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
-                "<long?> has the nullable type 'long?'"));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
-    /// An inline kernel in a generic method capturing its T value is reported
-    /// at the launch for int?.
+    /// An inline kernel in a generic method capturing its T value is accepted
+    /// for int?.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void GenericInlineKernel_Reports1103(RoslynOptimizationLevel level)
+    public void GenericInlineKernel_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = AnalyzeGeneric(
             """
@@ -631,23 +577,17 @@ public sealed class KernelParameterDiagnosticTests
             """ + NonNullableCalls,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("stream.Launch((Index1D)1, i => view[0] = value is null ? 0 : 1)",
-                "Inline kernel with type arguments <int?> captures 'value' of " +
-                "nullable type 'int?', which cannot be passed to a kernel. Capture " +
-                "the value and a separate flag that tells whether it is set " +
-                "instead."));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
     /// A generic struct whose field has the type parameter of the launching
-    /// method is reported at the argument for int?.
+    /// method is accepted for int?.
     /// </summary>
     [Theory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public void GenericStructField_Reports1103(RoslynOptimizationLevel level)
+    public void GenericStructField_NoDiagnostics(RoslynOptimizationLevel level)
     {
         var analysis = AnalyzeGeneric(
             """
@@ -655,12 +595,7 @@ public sealed class KernelParameterDiagnosticTests
             """ + NonNullableCalls,
             level);
 
-        AssertDiagnostics(
-            analysis,
-            ("g",
-                "Kernel parameter 'g' of 'GenericHolderKernel' with type arguments " +
-                "<int?> has the type 'Generic<int?>', whose field 'Value' has the " +
-                "nullable type 'int?', " + FieldAdvice));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     /// <summary>
@@ -683,10 +618,10 @@ public sealed class KernelParameterDiagnosticTests
     /// <summary>
     /// An application calling a public generic method of a library with int?,
     /// which instantiates the library's kernel in the application's build, is
-    /// reported at the call.
+    /// accepted.
     /// </summary>
     [Fact]
-    public void ExternalInstantiation_Reports1103()
+    public void ExternalInstantiation_NoDiagnostics()
     {
         var library = RoslynCompiler.CreateCompilation(
             ["""
@@ -746,11 +681,7 @@ public sealed class KernelParameterDiagnosticTests
             application,
             new AnalysisOptions(AssemblyName: "TestApp"));
 
-        AssertDiagnostics(
-            analysis,
-            ("TestLib.Library.Run<int?>(stream, view, 3)",
-                "Kernel parameter 'value' of 'GenericKernel' with type arguments " +
-                "<int?> has the nullable type 'int?'"));
+        Assert.Empty(analysis.Diagnostics);
     }
 
     private const string UnsupportedKernels = """

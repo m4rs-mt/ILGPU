@@ -10,14 +10,18 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU;
+using ILGPU.Resources;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Frontend;
+using ILGPUC.IR;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.ModuleValues.Construction;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
+using ILGPUC.Util;
 using Microsoft.CodeAnalysis.Text;
 using System;
 using System.Collections.Generic;
@@ -25,6 +29,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Xunit;
 using RoslynLocation = Microsoft.CodeAnalysis.Location;
 
@@ -534,5 +539,100 @@ public sealed class StructureLayoutIRTests
         Assert.Contains(
             $"'{typeof(LayoutExplicit).FullName}' has an unsupported structure layout",
             message);
+    }
+
+    /// <summary>
+    /// Creates a module builder for structure types.
+    /// </summary>
+    private static ModuleBuilder CreateModuleBuilder() =>
+        new(
+            new CompilationProperties(),
+            new Generation(),
+            Location.Unknown,
+            new TypeInformationManager());
+
+    /// <summary>
+    /// Value tuples holding fields whose kernel types are aligned differently than
+    /// their runtime types, below as Vector128 or the same as Int128, are laid
+    /// out at the size and alignment of the runtime, as are value tuples holding
+    /// Nullable&lt;T&gt; values, whose layout the runtime does not measure for
+    /// type arguments constrained to unmanaged types.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof((byte, Int128)))]
+    [InlineData(typeof((byte, (Int128, byte))))]
+    [InlineData(typeof((byte, Vector128<float>)))]
+    [InlineData(typeof((byte, (byte, byte, byte))))]
+    [InlineData(typeof((bool, char, byte)))]
+    [InlineData(typeof((byte, Guid, Half)))]
+    [InlineData(typeof((byte, byte, byte, byte, byte, byte, byte, byte, long)))]
+    [InlineData(typeof((byte, int?)))]
+    [InlineData(typeof((int?, long)))]
+    [InlineData(typeof((short, long?, byte)))]
+    [InlineData(typeof((byte, (int, long)?)))]
+    [InlineData(typeof((byte, byte, byte, byte, byte, byte, byte, Int128?)))]
+    public void TupleTypes_HaveRuntimeLayout(Type type)
+    {
+        var irType = CreateModuleBuilder().CreateType(type);
+        Assert.Equal(type.SizeOf(), irType.Size);
+        Assert.Equal(ValueTuples.GetAlignment(type), irType.Alignment);
+    }
+
+    /// <summary>
+    /// Fields that the alignments of their kernel types would place behind the
+    /// offsets at which the runtime places them, and structures that these
+    /// alignments would extend beyond the size of the runtime, are detected
+    /// instead of being laid out at other offsets than the runtime uses.
+    /// </summary>
+    [Fact]
+    public void FieldsBehindRuntimeOffsets_AreDetected()
+    {
+        var module = CreateModuleBuilder();
+        var int8 = module.GetPrimitiveType(BasicValueType.Int8);
+        var int32 = module.GetPrimitiveType(BasicValueType.Int32);
+        var int64 = module.GetPrimitiveType(BasicValueType.Int64);
+        var nested = module.CreateStructureType(2);
+        nested.Add(int32);
+        nested.Add(int64);
+        var nestedType = nested.Seal();
+
+        var builder = module.CreateStructureType(4);
+        builder.Add(int8);
+        Assert.False(builder.TryAdd(int32, 2));
+        Assert.True(builder.TryAdd(int32, 4));
+        Assert.False(builder.TryAdd(nestedType, 12));
+        Assert.True(builder.TryAdd(nestedType, 16));
+        Assert.False(builder.TryPad(36, 4));
+
+        var padded = module.CreateStructureType(2);
+        padded.Add(int8);
+        padded.Add(int32);
+        Assert.False(padded.TryPad(6, 1));
+        Assert.True(padded.TryPad(16, 8));
+        Assert.Equal(16, padded.Size);
+    }
+
+    /// <summary>
+    /// The messages that reject the fields and structures above, which no
+    /// supported type raises, format the type, the field and the offset, or the
+    /// type and the size, that ModuleBuilder passes to them.
+    /// </summary>
+    [Fact]
+    public void RuntimeLayoutRejections_FormatTheirArguments()
+    {
+        var type = typeof((byte, long));
+        string fieldMessage = string.Format(
+            ErrorMessages.NotSupportedRuntimeFieldOffset,
+            type,
+            "Item2",
+            8);
+        Assert.Contains($"'{type}'", fieldMessage);
+        Assert.Contains("field 'Item2' behind the offset 8 ", fieldMessage);
+        string sizeMessage = string.Format(
+            ErrorMessages.NotSupportedRuntimeStructureSize,
+            type,
+            16);
+        Assert.Contains($"'{type}'", sizeMessage);
+        Assert.Contains("runtime size of 16 bytes", sizeMessage);
     }
 }

@@ -12,8 +12,8 @@
 // Test program: NullableGenericWrapper
 // Generic methods that launch a kernel method with their T value, an inline
 // kernel capturing it and a kernel method with a struct of T, called with int?.
-// The launch sites only show T, so the build rejects the three int?
-// instantiations with ILGPU1103.
+// The GPU launchers pass the int? values like other values; the CPU build fails
+// with ILGPU1200.
 
 using System;
 using ILGPU;

@@ -972,18 +972,35 @@ partial class ModuleBuilder : IGenerationObject
                 typeInfo.NumFlattenedFields,
                 typeInfo.Size);
             // Types whose layout the runtime chooses place their fields at the
-            // offsets of the runtime and are padded to its size and alignment
+            // offsets of the runtime and are padded to its size and alignment.
+            // Fields whose kernel types are aligned beyond their runtime
+            // alignments would be placed behind these offsets and read wrong
+            // bytes from host buffers, so they are rejected.
             var runtimeOffsets = typeInfo.RuntimeOffsets;
             for (int i = 0, e = typeInfo.NumFields; i < e; ++i)
             {
-                if (!runtimeOffsets.IsEmpty)
-                    builder.AddPadding(runtimeOffsets[i]);
-                builder.Add(CreateFieldType(typeInfo.Fields[i], addressSpace));
+                var field = typeInfo.Fields[i];
+                var fieldType = CreateFieldType(field, addressSpace);
+                if (runtimeOffsets.IsEmpty)
+                    builder.Add(fieldType);
+                else if (!builder.TryAdd(fieldType, runtimeOffsets[i]))
+                {
+                    throw new NotSupportedException(
+                        string.Format(
+                            ErrorMessages.NotSupportedRuntimeFieldOffset,
+                            type,
+                            field.Name,
+                            runtimeOffsets[i]));
+                }
             }
-            if (!runtimeOffsets.IsEmpty)
+            if (!runtimeOffsets.IsEmpty &&
+                !builder.TryPad(typeInfo.Size, typeInfo.Alignment))
             {
-                builder.AddPadding(typeInfo.Size);
-                builder.Alignment = Math.Max(builder.Alignment, typeInfo.Alignment);
+                throw new NotSupportedException(
+                    string.Format(
+                        ErrorMessages.NotSupportedRuntimeStructureSize,
+                        type,
+                        typeInfo.Size));
             }
         }
         finally

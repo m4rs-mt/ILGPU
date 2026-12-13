@@ -11,6 +11,7 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -152,6 +153,23 @@ public abstract class GroupExecutionTests : ExecutionTestBase
             "TestPrograms/Group/PredicateBarrierInactiveLanes.cs",
             ["Kernels.PredicateBarrierInactiveLanesKernel"],
             ["mismatches 0"]);
+    }
+
+    /// <summary>
+    /// One group of 8 threads exchanges values through a 4x2 tile of 2D
+    /// shared memory across a barrier.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(TestTypes.OptLevels), MemberType = typeof(TestTypes))]
+    public async Task GroupSharedTile2D_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        // Thread t reads the value 10 * (7 - t) + 1 of thread 7 - t
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Group/GroupSharedTile2D.cs",
+            ["Kernels.Tile2DKernel"],
+            [.. Enumerable.Range(0, 8).Select(t => $"{10 * (7 - t) + 1}")],
+            new CompilationProperties { OptimizationLevel = level });
     }
 
     /// <summary>

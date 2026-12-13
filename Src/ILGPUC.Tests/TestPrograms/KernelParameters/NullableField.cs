@@ -11,8 +11,8 @@
 
 // Test program: NullableField
 // Structs with an int? field passed to kernel methods and captured by an inline
-// kernel. The CPU launcher cannot access the fields of Nullable<T>, so the build
-// rejects the three launches with ILGPU1103 on every backend.
+// kernel, which the GPU launchers pass like other values. The CPU launcher
+// cannot access the fields of Nullable<T>, so the CPU build fails with ILGPU1200.
 
 using System;
 using ILGPU;

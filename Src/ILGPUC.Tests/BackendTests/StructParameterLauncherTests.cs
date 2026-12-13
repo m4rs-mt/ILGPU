@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
 using RoslynLocation = Microsoft.CodeAnalysis.Location;
 
@@ -263,6 +264,49 @@ public sealed class StructParameterLauncherTests
     }
 
     /// <summary>
+    /// The Metal and OpenCL launchers pass the fields of structure parameters
+    /// holding views as arguments of their own, but not their padding fields,
+    /// which hold no values and occupied argument slots, of which Metal has 31
+    /// buffers. The kernel takes the tuple parameter, the nine user fields of the
+    /// structure, the further parts of its view and the launch values, which are
+    /// exactly the arguments the launcher sets.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        BackendType.Metal,
+        @"MetalAPI\.Set(?:Bytes|Buffer)\(encoder, .*, (\d+)\);",
+        12)]
+    [InlineData(
+        BackendType.OpenCL,
+        @"SetKernelArgument\(clKernel\.KernelPtr, (\d+), ",
+        16)]
+    public void PaddingFields_AreNoArguments(
+        BackendType backend,
+        string argumentPattern,
+        int numArguments)
+    {
+        var kernel = typeof(ValueTupleKernels)
+            .GetMethod(nameof(ValueTupleKernels.TupleParameterKernel))!;
+        using var helper = new CompilationHelper();
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            kernel,
+            backend,
+            launchParamFieldAccessors: FieldAccessors);
+
+        int kernelArguments = backend == BackendType.Metal
+            ? Regex.Matches(compiled.SourceCode, @"\[\[buffer\(\d+\)\]\]").Count
+            : Regex.Match(compiled.SourceCode, @"__kernel void \w+\(([^)]*)\)")
+                .Groups[1].Value.Split(',').Length;
+        Assert.Equal(numArguments, kernelArguments);
+
+        var indices = Regex.Matches(wrapper, argumentPattern)
+            .Select(match => int.Parse(match.Groups[1].Value))
+            .Distinct()
+            .Order();
+        Assert.Equal(Enumerable.Range(0, numArguments), indices);
+    }
+
+    /// <summary>
     /// Launchers that pass a structure parameter field by field cannot reach
     /// the halves of Int128 values, the elements of inline arrays, private fields
     /// such as those of KeyValuePair, and the parameters of primary constructors,
@@ -323,6 +367,37 @@ public sealed class StructParameterLauncherTests
             Assert.Contains("kernel parameter 'holder'", diagnostic.Message);
             Assert.Contains(typeName, diagnostic.Message);
         }
+    }
+
+    /// <summary>
+    /// Structure parameters whose fields the launcher cannot pair are rejected
+    /// before the kernel is compiled to a binary, which takes seconds with the
+    /// compilers of CUDA and ROCm, and not only once the launcher is generated
+    /// after this compilation.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public async Task UnpairedFields_AreRejectedBeforeNativeCompilation(
+        BackendType backend)
+    {
+        var kernel = typeof(UnpairedKernels)
+            .GetMethod(nameof(UnpairedKernels.KvpViewKernel))!;
+        var accessors = new string[]?[kernel.GetParameters().Length - 1];
+        accessors[0] = ExtractAccessors("KvpViewHolder");
+        var manager = new RecordingCompilerManager();
+
+        var exception = await Assert.ThrowsAsync<KernelCompilationException>(
+            () => new KernelCompiler().CompileKernelAsync(
+                kernel,
+                CompilationHelper.CreateBackend(backend),
+                manager,
+                launchParamFieldAccessors: accessors));
+        Assert.Equal("ILGPU1200", exception.Id);
+        Assert.Contains("kernel parameter 'holder'", exception.Message);
+        Assert.Null(manager.Request);
     }
 
     /// <summary>

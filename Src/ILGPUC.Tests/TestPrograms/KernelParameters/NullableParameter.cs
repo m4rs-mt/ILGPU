@@ -11,8 +11,9 @@
 
 // Test program: NullableParameter
 // A kernel method with an int? parameter, called by launch lambdas with an int
-// literal and with an int? value. Launchers cannot pass Nullable<T>, so the
-// build rejects both launches with ILGPU1103.
+// literal and with an int? value, which the GPU launchers pass like other
+// values; the CPU launcher cannot access the fields of Nullable<T>, so the CPU
+// build fails with ILGPU1200.
 
 using System;
 using ILGPU;

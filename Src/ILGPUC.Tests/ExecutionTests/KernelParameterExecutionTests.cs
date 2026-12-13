@@ -22,8 +22,10 @@ using RoslynOptimizationLevel = Microsoft.CodeAnalysis.OptimizationLevel;
 namespace ILGPUC.Tests.ExecutionTests;
 
 /// <summary>
-/// Kernel parameters that launchers cannot pass, nullable value types, also
-/// through type arguments, structs with nullable fields and parameters passed
+/// Nullable value types, also through type arguments, and structs with nullable
+/// fields are passed to kernels on the GPU backends, and the CPU backend, whose
+/// launcher cannot access the fields of Nullable&lt;T&gt;, fails the build with
+/// ILGPU1200. Kernel parameters that launchers cannot pass, parameters passed
 /// by reference, and delegates, classes and structs with delegate fields that
 /// only type arguments make kernel arguments, and classes, strings, arrays and
 /// structs with such fields, fail the build of a program with ILGPU1103 instead
@@ -65,17 +67,52 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// An int? parameter called with an int literal, which Metal passed as
+    /// Runs the given test program, which passes Nullable&lt;T&gt; values to its
+    /// kernels, and verifies its output on the GPU backends. The CPU backend,
+    /// whose launcher cannot access the fields of Nullable&lt;T&gt;, fails the
+    /// build of the program with ILGPU1200.
+    /// </summary>
+    private async Task AssertNullablePassedAsync(
+        string program,
+        string[] expected,
+        RoslynOptimizationLevel programOptimization)
+    {
+        if (Backend != BackendType.CPU)
+        {
+            await VerifyProgramOutputAsync(
+                program,
+                [],
+                expected,
+                programOptimization: programOptimization);
+            return;
+        }
+
+        var exception = await Record.ExceptionAsync(() => RunProgramAsync(
+            program,
+            [],
+            programOptimization: programOptimization));
+        if (exception is SkipException)
+            ExceptionDispatchInfo.Capture(exception).Throw();
+
+        var failure = Assert.IsType<KernelCompilationException>(exception);
+        Assert.Equal("ILGPU1200", failure.Id);
+        Assert.Contains(
+            "cannot be passed to the kernel one by one",
+            failure.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An int? parameter called with an int literal, which Metal used to pass as
     /// an int (the kernel read no value), and with an int? value.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public Task NullableParameter_FailsBuild(RoslynOptimizationLevel optimization) =>
-        AssertRejectedAsync(
+    public Task NullableParameter_PassesValues(RoslynOptimizationLevel optimization) =>
+        AssertNullablePassedAsync(
             "TestPrograms/KernelParameters/NullableParameter.cs",
-            2,
-            "Kernel parameter 'value' of 'NullableKernel' has the nullable type 'int?'",
+            ["literal 1 3", "exact 1 3"],
             optimization);
 
     /// <summary>
@@ -84,11 +121,10 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public Task NullableCapture_FailsBuild(RoslynOptimizationLevel optimization) =>
-        AssertRejectedAsync(
+    public Task NullableCapture_PassesValues(RoslynOptimizationLevel optimization) =>
+        AssertNullablePassedAsync(
             "TestPrograms/KernelParameters/NullableCapture.cs",
-            1,
-            "Inline kernel captures 'value' of nullable type 'int?'",
+            ["capture 1 3"],
             optimization);
 
     /// <summary>
@@ -115,31 +151,29 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
     /// <summary>
     /// Generic methods launching a kernel method, an inline kernel and a kernel
     /// method with a generic struct with their T value, called with int?, which
-    /// the CPU launcher could not access and Metal and OpenCL could not pass.
+    /// the CPU launcher cannot access.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public Task NullableGenericWrapper_FailsBuild(
+    public Task NullableGenericWrapper_PassesValues(
         RoslynOptimizationLevel optimization) =>
-        AssertRejectedAsync(
+        AssertNullablePassedAsync(
             "TestPrograms/KernelParameters/NullableGenericWrapper.cs",
-            3,
-            "with type arguments <int?>",
+            ["result 1 42"],
             optimization);
 
     /// <summary>
     /// Structs with an int? field as kernel method parameters and as a capture
-    /// of an inline kernel, which the CPU launcher could not access.
+    /// of an inline kernel, which the CPU launcher cannot access.
     /// </summary>
     [SkippableTheory]
     [InlineData(RoslynOptimizationLevel.Debug)]
     [InlineData(RoslynOptimizationLevel.Release)]
-    public Task NullableField_FailsBuild(RoslynOptimizationLevel optimization) =>
-        AssertRejectedAsync(
+    public Task NullableField_PassesValues(RoslynOptimizationLevel optimization) =>
+        AssertNullablePassedAsync(
             "TestPrograms/KernelParameters/NullableField.cs",
-            3,
-            "whose field 'Value' has the nullable type 'int?'",
+            ["result 1 13"],
             optimization);
 
     /// <summary>

@@ -393,6 +393,14 @@
     <value>The type '{0}' has a structure layout that kernels do not support: Pack and Size in the StructLayout attributes of the type and of its nested structures must keep every field at its natural alignment and the size of every structure a multiple of its alignment</value>
     <comment/>
   </data>
+  <data name="NotSupportedRuntimeFieldOffset" xml:space="preserve">
+    <value>The type '{0}' has a runtime layout that kernels cannot reproduce: the alignments of the kernel types of its fields place its field '{1}' behind the offset {2} at which the runtime places it</value>
+    <comment/>
+  </data>
+  <data name="NotSupportedRuntimeStructureSize" xml:space="preserve">
+    <value>The type '{0}' has a runtime layout that kernels cannot reproduce: its kernel fields and their alignments extend it beyond its runtime size of {1} bytes</value>
+    <comment/>
+  </data>
   <data name="NotSupportedStructureLayout" xml:space="preserve">
     <value>The type '{0}' has an unsupported structure layout</value>
     <comment/>

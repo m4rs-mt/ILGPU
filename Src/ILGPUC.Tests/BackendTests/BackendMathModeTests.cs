@@ -326,9 +326,9 @@ public sealed class BackendMathModeTests
             backend.CreateLauncherEmitter(),
             optimizedModule,
             compiled,
-            Guid.NewGuid(),
-            compiledBinary: embedBinary ? [0x03, 0x02, 0x23, 0x07] : null);
-        var wrapper = generator.Generate().SourceCode;
+            Guid.NewGuid());
+        var wrapper = generator.Generate(
+            compiledBinary: embedBinary ? [0x03, 0x02, 0x23, 0x07] : null).SourceCode;
 
         // Without a binary, the source is passed to the base constructor
         Assert.Equal(!embedBinary, Regex.IsMatch(wrapper, @"\bKernelSource[,)]"));

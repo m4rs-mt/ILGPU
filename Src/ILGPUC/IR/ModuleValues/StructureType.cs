@@ -173,6 +173,45 @@ sealed partial class StructureType : ObjectType
         }
 
         /// <summary>
+        /// Adds padding fields up to the given offset and the given type node at
+        /// this offset, as the runtime places the fields of the types whose layout
+        /// it chooses, such as value tuples.
+        /// </summary>
+        /// <param name="type">The type node to add.</param>
+        /// <param name="offset">The offset in bytes of the type node.</param>
+        /// <returns>
+        /// True if the type node was added at the given offset, false if the
+        /// fields added so far or the alignment of the type node place it behind
+        /// this offset.
+        /// </returns>
+        public bool TryAdd(TypeValue type, int offset)
+        {
+            AddPadding(offset);
+            if (Align(Offset, type.Alignment) != offset)
+                return false;
+            Add(type);
+            return true;
+        }
+
+        /// <summary>
+        /// Adds padding fields up to the given size and raises the alignment to
+        /// the given alignment, as the runtime pads the types whose layout it
+        /// chooses.
+        /// </summary>
+        /// <param name="size">The size in bytes.</param>
+        /// <param name="alignment">The alignment in bytes.</param>
+        /// <returns>
+        /// True if the structure has the given size, false if its fields or their
+        /// alignments extend it beyond this size.
+        /// </returns>
+        public bool TryPad(int size, int alignment)
+        {
+            AddPadding(size);
+            Alignment = Math.Max(Alignment, alignment);
+            return AlignedSize == size;
+        }
+
+        /// <summary>
         /// Adds the given primitive type node.
         /// </summary>
         /// <param name="type">The type node to add.</param>

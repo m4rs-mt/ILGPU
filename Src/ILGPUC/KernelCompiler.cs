@@ -462,6 +462,36 @@ sealed class KernelCompiler
             }
         }
 
+        // SIMD width is needed for the CPU launcher emitter. The kernel class
+        // name MUST come from compiled.KernelClassName (the post-backend-
+        // transform name) — recomputing it from module.EntryPoint here gives
+        // a stale ID that no longer matches the inner class declared in the
+        // generated source. We mirror what ProgramBuilder does in the
+        // in-process test path: leave kernelClassName null and let the
+        // CompiledKernelGenerator fall back to compiled.KernelClassName.
+        int simdWidth = backend is CPUBackend cpuBackend
+            ? cpuBackend.VectorWidth
+            : 8;
+
+        // Analyze the parameters of the kernel class wrapper before compiling
+        // the source, which reports parameters the launcher cannot marshal
+        var kernelGuid = Guid.NewGuid();
+        using var compiledKernelGen = new CompiledKernelGenerator(
+            backend.CreateCompiledKernelEmitter(),
+            backend.CreateLauncherEmitter(),
+            module,
+            compiled,
+            kernelGuid,
+            kernelClassName: null,
+            simdWidth: simdWidth,
+            kernelName: kernelName,
+            launchParamTypeNames: launchParamTypeNames,
+            launchParamFieldAccessors: launchParamFieldAccessors,
+            launch: launch,
+            displayName: displayName,
+            embedSource: _properties.EmbedKernelSource,
+            className: className);
+
         // Optionally compile source to binary
         byte[]? compiledBinary = null;
         byte[]? singleWarpBinary = null;
@@ -514,38 +544,11 @@ sealed class KernelCompiler
             }
         }
 
-        // SIMD width is needed for the CPU launcher emitter. The kernel class
-        // name MUST come from compiled.KernelClassName (the post-backend-
-        // transform name) — recomputing it from module.EntryPoint here gives
-        // a stale ID that no longer matches the inner class declared in the
-        // generated source. We mirror what ProgramBuilder does in the
-        // in-process test path: leave kernelClassName null and let the
-        // CompiledKernelGenerator fall back to compiled.KernelClassName.
-        int simdWidth = backend is CPUBackend cpuBackend
-            ? cpuBackend.VectorWidth
-            : 8;
-
         // Generate kernel class wrapper
-        var kernelGuid = Guid.NewGuid();
-        using var compiledKernelGen = new CompiledKernelGenerator(
-            backend.CreateCompiledKernelEmitter(),
-            backend.CreateLauncherEmitter(),
-            module,
-            compiled,
-            kernelGuid,
+        var genResult = compiledKernelGen.Generate(
             compiledBinary,
-            kernelClassName: null,
-            simdWidth: simdWidth,
-            kernelName: kernelName,
-            launchParamTypeNames: launchParamTypeNames,
-            launchParamFieldAccessors: launchParamFieldAccessors,
-            launch: launch,
-            displayName: displayName,
-            singleWarpBinary: singleWarpBinary,
-            fallbackBinary: fallbackBinary,
-            embedSource: _properties.EmbedKernelSource,
-            className: className);
-        var genResult = compiledKernelGen.Generate();
+            singleWarpBinary,
+            fallbackBinary);
 
         return new KernelCompilationResult(
             genResult.ClassName,

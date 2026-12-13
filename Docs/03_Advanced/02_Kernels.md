@@ -113,11 +113,12 @@ In the case of explicitly grouped kernels, the first parameter is manually defin
 All other parameters are always uniform constants that are passed from the CPU to the GPU via constant memory (in the
 parameter address space).
 All parameter types must be value types and must not be passed by reference (e.g. via `out` or `ref` keywords in C#).
-Nullable value types such as `int?`, structs with nullable fields and parameters passed by reference (`ref`, `out`,
-`in` or `ref readonly`) are reported at build time (`ILGPU1103`), both as parameters of a kernel method called by a
-launch lambda and as variables captured by an inline kernel, also when only the type arguments of a generic method
-that launches the kernel make them nullable (`Run<int?>(...)` launching a kernel with a `T` parameter); pass the value
-and a separate `bool` flag instead of a nullable value.
+Parameters passed by reference (`ref`, `out`, `in` or `ref readonly`) are reported at build time (`ILGPU1103`), as
+parameters of a kernel method called by a launch lambda.
+Nullable value types such as `int?` and structs with nullable fields are passed like other values on Cuda, ROCm, Metal
+and OpenCL, as parameters, captured variables and through the type arguments of a generic method that launches the
+kernel (`Run<int?>(...)` launching a kernel with a `T` parameter); the CPU accelerator, whose launcher cannot access the
+fields of `Nullable<T>`, reports them with `ILGPU1200`: pass the value and a separate `bool` flag instead.
 Delegates and structs with delegate fields (see below), and classes, strings, arrays and buffers captured by an inline
 kernel, are reported in the same way when only the type arguments of a generic launching method make them kernel
 arguments, for example `Run<Func<int, int>>(...)`; the error names the type arguments.

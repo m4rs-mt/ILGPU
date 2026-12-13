@@ -1,9 +1,11 @@
 // LaunchSiteShapes: launch sites that need special care when rewritten. A
 // public method capturing its delegate parameter in a kernel is called from
 // another class, which other assemblies cannot do since this is an executable,
-// launches share their lines with other code, and a grouped launch passes
-// values computed from its index to a kernel method. Each line of the output is
-// produced by a different launch.
+// launches share their lines with other code, a grouped launch passes values
+// computed from its index to a kernel method, and a launch passes arguments
+// that C# converts to the parameter types, such as the tuple literal (3, 4) for
+// a (byte, long) tuple. Each line of the output is produced by a different
+// launch.
 
 using System;
 using ILGPU;
@@ -24,6 +26,13 @@ static class Kernels
         long gridIndex,
         int groupIndex) =>
         data[(int)gridIndex * 4 + groupIndex] = (int)gridIndex * 10 + groupIndex;
+
+    public static void WriteConverted(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        (byte, long) pair,
+        long offset) =>
+        data[index] = (int)(pair.Item1 + pair.Item2 * index + offset);
 }
 
 public static class Ops
@@ -71,5 +80,12 @@ static class Program
             Kernels.WriteGrouped(view, index.GridIndex, index.GroupIndex));
         stream.Synchronize();
         Print("C", buffer.GetAsArray1D());
+
+        // A launch passing a buffer for a view, a tuple literal of type
+        // (int, int) for a (byte, long) tuple and an int for a long.
+        stream.Launch(view.IntExtent, index =>
+            Kernels.WriteConverted(index, buffer, (3, 4), k * 20));
+        stream.Synchronize();
+        Print("D", buffer.GetAsArray1D());
     }
 }

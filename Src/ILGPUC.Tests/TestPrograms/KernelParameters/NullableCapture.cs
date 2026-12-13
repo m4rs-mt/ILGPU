@@ -10,8 +10,8 @@
 // ---------------------------------------------------------------------------------------
 
 // Test program: NullableCapture
-// An inline kernel capturing an int? local. Launchers cannot pass
-// Nullable<T>, so the build rejects the capture with ILGPU1103.
+// An inline kernel capturing an int? local, which the GPU launchers pass like
+// other values; the CPU build fails with ILGPU1200.
 
 using System;
 using ILGPU;

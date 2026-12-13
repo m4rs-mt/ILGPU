@@ -27,6 +27,56 @@ namespace ILGPUC.IR.PureValues.Construction;
 partial class PureValueBuilder
 {
     /// <summary>
+    /// Creates a new object value of the given type. Values of
+    /// <see cref="Nullable{T}"/> types are boxed as their underlying values or as
+    /// null, which lack the layout of the nullable value, a boolean followed by
+    /// the value, from which it is built.
+    /// </summary>
+    /// <param name="location">The current location.</param>
+    /// <param name="type">The type of the value.</param>
+    /// <param name="instance">The (boxed) value.</param>
+    /// <returns>A reference to the requested value.</returns>
+    public Value CreateObjectValue(Location location, Type type, object? instance)
+    {
+        var underlyingType = Nullable.GetUnderlyingType(type);
+        if (underlyingType is null)
+            return CreateObjectValue(location, instance);
+
+        var builder = CreateStructure(
+            location,
+            ModuleBuilder.CreateType(type).As<StructureType>());
+        builder.Add(CreatePrimitiveValue(location, instance is not null));
+        AddFlattenedValue(
+            ref builder,
+            location,
+            CreateObjectValue(
+                location,
+                instance ?? Activator.CreateInstance(underlyingType)));
+        return builder.Seal();
+    }
+
+    /// <summary>
+    /// Adds the given value to the given structure builder, or all its fields
+    /// if it is a structure value, which the builder expects one by one.
+    /// </summary>
+    /// <param name="instanceBuilder">The current structure builder.</param>
+    /// <param name="location">The current location.</param>
+    /// <param name="value">The value to add.</param>
+    private void AddFlattenedValue(
+        ref StructureValue.Builder instanceBuilder,
+        Location location,
+        Value value)
+    {
+        if (value.Type is not StructureType structureType)
+        {
+            instanceBuilder.Add(value);
+            return;
+        }
+        foreach (var (_, access) in structureType)
+            instanceBuilder.Add(CreateGetField(location, value, access));
+    }
+
+    /// <summary>
     /// Creates a new object value.
     /// </summary>
     /// <param name="location">The current location.</param>
@@ -115,30 +165,18 @@ partial class PureValueBuilder
 
             // Inline arrays repeat their element field (see GetLayoutFields), whose
             // value is always the first element: read the i-th element instead
-            var rawFieldValue = (i > 0 && field == typeInfo.Fields[0]
+            var rawFieldValue = i > 0 && field == typeInfo.Fields[0]
                 ? (inlineArrayElementReader ??=
                     GetInlineArrayElementMethod.MakeGenericMethod(field.FieldType))
                     .Invoke(null, [instance, i])
-                : field.GetValue(instance)).AsNotNull();
+                : field.GetValue(instance);
             Value fieldValue = CreateObjectValue(
                 location,
+                field.FieldType,
                 rawFieldValue);
-            if (fieldValue.Type is StructureType nestedStructureType)
+            AddFlattenedValue(ref instanceBuilder, location, fieldValue);
+            if (fieldValue.Type is not StructureType)
             {
-                // Extract all nested fields and insert them into the builder
-                foreach (var (_, access) in nestedStructureType)
-                {
-                    instanceBuilder.Add(
-                        CreateGetField(
-                            location,
-                            fieldValue,
-                            access));
-                }
-            }
-            else
-            {
-                instanceBuilder.Add(fieldValue);
-
                 // If the field value we just added is not the full size of the field,
                 // (e.g. it was the start of a fixed buffer) copy the remaining
                 // elements.
@@ -150,7 +188,7 @@ partial class PureValueBuilder
                     AddPaddingFields(
                         ref instanceBuilder,
                         location,
-                        rawFieldValue,
+                        rawFieldValue.AsNotNull(),
                         initialBytes,
                         numBytes);
                 }

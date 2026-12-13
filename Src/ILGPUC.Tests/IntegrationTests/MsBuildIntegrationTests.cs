@@ -613,8 +613,9 @@ public static class MsBuildIntegrationTests
     // Test 11: LaunchSiteShapes — a public launching method capturing its
     // delegate parameter builds in an executable and runs the delegate passed
     // from another class, launches sharing their lines with other code keep the
-    // rewritten source compilable, and a grouped launch passing values computed
-    // from its index runs correctly.
+    // rewritten source compilable, a grouped launch passing values computed
+    // from its index runs correctly, and a launch passing a tuple literal of
+    // type (int, int) for a (byte, long) parameter passes the parameter type.
     // -----------------------------------------------------------------------
 
     public sealed class LaunchSiteShapes(ITestOutputHelper output)
@@ -645,6 +646,7 @@ public static class MsBuildIntegrationTests
                         "A: 5 6 7 8 9 10 11 12",
                         "B: 9 11 13 15 17 19 21 23",
                         "C: 0 1 2 3 10 11 12 13",
+                        "D: 103 107 111 115 119 123 127 131",
                     ]);
             }
             catch
@@ -1566,8 +1568,9 @@ public static class MsBuildIntegrationTests
     // -----------------------------------------------------------------------
     // Test 24: CrossAssemblyNullableError — an application calls a library's
     // public generic method that launches a kernel with its T value, with
-    // int?. The application's build compiles that instantiation and fails with
-    // error ILGPU1103 at the call, since launchers cannot pass Nullable<T>.
+    // int?. The application's CPU build compiles that instantiation and fails
+    // with error ILGPU1200 at the call, since the CPU launcher cannot access
+    // the fields of Nullable<T>.
     // -----------------------------------------------------------------------
 
     public sealed class CrossAssemblyNullableError(ITestOutputHelper output)
@@ -1592,12 +1595,12 @@ public static class MsBuildIntegrationTests
                     "CrossAssemblyNullableError", "Runner.Run<int?>");
                 Assert.True(
                     combined.Contains(
-                        $"{location}: error ILGPU1103", StringComparison.Ordinal),
-                    $"Expected an ILGPU1103 error at {location}, " +
+                        $"{location}: error ILGPU1200", StringComparison.Ordinal),
+                    $"Expected an ILGPU1200 error at {location}, " +
                     $"got:\n{combined}");
                 Assert.Contains(
-                    "Kernel parameter 'value' of 'Store' with type arguments <int?> " +
-                    "has the nullable type 'int?'",
+                    "The fields of kernel parameter 'value' of type 'Nullable<int>' " +
+                    "cannot be passed to the kernel one by one",
                     combined,
                     StringComparison.Ordinal);
             }

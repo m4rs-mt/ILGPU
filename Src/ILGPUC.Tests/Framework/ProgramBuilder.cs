@@ -462,6 +462,21 @@ sealed class ProgramBuilder : DisposeBase
 
         DumpSource($"{kernelName ?? "kernel"}.{_backend}.txt", compiled.SourceCode);
 
+        // Analyze the parameters of the CompiledKernel wrapper, which reports
+        // parameters the launcher cannot marshal, before native compilation
+        using var kernelGen = new CompiledKernelGenerator(
+            backend.CreateCompiledKernelEmitter(),
+            backend.CreateLauncherEmitter(),
+            optimizedModule,  // pre-backend-transform (has ViewType)
+            compiled,         // post-backend-transform code
+            Guid.NewGuid(),
+            kernelName: kernelName,
+            launchParamTypeNames: launchParamTypeNames,
+            launchParamFieldAccessors: launchParamFieldAccessors,
+            launch: launch,
+            displayName: displayName,
+            embedSource: properties.EmbedKernelSource);
+
         // Native compilation: produce binary if possible (Metal→metallib,
         // CUDA→cubin, etc.). Like the build command, a kernel the native
         // compiler rejects fails the build instead of embedding its source,
@@ -512,23 +527,10 @@ sealed class ProgramBuilder : DisposeBase
         }
 
         // Generate CompiledKernel wrapper
-        using var kernelGen = new CompiledKernelGenerator(
-            backend.CreateCompiledKernelEmitter(),
-            backend.CreateLauncherEmitter(),
-            optimizedModule,  // pre-backend-transform (has ViewType)
-            compiled,         // post-backend-transform code
-            Guid.NewGuid(),
-            compiledBinary: compiledBinary,
-            kernelName: kernelName,
-            launchParamTypeNames: launchParamTypeNames,
-            launchParamFieldAccessors: launchParamFieldAccessors,
-            launch: launch,
-            displayName: displayName,
-            singleWarpBinary: singleWarpBinary,
-            fallbackBinary: fallbackBinary,
-            embedSource: properties.EmbedKernelSource);
-
-        var genResult = kernelGen.Generate();
+        var genResult = kernelGen.Generate(
+            compiledBinary,
+            singleWarpBinary,
+            fallbackBinary);
 
         DumpSource($"{genResult.ClassName}.cs", genResult.SourceCode);
 

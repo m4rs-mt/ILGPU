@@ -538,9 +538,10 @@ sealed class KernelExtractor(
     /// Returns the message for a parameter of a kernel method called by a launch
     /// lambda that no launcher can pass, or null if it can be passed: launchers
     /// copy each argument by value, so parameters passed by reference
-    /// (<c>ref</c>, <c>out</c>, <c>in</c>, <c>ref readonly</c>) and
-    /// <see cref="Nullable{T}"/> parameters or fields, whose fields launchers
-    /// cannot access, are not supported.
+    /// (<c>ref</c>, <c>out</c>, <c>in</c>, <c>ref readonly</c>) are not
+    /// supported. <see cref="Nullable{T}"/> parameters and fields are passed
+    /// like other values; the CPU backend, whose launcher cannot access their
+    /// private fields, reports them itself.
     /// </summary>
     private static string? FindUnsupportedParameter(
         IMethodSymbol method,
@@ -560,75 +561,6 @@ sealed class KernelExtractor(
             return $"{name} is declared '{modifier}', which cannot be passed to a " +
                 $"kernel: kernel arguments are copied by value. Declare it without " +
                 $"'{modifier}', and write results to a view.";
-        }
-        return FindNullableParameter(method.Name, parameter.Name, parameter.Type);
-    }
-
-    /// <summary>
-    /// Returns the message for a parameter of a kernel method of type
-    /// <paramref name="type"/> that is a <see cref="Nullable{T}"/> or has one as
-    /// a field, also in nested structs, or null if it has none. Launchers cannot
-    /// access the fields of <see cref="Nullable{T}"/>.
-    /// </summary>
-    /// <param name="kernel">The name of the kernel method.</param>
-    /// <param name="parameter">The name of the parameter.</param>
-    /// <param name="type">The type of the parameter.</param>
-    /// <param name="instantiation">
-    /// Names the type arguments of the kernel if the launch site does not show
-    /// them, e.g. <c>" with type arguments &lt;int?&gt;"</c>.
-    /// </param>
-    internal static string? FindNullableParameter(
-        string kernel,
-        string parameter,
-        ITypeSymbol type,
-        string instantiation = "")
-    {
-        var name = $"Kernel parameter '{parameter}' of '{kernel}'{instantiation}";
-        if (IsNullableType(type))
-        {
-            return $"{name} has the nullable type '{type}', which cannot " +
-                $"be passed to a kernel. Pass the value and a separate flag that " +
-                $"tells whether it is set instead.";
-        }
-        if (FindNullableField(type) is { } field)
-        {
-            return $"{name} has the type '{type}', whose field '{field.Path}' " +
-                $"has the nullable type '{field.Type}', which cannot be passed to " +
-                $"a kernel. Store the value and a separate flag that tells whether " +
-                $"it is set instead.";
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Returns the message for a variable of type <paramref name="type"/>
-    /// captured by an inline kernel that is a <see cref="Nullable{T}"/> or has
-    /// one as a field, also in nested structs, or null if it has none.
-    /// </summary>
-    /// <param name="capture">The name of the captured variable.</param>
-    /// <param name="type">The type of the captured variable.</param>
-    /// <param name="instantiation">
-    /// Names the type arguments of the kernel if the launch site does not show
-    /// them, e.g. <c>" with type arguments &lt;int?&gt;"</c>.
-    /// </param>
-    internal static string? FindNullableCapture(
-        string capture,
-        ITypeSymbol type,
-        string instantiation = "")
-    {
-        var kernel = $"Inline kernel{instantiation}";
-        if (IsNullableType(type))
-        {
-            return $"{kernel} captures '{capture}' of nullable type '{type}', " +
-                $"which cannot be passed to a kernel. Capture the value and a " +
-                $"separate flag that tells whether it is set instead.";
-        }
-        if (FindNullableField(type) is { } field)
-        {
-            return $"{kernel} captures '{capture}' of type '{type}', whose field " +
-                $"'{field.Path}' has the nullable type '{field.Type}', which cannot " +
-                $"be passed to a kernel. Store the value and a separate flag that " +
-                $"tells whether it is set instead.";
         }
         return null;
     }
@@ -689,9 +621,9 @@ sealed class KernelExtractor(
     /// Returns the message for a variable of type <paramref name="type"/>
     /// captured by an inline kernel that cannot be passed to a kernel, other
     /// than a delegate: a ref struct, a reference type (except buffers, which
-    /// are passed as their views, if <paramref name="lowersBuffers"/> is set), a
-    /// <see cref="Nullable{T}"/> or a struct with a nullable or a delegate
-    /// field or a field of a reference type. Returns null if it can be passed.
+    /// are passed as their views, if <paramref name="lowersBuffers"/> is set) or
+    /// a struct with a delegate field or a field of a reference type. Returns
+    /// null if it can be passed.
     /// </summary>
     /// <param name="capture">The name of the captured variable.</param>
     /// <param name="type">The type of the captured variable.</param>
@@ -723,8 +655,6 @@ sealed class KernelExtractor(
                 $"which cannot be passed to a kernel. Capture a view or a value " +
                 $"type instead.";
         }
-        if (FindNullableCapture(capture, type, instantiation) is { } nullable)
-            return nullable;
         if (FindDelegateField(type) is { } delegateField)
         {
             return $"{kernel} captures '{capture}' of type '{type}', whose field " +
@@ -767,40 +697,6 @@ sealed class KernelExtractor(
             if (field.Type.IsReferenceType && field.Type.TypeKind != TypeKind.Delegate)
                 return (name, field.Type);
             if (FindReferenceField(field.Type, visited) is { } nested)
-                return ($"{name}.{nested.Path}", nested.Type);
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Returns true if <paramref name="type"/> is a <see cref="Nullable{T}"/>.
-    /// </summary>
-    private static bool IsNullableType(ITypeSymbol type) =>
-        type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
-
-    /// <summary>
-    /// Returns the path and type of the first <see cref="Nullable{T}"/> field of
-    /// the given value type, also in nested structs (e.g. <c>Inner.Value</c>),
-    /// or null if it has none. Fields of views are not inspected.
-    /// </summary>
-    private static (string Path, ITypeSymbol Type)? FindNullableField(
-        ITypeSymbol type,
-        HashSet<ITypeSymbol>? visited = null)
-    {
-        if (!type.IsValueType || IsViewType(type) || IsPrimitiveType(type))
-            return null;
-        visited ??= new(SymbolEqualityComparer.Default);
-        if (!visited.Add(type))
-            return null;
-
-        foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
-        {
-            if (field.IsStatic || field.IsConst)
-                continue;
-            var name = field.AssociatedSymbol?.Name ?? field.Name;
-            if (IsNullableType(field.Type))
-                return (name, field.Type);
-            if (FindNullableField(field.Type, visited) is { } nested)
                 return ($"{name}.{nested.Path}", nested.Type);
         }
         return null;
@@ -1252,7 +1148,7 @@ sealed class KernelExtractor(
     /// <summary>
     /// Validates a single captured variable of an inline kernel: it must not
     /// be assigned inside the kernel and its type must be passable as a kernel
-    /// argument (a value type that neither is nor has a field of type
+    /// argument (a value type, also one that is or has a field of type
     /// <see cref="Nullable{T}"/>, or a buffer that is lowered to its view), or it
     /// must be a delegate parameter of the launching method that is bound to
     /// the targets its callers pass.
