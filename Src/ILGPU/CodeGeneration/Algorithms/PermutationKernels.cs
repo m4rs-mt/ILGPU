@@ -31,10 +31,17 @@ public static class PermutationKernels
     public static ulong CreateSeed() => InitializationKernels.CreateSeed();
 
     /// <summary>
-    /// Returns the random sort key of one element: the element's own random provider,
-    /// derived from the seed of the permutation and the element index, draws 64 random
-    /// bits. The key depends on neither the group nor the warp size, nor on the number
-    /// of active threads.
+    /// Returns the random sort key of one element: the 64-bit hash of the seed of the
+    /// permutation and the element index
+    /// (<see cref="InitializationKernels.GetThreadHash(ulong, long)"/>), combined by
+    /// XOR with 64 bits drawn from the element's own random provider of type
+    /// <typeparamref name="TRandomProvider"/>, which is created from the same hash.
+    /// The hash gives every key 64 random bits for every provider, also for providers
+    /// whose state has fewer bits: a XorShift32 provider is seeded with 31 random bits,
+    /// so its draws alone take at most 2^31 values per element, and keys made of them
+    /// would collide for large views and keep the colliding elements in their order.
+    /// The key depends on neither the group nor the warp size, nor on the number of
+    /// active threads.
     /// </summary>
     /// <typeparam name="TRandomProvider">The random provider type.</typeparam>
     /// <param name="seed">The seed of the permutation.</param>
@@ -44,13 +51,13 @@ public static class PermutationKernels
     public static ulong GetKey<TRandomProvider>(ulong seed, long index)
         where TRandomProvider : unmanaged, IRandomProvider<TRandomProvider>
     {
-        var random = InitializationKernels.CreateThreadProvider<TRandomProvider>(
-            seed,
-            index);
+        ulong hash = InitializationKernels.GetThreadHash(seed, index);
+        var state = new XorShift64Star(hash | 1UL);
+        var random = TRandomProvider.CreateProvider(ref state);
 
-        // NextLong returns 63 random bits; two draws fill all 64 bits of the key
+        // NextLong returns 63 bits; two draws cover all 64 bits of the key
         ulong high = (ulong)random.NextLong();
         ulong low = (ulong)random.NextLong();
-        return (high << 1) ^ low;
+        return hash ^ (high << 1) ^ low;
     }
 }

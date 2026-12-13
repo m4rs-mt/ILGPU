@@ -45,10 +45,28 @@ public static class InitializationKernels
         (ulong)System.Random.Shared.NextInt64(long.MinValue, long.MaxValue);
 
     /// <summary>
+    /// Returns the 64-bit hash of one element from a host seed and the element index
+    /// (SplitMix64). For one seed, the hashes of all elements are distinct, since
+    /// both the step from index to state and the mixing are bijective.
+    /// </summary>
+    /// <param name="seed">The seed of the launch.</param>
+    /// <param name="index">The element index.</param>
+    /// <returns>The hash of the element.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong GetThreadHash(ulong seed, long index)
+    {
+        ulong state = seed + (ulong)index * 0x9E3779B97F4A7C15UL;
+        state = (state ^ (state >> 30)) * 0xBF58476D1CE4E5B9UL;
+        state = (state ^ (state >> 27)) * 0x94D049BB133111EBUL;
+        return state ^ (state >> 31);
+    }
+
+    /// <summary>
     /// Creates the random provider of one element from a host seed and the element
-    /// index: a non-zero XorShift64Star state mixed from both (SplitMix64), from
-    /// which the provider of the requested type is created. Every element gets its
-    /// own provider, for any group and warp size and any number of active threads.
+    /// index: a non-zero XorShift64Star state from the hash of both
+    /// (<see cref="GetThreadHash(ulong, long)"/>), from which the provider of the
+    /// requested type is created. Every element gets its own provider, for any group
+    /// and warp size and any number of active threads.
     /// </summary>
     /// <typeparam name="TRandomProvider">The random provider type.</typeparam>
     /// <param name="seed">The seed of the launch.</param>
@@ -59,11 +77,7 @@ public static class InitializationKernels
         long index)
         where TRandomProvider : unmanaged, IRandomProvider<TRandomProvider>
     {
-        ulong state = seed + (ulong)index * 0x9E3779B97F4A7C15UL;
-        state = (state ^ (state >> 30)) * 0xBF58476D1CE4E5B9UL;
-        state = (state ^ (state >> 27)) * 0x94D049BB133111EBUL;
-        state ^= state >> 31;
-        var random = new XorShift64Star(state | 1UL);
+        var random = new XorShift64Star(GetThreadHash(seed, index) | 1UL);
         return TRandomProvider.CreateProvider(ref random);
     }
 }
