@@ -2247,9 +2247,17 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     private Emitted EmitPredicateBarrier(PredicateBarrier barrier)
     {
         var predicate = Emit(barrier.Predicate).Text;
+        // The population count of a constant true counts the running lanes
+        bool runningLanes = barrier.Predicate is PrimitiveValue
+        {
+            BasicValueType: BasicValueType.Int1,
+            Int1Value: true
+        } && barrier.PredicateKind == PredicateBarrierPredicateKind.PopCount;
         var text = barrier.Kind == PredicateBarrierKind.WarpLevel &&
             !barrier.IsUserBarrier
-            ? IntrinsicEmitter.EmitWarpVote(predicate, barrier.PredicateKind)
+            ? runningLanes
+                ? IntrinsicEmitter.EmitRunningLaneCount(predicate)
+                : IntrinsicEmitter.EmitWarpVote(predicate, barrier.PredicateKind)
             : IntrinsicEmitter.EmitPredicateBarrier(
                 predicate,
                 barrier.Kind,

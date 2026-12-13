@@ -212,4 +212,24 @@ public abstract class WarpExecutionTests : ExecutionTestBase
             ["Kernels.Ranks2DKernel", "Kernels.Ranks3DKernel"],
             ["2D rank mismatches 0", "3D rank mismatches 0"]);
     }
+
+    /// <summary>
+    /// Warp.BarrierPopCount of compares of signed 16-bit and 8-bit values with
+    /// constants (the Metal compiler gets a SIMD-group vote of such a compare
+    /// wrong, but not a SIMD-group sum of it), and a lowered 64-bit warp
+    /// all-reduce, which counts the running lanes.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpBarrierPopCountNarrowCompare_ProducesCorrectOutput()
+    {
+        RequireCapability(Backend, BackendCapability.PredicateBarriers);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpBarrierPopCountNarrowCompare.cs",
+            [
+                "Kernels.ShortPopCount",
+                "Kernels.SBytePopCount",
+                "Kernels.LongAllReduce",
+            ],
+            ["ShortPopCount 0", "SBytePopCount 0", "LongAllReduce 0"]);
+    }
 }

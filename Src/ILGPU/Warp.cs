@@ -19,6 +19,19 @@ namespace ILGPU;
 /// <summary>
 /// Contains warp-wide functions.
 /// </summary>
+/// <remarks>
+/// The warp reductions and scans (<c>Reduce</c>, <c>AllReduce</c>,
+/// <c>InclusiveScan</c> and <c>ExclusiveScan</c>) combine the values of the lanes of
+/// the warp that run, and every running lane must call them. A warp may run fewer
+/// lanes than <see cref="Dimension"/> when the lanes that do not run are the last
+/// lanes of the warp, as in the last warp of a group and in the warps of implicitly
+/// grouped launches, whose threads beyond the extent return. The result of a
+/// reduction or scan after a divergent branch or return that leaves other lanes
+/// running (for example, only the even lanes) is unspecified: where the operation is
+/// implemented with shuffles, such as for 64-bit values on several accelerators, the
+/// results are wrong, while a native operation, such as a sum of 32-bit integers, may
+/// still return the result of the running lanes.
+/// </remarks>
 public static partial class Warp
 {
     #region General properties

@@ -915,36 +915,40 @@ sealed class MethodTransform :
     }
 
     /// <summary>
-    /// Specializes the given method using the call details provided.
+    /// Splits the block of the given value at the value: terminates the chain of
+    /// the block after it, moves the values after it to the given exit block, and
+    /// rewrites the given operands of the value in the block that it is split from.
+    /// When a block is split by several values (such as the calls of a block that
+    /// are inlined), the later values split the exit block of the previous split
+    /// instead of the original block. The caller wires the split blocks and
+    /// completes the split with <see cref="CompleteBlockSplit"/>.
     /// </summary>
-    /// <param name="methodCall">
-    /// The method call to specialize using the parameters provided.
-    /// </param>
+    /// <param name="site">The value to split the block at.</param>
+    /// <param name="exit">The block that continues the block after the value.</param>
+    /// <param name="operands">The operands of the value to rewrite.</param>
+    /// <returns>
+    /// The block that ends with the value, from which the caller branches.
+    /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public Value? SpecializeMethodCall(MethodCall methodCall)
+    internal BasicBlockTransform BeginBlockSplit(
+        BasicBlockValue site,
+        BasicBlockTransform exit,
+        ReadOnlySpan<Value> operands)
     {
-        Generation.ValidatePreviousGeneration(methodCall);
-        methodCall.Assert(methodCall.Scope == OldMethod);
-
-        // Create new exit block
-        var exitBuilder = CreateBasicBlock(
-            methodCall.Location,
-            $"{methodCall.Target.Name}_exit").AsNotNullCast<BasicBlockTransform>();
-
         // Get the source block. When multiple calls from the same old block
         // are inlined, the "current block" for subsequent calls is the exit
         // block from the previous inlining, not the original block.
         BasicBlockTransform currentBlockTransform;
-        if (_splitBlocks.TryGetValue(methodCall.BasicBlock, out var splitTransform))
+        if (_splitBlocks.TryGetValue(site.BasicBlock, out var splitTransform))
             currentBlockTransform = splitTransform;
         else
-            currentBlockTransform = GetBasicBlockTransform(methodCall.BasicBlock);
+            currentBlockTransform = GetBasicBlockTransform(site.BasicBlock);
 
-        // Terminate method call chain
-        currentBlockTransform.UpdateLastByTerminatingAfter(methodCall);
+        // Terminate chain
+        currentBlockTransform.UpdateLastByTerminatingAfter(site);
 
         // Move next instructions of the current block to the exit block and wire jump
-        AppendTo(exitBuilder, toAppend: methodCall.Next);
+        AppendTo(exit, toAppend: site.Next);
 
         // The moved values still reference their original BasicBlock (the old
         // block from which the method call was split). When DemandRewriteBlock
@@ -953,11 +957,11 @@ sealed class MethodTransform :
         // then rejects it because it's in the wrong block. Registering the
         // resolved new block as a "merged block" of the exit block makes
         // _overrideBlockTransform redirect value creation to the exit block.
-        if (methodCall.Next is not null
-            && TryGetReplaced(methodCall.BasicBlock, out var resolvedBlock)
+        if (site.Next is not null
+            && TryGetReplaced(site.BasicBlock, out var resolvedBlock)
             && resolvedBlock is BasicBlock resolvedBB)
         {
-            exitBuilder.AddMergedBlock(resolvedBB);
+            exit.AddMergedBlock(resolvedBB);
         }
 
         // Pre-rewrite call arguments in the parent scope so that caller-
@@ -974,17 +978,15 @@ sealed class MethodTransform :
         // from operand resolution cascades) are captured and queued
         // to their owning block's _pendingValues so they're linked
         // into the chain during DemandRewriteBlock/DrainPendingValues.
-        var specialization = new MethodSpecialization(methodCall, exitBuilder);
-        var callArgs = specialization.Arguments;
         // Set _currentDemandBlock so RebuildAndMemoize skips its inner
         // PushLastValue(null)/Pop() isolation. This lets the outer scope
         // capture side-effect BBVs (allocas from operand cascades).
         _currentDemandBlock = currentBlockTransform;
         var preRewriteScope = currentBlockTransform.PushLastValue(null);
-        for (int i = 0; i < callArgs.Length; i++)
+        for (int i = 0; i < operands.Length; i++)
         {
-            if (CanRewriteSafely(callArgs[i]))
-                Rewrite(callArgs[i]);
+            if (CanRewriteSafely(operands[i]))
+                Rewrite(operands[i]);
         }
         // Queue any BBVs created during pre-rewrite to their owning
         // block's _pendingValues for later chain integration.
@@ -1003,6 +1005,33 @@ sealed class MethodTransform :
         preRewriteScope.Pop();
         _currentDemandBlock = null;
 
+        return currentBlockTransform;
+    }
+
+    /// <summary>
+    /// Specializes the given method using the call details provided.
+    /// </summary>
+    /// <param name="methodCall">
+    /// The method call to specialize using the parameters provided.
+    /// </param>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public Value? SpecializeMethodCall(MethodCall methodCall)
+    {
+        Generation.ValidatePreviousGeneration(methodCall);
+        methodCall.Assert(methodCall.Scope == OldMethod);
+
+        // Create new exit block
+        var exitBuilder = CreateBasicBlock(
+            methodCall.Location,
+            $"{methodCall.Target.Name}_exit").AsNotNullCast<BasicBlockTransform>();
+
+        // Split the current block at the call and pre-rewrite its arguments
+        var specialization = new MethodSpecialization(methodCall, exitBuilder);
+        var currentBlockTransform = BeginBlockSplit(
+            methodCall,
+            exitBuilder,
+            specialization.Arguments);
+
         var returnValue = SpecializeMethod(specialization, currentBlockTransform);
 
         // Wire exit block to fit into the game
@@ -1010,9 +1039,6 @@ sealed class MethodTransform :
 
         // Replace value with phi value or null (remove)
         Replace(methodCall, returnValue);
-
-        // Track split: subsequent calls from the same old block use the exit
-        _splitBlocks[methodCall.BasicBlock] = exitBuilder;
 
         // Return potential return value
         return returnValue;
@@ -1022,7 +1048,8 @@ sealed class MethodTransform :
     /// Completes the split of a block whose remaining values were moved to the
     /// given exit block: copies the termination of the old block to the exit
     /// block and makes phi sources that name the split block name the exit block,
-    /// which is now the predecessor of the old block's successors.
+    /// which is now the predecessor of the old block's successors. Later splits of
+    /// the old block (see <see cref="BeginBlockSplit"/>) continue in the exit block.
     /// </summary>
     /// <param name="splitBlock">The block that was split.</param>
     /// <param name="exitBlock">The exit block that continues the split block.</param>
@@ -1043,6 +1070,9 @@ sealed class MethodTransform :
         // to the pre-split block must resolve to the exit block instead.
         _phiSourceRedirects[splitBlock.BasicBlock] = exitBlock.BasicBlock;
         _resolvedIdentity.Remove(splitBlock.BasicBlock);
+
+        // Track the split: later splits of the old block continue in the exit block
+        _splitBlocks[oldBlock] = exitBlock;
     }
 
     /// <summary>

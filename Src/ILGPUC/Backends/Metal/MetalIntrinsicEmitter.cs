@@ -432,11 +432,13 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
     /// votes are SIMD-group reductions of 0 or 1 instead of simd_any, simd_all
     /// and simd_ballot: Apple's GPU compiler evaluates those votes wrongly when
     /// the predicate compares a signed 8-bit or 16-bit value with a constant
-    /// (it compares the zero-extended value unsigned). The AIR is correct, so the
-    /// defect is in the GPU back end. The wrong results were observed on an
-    /// Apple M4 Max (Metal 4) with macOS 27.2.1 (build 26B131). Revisit the
-    /// workaround when the Apple compiler changes: it can be removed once the
-    /// NarrowCompareVotes execution test passes with native simd_any and
+    /// (it compares the zero-extended value unsigned). The exception is the count
+    /// of the running lanes of lowered reductions, the population count of a
+    /// constant true, which is a ballot (see <see cref="EmitRunningLaneCount"/>).
+    /// The AIR is correct, so the defect is in the GPU back end. The wrong results
+    /// were observed on an Apple M4 Max (Metal 4) with macOS 27.2.1 (build 26B131).
+    /// Revisit the workaround when the Apple compiler changes: it can be removed
+    /// once the NarrowCompareVotes execution test passes with native simd_any and
     /// simd_all on the supported Apple GPUs.
     /// </remarks>
     public override string EmitPredicateBarrier(
@@ -448,6 +450,8 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
             return base.EmitPredicateBarrier(predicate, kind, predicateKind);
         var vote = predicateKind switch
         {
+            // The compiler gets SIMD-group votes of signed 8- and 16-bit compares
+            // with constants wrong, but not sums of them
             PredicateBarrierPredicateKind.PopCount =>
                 $"(int)simd_sum(({predicate}) ? 1u : 0u)",
             // A prefix sum, not the lanes of a simd_ballot below this lane: the
@@ -463,6 +467,16 @@ sealed class MetalIntrinsicEmitter : IntrinsicEmitter
         };
         return $"({EmitWarpBarrier()}, {vote})";
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The running lanes are the population count of a ballot, which is cheaper
+    /// than a sum. The ballot of a constant true does not depend on a compare of
+    /// a signed 8-bit or 16-bit value.
+    /// </remarks>
+    public override string EmitRunningLaneCount(string predicate) =>
+        $"({EmitWarpBarrier()}, " +
+        "(int)popcount((ulong)(simd_vote::vote_t)simd_ballot(true)))";
 
     #endregion
 

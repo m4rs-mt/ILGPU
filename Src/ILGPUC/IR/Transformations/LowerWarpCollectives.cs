@@ -16,6 +16,7 @@ using ILGPUC.IR.BasicBlockValues.Construction;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 namespace ILGPUC.IR.Transformations;
@@ -426,16 +427,20 @@ sealed class LowerWarpCollectives(
 
     /// <summary>
     /// Creates the number of lanes of the current warp that run, which every lane of
-    /// the warp receives: a native warp sum of 1 on Metal (<c>simd_sum</c>) and
-    /// OpenCL (<c>sub_group_reduce_add</c>), and the population count of a ballot
-    /// (a warp-level <see cref="PredicateBarrier"/>) on the other targets.
+    /// the warp receives: a native warp sum of 1 on OpenCL
+    /// (<c>sub_group_reduce_add</c>), and the population count of a ballot (a
+    /// warp-level <see cref="PredicateBarrier"/>) on the other targets.
     /// </summary>
+    /// <remarks>
+    /// Every lowered reduction counts the lanes, so the count is on the path of
+    /// every reduction of a full warp: on Metal, the ballot (<c>simd_ballot</c>)
+    /// costs less than a sum (<c>simd_sum</c>).
+    /// </remarks>
     private Value CreateRunningLaneCount(
         BasicBlockTransform transform,
         Location location)
     {
-        if (specification.AcceleratorType is
-            AcceleratorType.Metal or AcceleratorType.OpenCL)
+        if (specification.AcceleratorType == AcceleratorType.OpenCL)
         {
             return transform.CreateWarpReduce(
                 location,
@@ -452,9 +457,10 @@ sealed class LowerWarpCollectives(
     }
 
     /// <summary>
-    /// Lowers a <see cref="WarpReduce"/> to an unrolled shuffle sequence.
-    /// Skips lowering when the backend supports native emission for the
-    /// recognized intrinsic operation.
+    /// Maps a <see cref="WarpReduce"/>: a sum of values that are 0 or 1 becomes the
+    /// population count of a ballot, a reduction that the backend supports natively
+    /// stays as it is, and every other reduction is lowered after the values of the
+    /// module are mapped, by <see cref="LowerReduceSite"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private Value? LowerReduce(BasicBlockTransform transform, WarpReduce reduce)
@@ -488,34 +494,227 @@ sealed class LowerWarpCollectives(
             return reduce;
         }
 
-        if (!_warpSize.HasValue)
+        // Kept as it is: a target without a known warp size is left to the backend
+        // emitter, and the lowering of every other reduction splits the block of
+        // the reduction, which happens after the values of the module are mapped
+        // (see LowerReduceSite)
+        return reduce;
+    }
+
+    #region Reduction sites
+
+    /// <summary>
+    /// Lowers the collectives of the module, and then the reductions without native
+    /// support (see <see cref="LowerReduceSite"/>) in a single pass over the module:
+    /// a block with several reductions is split at every one of them, in order.
+    /// </summary>
+    protected override Module TransformInternal(Module module)
+    {
+        var current = base.TransformInternal(module);
+        if (!HasReduceSites(current))
+            return current;
+
+        current = Transformer.Create(
+            transformArgs => new LowerWarpReduceSites(transformArgs, this))
+            .Apply(Properties, TypeInformationManager, current);
+        if (HasReduceSites(current))
         {
-            // No warp size known — can't lower. Keep the node as-is for
-            // the backend emitter to handle (or fail at emit time).
-            return reduce;
+            throw new InvalidOperationException(
+                "The lowering of warp reductions left a reduction");
         }
+        return current;
+    }
 
-        var location = reduce.Location;
-        var data = transform.Rewrite(reduce.Variable).AsNotNull();
-        int ws = _warpSize.Value;
+    /// <summary>
+    /// Returns true if the module has a reduction that is lowered to shuffles.
+    /// </summary>
+    private bool HasReduceSites(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block.Values)
+                {
+                    if (IsReduceSite(value))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
 
-        // Choose shuffle pattern based on reduce kind
+    /// <summary>
+    /// Returns true if the given value is a reduction without native support of a
+    /// known warp size, which is lowered to shuffles.
+    /// </summary>
+    internal bool IsReduceSite(Value value) =>
+        _warpSize.HasValue &&
+        value is WarpReduce reduce &&
+        reduce.HasIntrinsicOperation &&
+        !SupportsNativeWarpReduce(reduce.IntrinsicOp!.Value, reduce.BasicValueType);
+
+    /// <summary>
+    /// Lowers a <see cref="WarpReduce"/> without native support to shuffles: splits
+    /// its block at the reduction, branches on the number of running lanes of the
+    /// warp to the reduction of a full warp or the reduction of the running lanes,
+    /// and continues with the rest of the block after them.
+    /// </summary>
+    /// <remarks>
+    /// A warp can run fewer lanes than the warp size, such as the last warp of a
+    /// group or of an implicitly grouped launch, whose threads beyond the extent
+    /// return, and a shuffle from a lane that does not run is undefined. As every
+    /// lane of the warp counts the same running lanes, all lanes take the same
+    /// branch: a full warp reduces with the shuffles of every lane (a butterfly for
+    /// an all-reduce), and a warp with fewer running lanes with the shuffles of
+    /// running lanes only (see <see cref="CreateRunningLaneReduce"/>).
+    /// </remarks>
+    internal void LowerReduceSite(MethodTransform transform, WarpReduce site)
+    {
+        var location = site.Location;
+        var oldBlock = site.BasicBlock;
+        var fullWarp = CreateBlock(transform, location, "fullWarpReduce");
+        var partialWarp = CreateBlock(transform, location, "partialWarpReduce");
+        var reduced = CreateBlock(transform, location, "warpReduceDone");
+        var exit = CreateBlock(transform, location, "warpReduceExit");
+
+        // Move the values after the reduction to the exit block
+        var preHeader = transform.BeginBlockSplit(
+            site,
+            exit,
+            [site.Variable]);
+
+        int ws = _warpSize!.Value;
+        var data = transform.Rewrite(site.Variable).AsNotNull();
+        var resultVariable = preHeader.CreateAlloca(location, data.Type).AsNotNull();
+        var laneCount = CreateRunningLaneCount(preHeader, location);
+        var isFullWarp = preHeader.CreateCompare(
+            location,
+            laneCount,
+            preHeader.CreatePrimitiveValue(location, ws),
+            CompareKind.Equal).AsNotNull();
+        preHeader.CreateConditionalTermination(
+            isFullWarp,
+            fullWarp.BasicBlock,
+            partialWarp.BasicBlock);
+
+        fullWarp.CreateStore(
+            location,
+            resultVariable,
+            CreateFullWarpReduce(fullWarp, location, site, data, ws));
+        fullWarp.CreateUnconditionalTermination(reduced.BasicBlock);
+
+        partialWarp.CreateStore(
+            location,
+            resultVariable,
+            CreateRunningLaneReduce(partialWarp, location, site, data, ws, laneCount));
+        partialWarp.CreateUnconditionalTermination(reduced.BasicBlock);
+
+        var result = reduced.CreateLoad(location, resultVariable).AsNotNull();
+        reduced.CreateUnconditionalTermination(exit.BasicBlock);
+
+        transform.CompleteBlockSplit(preHeader, exit, oldBlock);
+        transform.Replace(site, result);
+    }
+
+    /// <summary>
+    /// Creates a new block of the given method.
+    /// </summary>
+    private static BasicBlockTransform CreateBlock(
+        MethodTransform transform,
+        Location location,
+        string name) =>
+        transform.CreateBasicBlock(location, name)
+            .AsNotNullCast<BasicBlockTransform>();
+
+    /// <summary>
+    /// Creates the reduction of a full warp: in the step with offset k (the warp
+    /// size / 2, ..., 2, 1), every lane combines its value with the value of lane
+    /// i ^ k for an all-reduce (a butterfly, after which every lane holds the
+    /// reduction), and with the value of lane i + k for a reduction, after which
+    /// lane 0 holds it.
+    /// </summary>
+    private static Value CreateFullWarpReduce(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value data,
+        int warpSize)
+    {
         var shuffleKind = reduce.Kind == WarpReduceKind.AllReduce
-            ? ShuffleKind.Xor   // butterfly: all lanes get result
-            : ShuffleKind.Down; // linear: lane 0 gets result
-
-        // Unroll: for offset in [ws/2, ws/4, ..., 1]
+            ? ShuffleKind.Xor
+            : ShuffleKind.Down;
         var value = data;
-        for (int offset = ws / 2; offset >= 1; offset >>= 1)
+        for (int offset = warpSize / 2; offset >= 1; offset >>= 1)
         {
             var offsetValue = transform.CreatePrimitiveValue(location, offset);
             var shuffled = transform.CreateShuffle(
                 location, value, offsetValue, shuffleKind).AsNotNull();
             value = InlineApply(transform, location, reduce, value, shuffled);
         }
-
         return value;
     }
+
+    /// <summary>
+    /// Creates the reduction of the running lanes of a warp, which are a prefix of
+    /// the warp of the given number of lanes (see <see cref="LowerReduceSite"/>).
+    /// </summary>
+    /// <remarks>
+    /// A warp can run fewer lanes than the warp size, such as the last warp of a
+    /// group or of an implicitly grouped launch, whose threads beyond the extent
+    /// return, and a shuffle from a lane that does not run is undefined. The
+    /// sequence assumes that the running lanes are a prefix of the warp (lanes 0 to
+    /// n - 1), as they are in these cases; warps whose running lanes are not a
+    /// prefix, such as those of divergent collectives, are not supported. In the
+    /// step with offset k (the warp size / 2, ..., 2, 1), every lane i whose lane
+    /// i + k runs combines its value with the value of that lane, so lane 0
+    /// receives the reduction of the running lanes, and an all-reduce broadcasts it
+    /// to every lane. As the steps combine only running lanes, the result of a
+    /// value that the shuffles fold (a constant or a kernel parameter) is the
+    /// reduction over the running lanes as well. A full warp, whose lanes all run,
+    /// takes a branch to the shuffles of every lane instead.
+    /// </remarks>
+    private static Value CreateRunningLaneReduce(
+        BasicBlockTransform transform,
+        Location location,
+        WarpReduce reduce,
+        Value data,
+        int warpSize,
+        Value laneCount)
+    {
+        var laneIdx = transform.CreateSubGroupLaneIndexValue(location);
+        var value = data;
+        for (int offset = warpSize / 2; offset >= 1; offset >>= 1)
+        {
+            var offsetValue = transform.CreatePrimitiveValue(location, offset);
+            var shuffled = transform.CreateShuffle(
+                location, value, offsetValue, ShuffleKind.Down).AsNotNull();
+            var applied = InlineApply(transform, location, reduce, value, shuffled);
+            var source = transform.CreateArithmetic(
+                location,
+                laneIdx,
+                offsetValue,
+                BinaryArithmeticKind.Add).AsNotNull();
+            var inRange = transform.CreateCompare(
+                location,
+                source,
+                laneCount,
+                CompareKind.LessThan).AsNotNull();
+            value = transform.CreatePredicate(location, inRange, applied, value)
+                .AsNotNull();
+        }
+
+        // Lane 0 holds the reduction of the warp
+        if (reduce.Kind != WarpReduceKind.AllReduce)
+            return value;
+        return transform.CreateBroadcast(
+            location,
+            value,
+            transform.CreatePrimitiveValue(location, 0),
+            BroadcastKind.WarpLevel).AsNotNull();
+    }
+
+    #endregion
 
     /// <summary>
     /// Lowers a <see cref="WarpScan"/> to an unrolled shuffle sequence.
@@ -654,6 +853,11 @@ sealed class LowerWarpCollectives(
     /// Uses <see cref="Predicate"/> (select) to guard lanes below the current
     /// delta from applying the operation with undefined shuffle results.
     /// </summary>
+    /// <remarks>
+    /// Every lane reads lower lanes only, which run if the lane runs, as the running
+    /// lanes are a prefix of the warp, so a warp with fewer running lanes needs no
+    /// count of them.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static Value LowerInclusiveScan(
         BasicBlockTransform transform,
@@ -993,5 +1197,35 @@ sealed class LowerWarpCollectives(
                 BinaryArithmeticKind.Add).AsNotNull();
         }
         return target;
+    }
+}
+
+/// <summary>
+/// Lowers the reductions without native support of every block, in order (see
+/// <see cref="LowerWarpCollectives.LowerReduceSite"/>).
+/// </summary>
+/// <param name="args">The transformation args.</param>
+/// <param name="lowering">The lowering of the collectives.</param>
+sealed class LowerWarpReduceSites(
+    TransformationArgs args,
+    LowerWarpCollectives lowering) : Transformation(args)
+{
+    /// <inheritdoc/>
+    protected override void OnTransform(MethodTransform transform)
+    {
+        base.OnTransform(transform);
+
+        var sites = new List<WarpReduce>();
+        foreach (var block in transform.OldMethod.Blocks)
+        {
+            foreach (var value in block.Values)
+            {
+                if (lowering.IsReduceSite(value))
+                    sites.Add((WarpReduce)value);
+            }
+        }
+
+        foreach (var site in sites)
+            lowering.LowerReduceSite(transform, site);
     }
 }

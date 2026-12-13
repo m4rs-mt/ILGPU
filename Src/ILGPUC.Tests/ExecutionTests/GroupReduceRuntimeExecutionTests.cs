@@ -268,6 +268,62 @@ public abstract class GroupReduceRuntimeExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Group and warp reductions and scans of constants, kernel parameters and
+    /// loaded values with an addition and a multiplication over int, long and
+    /// float values, in groups whose last warp has fewer lanes than a warp and in
+    /// full groups, and warp all-reduces of constants in the last warp of an
+    /// implicitly grouped launch.
+    /// </summary>
+    [SkippableFact]
+    public async Task UniformCollectivesPartialWarps_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/UniformCollectivesPartialWarps.cs",
+            [
+                "Kernels.IntConstantKernel",
+                "Kernels.IntUniformKernel",
+                "Kernels.IntRuntimeKernel",
+                "Kernels.LongConstantKernel",
+                "Kernels.LongUniformKernel",
+                "Kernels.LongRuntimeKernel",
+                "Kernels.FloatConstantKernel",
+                "Kernels.FloatUniformKernel",
+                "Kernels.FloatRuntimeKernel",
+                "Kernels.ImplicitKernel",
+            ],
+            [
+                "int constant mismatches 0",
+                "int uniform mismatches 0",
+                "int runtime mismatches 0",
+                "long constant mismatches 0",
+                "long uniform mismatches 0",
+                "long runtime mismatches 0",
+                "float constant mismatches 0",
+                "float uniform mismatches 0",
+                "float runtime mismatches 0",
+                "implicit mismatches 0",
+            ]);
+    }
+
+    /// <summary>
+    /// Lowered and native warp all-reduces and inclusive scans agree in the
+    /// partial warps of implicitly grouped 2D and 3D launches.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpCollectivesMultiDimLaunches_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/GroupReduceRuntime/WarpCollectivesMultiDimLaunches.cs",
+            ["Kernels.Lanes2DKernel", "Kernels.Lanes3DKernel"],
+            [
+                "2D mismatches 0",
+                "2D partial warps True",
+                "3D mismatches 0",
+                "3D partial warps True",
+            ]);
+    }
+
+    /// <summary>
     /// Group reductions, exclusive and inclusive scans, radix sorts, predicate
     /// barriers and two all-reduces from one call site in a helper that is not
     /// inlined, in implicitly grouped 1D and 2D launches whose last group of a

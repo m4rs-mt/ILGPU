@@ -464,6 +464,15 @@ abstract class IntrinsicEmitter
         PredicateBarrierPredicateKind predicateKind) =>
         EmitPredicateBarrier(predicate, PredicateBarrierKind.WarpLevel, predicateKind);
 
+    /// <summary>
+    /// Emits the number of lanes of the warp that run, which the compiler counts
+    /// while it lowers another operation: the warp-level vote of a constant true.
+    /// The default is that vote.
+    /// </summary>
+    /// <param name="predicate">The bool predicate expression, a constant true.</param>
+    public virtual string EmitRunningLaneCount(string predicate) =>
+        EmitWarpVote(predicate, PredicateBarrierPredicateKind.PopCount);
+
     #endregion
 
     #region Warp/Wave Primitives
