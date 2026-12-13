@@ -58,6 +58,22 @@ static class WarpKernels
     }
 
     /// <summary>
+    /// Warp shuffles and a broadcast of System.Half values.
+    /// </summary>
+    public static void WarpShuffleHalfKernel(
+        Index1D index,
+        ArrayView1D<System.Half, Stride1D.Dense> input,
+        ArrayView1D<System.Half, Stride1D.Dense> output)
+    {
+        System.Half value = input[index];
+        output[index * 5] = Warp.Shuffle(value, (Warp.LaneIndex + 1) % Warp.Dimension);
+        output[index * 5 + 1] = Warp.ShuffleXor(value, 1);
+        output[index * 5 + 2] = Warp.ShuffleDown(value, 1);
+        output[index * 5 + 3] = Warp.ShuffleUp(value, 1);
+        output[index * 5 + 4] = Warp.Broadcast(value);
+    }
+
+    /// <summary>
     /// Warp.ShuffleDown and Warp.ShuffleUp of data[index] by delta.
     /// </summary>
     public static void WarpShuffleDownUpKernel(

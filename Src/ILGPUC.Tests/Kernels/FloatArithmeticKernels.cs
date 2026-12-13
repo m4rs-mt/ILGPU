@@ -244,4 +244,18 @@ static class FloatArithmeticKernels
         Index1D index,
         ArrayView1D<int, Stride1D.Dense> data) =>
         data[index] = (data[index] + 5) + 7;
+
+    public static void FloatAtan2LogBaseKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> a,
+        ArrayView1D<float, Stride1D.Dense> b,
+        ArrayView1D<float, Stride1D.Dense> result,
+        float uniformA,
+        float uniformB)
+    {
+        result[index] = System.MathF.Atan2(a[index], b[index]) +
+            System.MathF.Log(a[index], b[index]) +
+            XMath.Atan2(uniformA, uniformB) +
+            XMath.Log(uniformA, uniformB);
+    }
 }

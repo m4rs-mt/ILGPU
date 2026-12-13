@@ -175,6 +175,25 @@ public abstract class WarpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Warp shuffles and broadcasts move System.Half values bit for bit,
+    /// including signed zeros, infinities, NaN payloads and subnormals.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpShuffleHalf_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpShuffleHalf.cs",
+            ["Kernels.WarpShuffleHalfKernel"],
+            [
+                "shuffle mismatches 0",
+                "shuffle xor mismatches 0",
+                "shuffle down mismatches 0",
+                "shuffle up mismatches 0",
+                "broadcast mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// Warp predicate barriers for three launch sizes, a global-memory exchange
     /// between lanes around an unused <c>Warp.BarrierPopCount</c>, and predicate
     /// barriers in a loop. The memory ordering of the barriers is pinned by the

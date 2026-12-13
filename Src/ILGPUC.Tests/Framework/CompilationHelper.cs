@@ -224,7 +224,8 @@ sealed class CompilationHelper : DisposeBase
             () => GenerateBackendCodeCore(method, backend, props, backendInstance));
 
     /// <summary>
-    /// Implements <see cref="GenerateBackendCode"/> without recording.
+    /// Implements the <c>GenerateBackendCode</c> overload of a backend type
+    /// without recording.
     /// </summary>
     private CodeGenerationResult GenerateBackendCodeCore(
         MethodInfo method,
