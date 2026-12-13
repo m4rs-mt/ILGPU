@@ -193,8 +193,9 @@ public sealed class OpenCLSubGroupBallotSourceTests
             bits / 2 * 2,
             Regex.Matches(
                 source,
-                @"^\s*sub_group_barrier\(CLK_LOCAL_MEM_FENCE \| " +
-                @"CLK_GLOBAL_MEM_FENCE\);\s*$",
+                @"^\s*(sub_group_barrier\(CLK_LOCAL_MEM_FENCE \| " +
+                @"CLK_GLOBAL_MEM_FENCE\)|__spirv_ControlBarrier\(3, 3, 0x308\));" +
+                @"\s*$",
                 RegexOptions.Multiline).Count);
     }
 

@@ -290,9 +290,13 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 
     /// <summary>
     /// Every sub-group function of the OpenCL C built-ins and of
-    /// cl_intel_subgroups, which the generated code calls for warp operations.
+    /// cl_intel_subgroups, which the generated code calls for warp operations,
+    /// and the SPIR-V control barrier that the AMD targets call as the warp
+    /// barrier.
     /// </summary>
-    [GeneratedRegex(@"\b(intel_)?sub_group_\w+\s*\(|\bget_(max_)?sub_group_\w+\s*\(")]
+    [GeneratedRegex(
+        @"\b(intel_)?sub_group_\w+\s*\(|\bget_(max_)?sub_group_\w+\s*\(|" +
+        @"\b__spirv_ControlBarrier\s*\(")]
     private static partial Regex SubGroupFunctionRegex();
 
     /// <summary>
@@ -348,6 +352,59 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         var (source, usage, _) = Generate(kernelName, target);
         Assert.Equal((WarpUsage)expected, usage);
         Assert.Equal(usage != WarpUsage.None, SubGroupFunctionRegex().IsMatch(source));
+    }
+
+    /// <summary>
+    /// The AMD targets, which clang compiles to SPIR-V, call the SPIR-V control
+    /// barrier for the warp barrier (execution and memory scope Subgroup,
+    /// semantics AcquireRelease | WorkgroupMemory | CrossWorkgroupMemory = 0x308),
+    /// declare it overloadable so that clang mangles it, and do not call
+    /// <c>sub_group_barrier</c>, which the SPIR-V backend of clang 20 and newer
+    /// leaves unresolved.
+    /// </summary>
+    [Theory]
+    [InlineData(Target.Amd)]
+    [InlineData(Target.Amd32)]
+    public void WarpBarrier_AmdCallsTheSpirVControlBarrier(Target target)
+    {
+        var (source, _, _) = Generate(nameof(Kernels.WarpBarrierKernel), target);
+        Assert.Contains("__spirv_ControlBarrier(3, 3, 0x308);", source);
+        Assert.Single(
+            Regex.Matches(source, Regex.Escape(
+                "void __attribute__((overloadable)) " +
+                "__spirv_ControlBarrier(int, int, int);")));
+        Assert.DoesNotContain("sub_group_barrier", source);
+    }
+
+    /// <summary>
+    /// The AMD targets declare the SPIR-V control barrier only in kernels that
+    /// call it.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.AddKernel), Target.Amd)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
+    public void SpirVControlBarrier_IsDeclaredOnlyWhenUsed(
+        string kernelName,
+        Target target)
+    {
+        var (source, _, _) = Generate(kernelName, target);
+        Assert.DoesNotContain("__spirv_ControlBarrier", source);
+    }
+
+    /// <summary>
+    /// The Intel target (ocloc) and the generic target (the driver) keep
+    /// <c>sub_group_barrier</c> and declare no SPIR-V built-in.
+    /// </summary>
+    [Theory]
+    [InlineData(Target.Intel)]
+    [InlineData(Target.Generic)]
+    public void WarpBarrier_OtherTargetsCallSubGroupBarrier(Target target)
+    {
+        var (source, _, _) = Generate(nameof(Kernels.WarpBarrierKernel), target);
+        Assert.Contains(
+            "sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE);",
+            source);
+        Assert.DoesNotContain("__spirv", source);
     }
 
     /// <summary>

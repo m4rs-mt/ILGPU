@@ -455,11 +455,43 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
     public override string EmitMemoryFence() =>
         "mem_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
 
+    /// <summary>
+    /// The call of the SPIR-V control barrier that the AMD target uses as its
+    /// warp barrier: execution scope Subgroup (3), memory scope Subgroup (3) and
+    /// the semantics AcquireRelease (0x8) | WorkgroupMemory (0x100) |
+    /// CrossWorkgroupMemory (0x200) = 0x308, which match the fence flags of
+    /// <c>sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)</c>.
+    /// </summary>
+    public const string SpirVSubGroupBarrier = "__spirv_ControlBarrier(3, 3, 0x308)";
+
+    /// <summary>
+    /// The prototype of <c>__spirv_ControlBarrier</c> that the generated source
+    /// declares if it calls <see cref="SpirVSubGroupBarrier"/>.
+    /// </summary>
+    /// <remarks>
+    /// The function is <c>overloadable</c>, so that clang mangles its name
+    /// (<c>_Z22__spirv_ControlBarrieriii</c>), the form that both the Khronos
+    /// translator (llvm-spirv) and the SPIR-V backend of LLVM recognize as the
+    /// built-in.
+    /// </remarks>
+    public const string SpirVControlBarrierPrototype =
+        "void __attribute__((overloadable)) __spirv_ControlBarrier(int, int, int);";
+
     /// <inheritdoc/>
+    /// <remarks>
+    /// The AMD target compiles the source to SPIR-V with clang. The SPIR-V
+    /// backend of clang 20 and newer does not lower <c>sub_group_barrier</c>
+    /// and leaves it as an unresolved import, so the AMD target calls the SPIR-V
+    /// control barrier instead (see <see cref="SpirVSubGroupBarrier"/>). The
+    /// Intel target compiles with ocloc, and the generic target is built by the
+    /// driver, so both keep <c>sub_group_barrier</c>.
+    /// </remarks>
     public override string EmitWarpBarrier()
     {
         Require(KernelFeatures.SubGroups);
-        return "sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
+        return vendor == CLVendor.Amd
+            ? SpirVSubGroupBarrier
+            : "sub_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
     }
 
     /// <inheritdoc/>
