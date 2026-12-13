@@ -270,8 +270,8 @@ individual elements of a `params` array, is reported at the call of the kernel (
 Launches must be direct calls on a stream expression, such as `stream.Launch(...)`.
 Conditional access (`stream?.Launch(...)`) and launch methods used as delegates cannot be compiled and are reported
 at build time (`ILGPU1112`).
-Launches that are not compiled at all, for example when called through reflection, throw a `NotSupportedException`
-at runtime.
+Launches that are not compiled at all, for example when called through reflection, throw a
+`KernelNotCompiledException` (a `NotSupportedException`) at runtime.
 
 Delegates selected at runtime, such as `flag ? f : g` or a delegate variable reassigned in a loop, dispatch on the
 selected target when they are invoked or passed to a method.
@@ -551,8 +551,8 @@ supported in kernels and is reported with an error that names the member.
 ## Implicitly Grouped Kernels
 
 Implicitly grouped kernels allow very convenient high-level kernel programming.
-They can be launched with automatically configured group sizes (that are determined by ILGPU) or manually defined group
-sizes.
+They are launched with group sizes that ILGPU determines automatically; launch an explicitly grouped kernel with a
+`KernelConfig` to choose the group size.
 
 Such kernels can use shared memory, group barriers and group and warp functions, such as `Group.Barrier()`,
 `Group.AllReduce` or `Warp.Shuffle`.
@@ -607,7 +607,7 @@ group size on every backend.
 class ...
 {
     static void ImplicitlyGrouped_Kernel(
-        [Index1D|Index2D|Index3D] index,
+        [Index1D|LongIndex1D|Index2D|LongIndex2D|Index3D|LongIndex3D] index,
         [Kernel Parameters]...)
     {
         // Kernel code
@@ -631,9 +631,9 @@ class ...
     static void ExplicitlyGrouped_Kernel(
         [Kernel Parameters]...)
     {
-        var globalIndex = Grid.GlobalIndex.X;
+        long globalIndex = Grid.GlobalThreadIndex;
         // or
-        var globalIndex = Group.IdxX + Grid.IdxX * Group.DimX;
+        long globalIndex = Grid.Index * Group.Dimension + Group.Index;
 
         // Kernel code
     }
@@ -832,39 +832,31 @@ parameters, the device and the driver version if either is too old.
 
 ## Loading and Launching Kernels
 
-Kernels have to be loaded by an accelerator first before they can be executed.
-See the [ILGPU kernel sample](https://github.com/m4rs-mt/ILGPU.Samples/tree/master/Src/SimpleKernel) for details.
-There are two possibilities in general: using the high-level (described here) and
-the [low-level loading API](07_Inside-ILGPU.md).
-We strongly recommend to use the high-level API that simplifies programming, is less error prone and features automatic
-kernel caching and disposal.
+Kernels are compiled ahead of time: when a project is built, `ilgpuc` compiles every kernel that is launched with a
+`Launch` call on an accelerator stream for the backends of the project (`ILGPUBackend`) and replaces the launch with a
+call of the compiled kernel (see [Kernel Build Integration](../../Src/ILGPUC/build/README.md)).
+An accelerator loads the compiled kernels of its type when it is created, so kernels do not have to be loaded before
+they are launched, and launching a kernel never compiles it.
+Kernels compiled to native binaries at build time (`<ILGPUCompile>true</ILGPUCompile>`) are loaded as they are; the
+OpenCL and Metal kernels of builds without it embed their source, which the driver compiles when the accelerator loads
+them.
+Cuda and ROCm kernels must be compiled to binaries: their runtimes do not compile kernel source, so without
+`ILGPUCompile`, creating a Cuda or ROCm accelerator fails with a `NotSupportedException` when it loads the kernels.
+See the [ILGPU kernel sample](../../Samples/SimpleKernel) for details.
 
-An accelerator object offers different functions to load and configure kernels:
+An accelerator stream offers different functions to launch kernels:
 
-* `LoadAutoGroupedStreamKernel`
-  Loads an implicitly grouped kernel with an automatically determined group size (uses a the default accelerator stream)
-* `LoadAutoGroupedKernel`
-  Loads an implicitly grouped kernel with an automatically determined group size (requires an accelerator stream)
-* `LoadImplicitlyGroupedStreamKernel`
-  Loads an implicitly grouped kernel with a custom group size (uses the default accelerator stream)
-* `LoadImplicitlyGroupedKernel`
-  Loads an implicitly grouped kernel with a custom group size (requires an accelerator stream)
-* `LoadStreamKernel`
-  Loads explicitly and implicitly grouped kernels. However, implicitly grouped kernels will be launched with a group
-  size that is equal to the warp size (uses the default accelerator stream)
-* `LoadKernel`
-  Loads explicitly and implicitly grouped kernels. However, implicitly grouped kernels will be launched with a group
-  size that is equal to the warp size (requires an accelerator stream)
+* `Launch(extent, index => ...)`
+  Launches an implicitly grouped kernel with an automatically determined group size for an `Index1D`, `LongIndex1D`,
+  `Index2D` or `Index3D` extent
+* `Launch2D(extent, index => ...)` and `Launch3D(extent, index => ...)`
+  Launch implicitly grouped kernels for 2D and 3D extents, also with `LongIndex2D` and `LongIndex3D` extents
+* `Launch(in config, index => ...)`
+  Launches an explicitly grouped kernel with the grid and group dimensions of a `KernelConfig`
 
-Functions following the naming pattern `LoadXXXStreamKernel` use the default accelerator stream for all operations.
-If you want to specify the associated accelerator stream, you will have to use the `LoadXXXKernel` functions.
-
-Each function returns a typed delegate (a kernel launcher) that can be called in order to invoke the actual kernel
-execution.
-These launchers are specialized methods that are dynamically generated and specialized for every kernel.
-They avoid boxing and realize high-performance kernel dispatching.
-In contrast to older versions of ILGPU, all kernels loaded with these functions will be managed by their associated
-accelerator instances.
+Each launch runs on the stream it is called on; use `accelerator.DefaultStream` or a stream created with
+`accelerator.CreateStream()`.
+The lambda calls the kernel method with the arguments of the launch.
 
 ```c#
 class ...
@@ -874,68 +866,29 @@ class ...
         data[index] = index + c;
     }
 
-    static void Main(string[] args)
+    static void MyGroupedKernel(ArrayView<int> data, int c)
     {
-        ...
-        var buffer = accelerator.Allocate1D<int>(1024);
-
-         // Load a sample kernel MyKernel using one of the available overloads
-        var kernelWithDefaultStream = accelerator.LoadAutoGroupedStreamKernel<
-                     Index1D, ArrayView<int>, int>(MyKernel);
-        kernelWithDefaultStream(buffer.Extent, buffer.View, 1);
-
-         // Load a sample kernel MyKernel using one of the available overloads
-        var kernelWithStream = accelerator.LoadAutoGroupedKernel<
-                     Index1D, ArrayView<int>, int>(MyKernel);
-        kernelWithStream(someStream, buffer.Extent, buffer.View, 1);
-
-        ...
-    }
-}
-```
-
-Note that a kernel-loading operation will trigger a kernel compilation in the case of an uncached kernel.
-The compilation step will happen in the background and is transparent for the user.
-However, if you require custom control over the low-level kernel-compilation process refer
-to [Advanced Low-Level Functionality](07_Inside-ILGPU.md).
-
-## Immediate Launching of Kernels
-
-Starting with version [v0.10.0](https://github.com/m4rs-mt/ILGPU/releases/tag/v0.10.0), ILGPU offers the ability to
-immediately compile and launch kernels via the accelerator methods (similar to those provided by other frameworks).
-ILGPU exposes direct `Launch` and `LaunchAutoGrouped` methods via the `Accelerator` class using a new strong-reference
-based kernel cache.
-This cache is used for the new launch methods only and can be disabled via the `Caching(CachingMode.NoKernelCaching)`
-method of `ContextBuilder`.
-
-```c#
-class ...
-{
-    static void MyKernel(...)
-    {
-
-    }
-
-    static void MyImplicitKernel(Index1D index, ...)
-    {
-
+        var globalIndex = Grid.GlobalThreadIndex;
+        if (globalIndex < data.Length)
+            data[globalIndex] = (int)globalIndex + c;
     }
 
     static void Main(string[] args)
     {
-        // ...
+        ...
+        var stream = accelerator.DefaultStream;
+        using var buffer = stream.Allocate1D<int>(1024);
 
-        // Launch explicitly grouped MyKernel using the default stream
-        accl.Launch(MyKernel, < MyKernelConfig >, ...);
+        // Launch MyKernel with an automatically determined group size
+        stream.Launch(buffer.IntExtent, index => MyKernel(index, buffer.View, 1));
 
-        // Launch explicitly grouped MyKernel using the given stream
-        accl.Launch(stream, MyKernel, < MyKernelConfig >, ...);
+        // Launch MyGroupedKernel with explicit grid and group dimensions
+        int groupSize = accelerator.MaxNumThreadsPerGroup;
+        var config = new KernelConfig(gridDim: (1024 + groupSize - 1) / groupSize, groupDim: groupSize);
+        stream.Launch(in config, index => MyGroupedKernel(buffer.View, 1));
 
-        // Launch implicitly grouped MyKernel using the default stream
-        accl.LaunchAutoGrouped(MyImplicitKernel, new Index1D(...), ...);
-
-        // Launch implicitly grouped MyKernel using the given stream
-        accl.LaunchAutoGrouped(stream, MyImplicitKernel, new Index1D(...), ...);
+        stream.Synchronize();
+        ...
     }
 }
 ```
@@ -956,32 +909,19 @@ launch it cannot resolve is reported with a build diagnostic:
 A kernel method that cannot be resolved in the compiled assembly is warning `ILGPU1005`, and a project that does not
 compile for `ilgpuc` is error `ILGPU1007`. See `Src/ILGPUC/build/README.md` for the details of the build integration.
 
-## Retrieving Information about Loaded Kernels
+## Inspecting Compiled Kernels
 
-You can get the underlying `CompiledKernel` instance (see [Inside ILGPU](07_Inside-ILGPU.md)) of a kernel launcher
-instance via:
+The build writes the compiled kernels to the `ilgpu/generated` directory of the intermediate output (typically
+`obj/Debug/net10.0/ilgpu/generated/`): one `<Kernel>_CompiledKernel.cs` file per kernel.
+For the GPU backends, it embeds the generated CUDA, HIP, OpenCL C or Metal source, or the native binary when the
+native compilers are invoked at build time (`<ILGPUCompile>true</ILGPUCompile>`); for the CPU backend, it holds the
+generated C# code of the kernel.
+The `--print-ir` option of `ilgpuc` prints the IR of the kernels after every compilation stage and the generated source
+to the output of `ilgpuc`, and `--dump-ir-at` (`AfterFrontend`, `AfterGlobalOpt`, `AfterBackendTransforms` or `All`)
+writes the IR to files in the `ilgpu` directory or in the directory given with `--dump-ir-dir`, for instance with
+`<ILGPUCompilationOptions>--dump-ir-at All</ILGPUCompilationOptions>` in the project file.
 
-```c#
-var compiledKernel = launcher.GetCompiledKernel();
-```
-
-This allows users to access accelerator-specific properties of particular kernel.
-For instance, you can access the PTX assembly code of a Cuda kernel by casting the `CompiledKernel` instance into
-a `PTXCompiledKernel` and access its `PTXAssembly` property, as shown below.
-
-```c#
-var ptxKernel = launcher.GetCompiledKernel() as PTXCompiledKernel;
-System.IO.File.WriteAllText("Kernel.ptx", ptxKernel.PTXAssembly);
-```
-
-You can use the `DebugSymbols()` method of `Context.Builder` to enable additional information about compiled kernels.
-This includes local functions and consumed local and shared memory.
-After enabling, you can get the information from a compiled kernel launcher delegate instance via:
-
-```c#
-// Get kernel information from a kernel launcher instance
-var information = launcher.GetKernelInfo();
-
-// Dump all information to the stdout stream
-information.DumpToConsole();
-```
+The `--debug-symbols Default` option (also set by `--debug`) maps the generated C# code of CPU kernels to the source
+lines of the kernel code with `#line` directives, so that debuggers show these lines when they step through a CPU
+kernel; the local variables of the kernel cannot be inspected by their names.
+The other backends ignore this option.

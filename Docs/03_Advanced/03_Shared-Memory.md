@@ -1,24 +1,22 @@
-ILGPU support both `static` and `dynamic` shared memory.
-Static shared memory is limited to `statically known` allocations which have a known size at compile time of the kernel.
-The latest ILGPU versions allow the use of dynamic shared memory, which can be specified for each kernel launch
-individually.
+ILGPU supports `static` shared memory in explicitly grouped kernels.
+Shared memory is limited to `statically known` allocations which have a known size at compile time of the kernel:
+the number of elements passed to `Group.GetSharedMemory` must be a constant.
+Allocations per thread or per warp of a group are sized for the largest group of the target accelerator.
+Dynamically sized shared memory, as offered by earlier ILGPU versions, is not supported.
 
 ```c#
 class ...
 {
     static void SharedMemKernel(ArrayView<int> data)
     {
-        // Static memory allocation
-        var staticMemory = SharedMemory.Allocate<int>>(1024);
+        // A single element in shared memory
+        ref int counter = ref Group.GetSharedMemory<int>();
 
-        // Use GetDynamic access dynamically specified shared memory
-        var dynamicMemory = SharedMemory.GetDynamic<int>>();
+        // An array of 1024 elements in shared memory
+        var staticMemory = Group.GetSharedMemory<int>(1024);
 
-        ...
-
-        // Use GetDynamic with a different element type to access
-        // the same memory region in a different way
-        var dynamicMemory2 = SharedMemory.GetDynamic<double>>();
+        // One element for every thread of the group
+        var perThread = Group.GetSharedMemoryPerThread<int>();
 
         ...
     }
@@ -27,22 +25,23 @@ class ...
     {
         using var context = Context.CreateDefault();
         using var accl = context.CreateCudaAccelerator(0);
-
-        // Create shared memory configuration using a custom element type.
-        // Note that this does not need to be the same type that is used in the scope of the kernel.
-        // Therefore, the following two configurations will allocate the same amount of shared memory:
-        var config = SharedMemoryConfig.RequestDynamic<byte>(<GroupSize> * sizeof(int));
-        var config2 = SharedMemoryConfig.RequestDynamic<int>(<GroupSize>);
+        var stream = accl.DefaultStream;
 
         ...
-        // Pass the shared memory configuration to the kernel configuration
-        kernel((<UserGridDim>, <UserGroupDim>, config), buffer.View);
+        // Launch the kernel with explicit grid and group dimensions
+        var config = new KernelConfig(gridDim: <UserGridDim>, groupDim: <UserGroupDim>);
+        stream.Launch(in config, index => SharedMemKernel(buffer.View));
         ...
     }
 }
 ```
 
-*Note that this feature is available on CPU, Cuda and OpenCL accelerators.*
+`Group.GetSharedMemory2D` and `Group.GetSharedMemory3D` allocate 2D and 3D shared memory, and
+`Group.GetSharedMemoryPerWarp` allocates one element for every warp of the group.
+Each call site of these methods yields one buffer per group and kernel: every call of a helper method that allocates
+shared memory returns the same buffer, also if the kernel calls the helper method more than once.
+
+*Note that this feature is available on all accelerators.*
 
 *On the CPU accelerator, a group runs in one SIMD call, so its groups hold at most as many threads as the vector width
 of the device, and the kernels have to be compiled for that width (`--simd-width`), see

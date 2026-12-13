@@ -26,21 +26,19 @@ public static class Program
         Context context = Context.CreateDefault();
         Accelerator accelerator = context.GetPreferredDevice(preferCPU: false)
                                   .CreateAccelerator(context);
+        AcceleratorStream stream = accelerator.DefaultStream;
 
         // Load the data.
-        MemoryBuffer1D<int, Stride1D.Dense> deviceData = accelerator.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
-        MemoryBuffer1D<int, Stride1D.Dense> deviceOutput = accelerator.Allocate1D<int>(10_000);
+        MemoryBuffer1D<int, Stride1D.Dense> deviceData = stream.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+        MemoryBuffer1D<int, Stride1D.Dense> deviceOutput = stream.Allocate1D<int>(10_000);
 
-        // load / precompile the kernel
-        Action<Index1D, ArrayView<int>, ArrayView<int>> loadedKernel = 
-            accelerator.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<int>>(Kernel);
-
-        // finish compiling and tell the accelerator to start computing the kernel
-        loadedKernel((int)deviceOutput.Length, deviceData.View, deviceOutput.View);
+        // tell the accelerator to start computing the kernel
+        // (the kernel was compiled when the project was built)
+        stream.Launch(deviceOutput.IntExtent, i => Kernel(i, deviceData.View, deviceOutput.View));
 
         // wait for the accelerator to be finished with whatever it's doing
         // in this case it just waits for the kernel to finish.
-        accelerator.Synchronize();
+        stream.Synchronize();
 
         // moved output data from the GPU to the CPU for output to console
         int[] hostOutput = deviceOutput.GetAsArray1D();
@@ -65,15 +63,17 @@ public static class Program
 Context context = Context.CreateDefault();
 Accelerator accelerator = context.GetPreferredDevice(preferCPU: false)
                             .CreateAccelerator(context);
+AcceleratorStream stream = accelerator.DefaultStream;
 ```
 
-Creates an Accelerator using GetPreferredDevice to hopefully get the "best" device.
+Creates an Accelerator using GetPreferredDevice to hopefully get the "best" device (of the types that kernels were
+compiled for, see the `ILGPUBackend` property), and gets its default stream.
 
 #### [Some kind of data and output device memory](02_MemoryBuffers-and-ArrayViews.md)
 
 ```c#
-MemoryBuffer1D<int, Stride1D.Dense> deviceData = accelerator.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
-MemoryBuffer1D<int, Stride1D.Dense> deviceOutput = accelerator.Allocate1D<int>(10_000);
+MemoryBuffer1D<int, Stride1D.Dense> deviceData = stream.Allocate1D(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+MemoryBuffer1D<int, Stride1D.Dense> deviceOutput = stream.Allocate1D<int>(10_000);
 ```
 
 Loads some example data into the device memory, using dense striding.
@@ -114,14 +114,13 @@ In general:
 * no references
 * no structs with dynamic sizes
 
-The first parameter in a kernel must be its *index*. A kernel always iterates over some extent, which
+The first parameter in this kernel is its *index*. A kernel always iterates over some extent, which
 is some 1, 2 or 3 dimensional length. Most of the time this is the length of the output MemoryBuffer<sup>0</sup>.
-When you call the kernel this is what you will use, but inside the kernel function the index is the
+When you launch the kernel this is what you will use, but inside the kernel function the index is the
 threadIndex for the kernel.
 
-The other parameters can be structs or ArrayViews. You can have I *think* 19 parameters in total. If you
-are approaching this limit consider packing things into structs. Honestly, well before 19 parameters you should pack things
-into structs just to keep it organized.
+The other parameters can be structs or ArrayViews. If you have a lot of them consider packing things into
+structs just to keep it organized.
 
 The function is whatever your algorithm needs. Be very careful of race conditions, and remember that the kernel is the *inside* of a for loop, not the for loop itself.
 
@@ -129,36 +128,33 @@ Your code structure will greatly affect performance. This is another complex top
 try to avoid branches<sup>1</sup> and code that would change in different kernel indices. The thing you are trying
 to avoid is threads that are running different instructions, this is called divergence.
 
-#### The loaded instance of a kernel.
+#### The compiled kernel.
 
-```c#
-Action<Index1D, ArrayView<int>, ArrayView<int>> loadedKernel = 
-    accelerator.LoadAutoGroupedStreamKernel<Index1D, ArrayView<int>, ArrayView<int>>(Kernel);
-```
-
-This is where you precompile the code. It returns an action with the same parameters as the kernel.
+There is no step in Main that loads or compiles the kernel.
 
 When you compile your C# project you compile all the code into IL. This is a version of your code
-that is optimized to be run by the dotnet runtime. ILGPU takes this IL and compiles it to a version
-that your accelerator can run. This step is done at runtime whenever you load a kernel or if you
-explicitly compile it.
+that is optimized to be run by the dotnet runtime. ILGPU (the `ilgpuc` compiler that the ILGPUC package runs
+when you build) finds every `stream.Launch` call, takes the IL of the kernel it calls and compiles it to a
+version that your accelerator can run, for every backend in the `ILGPUBackend` property of your project. The
+`stream.Launch` call is then replaced with a call to the compiled kernel. The accelerator loads the compiled
+kernels when it is created.
 
-If you are having issues compiling code try testing with the CPUAccelerator.
+If you are having issues with a kernel try testing with the CPUAccelerator.
 
-#### The actual kernel call and device synchronize.
+#### The actual kernel call and stream synchronize.
 
 ```c#
-loadedKernel((int)deviceOutput.Length, deviceData.View, deviceOutput.View);
-accelerator.Synchronize();
+stream.Launch(deviceOutput.IntExtent, i => Kernel(i, deviceData.View, deviceOutput.View));
+stream.Synchronize();
 ```
 
 This is the step that does the actual work!
 
-The first step is for ILGPU to finish compiling the kernel, this only happens the first time
-the kernel is called, or any time a SpecializedValue<> parameter is changed.
+The lambda passed to `stream.Launch` gets the index of each thread and calls the kernel with it and the
+other arguments.
 
-Remember that the index parameter is actually the extent of the kernel when you call it,
-but in the actual kernel function it is the index.
+Remember that the first argument of `stream.Launch` is the extent of the kernel,
+but in the actual kernel function the index parameter is the index.
 
 Kernel calls are asynchronous. When you call them they are added to a work queue that is controlled by the stream.
 So if you call kernel A then kernel B you are guaranteed that A is done before B is started, provided you call them

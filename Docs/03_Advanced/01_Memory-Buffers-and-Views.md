@@ -1,9 +1,9 @@
 ## Memory Buffers
 
 `MemoryBuffer` represent allocated memory regions (allocated arrays) of a given value type on specific accelerators.
-Data can be copied to and from any accelerator using sync or async copy operations [using Streams](Streams).
-ILGPU supports linear, 2D and 3D buffers out of the box, whereas nD-buffers can also be allocated and managed using
-custom index types.
+Data can be copied to and from any accelerator using the copy operations of accelerator streams.
+ILGPU supports linear, 2D and 3D buffers (`MemoryBuffer1D`, `MemoryBuffer2D` and `MemoryBuffer3D`), which streams
+allocate with `Allocate1D`, `Allocate2DDenseX`, `Allocate3DDenseXY` and similar methods.
 
 Note that `MemoryBuffers` *should be* disposed manually and cannot be passed to kernels; only views to memory regions
 can be passed to kernels.
@@ -25,7 +25,7 @@ class ...
         using var accelerator = ...;
 
         // Allocate a memory buffer on the current accelerator device.
-        using (var buffer = accelerator.Allocate1D<int>(1024))
+        using (var buffer = accelerator.DefaultStream.Allocate1D<int>(1024))
         {
             ...
         } // Dispose the buffer after performing all operations
@@ -39,8 +39,9 @@ class ...
 Views comprise pointers and length information.
 They can be passed to kernels and simplify index computations.
 
-Similar to memory buffers, there are specialized views for 1D, 2D and 3D scenarios.
-However, it is also possible to use the generic structure `ArrayView<Type, IndexType>` to create views to nD-regions.
+Similar to memory buffers, there are linear views (`ArrayView<T>`) and specialized views for 1D, 2D and 3D scenarios
+with a stride that defines their memory layout (`ArrayView1D<T, TStride>`, `ArrayView2D<T, TStride>` and
+`ArrayView3D<T, TStride>`).
 
 Accesses on `ArrayViews` in host code are bounds-checked via `Trace` assertions.
 In kernels, these checks are not performed on any backend, so accessing an element outside of a view is undefined
@@ -52,20 +53,20 @@ class ...
     static void MyKernel(Index1D index, ArrayView<int> view1, ArrayView<float> view2)
     {
         ConvertToFloatSample(
-            view1.GetSubView(0, view1.Length / 2),
-            view2.GetSubView(0, view2.Length / 2));
+            view1.SubView(0, view1.Length / 2),
+            view2.SubView(0, view2.Length / 2));
     }
 
     static void ConvertToFloatSample(ArrayView<int> source, ArrayView<float> target)
     {
-        for (Index i = 0, e = source.Extent; i < e; ++i)
+        for (long i = 0, e = source.Length; i < e; ++i)
             target[i] = source[i];
     }
 
     static void Main(string[] args)
     {
         ...
-        using (var buffer = accelerator.Allocate1D&lt...&gt(...))
+        using (var buffer = accelerator.DefaultStream.Allocate1D<...>(...))
         {
             var mainView = buffer.View;
             var subView = mainView.SubView(0, 1024);
@@ -102,21 +103,6 @@ ILGPU differentiates between both scenarios: it uses 32-bit integer math in the 
 and 64-bit integer math to compute the offsets in the 64-bit world. However, the actual address computation uses 64-bit
 integer math.
 
-In the case of 32-bit offsets it uses ASM sequences like:
-
-```asm
-mul.wide.u32 %rd4, %r1, 4;
-add.u64      %rd3, %rd1, %rd4;
-```
-
-where `r1` is the 32-bit offset computed in your kernel program, `4` is the constant size in bytes of your access (an
-integer in this case) and `rd1` is the source buffer address in your GPU memory in a 64-bit register. However, if the
-offset is a 64-bit integer, ILGPU uses an efficient multiply-add operation working on 64-bit integers like:
-
-```asm
-mad.lo.u64    %rd4, %rd3, 4, %rd1;
-```
-
 When accessing views using 32-bit indices, the resulting index operation will be performed on 32-bit offsets for
 performance reasons.
 As a result, this operation can overflow when using a 2D 32-bit based `Index2D`, for instance.
@@ -125,33 +111,3 @@ kernel.
 
 If you rely on 64-bit offsets, the emitted indexing operating will be slightly more expensive in terms of register usage
 and computational overhead (at least conceptually). The actual runtime difference depends on your kernel program.
-
-## Variable Views
-
-A `VariableView` is a specialized array view that points to exactly one element.
-`VariableViews` are useful since default 'C# ref' variables cannot be stored in structures, for instance.
-
-```c#
-class ...
-{
-    struct DataView
-    {
-        public VariableView<int> Variable;
-    }
-
-    static void MyKernel(Index1D index, DataView view)
-    {
-        // ...
-    }
-
-    static void Main(string[] args)
-    {
-        // ...
-        using (var buffer = accelerator.Allocate1D<...>(...))
-        {
-            var mainView = buffer.View;
-            var firstElementView = mainView.VariableView(0);
-        }
-    }
-}
-```

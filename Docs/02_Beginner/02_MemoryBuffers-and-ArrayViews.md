@@ -15,9 +15,8 @@ Each side can also have memory, to help keep it straight I will refer to it as:
 * Device Memory: the GPU memory
 * Host Memory: the CPU memory
 
-In most computers, the host and device each have there own seperate memory. There are some ways
-to pretend that they share memory in ILGPU, like ExchangeBuffers (more on that in a more Advanced
-memory tutorial), but for now I will manage both sides manually.
+In most computers, the host and device each have there own seperate memory. In these tutorials I will
+manage both sides manually.
 
 NOTE: This "Device" is the actual hardware described by the Device class in ILGPU.
 
@@ -48,9 +47,9 @@ Stride2D flavours side-by-side.
 The MemoryBuffer is the host side copy of memory allocated on the device. It is essentially just a
 pointer to the memory that was allocated on the Device.
 
-* always obtained from an Accelerator
+* always obtained from an AcceleratorStream of an Accelerator (e.g. accelerator.DefaultStream)
 * requires: using ILGPU.Runtime;
-* basic constructing: MemoryBuffer1D\<int, Stride1D.Dense\> OnDeviceInts = accelerator.Allocate1D\<int\>(1000);
+* basic constructing: MemoryBuffer1D\<int, Stride1D.Dense\> OnDeviceInts = stream.Allocate1D\<int\>(1000);
 
 #### CopyFromCPU
 
@@ -169,7 +168,6 @@ using System;
 
 using ILGPU;
 using ILGPU.Runtime;
-using ILGPU.Runtime.CPU;
 
 public static class Program
 {
@@ -178,18 +176,22 @@ public static class Program
     {
         // We still need the Context and Accelerator boiler plate.
         Context context = Context.CreateDefault();
-        Accelerator accelerator = context.CreateCPUAccelerator(0);
+        Accelerator accelerator = context.GetPreferredDevice(preferCPU: true)
+                                  .CreateAccelerator(context);
+
+        // Memory is allocated through a stream of the accelerator.
+        AcceleratorStream stream = accelerator.DefaultStream;
 
         // Gets array of 1000 doubles on host.
         double[] doubles = new double[1000];
 
         // Gets MemoryBuffer on device with same size and contents as doubles.
-        MemoryBuffer1D<double, Stride1D.Dense> doublesOnDevice = accelerator.Allocate1D(doubles);
+        MemoryBuffer1D<double, Stride1D.Dense> doublesOnDevice = stream.Allocate1D(doubles);
 
         // What if we change the doubles on the host and need to update the device side memory?
         for (int i = 0; i < doubles.Length; i++) { doubles[i] = i * Math.PI; }
 
-        // We call MemoryBuffer.CopyFrom which copies any linear slice of doubles into the device side memory.
+        // We call MemoryBuffer.CopyFromCPU which copies any linear slice of doubles into the device side memory.
         doublesOnDevice.CopyFromCPU(doubles);
 
         // What if we change the doublesOnDevice and need to write that data into host memory?
@@ -206,7 +208,7 @@ public static class Program
         double[] doubles3 = doublesOnDevice.GetAsArray1D();
 
         // Notice that you cannot access memory in a MemoryBuffer or an ArrayView from host code.
-        // If you uncomment the following lines they should crash.
+        // If you uncomment the following lines they do not compile: a MemoryBuffer has no indexer.
         // doublesOnDevice[1] = 0;
         // double d = doublesOnDevice[1];
 

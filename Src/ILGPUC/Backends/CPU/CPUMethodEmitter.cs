@@ -17,6 +17,8 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace ILGPUC.Backends.CPU;
@@ -218,6 +220,10 @@ sealed partial class CPUMethodEmitter(
 
         context.CloseScope(); // unchecked
         context.CloseScope();
+
+        // Map the code after the method to the generated file again
+        if (emitDebugSymbols)
+            context.WriteLine("#line default");
         context.WriteLine();
     }
 
@@ -910,9 +916,6 @@ sealed partial class CPUMethodEmitter(
         Method method,
         VectorizationAnalysis analysis)
     {
-        // Emit #line directive for method start if available
-        EmitLineDirective(method.EntryBlock.Location);
-
         // Create expression emitter
         var expressionEmitter = new CPUExpressionEmitter(context, analysis);
         _expressionEmitter = expressionEmitter;
@@ -1202,6 +1205,9 @@ sealed partial class CPUMethodEmitter(
             or SubGroupLaneIndexValue)
             return;
 
+        // Map the statements of the value to its source line
+        bool mapped = MapLines(value.Location);
+
         switch (value)
         {
             case Load load:
@@ -1442,6 +1448,13 @@ sealed partial class CPUMethodEmitter(
             case BasicBlockValue bbValue:
                 EmitBasicBlockValue(bbValue, analysis);
                 break;
+        }
+
+        // Hide the generated code between the statements of two values
+        if (mapped)
+        {
+            context.LineDirective = null;
+            context.WriteLine("#line hidden");
         }
     }
 
@@ -1880,17 +1893,33 @@ sealed partial class CPUMethodEmitter(
     #endregion
 
     /// <summary>
-    /// Emits a #line directive for debugging support.
+    /// The characters that end the file name of a #line directive: the quote
+    /// and the line breaks of C#.
     /// </summary>
-    private void EmitLineDirective(Location location)
-    {
-        if (!emitDebugSymbols)
-            return;
+    private static readonly SearchValues<char> UnmappablePathChars =
+        SearchValues.Create("\"\r\n\u0085\u2028\u2029");
 
-        if (location is FileLocation fileLocation)
+    /// <summary>
+    /// Maps every line written next to the given source location with a #line
+    /// directive in front of it for debugging support.
+    /// </summary>
+    /// <returns>True, if the lines are mapped.</returns>
+    /// <remarks>
+    /// A #line directive takes its file name as it is, without escapes, up to
+    /// the next quote or line break: the lines of a file whose path contains one,
+    /// which no directive can name, are not mapped.
+    /// </remarks>
+    private bool MapLines(Location location)
+    {
+        if (!emitDebugSymbols ||
+            location is not FileLocation fileLocation ||
+            fileLocation.FileName.AsSpan().ContainsAny(UnmappablePathChars))
         {
-            context.WriteLine(
-                $"#line {fileLocation.StartLine} \"{fileLocation.FileName}\"");
+            return false;
         }
+
+        context.LineDirective =
+            $"#line {fileLocation.StartLine} \"{fileLocation.FileName}\"";
+        return true;
     }
 }

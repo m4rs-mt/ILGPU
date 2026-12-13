@@ -10,12 +10,14 @@ This is mostly due to the fact that ILGPU is turning C# code into lower level la
 
 > Note: this example is a console version of the N-body template of my ILGPUView project.
 > When this is more ready I will include a link, but ILGPUView will allow you to see the result in realtime.
+>
+> The example writes its image with `System.Drawing`, which .NET only supports on Windows: on other platforms, replace
+> the `Bitmap` with your favorite image library or write the bytes of `h_bitmapData` to a file.
 
 ### N-Body Example
 
 ```c#
 using ILGPU;
-using ILGPU.Algorithms;
 using ILGPU.Runtime;
 using System;
 using System.Drawing;
@@ -26,9 +28,10 @@ public static class Program
 {
     public static void Main()
     {
-        Context context = Context.Create(builder => builder.Default().EnableAlgorithms());
+        Context context = Context.CreateDefault();
         Accelerator device = context.GetPreferredDevice(preferCPU: false)
                                   .CreateAccelerator(context);
+        AcceleratorStream stream = device.DefaultStream;
 
         int width = 500;
         int height = 500;
@@ -38,25 +41,23 @@ public static class Program
 
         byte[] h_bitmapData = new byte[width * height * 3];
 
-        using MemoryBuffer2D<Vec3, Stride2D.DenseY> canvasData = device.Allocate2DDenseY<Vec3>(new Index2D(width, height));
-        using MemoryBuffer1D<byte, Stride1D.Dense> d_bitmapData = device.Allocate1D<byte>(width * height * 3);
+        using MemoryBuffer2D<Vec3, Stride2D.DenseY> canvasData = stream.Allocate2DDenseY<Vec3>(new Index2D(width, height));
+        using MemoryBuffer1D<byte, Stride1D.Dense> d_bitmapData = stream.Allocate1D<byte>(width * height * 3);
 
         CanvasData c = new CanvasData(canvasData, d_bitmapData, width, height);
 
-        using HostParticleSystem h_particleSystem = new HostParticleSystem(device, particleCount, width, height);
-
-        var frameBufferToBitmap = device.LoadAutoGroupedStreamKernel<Index2D, CanvasData>(CanvasData.CanvasToBitmap);
-        var particleProcessingKernel = device.LoadAutoGroupedStreamKernel<Index1D, CanvasData, ParticleSystem>(ParticleSystem.particleKernel);
+        using HostParticleSystem h_particleSystem = new HostParticleSystem(stream, particleCount, width, height);
 
         //process 100 N-body ticks
         for (int i = 0; i < 100; i++)
         {
-            particleProcessingKernel(particleCount, c, h_particleSystem.deviceParticleSystem);
-            device.Synchronize();
+            stream.Launch(particleCount, (Index1D index) =>
+                ParticleSystem.particleKernel(index, c, h_particleSystem.deviceParticleSystem));
+            stream.Synchronize();
         }
 
-        frameBufferToBitmap(canvasData.Extent.ToIntIndex(), c);
-        device.Synchronize();
+        stream.Launch(canvasData.IntExtent, index => CanvasData.CanvasToBitmap(index, c));
+        stream.Synchronize();
 
         d_bitmapData.CopyToCPU(h_bitmapData);
 
@@ -108,7 +109,7 @@ public static class Program
         public MemoryBuffer1D<Particle, Stride1D.Dense> particleData;
         public ParticleSystem deviceParticleSystem;
 
-        public HostParticleSystem(Accelerator device, int particleCount, int width, int height)
+        public HostParticleSystem(AcceleratorStream stream, int particleCount, int width, int height)
         {
             Particle[] particles = new Particle[particleCount];
             Random rng = new Random();
@@ -119,7 +120,7 @@ public static class Program
                 particles[i] = new Particle(pos);
             }
 
-            particleData = device.Allocate1D(particles);
+            particleData = stream.Allocate1D(particles);
             deviceParticleSystem = new ParticleSystem(particleData, width, height);
         }
 
@@ -331,7 +332,7 @@ public class HostParticleSystemStructOfArrays : IDisposable
     public MemoryBuffer1D<Vec3, Stride1D.Dense> accelerations;
     public ParticleSystemStructOfArrays deviceParticleSystem;
 
-    public HostParticleSystemStructOfArrays(Accelerator device, int particleCount, int width, int height)
+    public HostParticleSystemStructOfArrays(AcceleratorStream stream, int particleCount, int width, int height)
     {
         this.particleCount = particleCount;
         Vec3[] poses = new Vec3[particleCount];
@@ -342,9 +343,9 @@ public class HostParticleSystemStructOfArrays : IDisposable
             poses[i] = new Vec3((float)rng.NextDouble() * width, (float)rng.NextDouble() * height, 1);
         }
 
-        positions = device.Allocate1D(poses);
-        velocities = device.Allocate1D<Vec3>(particleCount);
-        accelerations = device.Allocate1D<Vec3>(particleCount);
+        positions = stream.Allocate1D(poses);
+        velocities = stream.Allocate1D<Vec3>(particleCount);
+        accelerations = stream.Allocate1D<Vec3>(particleCount);
 
         velocities.MemSetToZero();
         accelerations.MemSetToZero();

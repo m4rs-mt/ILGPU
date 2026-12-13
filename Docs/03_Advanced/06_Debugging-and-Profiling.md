@@ -1,33 +1,45 @@
-The best debugging experience can be achieved with the `CPUAccelerator`.
-Debugging with the software emulation layer is very convenient due to the very good properties of the .Net debugging
-environments.
-Currently, detailed kernel debugging is only possible with the CPU accelerator.
-However, we are currently extending the debugging capabilities to also emulate different GPUs in order to test your
-algorithms with "virtual GPU devices" without needing to have direct access to the actual GPU devices (more information
-about this feature can be found [here](https://github.com/m4rs-mt/ILGPU/pull/402).
+The `CPUAccelerator` runs kernels on the host, which makes it the easiest way to test kernels without a GPU.
+It does not run the IL of a kernel, though: like for every other accelerator, `ilgpuc` compiles each kernel into code
+for the accelerator, which on the CPU is C# code that runs several threads in the lanes of SIMD vectors
+(`--simd-width`).
+A debugger therefore steps through this generated code, unless the kernels are compiled with
+`--debug-symbols Default` (or `--debug`): the C# code of CPU kernels then maps its statements to the source lines of the
+kernel with `#line` directives, so that a debugger shows these lines when it steps through a CPU kernel; the local
+variables of the kernel cannot be inspected by their names.
+The directives name the full paths of the source files; like the other source paths of the project, builds that map
+paths with `PathMap`, such as builds with `ContinuousIntegrationBuild`, store them as mapped paths (`/_/...`) in the
+debug information, so a debugger only finds the files through a mapping back to their location, such as Source Link.
+A `#line` directive cannot name a path that contains a quote (`"`), so the statements of source files with such paths
+are not mapped.
 
 Assertions (`Debug.Assert`, `Debug.Fail` and `Trace.Assert`) are not checked in kernels on any backend, including the
 CPU accelerator, and kernels compiled with assertions enabled are reported with warning `ILGPU1221` (see
 [Kernels](02_Kernels.md#general-information)).
 
-Source-line based debugging information can be turned on via the `DebugSymbols()` method of `Context.Builder` (disabled
-by default).
-Note that only the new portable PBD format is supported.
-Enabling debug information is essential to identify problems and catch break points on GPU hardware.
-It is also very useful for kernel profiling as you can link the profiling insights to your source lines.
-You may want to disable inlining via `Inlining()` to significantly increase the accuracy of your debugging information
-at the expense cost of runtime performance.
+Kernels on the GPU backends do not carry source-line debugging information, so profilers cannot link their insights to
+the source lines of a kernel.
+The `--debug` option of `ilgpuc` compiles kernels for debugging: it turns off optimizations
+(`--optimization-level O0`) and enables assertions (`--assertions`), device output (`--io-operations`, which has no
+effect yet, see below) and debug symbols (`--debug-symbols Default`), for instance in the project file:
+
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>--debug</ILGPUCompilationOptions>
+</PropertyGroup>
+```
+
+Methods are inlined into the kernels that call them by default, unless they are marked with
+`[MethodImpl(MethodImplOptions.NoInlining)]` or call themselves; `--inline Conservative` only inlines small methods
+and methods marked with `[MethodImpl(MethodImplOptions.AggressiveInlining)]`.
 
 *Note that the inspection of variables, registers, and global memory on GPU hardware is currently not supported.*
 
 ## Named Kernels
 
-PR [#401](https://github.com/m4rs-mt/ILGPU/pull/401) added support for using either the .Net function name or a custom
-name as the entry point for each Cuda/OpenCL kernel. This simplifies profiling and debugging because multiple kernels
-then have different names.
-
-*Note that custom kernel names have to consist of ASCII characters only. Other characters will be automatically mapped
-to '_' in the assembly code.*
+ILGPUC names the entry point of each generated kernel after the .NET method of the kernel: `method_<name>_<id>`, where
+`<id>` makes the name unique among the methods of the generated source. Characters that are not valid in identifiers of
+the target language are replaced by `_`. Multiple kernels therefore have different names, which simplifies profiling and
+debugging; ILGPUC has no option to set a custom name.
 
 ## PrintF-Like Debugging
 

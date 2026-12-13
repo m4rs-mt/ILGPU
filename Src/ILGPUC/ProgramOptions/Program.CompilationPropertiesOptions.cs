@@ -25,7 +25,7 @@ sealed partial class Program
         /// <summary>Debug symbols mode to embed in generated code.</summary>
         readonly Option<DebugSymbolsMode> _debugSymbolsOption = new("--debug-symbols")
         {
-            Description = "Debug symbols mode to use",
+            Description = "Debug symbols mode to use: Default maps the C# code of CPU kernels to the source lines of the kernels with #line directives (other backends ignore it), None (the default) emits none",
             DefaultValueFactory = static _ => DebugSymbolsMode.None
         };
 
@@ -54,7 +54,7 @@ sealed partial class Program
         /// <summary>Enables or disables I/O operations (e.g., printf) in the generated kernel.</summary>
         readonly Option<bool> _ioOperationsOption = new("-io", "--io-operations")
         {
-            Description = "Enables or disables I/O operations (e.g., printf)",
+            Description = "Enables or disables I/O operations (Interop.Write)",
             DefaultValueFactory = static _ => false
         };
 

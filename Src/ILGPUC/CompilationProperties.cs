@@ -45,7 +45,9 @@ public enum DebugSymbolsMode
     None,
 
     /// <summary>
-    /// Enables debug information in kernels (if available).
+    /// Maps the generated C# code of CPU kernels to the source lines of the
+    /// kernels with #line directives. The other backends emit no debug
+    /// information.
     /// </summary>
     Default,
 }

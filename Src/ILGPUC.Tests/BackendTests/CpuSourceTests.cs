@@ -12,12 +12,21 @@
 using ILGPU;
 using ILGPU.Runtime;
 using ILGPUC.Backends;
+using ILGPUC.Backends.CPU;
+using ILGPUC.IR.Transformations;
+using ILGPUC.Roslyn.Generation;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
+using OptimizationLevel = ILGPUC.OptimizationLevel;
 
 namespace ILGPUC.Tests.BackendTests;
 
@@ -515,5 +524,179 @@ public sealed class CpuSourceTests
         var kernel = typeof(UnaryIntOpKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(BackendType.CPU);
         return helper.GenerateBackendCode(kernel, BackendType.CPU).SourceCode;
+    }
+
+    private static readonly Regex LineDirective = new(@"^#line (\d+) ""(.+)""$");
+
+    /// <summary>
+    /// Generates the CPU source of a kernel with or without debug symbols.
+    /// </summary>
+    private static string GenerateCpuSource(
+        string kernelName,
+        bool emitDebugSymbols,
+        OptimizationLevel opt)
+    {
+        var kernel = typeof(BasicCallKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var props = new CompilationProperties(OptimizationLevel: opt);
+        var module = opt.CreateTransformer().Apply(
+            props, helper.TypeManager, helper.CompileToModule(kernel, props));
+        return new CPUBackend(8, emitDebugSymbols)
+            .GenerateCode(props, helper.TypeManager, module).SourceCode;
+    }
+
+    /// <summary>
+    /// With debug symbols (<c>--debug-symbols Default</c>), every line of the
+    /// statements of a value is mapped to the source line of the value by a
+    /// #line directive in front of it; the generated code between values is
+    /// hidden, and the code after a method is mapped to the generated file again.
+    /// Without debug symbols, the source has no #line directives.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void DebugSymbols_MapStatementsToSourceLines(OptimizationLevel opt)
+    {
+        const string KernelName = nameof(BasicCallKernels.NestedCallKernel);
+        Assert.DoesNotContain(
+            "#line",
+            GenerateCpuSource(KernelName, emitDebugSymbols: false, opt));
+
+        var lines = GenerateCpuSource(KernelName, emitDebugSymbols: true, opt)
+            .Split('\n')
+            .Select(line => line.Trim())
+            .ToArray();
+        var directives = lines
+            .Select(line => LineDirective.Match(line))
+            .Where(match => match.Success)
+            .ToArray();
+        Assert.NotEmpty(directives);
+
+        // The statements of the kernel and of the helpers it calls are mapped
+        var file = directives
+            .Select(match => match.Groups[2].Value)
+            .First(path => path.EndsWith(
+                "BasicCallKernels.cs", StringComparison.Ordinal));
+        var sourceLines = File.ReadAllLines(file);
+        int GetSourceLine(string text) =>
+            Array.FindIndex(sourceLines, line => line.Trim() == text) + 1;
+        var mappedLines = directives
+            .Where(match => match.Groups[2].Value == file)
+            .Select(match => int.Parse(match.Groups[1].Value))
+            .ToHashSet();
+        Assert.Contains(
+            GetSourceLine("static int Add(int a, int b) => a + b;"), mappedLines);
+        Assert.Contains(
+            GetSourceLine("static int Multiply(int a, int b) => a * b;"), mappedLines);
+        Assert.Contains(
+            GetSourceLine("data[index] = AddThenMultiply(a, b, c);"), mappedLines);
+
+        // Each mapped line has a directive of its own, as a directive maps the
+        // lines after it to consecutive source lines
+        bool mapped = false;
+        for (int i = 0; i < lines.Length; ++i)
+        {
+            if (LineDirective.IsMatch(lines[i]))
+                mapped = true;
+            else if (lines[i] is "#line hidden" or "#line default")
+                mapped = false;
+            else if (mapped && lines[i].Length > 0)
+                Assert.Matches(LineDirective, lines[i - 1]);
+        }
+        Assert.Contains("#line hidden", lines);
+        Assert.Contains("#line default", lines);
+    }
+
+    /// <summary>
+    /// The kernel and launch of <see cref="DebugSymbols_CompileForSourcePaths"/>.
+    /// </summary>
+    private const string DebugSymbolsProgram =
+        """
+        using ILGPU;
+        using ILGPU.Runtime;
+
+        static class K
+        {
+            static int Add(int a, int b) => a + b;
+
+            public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> d)
+            {
+                d[i] = Add(i, 1); // mapped
+            }
+        }
+
+        static class Program
+        {
+            static void Main()
+            {
+                using var context = Context.Create(b => b.Default());
+                using var accelerator = context.GetPreferredDevice(preferCPU: true)
+                    .CreateAccelerator(context);
+                var stream = accelerator.DefaultStream;
+                using var buffer = stream.Allocate1D<int>(4);
+                var view = buffer.View;
+                stream.Launch((Index1D)4, index => K.Kern(index, view));
+                stream.Synchronize();
+            }
+        }
+        """;
+
+    /// <summary>
+    /// With debug symbols, the CPU kernels of a build compile for every path of
+    /// their source file. #line directives name the path as it is, without
+    /// escapes: paths with spaces and Windows separators are mapped, and paths
+    /// with a quote or a line break, which a #line directive cannot name, are
+    /// left unmapped instead of breaking the build of the generated code
+    /// (CS1025).
+    /// </summary>
+    [Theory]
+    [InlineData("K.cs", true)]
+    [InlineData("/Users/me/ilgpu kernels/K.cs", true)]
+    [InlineData(@"C:\Users\me\new folder\tab\K.cs", true)]
+    [InlineData("/Users/me/we\"ird/K.cs", false)]
+    [InlineData("/Users/me/line\nbreak/K.cs", false)]
+    public async Task DebugSymbols_CompileForSourcePaths(string path, bool mapped)
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            DebugSymbolsProgram,
+            CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp13),
+            path: path);
+        var compilation = CSharpCompilation.Create(
+            "DebugSymbolsTest",
+            [tree],
+            RoslynCompiler.GetDefaultReferences(),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)
+                .WithAllowUnsafe(true)
+                .WithNullableContextOptions(NullableContextOptions.Enable));
+        var analysis = CompilationRewriter.Analyze(compilation);
+        Assert.Empty(analysis.Diagnostics);
+        var provider = await MainKernelProvider.CreateAsync(
+            compilation,
+            analysis,
+            [new CPUBackend(vectorWidth: 8, emitDebugSymbols: true)],
+            new KernelCompiler());
+        var rewritten = new CompilationRewriter(provider).Rewrite(
+            compilation,
+            analysis);
+
+        // The generated code compiles
+        var errors = rewritten.Compilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToArray();
+        Assert.Empty(errors);
+
+        // The statement of the kernel is mapped to its line of the source file
+        var generated = string.Join("\n", rewritten.GeneratedSources);
+        Assert.Contains("#line default", generated, StringComparison.Ordinal);
+        int line = Array.FindIndex(
+            DebugSymbolsProgram.Split('\n'),
+            l => l.TrimEnd().EndsWith("// mapped", StringComparison.Ordinal)) + 1;
+        Assert.Equal(
+            mapped,
+            generated.Contains($"#line {line} \"{path}\"", StringComparison.Ordinal));
+        if (!mapped)
+            Assert.DoesNotContain(path, generated, StringComparison.Ordinal);
     }
 }

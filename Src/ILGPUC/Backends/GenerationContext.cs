@@ -90,12 +90,23 @@ sealed partial class GenerationContext(
     #region Writing
 
     /// <summary>
+    /// Gets or sets the directive written in front of every non-empty line, such
+    /// as a #line directive that maps each line to a source line, or null.
+    /// </summary>
+    public string? LineDirective { get; set; }
+
+    /// <summary>
     /// Writes a line of text with the current indentation.
     /// </summary>
     public void WriteLine(string text = "")
     {
         if (!string.IsNullOrEmpty(text))
         {
+            if (LineDirective is not null)
+            {
+                WriteIndent();
+                writer.WriteLine(LineDirective);
+            }
             WriteIndent();
             writer.WriteLine(text);
         }
