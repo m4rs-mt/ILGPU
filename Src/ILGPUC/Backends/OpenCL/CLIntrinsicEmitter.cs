@@ -502,7 +502,8 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
                 $"{prefix}_reduce_add(({predicate}) ? 1 : 0)",
             PredicateBarrierPredicateKind.And =>
                 $"({prefix}_all({predicate}) != 0)",
-            _ => $"({prefix}_any({predicate}) != 0)",
+            PredicateBarrierPredicateKind.Or => $"({prefix}_any({predicate}) != 0)",
+            _ => base.EmitPredicateBarrier(predicate, kind, predicateKind),
         };
         return $"({barrier}, {vote})";
     }

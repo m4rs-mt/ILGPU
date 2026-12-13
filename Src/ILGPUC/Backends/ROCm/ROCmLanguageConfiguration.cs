@@ -11,6 +11,9 @@
 
 using ILGPUC.Backends.Cuda;
 using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.ModuleValues;
+using ILGPUC.Util;
 using System.Collections.Generic;
 
 namespace ILGPUC.Backends.ROCm;
@@ -76,6 +79,40 @@ sealed class ROCmLanguageConfiguration : CudaLanguageConfiguration
         yield return "#include <hip/hip_runtime.h>";
         // __half and its conversions; hip_runtime.h does not include it.
         yield return "#include <hip/hip_fp16.h>";
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Declares the wavefront reductions and scans of the device library
+    /// (ockl) that the module uses: the HIP headers declare only some of the
+    /// reductions, and none of the scans.
+    /// </remarks>
+    public override IEnumerable<string> GetPragmas(Module module)
+    {
+        var declarations = new SortedSet<string>(System.StringComparer.Ordinal);
+        void Declare((string Name, string TypeName) function, string parameters) =>
+            declarations.Add(
+                $"extern \"C\" __device__ {function.TypeName} {function.Name}(" +
+                $"{function.TypeName}{parameters});");
+
+        foreach (var method in module.Methods)
+        {
+            method.ForEachValue<WarpReduce>(reduce => Declare(
+                ROCmIntrinsicEmitter.GetWaveFunction(
+                    "wfred",
+                    reduce.IntrinsicOp!.Value,
+                    reduce.BasicValueType.GetArithmeticBasicValueType(
+                        reduce.IsUnsigned)),
+                string.Empty));
+            method.ForEachValue<WarpScan>(scan => Declare(
+                ROCmIntrinsicEmitter.GetWaveFunction(
+                    "wfscan",
+                    scan.IntrinsicOp!.Value,
+                    scan.BasicValueType.GetArithmeticBasicValueType(
+                        scan.IsUnsigned)),
+                ", bool"));
+        }
+        return declarations;
     }
 
     /// <inheritdoc/>

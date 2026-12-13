@@ -448,7 +448,8 @@ abstract class IntrinsicEmitter
         PredicateBarrierKind kind,
         PredicateBarrierPredicateKind predicateKind) =>
         throw new NotSupportedException(
-            $"{kind} predicate barriers are not supported by this backend");
+            $"{kind} {predicateKind} predicate barriers are not supported by this " +
+            "backend");
 
     /// <summary>
     /// Emits a warp-level vote that the compiler created while lowering another

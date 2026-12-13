@@ -111,4 +111,69 @@ public abstract class WarpRadixSortRuntimeExecutionTests : ExecutionTestBase
                 "3.5", "1.001", "1", "0", "-0", "-1", "-1.001", "-100.25"
             ]);
     }
+
+    /// <summary>
+    /// The lanes of a warp that runs fewer lanes than the warp size, the last warp
+    /// of an implicitly grouped launch or of a group whose size is not a multiple of
+    /// the warp size, sort the values of the running lanes, for 32-bit keys in both
+    /// directions and for 64-bit keys, as do the lanes of full warps.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpRadixSort_RunningLanes_ProducesCorrectOutput()
+    {
+        string[] sizes = ["5", "19", "33", "one warp", "two warps"];
+        string[] kinds = ["int32 ascending", "int32 descending", "int64 ascending"];
+        // The CPU groups are a warp of up to 8 lanes
+        string[] groupSizes = Backend == BackendType.CPU ? ["5", "one warp"] : sizes;
+        var expected = new string[(sizes.Length + groupSizes.Length) * kinds.Length];
+        int line = 0;
+        foreach (var (launch, launchSizes) in
+            new[] { ("implicit", sizes), ("group", groupSizes) })
+        {
+            foreach (var size in launchSizes)
+            {
+                foreach (var kind in kinds)
+                    expected[line++] = $"{kind} {launch} {size} wrong 0";
+            }
+        }
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpRadixSortRuntime/WarpRadixSortRunningLanes.cs",
+            [
+                "Kernels.ImplicitAscendingInt32Kernel",
+                "Kernels.ImplicitDescendingInt32Kernel",
+                "Kernels.ImplicitAscendingInt64Kernel",
+                "Kernels.GroupAscendingInt32Kernel",
+                "Kernels.GroupDescendingInt32Kernel",
+                "Kernels.GroupAscendingInt64Kernel"
+            ],
+            expected);
+    }
+
+    /// <summary>
+    /// Warp radix sorts of signed and unsigned 8-bit keys and shuffles of 8-bit
+    /// values compile and produce the values of the running lanes of every warp.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpRadixSortInt8_Runtime_ProducesCorrectOutput()
+    {
+        string[] sizes = ["5", "19", "one warp", "two warps"];
+        string[] kinds =
+            ["int8 ascending", "uint8 ascending", "uint8 descending", "int8 shuffle"];
+        var expected = new string[sizes.Length * kinds.Length];
+        int line = 0;
+        foreach (var size in sizes)
+        {
+            foreach (var kind in kinds)
+                expected[line++] = $"{kind} {size} wrong 0";
+        }
+        await VerifyProgramOutputAsync(
+            "TestPrograms/WarpRadixSortRuntime/WarpRadixSortInt8Runtime.cs",
+            [
+                "Kernels.AscendingInt8Kernel",
+                "Kernels.AscendingUInt8Kernel",
+                "Kernels.DescendingUInt8Kernel",
+                "Kernels.ShuffleInt8Kernel"
+            ],
+            expected);
+    }
 }

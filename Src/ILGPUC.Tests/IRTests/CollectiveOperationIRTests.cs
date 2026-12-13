@@ -659,8 +659,9 @@ public sealed class CollectiveOperationIRTests
     /// <summary>
     /// An unsigned minimum or maximum is computed with the unsigned instruction
     /// or overload of each backend, and a signed one with the signed one: the
-    /// native SIMD-group and sub-group functions of Metal and OpenCL get unsigned
-    /// operands, and the shuffle trees of Cuda and ROCm compare unsigned values.
+    /// native SIMD-group, sub-group, warp and wavefront functions of Metal,
+    /// OpenCL, Cuda (sm_80, 32-bit) and ROCm get unsigned operands, and the
+    /// shuffle trees of Cuda compare unsigned values.
     /// </summary>
     [Theory]
     [InlineData(
@@ -678,11 +679,11 @@ public sealed class CollectiveOperationIRTests
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedMaxKernel),
         BackendType.Cuda,
-        "umax(")]
+        "__reduce_max_sync(ilgpu_warp_mask(), (unsigned int)(")]
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedMaxKernel),
         BackendType.ROCm,
-        "(unsigned int)")]
+        "__ockl_wfred_max_u32((unsigned int)(")]
     [InlineData(
         nameof(CollectiveOperationKernels.UnsignedMaxMethodGroupKernel),
         BackendType.Metal,

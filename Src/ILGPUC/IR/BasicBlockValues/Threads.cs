@@ -42,7 +42,8 @@ sealed partial class PredicateBarrier : BarrierOperation
         in BasicBlockValueInitializer initializer,
         PredicateBarrierPredicateKind predicateKind)
     {
-        var type = predicateKind == PredicateBarrierPredicateKind.PopCount
+        var type = predicateKind is PredicateBarrierPredicateKind.PopCount or
+            PredicateBarrierPredicateKind.ExclusivePopCount
             ? initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int32)
             : initializer.ModuleBuilder.GetPrimitiveType(BasicValueType.Int1);
         return type;
@@ -68,6 +69,9 @@ sealed partial class PredicateBarrier : BarrierOperation
         : base(initializer, GetType(initializer, predicateKind))
     {
         Location.Assert(predicate.BasicValueType == BasicValueType.Int1);
+        Location.Assert(
+            predicateKind != PredicateBarrierPredicateKind.ExclusivePopCount ||
+            kind == PredicateBarrierKind.WarpLevel);
         Location.Assert(!isUserBarrier || kind == PredicateBarrierKind.WarpLevel);
         Kind = kind;
         PredicateKind = predicateKind;

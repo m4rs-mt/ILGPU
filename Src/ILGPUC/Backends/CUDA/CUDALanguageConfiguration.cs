@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using System.Collections.Generic;
 using System.Text;
@@ -206,6 +207,68 @@ class CudaLanguageConfiguration : LanguageConfiguration
         yield return
             "    return lanes >= 32u ? 0xffffffffu : 0xffffffffu >> (32u - lanes);";
         yield return "}";
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Defines <see cref="LaneMaskLt"/> for the modules that count the lanes of
+    /// warp ballots below the current lane.
+    /// </remarks>
+    public override IEnumerable<string> GetPragmas(Module module) =>
+        UsesLaneMaskLt(module) ? LaneMaskLtDefinition : [];
+
+    /// <summary>
+    /// The function that returns the mask of the lanes below the current lane of
+    /// its warp.
+    /// </summary>
+    public const string LaneMaskLt = "ilgpu_lanemask_lt";
+
+    /// <summary>
+    /// The definition of <see cref="LaneMaskLt"/>, which reads the
+    /// <c>%lanemask_lt</c> register.
+    /// </summary>
+    /// <remarks>
+    /// The warps of a block consist of consecutive linear thread indices, X
+    /// fastest, so a mask of the lanes below the X thread index is wrong in
+    /// blocks of several rows. The mask of the register is independent of the
+    /// block shape. CUDA C has no built-in for the register, which costs no more
+    /// than the X thread index.
+    /// </remarks>
+    private static readonly string[] LaneMaskLtDefinition =
+    [
+        $"static __device__ __forceinline__ unsigned int {LaneMaskLt}()",
+        "{",
+        "    unsigned int mask;",
+        "    asm(\"mov.u32 %0, %%lanemask_lt;\" : \"=r\"(mask));",
+        "    return mask;",
+        "}",
+    ];
+
+    /// <summary>
+    /// Returns true if a method of the module counts the lanes of a warp ballot
+    /// below the current lane.
+    /// </summary>
+    private static bool UsesLaneMaskLt(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block)
+                {
+                    if (value.Value is PredicateBarrier
+                        {
+                            Kind: PredicateBarrierKind.WarpLevel,
+                            PredicateKind:
+                                PredicateBarrierPredicateKind.ExclusivePopCount,
+                        })
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /// <inheritdoc/>

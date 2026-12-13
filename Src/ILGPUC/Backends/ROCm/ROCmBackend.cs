@@ -56,6 +56,8 @@ sealed class ROCmBackend(string arch) :
     /// <remarks>
     /// The fast math modes flush denormals to zero (see
     /// <see cref="GetMathFlags(CompilationProperties)"/>).
+    /// The wavefront reductions and scans of the device library (ockl) select
+    /// their DPP form by the ISA version of the target.
     /// </remarks>
     protected override ArchitectureSpecification GetArchitectureSpecification() =>
         new(
@@ -68,7 +70,9 @@ sealed class ROCmBackend(string arch) :
             MaxStaticSharedMemoryBytes: 64 * 1024,
             // HIP has 64 KB of constant memory for the variables of a module
             MaxConstantMemoryBytes: 64 * 1024,
-            FastMathFlushesToZero: true);
+            FastMathFlushesToZero: true,
+            GroupFeatures: GroupCollectiveFeatures.BallotRank |
+                GroupCollectiveFeatures.WaveReduceDpp);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

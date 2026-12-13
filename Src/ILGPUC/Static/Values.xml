@@ -234,6 +234,8 @@
                     Description="Returns the logical and result of the predicate of all threads in the group." />
                 <PropertyValue Name="Or"
                     Description="Returns the logical or result of the predicate of all threads in the group." />
+                <PropertyValue Name="ExclusivePopCount"
+                    Description="Returns the number of lanes below the current lane of the warp for which the predicate evaluates to true (warp level only)." />
             </Property>
         </Value>
         <Value Type="Shuffle" Implementation="Shuffle">

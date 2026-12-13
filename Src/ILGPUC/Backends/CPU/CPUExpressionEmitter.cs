@@ -1692,6 +1692,16 @@ sealed class CPUExpressionEmitter(
     }
 
     /// <summary>
+    /// Returns the type of the shuffle helper that moves values of the given type,
+    /// whose C# type is the element type of their per-lane buffers: 8-bit integers
+    /// are stored as <c>byte</c>. A shuffle copies bits, so the sign does not matter.
+    /// </summary>
+    private static ArithmeticBasicValueType GetShuffleType(BasicValueType type) =>
+        type == BasicValueType.Int8
+            ? ArithmeticBasicValueType.UInt8
+            : type.GetArithmeticBasicValueType(false);
+
+    /// <summary>
     /// Emits a shuffle operation with proper vectorized operand resolution.
     /// Broadcasts scalar origin (e.g., warpIdx) to a per-lane array before
     /// calling the CPU shuffle helper.
@@ -1701,7 +1711,7 @@ sealed class CPUExpressionEmitter(
         var variable = ResolveOperand(shuffle.Variable);
         var origin = ResolveOperand(shuffle.Origin);
         var result = context.GetValueName(shuffle);
-        var type = shuffle.BasicValueType.GetArithmeticBasicValueType(false);
+        var type = GetShuffleType(shuffle.BasicValueType);
 
         var config = (CPULanguageConfiguration)context.LanguageConfig;
         var elemType = config.GetPrimitiveTypeName(
@@ -1750,7 +1760,7 @@ sealed class CPUExpressionEmitter(
         var variable = ResolveOperand(broadcast.Variable);
         var origin = ResolveOperand(broadcast.Origin);
         var result = context.GetValueName(broadcast);
-        var type = broadcast.BasicValueType.GetArithmeticBasicValueType(false);
+        var type = GetShuffleType(broadcast.BasicValueType);
 
         var config = (CPULanguageConfiguration)context.LanguageConfig;
         var elemType = config.GetPrimitiveTypeName(

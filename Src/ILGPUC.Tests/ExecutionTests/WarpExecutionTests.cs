@@ -193,4 +193,23 @@ public abstract class WarpExecutionTests : ExecutionTestBase
             ],
             ["0", "0", "0", "0", "0", "0", "0", "0", "0"]);
     }
+
+    /// <summary>
+    /// Warp prefix sums of values that are 0 or 1, which CUDA and ROCm count with
+    /// warp ballots, in implicitly grouped 2D and 3D launches, which run as linear
+    /// launches: the program checks the ranks of the rebuilt 2D and 3D index. The
+    /// CPU runs the same lanes and checks the program.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpBallotRanksMultiDim_ProducesCorrectOutput()
+    {
+        Skip.If(
+            Backend is not (BackendType.CPU or BackendType.Cuda or BackendType.ROCm),
+            "The blocks of implicitly grouped 2D and 3D launches on this backend " +
+            "are not checked against the CUDA block shapes yet");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpBallotRanksMultiDim.cs",
+            ["Kernels.Ranks2DKernel", "Kernels.Ranks3DKernel"],
+            ["2D rank mismatches 0", "3D rank mismatches 0"]);
+    }
 }
