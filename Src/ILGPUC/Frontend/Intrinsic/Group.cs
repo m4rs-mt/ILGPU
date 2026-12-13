@@ -455,19 +455,8 @@ partial class Intrinsics
     /// a primitive literal or a pure-value tree whose leaves are all
     /// primitives (no parameters / method values).
     /// </summary>
-    private static bool IsCompileTimeConstant(Value? value)
-    {
-        if (value is null) return false;
-        if (value is PrimitiveValue) return true;
-        if (value is not PureValue pureValue) return false;
-        bool allPure = true;
-        pureValue.VisitDFS(childValue =>
-        {
-            if (childValue is not PureValue)
-                allPure = false;
-        });
-        return allPure;
-    }
+    private static bool IsCompileTimeConstant(Value? value) =>
+        value is PureValue { IsCompileTimeConstant: true };
 
     /// <summary>
     /// Allocates shared memory holding the given number of elements for every

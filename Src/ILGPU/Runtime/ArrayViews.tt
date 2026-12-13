@@ -40,6 +40,9 @@ partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <remarks>
+    /// The host computes the split like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<#= alignment #><T>(
         this ArrayView<T> view)
         where T : unmanaged =>
@@ -55,6 +58,9 @@ partial class ArrayViewExtensions
     /// The prefix and main views pointing to non-aligned and aligned sub-views of
     /// the given view.
     /// </returns>
+    /// <remarks>
+    /// The host computes the split like <see cref="AlignTo{T}(ArrayView{T}, int)"/>.
+    /// </remarks>
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<#= alignment #><T>(
         this ArrayView1D<T, Stride1D.Dense> view)
         where T : unmanaged =>
@@ -62,15 +68,16 @@ partial class ArrayViewExtensions
 
     /// <summary>
     /// Ensures that the array view is aligned to <#= alignment #> of bytes
-    /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This guides the
-    /// internal vectorization analysis to assume the given alignment even though it
-    /// might not be able to prove that the given alignment is valid. The alignment is
-    /// checked with an assertion in host code only; kernels do not check it, so a
-    /// wrongly assumed alignment in a kernel is undefined behavior.
+    /// and returns the input view unchanged. The alignment is checked with an
+    /// assertion in host code only; kernels do not check it, so a wrongly assumed
+    /// alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <returns>The validated input view.</returns>
+    /// <remarks>
+    /// See <see cref="AsAligned{T}(ArrayView{T}, int)"/> for the arithmetic of the
+    /// host check.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView<T> AsAligned<#= alignment #><T>(this ArrayView<T> view)
         where T : unmanaged =>
@@ -78,15 +85,16 @@ partial class ArrayViewExtensions
 
     /// <summary>
     /// Ensures that the array view is aligned to <#= alignment #> of bytes
-    /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This guides the
-    /// internal vectorization analysis to assume the given alignment even though it
-    /// might not be able to prove that the given alignment is valid. The alignment is
-    /// checked with an assertion in host code only; kernels do not check it, so a
-    /// wrongly assumed alignment in a kernel is undefined behavior.
+    /// and returns the input view unchanged. The alignment is checked with an
+    /// assertion in host code only; kernels do not check it, so a wrongly assumed
+    /// alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <returns>The validated input view.</returns>
+    /// <remarks>
+    /// See <see cref="AsAligned{T}(ArrayView{T}, int)"/> for the arithmetic of the
+    /// host check.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView1D<T, Stride1D.Dense> AsAligned<#= alignment #><T>(
         this ArrayView1D<T, Stride1D.Dense> view)

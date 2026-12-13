@@ -196,7 +196,25 @@ public sealed class CLMemoryBuffer : MemoryBuffer
                     out IntPtr resultPtr));
             NativePtr = resultPtr;
         }
+        MaxDeviceAlignmentInBytes = accelerator.Device.BaseAddressAlignment;
     }
+
+    #endregion
+
+    #region Properties
+
+    /// <summary>
+    /// Returns 0: the host cannot see the device address of an OpenCL buffer
+    /// (the native pointer is its <c>cl_mem</c> handle), only that it is aligned
+    /// to <see cref="MaxDeviceAlignmentInBytes"/>.
+    /// </summary>
+    internal override long DeviceAddress => 0L;
+
+    /// <summary>
+    /// Returns the alignment of the device addresses of all buffers
+    /// (<c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>).
+    /// </summary>
+    internal override int MaxDeviceAlignmentInBytes { get; }
 
     #endregion
 

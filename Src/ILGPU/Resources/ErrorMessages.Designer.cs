@@ -655,6 +655,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; accesses an element of an array of arrays, such as &apos;int[][]&apos;: jagged arrays are not supported in kernels, since their elements refer to other arrays. Store the elements in one array of constant length instead, such as &apos;new int[Rows * Columns]&apos; indexed by &apos;row * Columns + column&apos;, or pass the data to the kernel in an ArrayView2D parameter..
+        /// </summary>
+        internal static string NotSupportedJaggedArray {
+            get {
+                return ResourceManager.GetString("NotSupportedJaggedArray", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported kernel-parameter type &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedKernelParameterType {
@@ -1002,6 +1011,24 @@ namespace ILGPU.Resources {
         internal static string NotSupportNonConstArrayDimension {
             get {
                 return ResourceManager.GetString("NotSupportNonConstArrayDimension", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Method &apos;{0}&apos; allocates an array whose length is not a compile-time constant. Local arrays need a length that is a constant when the method is compiled, before inlining, such as &apos;new int[4]&apos;, a const or a static readonly field; a parameter of the method or a value that becomes a constant only after inlining, such as the length of another array, is not. Allocate local memory per thread with Group.GetLocalMemoryPerThread&lt;T&gt;(int) instead, whose length only needs to be a constant after inlining, or pass the data to the kernel in an ArrayView parameter..
+        /// </summary>
+        internal static string NotSupportedNonConstantArrayLength {
+            get {
+                return ResourceManager.GetString("NotSupportedNonConstantArrayLength", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to stackalloc is not supported in kernels (&apos;{0}&apos;). Allocate local memory per thread of constant length with Group.GetLocalMemoryPerThread&lt;T&gt;(int), which returns an ArrayView&lt;T&gt;, or use a local array of constant length directly, such as &apos;int[] values = new int[4];&apos;, not through a Span, or pass the data to the kernel in an ArrayView parameter..
+        /// </summary>
+        internal static string NotSupportedStackalloc {
+            get {
+                return ResourceManager.GetString("NotSupportedStackalloc", resourceCulture);
             }
         }
         

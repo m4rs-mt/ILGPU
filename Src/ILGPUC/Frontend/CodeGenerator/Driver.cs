@@ -319,6 +319,10 @@ partial class CodeGenerator
                 MakeLoadArrayLength();
                 return true;
 
+            case ILInstructionType.Localloc:
+                MakeLocalloc();
+                return true;
+
             case ILInstructionType.SizeOf:
                 LoadSizeOf(instruction.GetArgumentAs<Type>());
                 return true;

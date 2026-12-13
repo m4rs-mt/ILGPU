@@ -355,6 +355,9 @@ public static unsafe partial class MetalAPI
     private static readonly IntPtr SelNewBufferWithLength =
         SelRegisterName("newBufferWithLength:options:");
     private static readonly IntPtr SelContents = SelRegisterName("contents");
+    private static readonly IntPtr SelGpuAddress = SelRegisterName("gpuAddress");
+    private static readonly IntPtr SelRespondsToSelector =
+        SelRegisterName("respondsToSelector:");
 
     // NSString class
     private static readonly IntPtr ClassNSString = ObjcGetClass("NSString");
@@ -704,6 +707,30 @@ public static unsafe partial class MetalAPI
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntPtr GetBufferContents(IntPtr buffer) =>
         ObjcMsgSend(buffer, SelContents);
+
+    /// <summary>
+    /// Gets the GPU virtual address of the buffer, at which kernels see its
+    /// first byte (<c>MTLBuffer.gpuAddress</c>, macOS 13 and later).
+    /// </summary>
+    /// <param name="buffer">The MTLBuffer handle.</param>
+    /// <param name="gpuAddress">The GPU address of the buffer.</param>
+    /// <returns>
+    /// True if the buffer has the property; false on older versions of macOS.
+    /// </returns>
+    public static bool TryGetBufferGPUAddress(IntPtr buffer, out ulong gpuAddress)
+    {
+        // respondsToSelector: takes a SEL, which is passed like an integer
+        if (ObjcMsgSendBool(
+            buffer,
+            SelRespondsToSelector,
+            (ulong)SelGpuAddress) == 0)
+        {
+            gpuAddress = 0;
+            return false;
+        }
+        gpuAddress = ObjcMsgSendUlong(buffer, SelGpuAddress);
+        return true;
+    }
 
     #endregion
 

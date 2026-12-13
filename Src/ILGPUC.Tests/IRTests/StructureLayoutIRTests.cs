@@ -438,8 +438,8 @@ public sealed class StructureLayoutIRTests
     /// AlignTo16 and AlignTo return tuples of views, which hold references on
     /// the host: kernels lay them out like their fields instead of at the offsets
     /// of the host, which failed to compile the helpers that return them. Only
-    /// the frontend and the optimizations are checked: the backends do not
-    /// implement aligned views yet.
+    /// the frontend and the optimizations are checked here; the execution tests
+    /// of AlignTo run aligned views on the backends.
     /// </summary>
     [Theory]
     [InlineData(nameof(StructureLayoutKernels.AlignTo16Kernel), OptimizationLevel.O0)]

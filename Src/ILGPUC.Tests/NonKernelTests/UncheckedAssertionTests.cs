@@ -96,6 +96,25 @@ public sealed class UncheckedAssertionTests
             var tail = data.SubView(1, data.Length - 1);
             tail[index] = data[index] + 1;
         }
+
+        public static void AsAligned16Kernel(
+            Index1D index,
+            ArrayView<int> data)
+        {
+            var aligned = data.AsAligned16();
+            if (index < aligned.Length)
+                aligned[index] = index;
+        }
+
+        public static void AsAlignedKernel(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            int alignment)
+        {
+            var aligned = data.AsAligned(alignment);
+            if (index < aligned.Length)
+                aligned[index] = index;
+        }
     }
 
     private static MethodInfo GetKernel(string name) =>
@@ -236,6 +255,20 @@ public sealed class UncheckedAssertionTests
         Assert.All(assertions, assertion => Assert.True(assertion.IsLibraryCheck));
 
         Assert.Empty(await GetWarningsAsync(nameof(Kernels.LibraryChecksKernel)));
+    }
+
+    /// <summary>
+    /// The alignment checks of AsAligned and AsAligned16 are checks of the ILGPU
+    /// library: kernels that only mark views as aligned contain no assertion of
+    /// their own.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Kernels.AsAligned16Kernel))]
+    [InlineData(nameof(Kernels.AsAlignedKernel))]
+    public async Task AsAligned_ReportsNoWarning(string kernelName)
+    {
+        foreach (var backend in new[] { BackendType.CPU, BackendType.Metal })
+            Assert.Empty(await GetWarningsAsync(kernelName, backend));
     }
 
     #endregion

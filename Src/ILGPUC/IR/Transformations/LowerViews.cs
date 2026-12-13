@@ -33,7 +33,6 @@ sealed class LowerViews(TransformationArgs args) : LowerTypes<ViewType>(args)
         MapPureValue<AddressSpaceCast>(Lower);
         MapPureValue<ViewCast>(Lower);
         MapPureValue<LoadElementAddress>(Lower);
-        MapPureValue<AsAligned>(Lower);
     }
 
     /// <summary>
@@ -218,36 +217,5 @@ sealed class LowerViews(TransformationArgs args) : LowerTypes<ViewType>(args)
             pointer,
             transform.Rewrite(value.Offset));
         return newLea;
-    }
-
-    /// <summary>
-    /// Lowers an as-aligned-view operation.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static Value? Lower(PureValueTransform transform, AsAligned value)
-    {
-        // Only lower view align operations
-        if (!value.IsViewOperation)
-            return value;
-
-        var location = value.Location;
-        var source = transform.Rewrite(value.Source);
-
-        // Extract basic view information from the converted structure
-        var pointer = transform.CreateGetField(location, source, new FieldSpan(0));
-        var length = transform.CreateGetField(location, source, new FieldSpan(1));
-
-        // Ensure that the underlying pointer is aligned
-        var aligned = transform.CreateAsAligned(
-            location,
-            pointer,
-            value.AlignmentInBytes);
-
-        // Create a new wrapped instance
-        var newInstance = transform.CreateDynamicStructure(
-            location,
-            aligned,
-            length);
-        return newInstance;
     }
 }

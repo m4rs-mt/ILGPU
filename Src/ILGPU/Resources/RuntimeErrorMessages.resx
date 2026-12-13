@@ -257,6 +257,10 @@
     <value>Not supported explicitly-grouped kernel</value>
     <comment/>
   </data>
+  <data name="NotSupportedHostViewAlignment" xml:space="preserve">
+    <value>Cannot align views of this buffer to {0} bytes on the host: the accelerator guarantees the alignment of the device address of the buffer only up to {1} bytes. Align the view in a kernel instead</value>
+    <comment/>
+  </data>
   <data name="NotSupportedIndexType" xml:space="preserve">
     <value>Not supported index type</value>
     <comment/>

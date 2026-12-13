@@ -292,7 +292,6 @@
         <Value Type="NewView" Implementation="NewView" />
         <Value Type="GetViewLength" Implementation="GetViewLength" />
         <Value Type="AlignTo" Implementation="AlignTo" />
-        <Value Type="AsAligned" Implementation="AsAligned" />
         <Value Type="SubView" Implementation="SubView" />
         <Value Type="ViewCast" Implementation="ViewCast" />
     </Group>

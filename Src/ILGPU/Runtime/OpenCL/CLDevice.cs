@@ -448,6 +448,16 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         MaxConstantMemory = (int)CurrentAPI.GetDeviceInfo<long>(
             DeviceId,
             CLDeviceInfoType.CL_DEVICE_MAX_PARAMETER_SIZE);
+
+        // Resolve the alignment of buffers in bits, which is at least the size
+        // of long16 (the largest built-in type of the full profile)
+        BaseAddressAlignment = CurrentAPI.GetDeviceInfo(
+            DeviceId,
+            CLDeviceInfoType.CL_DEVICE_MEM_BASE_ADDR_ALIGN,
+            out int baseAddressAlignInBits) == CLError.CL_SUCCESS &&
+            baseAddressAlignInBits >= 8
+            ? baseAddressAlignInBits / 8
+            : 128;
     }
 
     /// <summary>
@@ -670,6 +680,13 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
         : DeviceVersion >= CLDeviceVersion.CL20
             ? CLCVersion.CL20
             : CVersion;
+
+    /// <summary>
+    /// Returns the alignment in bytes of the device addresses of all buffers
+    /// (<c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>, to which also the offsets of
+    /// sub-buffers have to be aligned).
+    /// </summary>
+    internal int BaseAddressAlignment { get; private set; }
 
     /// <summary>
     /// Returns all extensions.

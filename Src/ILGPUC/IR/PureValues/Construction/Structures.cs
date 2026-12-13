@@ -647,9 +647,9 @@ partial class PureValueBuilder
         foreach (var length in dimensions)
         {
 #if DEBUG
-            // Dimension values should be computable expressions.
-            // They can be PureValues (constants, arithmetic) or
-            // MethodValues (parameters for runtime-sized arrays).
+            // Dimension values should be computable expressions: pure values
+            // (constants, arithmetic). Lengths that are not compile-time
+            // constants are rejected before (see NotSupportedNonConstantArrayLength)
             location.Assert(length is not null,
                 "Array dimension value must not be null");
 #endif
@@ -663,6 +663,15 @@ partial class PureValueBuilder
         // Optimize empty allocations
         if (totalLength.IsPrimitiveValue(0))
             return CreateEmptyArray(location, arrayType, ref dimensions);
+
+        // Globals have a constant length or one computed from constants: a
+        // length that depends on parameters or loaded values has no global
+        if (totalLength is not PureValue { IsCompileTimeConstant: true })
+        {
+            throw location.GetNotSupportedException(
+                ErrorMessages.NotSupportedNonConstantArrayLength,
+                Method.Source?.GetDisplayName() ?? Method.Name);
+        }
 
         // Create new global back buffer and return lightweight value reference
         var global = ModuleBuilder.CreateGlobal(

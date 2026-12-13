@@ -11,6 +11,8 @@
 
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -405,4 +407,144 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }
+
+    /// <summary>
+    /// AlignTo16 and AlignTo split sub-views at different offsets of a buffer
+    /// into a prefix and a main view whose device address is aligned, also views
+    /// shorter than their unaligned part, views of 12-byte elements, whose size
+    /// does not divide the alignment, and empty views; no backend lowered or
+    /// emitted the split. The expected values follow from the alignment of the
+    /// allocations (16 bytes) and, for the 12-byte elements, from an address the
+    /// kernel aligns to 32 bytes: the number of bytes to the next address whose
+    /// bits of the alignment minus one are zero, divided by the element size, at
+    /// most the length. The program also compares the views of the first two
+    /// kernels with those AlignTo returns on the host, which agree for these
+    /// alignments on every backend but OpenCL.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task AlignToSubViews_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        static string Buffer(int offset, int length, int prefix) =>
+            string.Join(" ", Enumerable.Range(0, 24).Select(i =>
+                i < offset || i >= offset + length ? 0
+                : i < offset + prefix ? 100 + i - offset
+                : 200 + i - offset - prefix));
+        static string Tri(int alignment, int offset, int length)
+        {
+            int misalignment = offset * 12 & (alignment - 1);
+            int prefix = Math.Min(
+                (misalignment == 0 ? 0 : alignment - misalignment) / 12,
+                length);
+            return string.Join(" ", new[] { prefix, length - prefix }.Concat(
+                Enumerable.Range(0, length).Select(i =>
+                    i < prefix ? 100 + i : 200 + i - prefix)));
+        }
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AlignToSubViews.cs",
+            ["Kernels.AlignTo16Kernel", "Kernels.AlignToKernel", "Kernels.TriKernel"],
+            [
+                "0 16 True", Buffer(0, 16, 0), "0 16 True", Buffer(0, 16, 0),
+                "1 15 True", Buffer(3, 16, 1), "1 15 True", Buffer(3, 16, 1),
+                "2 14 True", Buffer(6, 16, 2), "0 16 True", Buffer(6, 16, 0),
+                "2 0 True", Buffer(1, 2, 2), "1 1 True", Buffer(1, 2, 1),
+                Tri(16, 0, 4), Tri(16, 1, 4), Tri(16, 2, 4), Tri(16, 3, 4),
+                Tri(16, 3, 0), Tri(16, 1, 0),
+                Tri(24, 0, 4), Tri(24, 1, 4), Tri(24, 2, 4), Tri(24, 3, 4),
+                Tri(24, 3, 0), Tri(24, 1, 0),
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// AlignTo splits views at the same element in kernels and on the host also
+    /// for alignments above the page size: the host aligned the CPU address of
+    /// Metal buffers, while kernels align their GPU address. On OpenCL, the
+    /// host cannot align views above the base address alignment of buffers.
+    /// </summary>
+    [SkippableFact]
+    public async Task AlignToDevice_ProducesCorrectOutput()
+    {
+        string line = Backend == BackendType.OpenCL
+            ? "unsupported unsupported"
+            : "True True";
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AlignToDevice.cs",
+            ["Kernels.AlignToKernel"],
+            Enumerable.Repeat(line, 8).ToArray());
+    }
+
+    /// <summary>
+    /// AsAligned16 and AsAligned return the sub-views they are given unchanged:
+    /// aligned sub-views, like they do on the host for the same sub-views, and
+    /// sub-views whose device address is not aligned, as kernels do not evaluate
+    /// the assertion that checks the alignment (see
+    /// <c>ArrayViewIRTests.AsAligned_AssertsAlignment</c>); no backend emitted the
+    /// aligned view. Assertions are enabled.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task AsAligned_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AsAligned.cs",
+            ["Kernels.AsAligned16Kernel", "Kernels.AsAlignedKernel"],
+            AsAlignedOutput,
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// AsAligned16 and AsAligned return the sub-views they are given unchanged
+    /// with assertions disabled, which remove the assertion that checks the
+    /// alignment.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public async Task AsAligned_WithoutAssertions_ProducesCorrectOutput(
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/AsAligned.cs",
+            ["Kernels.AsAligned16Kernel", "Kernels.AsAlignedKernel"],
+            AsAlignedOutput,
+            new CompilationProperties
+            {
+                OptimizationLevel = level,
+                EnableAssertions = false,
+            });
+    }
+
+    /// <summary>
+    /// The output of the AsAligned program: 8 elements written through the view at
+    /// offsets 0, 4 and 2 of the buffer, which are aligned, and at offsets 1, 2
+    /// and 3, which are not.
+    /// </summary>
+    private static readonly string[] AsAlignedOutput =
+    [
+        "8 True", AsAlignedBuffer(0), "8 True", AsAlignedBuffer(4),
+        "8 True", AsAlignedBuffer(2),
+        "8", AsAlignedBuffer(1), "8", AsAlignedBuffer(2), "8", AsAlignedBuffer(3),
+    ];
+
+    private static string AsAlignedBuffer(int offset) =>
+        string.Join(" ", Enumerable.Range(0, 16).Select(i =>
+            i < offset || i >= offset + 8 ? 0 : 100 + i - offset));
 }

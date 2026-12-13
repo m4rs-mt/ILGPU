@@ -256,4 +256,13 @@ partial class CodeGenerator
             }
         }
     }
+
+    /// <summary>
+    /// Rejects <c>stackalloc</c>, which kernels do not support, with advice
+    /// on how to express the most common uses.
+    /// </summary>
+    private void MakeLocalloc() =>
+        throw Location.GetNotSupportedException(
+            ErrorMessages.NotSupportedStackalloc,
+            Method.GetDisplayName());
 }

@@ -119,6 +119,21 @@ abstract class PureValue(in PureValueInitializer initializer, TypeValue type) :
     }
 
     /// <summary>
+    /// Returns true if this value is a compile-time constant, i.e. a pure value
+    /// tree in which every node is a pure value (no parameters, loads or other
+    /// runtime values).
+    /// </summary>
+    public bool IsCompileTimeConstant
+    {
+        get
+        {
+            bool allPure = true;
+            VisitDFS(value => allPure &= value is PureValue);
+            return allPure;
+        }
+    }
+
+    /// <summary>
     /// Visits all child nodes using DFS. Pure values shared by several parents are
     /// visited once.
     /// </summary>

@@ -64,6 +64,24 @@ public abstract class MemoryBuffer : AcceleratorObject
     public IntPtr NativePtr { get; protected set; }
 
     /// <summary>
+    /// Returns the address at which kernels see the first byte of this buffer,
+    /// from which <c>AlignTo</c> and <c>AsAligned</c> compute the alignment of
+    /// views on the host. Only the remainder modulo
+    /// <see cref="MaxDeviceAlignmentInBytes"/> is the one of the device address.
+    /// </summary>
+    /// <remarks>
+    /// This is the native pointer on the CPU, Cuda and ROCm.
+    /// </remarks>
+    internal virtual long DeviceAddress => NativePtr.ToInt64();
+
+    /// <summary>
+    /// Returns the largest alignment in bytes for which
+    /// <see cref="DeviceAddress"/> is aligned like the address kernels see, or
+    /// <see cref="int.MaxValue"/> if it is that address.
+    /// </summary>
+    internal virtual int MaxDeviceAlignmentInBytes => int.MaxValue;
+
+    /// <summary>
     /// Returns the length of this buffer.
     /// </summary>
     public long Length { get; private set; }
@@ -315,6 +333,17 @@ public class MemoryBuffer<TView> : MemoryBuffer, IMemoryBuffer<TView>
     /// Returns the same memory buffer instance.
     /// </summary>
     MemoryBuffer IArrayView.Buffer => Buffer;
+
+    /// <summary>
+    /// Returns the device address of the owned buffer.
+    /// </summary>
+    internal override long DeviceAddress => Buffer.DeviceAddress;
+
+    /// <summary>
+    /// Returns the device alignment of the owned buffer.
+    /// </summary>
+    internal override int MaxDeviceAlignmentInBytes =>
+        Buffer.MaxDeviceAlignmentInBytes;
 
     /// <summary>
     /// Returns the base offset 0.

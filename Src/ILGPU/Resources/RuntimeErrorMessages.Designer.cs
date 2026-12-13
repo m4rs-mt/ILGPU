@@ -551,6 +551,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Cannot align views of this buffer to {0} bytes on the host: the accelerator guarantees the alignment of the device address of the buffer only up to {1} bytes. Align the view in a kernel instead.
+        /// </summary>
+        internal static string NotSupportedHostViewAlignment
+        {
+            get
+            {
+                return ResourceManager.GetString("NotSupportedHostViewAlignment", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Not supported index type.
         /// </summary>
         internal static string NotSupportedIndexType

@@ -75,6 +75,15 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// The split is the same on the host and in kernels: the host computes it from
+    /// the address at which kernels see the view (the GPU address of the buffer on
+    /// Metal, not the CPU address of its contents). On OpenCL, the host cannot see
+    /// that address: it computes the split from the offset of the view in its
+    /// buffer, whose device address is aligned to
+    /// <c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>, and throws a
+    /// <see cref="NotSupportedException"/> for larger alignments.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView<T> view,
@@ -101,6 +110,15 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// The split is the same on the host and in kernels: the host computes it from
+    /// the address at which kernels see the view (the GPU address of the buffer on
+    /// Metal, not the CPU address of its contents). On OpenCL, the host cannot see
+    /// that address: it computes the split from the offset of the view in its
+    /// buffer, whose device address is aligned to
+    /// <c>CL_DEVICE_MEM_BASE_ADDR_ALIGN</c>, and throws a
+    /// <see cref="NotSupportedException"/> for larger alignments.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (ArrayView<T> Prefix, ArrayView<T> Main) AlignTo<T>(
         this ArrayView1D<T, Stride1D.Dense> view,
@@ -110,12 +128,9 @@ public static partial class ArrayViewExtensions
 
     /// <summary>
     /// Ensures that the array view is aligned to the specified alignment in bytes
-    /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This guides the
-    /// internal vectorization analysis to assume the given alignment even though it
-    /// might not be able to prove that the given alignment is valid. The alignment is
-    /// checked with an assertion in host code only; kernels do not check it, so a
-    /// wrongly assumed alignment in a kernel is undefined behavior.
+    /// and returns the input view unchanged. The alignment is checked with an
+    /// assertion in host code only; kernels do not check it, so a wrongly assumed
+    /// alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>
@@ -125,6 +140,15 @@ public static partial class ArrayViewExtensions
     /// positive multiple of 2.
     /// Inside kernels, the check is a debug assertion instead.
     /// </exception>
+    /// <remarks>
+    /// On the host, the alignment is checked at the address at which kernels see
+    /// the view, like <see cref="AlignTo{T}(ArrayView{T}, int)"/>. The check uses
+    /// the arithmetic of the split of <c>AlignTo</c>: it holds if no whole element
+    /// lies in front of the first aligned address, so it also holds for empty views
+    /// and for views of elements whose size does not divide the distance to that
+    /// address (for example 12-byte elements at an address 8 bytes in front of a
+    /// 16-byte boundary).
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView<T> AsAligned<T>(
         this ArrayView<T> view,
@@ -137,16 +161,22 @@ public static partial class ArrayViewExtensions
 
     /// <summary>
     /// Ensures that the array view is aligned to the specified alignment in bytes
-    /// and returns the input view. Note that this operation explicitly generates an
-    /// operation in the ILGPU IR that preserves these semantics. This guides the
-    /// internal vectorization analysis to assume the given alignment even though it
-    /// might not be able to prove that the given alignment is valid. The alignment is
-    /// checked with an assertion in host code only; kernels do not check it, so a
-    /// wrongly assumed alignment in a kernel is undefined behavior.
+    /// and returns the input view unchanged. The alignment is checked with an
+    /// assertion in host code only; kernels do not check it, so a wrongly assumed
+    /// alignment in a kernel is undefined behavior.
     /// </summary>
     /// <param name="view">The source view.</param>
     /// <param name="alignmentInBytes">The basic alignment in bytes.</param>
     /// <returns>The validated input view.</returns>
+    /// <remarks>
+    /// On the host, the alignment is checked at the address at which kernels see
+    /// the view, like <see cref="AlignTo{T}(ArrayView{T}, int)"/>. The check uses
+    /// the arithmetic of the split of <c>AlignTo</c>: it holds if no whole element
+    /// lies in front of the first aligned address, so it also holds for empty views
+    /// and for views of elements whose size does not divide the distance to that
+    /// address (for example 12-byte elements at an address 8 bytes in front of a
+    /// 16-byte boundary).
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ArrayView1D<T, Stride1D.Dense> AsAligned<T>(
         this ArrayView1D<T, Stride1D.Dense> view,
