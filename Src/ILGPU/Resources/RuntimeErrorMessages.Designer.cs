@@ -694,7 +694,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_intel_subgroups extension.
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the OpenCL target of this sub-group size (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions.
         /// </summary>
         internal static string NotSupportedOpenCLSubGroupSize
         {
@@ -738,7 +738,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device supports only sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_intel_subgroups extension.
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for sub-groups of {1} work-items, but the OpenCL device supports only sub-groups of {2} work-items. Compile it for the OpenCL target of a sub-group size it supports (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions.
         /// </summary>
         internal static string NotSupportedOpenCLDeviceSubGroupSize
         {
@@ -749,7 +749,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; requires sub-groups of {1} work-items from the OpenCL compiler, but the driver reports {2} as its required sub-group size (0 means none). Compile it for the generic OpenCL target (--opencl-target source) to run it on this device.
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; requires sub-groups of {1} work-items from the OpenCL compiler, but the driver reports {2} as its required sub-group size (0 means none). Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions.
         /// </summary>
         internal static string NotSupportedOpenCLCompileSubGroupSize
         {

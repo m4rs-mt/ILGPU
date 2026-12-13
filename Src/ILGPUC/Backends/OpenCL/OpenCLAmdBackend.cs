@@ -19,10 +19,20 @@ namespace ILGPUC.Backends.OpenCL;
 
 /// <summary>
 /// OpenCL backend variant that compiles generated OpenCL C source to SPIR-V via
-/// <c>clang -target spirv64-unknown-unknown</c>.
+/// <c>clang -target spirv64-unknown-unknown</c>, for AMD GPUs that run OpenCL
+/// kernels in wavefronts of the given size.
 /// </summary>
-sealed class OpenCLAmdBackend(int clcMajor, int clcMinor) :
-    OpenCLBackend(clcMajor, clcMinor, CLVendor.Amd, warpSize: 64)
+/// <remarks>
+/// AMD OpenCL drivers pick the wavefront size per device, not per kernel: GCN and
+/// CDNA GPUs run wavefronts of 64 work-items, RDNA GPUs wavefronts of 32 by
+/// default. The accelerator rejects kernels of the other size when it loads them.
+/// Neither size has been run on AMD hardware.
+/// </remarks>
+/// <param name="clcMajor">The major OpenCL C version.</param>
+/// <param name="clcMinor">The minor OpenCL C version.</param>
+/// <param name="wavefrontSize">The wavefront size the kernels are compiled for.</param>
+sealed class OpenCLAmdBackend(int clcMajor, int clcMinor, int wavefrontSize) :
+    OpenCLBackend(clcMajor, clcMinor, CLVendor.Amd, warpSize: wavefrontSize)
 {
     /// <inheritdoc/>
     public override CompiledKernelEmitter CreateCompiledKernelEmitter() =>

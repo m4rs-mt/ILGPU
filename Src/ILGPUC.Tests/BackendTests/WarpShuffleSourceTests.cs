@@ -32,6 +32,12 @@ namespace ILGPUC.Tests.BackendTests;
 public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
 {
     /// <summary>
+    /// The warp size of the generic OpenCL target, which is the maximum sub-group
+    /// size that the driver picks at run time.
+    /// </summary>
+    private const string MaxSubGroupSize = "(int)get_max_sub_group_size()";
+
+    /// <summary>
     /// The down and up shuffles of the backends that keep the own value natively.
     /// </summary>
     public static TheoryData<BackendType, string, string> NativeShuffles => new()
@@ -100,7 +106,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
     /// The xor and generic shuffles of each backend, the unsigned type of its
     /// comparison, its warp size and its lane index.
     /// </summary>
-    public static TheoryData<BackendType, string, string, string, int, string>
+    public static TheoryData<BackendType, string, string, string, string, string>
         XorLaneShuffles => new()
     {
         {
@@ -108,7 +114,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             "__shfl_xor_sync(ilgpu_warp_mask(), ",
             "__shfl_sync(ilgpu_warp_mask(), ",
             "unsigned int",
-            32,
+            "32",
             "(int)(threadIdx.x & (warpSize - 1))"
         },
         {
@@ -116,7 +122,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             "__shfl_xor(",
             "__shfl(",
             "unsigned int",
-            32,
+            "32",
             "(int)(__lane_id() % warpSize)"
         },
         {
@@ -124,7 +130,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             "simd_shuffle_xor(",
             "simd_shuffle(",
             "uint",
-            32,
+            "32",
             "(int)thread_index_in_simdgroup"
         },
     };
@@ -143,7 +149,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
         string xor,
         string lane,
         string unsigned,
-        int warpSize,
+        string warpSize,
         string laneIndex)
     {
         var source = GenerateSource(
@@ -157,16 +163,24 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
     /// and source lanes, as the results of out-of-range indices are undefined.
     /// </summary>
     [Theory]
-    [InlineData(true, "intel_sub_group_shuffle_xor(", "intel_sub_group_shuffle(", 16)]
-    [InlineData(false, "sub_group_shuffle_xor(", "sub_group_shuffle(", 64)]
+    [InlineData(
+        OpenCLTargets.Intel,
+        "intel_sub_group_shuffle_xor(",
+        "intel_sub_group_shuffle(",
+        "16")]
+    [InlineData(
+        OpenCLTargets.Amd,
+        "sub_group_shuffle_xor(",
+        "sub_group_shuffle(",
+        "64")]
     public void OpenCLXorLaneShuffle_SelectsOwnLaneOutsideWarp(
-        bool intel,
+        string target,
         string xor,
         string lane,
-        int warpSize)
+        string warpSize)
     {
         var source = GenerateOpenCLSource(
-            intel,
+            target,
             nameof(WarpKernels.WarpShuffleXorLaneKernel));
         AssertSelectedOrigins(
             source,
@@ -176,6 +190,36 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             warpSize,
             "(int)get_sub_group_local_id()",
             1);
+    }
+
+    /// <summary>
+    /// The generic OpenCL target selects the source lane of its generic shuffles
+    /// by the maximum sub-group size, and the result of its xor shuffles by the
+    /// source lane (the lane xor the mask) against the own value, as the results
+    /// of out-of-range lanes of the Khronos shuffles are undefined.
+    /// </summary>
+    [Fact]
+    public void OpenCLGenericXorLaneShuffle_SelectsOwnValueOutsideWarp()
+    {
+        var source = GenerateOpenCLSource(
+            OpenCLTargets.Source,
+            nameof(WarpKernels.WarpShuffleXorLaneKernel));
+        var max = Regex.Escape(MaxSubGroupSize);
+        Assert.Single(Regex.Matches(
+            source,
+            @"\bsub_group_shuffle\(\w+, " +
+            @"\(uint\)(?<p>param_\d+_sourceLane) < \(uint\)" + max +
+            @" \? \k<p> : \(int\)get_sub_group_local_id\(\)\)"));
+        var shuffle = Regex.Match(
+            source,
+            @"(?<r>\w+) = sub_group_shuffle_xor\((?<v>\w+), param_\d+_mask\);");
+        Assert.True(shuffle.Success);
+        Assert.Single(Regex.Matches(source, @"\bsub_group_shuffle_xor\("));
+        Assert.Matches(
+            @"\(uint\)\(\(int\)get_sub_group_local_id\(\) \^ param_\d+_mask\) < " +
+            @"\(uint\)" + max + @" \? " + shuffle.Groups["r"].Value + " : " +
+            shuffle.Groups["v"].Value + ";",
+            source);
     }
 
     /// <summary>
@@ -189,7 +233,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
         string xor,
         string lane,
         string unsigned,
-        int warpSize,
+        string warpSize,
         string laneIndex)
     {
         var source = GenerateSource(
@@ -296,15 +340,26 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
     /// <summary>
     /// The shuffles and warp sizes of the Intel and Khronos OpenCL targets.
     /// </summary>
-    public static TheoryData<bool, string, string, int> OpenCLShuffles => new()
+    public static TheoryData<string, string, string, string> OpenCLShuffles => new()
     {
         {
-            true,
+            OpenCLTargets.Intel,
             "intel_sub_group_shuffle_down(",
             "intel_sub_group_shuffle_up(",
-            16
+            "16"
         },
-        { false, "sub_group_shuffle_down(", "sub_group_shuffle_up(", 64 },
+        {
+            OpenCLTargets.Amd,
+            "sub_group_shuffle_down(",
+            "sub_group_shuffle_up(",
+            "64"
+        },
+        {
+            OpenCLTargets.Source,
+            "sub_group_shuffle_down(",
+            "sub_group_shuffle_up(",
+            MaxSubGroupSize
+        },
     };
 
     /// <summary>
@@ -316,15 +371,15 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
     [Theory]
     [MemberData(nameof(OpenCLShuffles))]
     public void OpenCLShuffle_SelectsOwnValueOutsideWarp(
-        bool intel,
+        string target,
         string down,
         string up,
-        int warpSize)
+        string warpSize)
     {
         var source = GenerateOpenCLSource(
-            intel,
+            target,
             nameof(WarpKernels.WarpShuffleDownUpKernel));
-        AssertSelectedShuffles(source, down, @"\+ {0} < " + warpSize, 1);
+        AssertSelectedShuffles(source, down, @"\+ {0} < " + Regex.Escape(warpSize), 1);
         AssertSelectedShuffles(source, up, ">= {0}", 1);
     }
 
@@ -336,15 +391,15 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
     [Theory]
     [MemberData(nameof(OpenCLShuffles))]
     public void OpenCLShuffle_SelectsOwnValueOfEachField(
-        bool intel,
+        string target,
         string down,
         string up,
-        int warpSize)
+        string warpSize)
     {
         var source = GenerateOpenCLSource(
-            intel,
+            target,
             nameof(WarpKernels.WarpShuffleDownUpPairKernel));
-        AssertSelectedShuffles(source, down, @"\+ {0} < " + warpSize, 2);
+        AssertSelectedShuffles(source, down, @"\+ {0} < " + Regex.Escape(warpSize), 2);
         AssertSelectedShuffles(source, up, ">= {0}", 2);
     }
 
@@ -359,13 +414,14 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
         string xor,
         string lane,
         string unsigned,
-        int warpSize,
+        string warpSize,
         string laneIndex,
         int count)
     {
         var type = Regex.Escape($"({unsigned})");
         string Selected(string parameter, string own) =>
-            type + @"(?<p>param_\d+_" + parameter + @") < " + type + warpSize +
+            type + @"(?<p>param_\d+_" + parameter + @") < " +
+            type + Regex.Escape(warpSize) +
             @" \? \k<p> : " + Regex.Escape(own);
         foreach (var (shuffle, parameter, own) in new[]
         {
@@ -455,10 +511,9 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
 
     /// <summary>
     /// Generates the OpenCL source of a kernel of <see cref="WarpKernels"/> for
-    /// the Intel target or the Khronos target, which uses the shuffles of
-    /// cl_khr_subgroup_shuffle_relative.
+    /// the given target of <see cref="OpenCLTargets"/>.
     /// </summary>
-    private string GenerateOpenCLSource(bool intel, string kernelName)
+    private string GenerateOpenCLSource(string target, string kernelName)
     {
         var kernel = typeof(WarpKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(BackendType.OpenCL);
@@ -468,9 +523,7 @@ public sealed class WarpShuffleSourceTests(ITestOutputHelper output)
             properties,
             helper.TypeManager,
             module);
-        OpenCLBackend backend = intel
-            ? new OpenCLIntelBackend(2, 0)
-            : new OpenCLAmdBackend(2, 0);
+        var backend = OpenCLTargets.CreateBackend(target, 2, 0);
         var source = backend.GenerateCode(
             properties,
             helper.TypeManager,

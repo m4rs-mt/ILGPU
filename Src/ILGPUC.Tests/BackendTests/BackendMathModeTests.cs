@@ -250,7 +250,7 @@ public sealed class BackendMathModeTests
             expected,
             await GetCompilerFlagsAsync(
                 BackendType.OpenCL,
-                new OpenCLAmdBackend(2, 0),
+                new OpenCLAmdBackend(2, 0, OpenCLTargets.AmdWavefrontSize),
                 properties));
     }
 

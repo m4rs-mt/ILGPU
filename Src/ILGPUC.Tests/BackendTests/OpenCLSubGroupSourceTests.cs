@@ -14,14 +14,17 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
 using ILGPUC.Backends;
 using ILGPUC.Backends.OpenCL;
+using ILGPUC.Compilers;
 using ILGPUC.Frontend;
 using ILGPUC.IR.Transformations;
 using ILGPUC.Tests.Framework;
 using Microsoft.CodeAnalysis;
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
 using Group = ILGPU.Group;
@@ -31,8 +34,8 @@ namespace ILGPUC.Tests.BackendTests;
 /// <summary>
 /// Checks of the sub-group handling of the OpenCL targets in the generated OpenCL C
 /// source and compiled kernel classes. The Intel and AMD targets fold the warp
-/// dimension to 16 and 64 at compile time, the generic target leaves the sub-group
-/// size to the driver.
+/// dimension to 16, 64 and 32 at compile time, the generic target leaves the
+/// sub-group size to the driver.
 /// </summary>
 public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
 {
@@ -127,13 +130,93 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The OpenCL targets: the Intel target (16 lanes), the AMD target (64 lanes)
-    /// and the generic target (the driver picks).
+    /// Kernels with the four shuffles of one value type each: by lane, by xor, up
+    /// and down.
+    /// </summary>
+    private static class ShuffleKernels
+    {
+        private static void ShuffleAll<T>(
+            Index1D index,
+            ArrayView1D<T, Stride1D.Dense> data,
+            int offset)
+            where T : unmanaged
+        {
+            var value = data[index];
+            data[index * 4] = Warp.Shuffle(value, offset);
+            data[index * 4 + 1] = Warp.ShuffleXor(value, offset);
+            data[index * 4 + 2] = Warp.ShuffleUp(value, offset);
+            data[index * 4 + 3] = Warp.ShuffleDown(value, offset);
+        }
+
+        public static void ShuffleSByte(
+            Index1D index,
+            ArrayView1D<sbyte, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleUInt16(
+            Index1D index,
+            ArrayView1D<ushort, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleInt32(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleUInt32(
+            Index1D index,
+            ArrayView1D<uint, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleInt64(
+            Index1D index,
+            ArrayView1D<long, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleUInt64(
+            Index1D index,
+            ArrayView1D<ulong, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleHalf(
+            Index1D index,
+            ArrayView1D<Half, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleFloat(
+            Index1D index,
+            ArrayView1D<float, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+
+        public static void ShuffleDouble(
+            Index1D index,
+            ArrayView1D<double, Stride1D.Dense> data,
+            int offset) => ShuffleAll(index, data, offset);
+    }
+
+    /// <summary>
+    /// The names of the <see cref="ShuffleKernels"/>.
+    /// </summary>
+    public static TheoryData<string> ShuffleKernelNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var method in typeof(ShuffleKernels).GetMethods(
+            BindingFlags.Public | BindingFlags.Static))
+        {
+            data.Add(method.Name);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// The OpenCL targets: the Intel target (16 lanes), the AMD targets (64 and 32
+    /// lanes) and the generic target (the driver picks).
     /// </summary>
     public enum Target
     {
         Intel,
         Amd,
+        Amd32,
         Generic,
     }
 
@@ -144,9 +227,14 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         var (major, minor) = workGroupFunctions ? (2, 0) : (1, 2);
         return target switch
         {
-            Target.Intel => new OpenCLIntelBackend(major, minor),
-            Target.Amd => new OpenCLAmdBackend(major, minor),
-            _ => new OpenCLBackend(major, minor),
+            Target.Intel => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Intel, major, minor),
+            Target.Amd => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Amd, major, minor),
+            Target.Amd32 => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Amd32, major, minor),
+            _ => OpenCLTargets.CreateBackend(
+                OpenCLTargets.Source, major, minor),
         };
     }
 
@@ -159,9 +247,25 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         Target target,
         bool workGroupFunctions = true)
     {
-        var kernel = typeof(Kernels).GetMethod(
+        var (compiled, wrapper) = GenerateKernel(
             kernelName,
-            BindingFlags.Public | BindingFlags.Static)!;
+            target,
+            workGroupFunctions);
+        return (compiled.SourceCode, compiled.WarpUsage, wrapper);
+    }
+
+    /// <summary>
+    /// Generates the code and the compiled kernel class of the given kernel of
+    /// <see cref="Kernels"/> or <see cref="ShuffleKernels"/> for the given target.
+    /// </summary>
+    private (CodeGenerationResult Compiled, string Wrapper) GenerateKernel(
+        string kernelName,
+        Target target,
+        bool workGroupFunctions = true)
+    {
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.Static;
+        var kernel = typeof(Kernels).GetMethod(kernelName, Flags) ??
+            typeof(ShuffleKernels).GetMethod(kernelName, Flags)!;
         var properties = new CompilationProperties();
         using var helper = new CompilationHelper(BackendType.OpenCL);
         var module = helper.CompileToModule(kernel, properties, BackendType.OpenCL);
@@ -181,7 +285,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         var wrapper = generator.Generate().SourceCode;
         output.WriteLine($"// {target} {kernelName}: {compiled.WarpUsage}");
         output.WriteLine(compiled.SourceCode);
-        return (compiled.SourceCode, compiled.WarpUsage, wrapper);
+        return (compiled, wrapper);
     }
 
     /// <summary>
@@ -218,6 +322,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, 3)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, 3)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32, 3)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, 3)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Intel, 3)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, 1)]
@@ -231,6 +336,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, 1)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd, 0)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Amd32, 0)]
     [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.AddKernel), Target.Intel, 0)]
     [InlineData(nameof(Kernels.AddKernel), Target.Generic, 0)]
@@ -392,6 +498,23 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The AMD targets fold the warp dimension to their wavefront size.
+    /// </summary>
+    [Theory]
+    [InlineData(Target.Amd, 64)]
+    [InlineData(Target.Amd32, 32)]
+    public void AmdTargets_FoldTheWarpDimensionToTheirWavefrontSize(
+        Target target,
+        int wavefrontSize)
+    {
+        var (source, _, _) = Generate(nameof(Kernels.WarpDimensionKernel), target);
+        Assert.DoesNotMatch(SubGroupSizeRegex(), source);
+        // The kernel stores the folded constant to its output element
+        Assert.Matches($@"\*\(\w+ \+ \w+\) = {wavefrontSize};", source);
+        Assert.Equal(wavefrontSize, CreateBackend(target).CurrentWarpSize);
+    }
+
+    /// <summary>
     /// Kernels without sub-group functions do not depend on the sub-group size and
     /// keep the choice of the compiler, including kernels that read the folded warp
     /// dimension, kernels with group-level votes and work-group reductions, and the
@@ -403,6 +526,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(nameof(Kernels.GroupVoteKernel), Target.Intel)]
     [InlineData(nameof(Kernels.GroupReduceKernel), Target.Intel)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic)]
     public void OtherKernels_DoNotRequireASubGroupSize(string kernelName, Target target)
     {
@@ -428,6 +552,10 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         "public override int RequiredSubGroupSize => 64;", false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd,
         "public override int RequiredSubGroupSize => 64;", false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32,
+        "public override int RequiredSubGroupSize => 32;", false)]
+    [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd32,
+        "public override int RequiredSubGroupSize => 32;", false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic,
         "public override int MinSubGroupSize => 8;", false)]
     [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic,
@@ -450,18 +578,26 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The AMD target uses the Khronos shuffles, which need cl_khr_subgroup_shuffle
-    /// and cl_khr_subgroup_shuffle_relative beyond cl_khr_subgroups: its shuffle
-    /// kernels require both. Its other sub-group functions and the Intel shuffles
-    /// of the other targets do not.
+    /// The AMD and generic targets use the Khronos shuffles, which need
+    /// cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative beyond
+    /// cl_khr_subgroups: their shuffle kernels, including group scans lowered to
+    /// shuffles, require both. Their other sub-group functions and the Intel
+    /// shuffles of the Intel target do not.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, true)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Amd, true)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd32, true)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Amd32, false)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Amd, false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Amd, false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Generic, true)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.ReduceKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, false)]
-    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, false)]
     public void ShuffleKernelClasses_RequireTheShufflesOfTheirTarget(
         string kernelName,
         Target target,
@@ -477,23 +613,21 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The Intel and generic targets use the Intel shuffles, which need
-    /// cl_intel_subgroups beyond cl_khr_subgroups and which devices of other vendors
-    /// do not provide: their shuffle kernels require it. Their other sub-group
-    /// functions, including the sub-group scans and reductions that group scans are
-    /// lowered to, and the Khronos shuffles of the AMD target do not.
+    /// The Intel target uses the Intel shuffles, which need cl_intel_subgroups
+    /// beyond cl_khr_subgroups and which devices of other vendors do not provide:
+    /// its shuffle kernels require it. Its other sub-group functions, including the
+    /// sub-group scans and reductions that group scans are lowered to, and the
+    /// Khronos shuffles of the AMD and generic targets do not.
     /// </summary>
     [Theory]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Intel, true)]
     [InlineData(nameof(Kernels.RotateKernel), Target.Intel, true)]
     [InlineData(nameof(Kernels.GroupScanKernel), Target.Intel, false)]
-    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, true)]
-    [InlineData(nameof(Kernels.RotateKernel), Target.Generic, true)]
-    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, false)]
     [InlineData(nameof(Kernels.ReduceKernel), Target.Intel, false)]
     [InlineData(nameof(Kernels.LaneIndexKernel), Target.Intel, false)]
-    [InlineData(nameof(Kernels.ReduceKernel), Target.Generic, false)]
-    [InlineData(nameof(Kernels.WarpDimensionKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.ShuffleKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.RotateKernel), Target.Generic, false)]
+    [InlineData(nameof(Kernels.GroupScanKernel), Target.Generic, false)]
     [InlineData(nameof(Kernels.ShuffleKernel), Target.Amd, false)]
     [InlineData(nameof(Kernels.GroupScanKernel), Target.Amd, false)]
     public void IntelShuffleKernelClasses_RequireTheIntelSubGroupExtension(
@@ -511,27 +645,139 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The accelerator skips the shuffle kernels of the generic target by their
-    /// capabilities on devices without cl_intel_subgroups, such as AMD devices with
-    /// the Khronos sub-group extensions, instead of failing to build them.
+    /// The generic target emits every shuffle as the Khronos function of its kind,
+    /// with the value and the lane, mask or delta, for every value type: the Khronos
+    /// extensions have int, long, half, float and double overloads, and values of
+    /// smaller integer types are widened to int before they are shuffled. The lane
+    /// of a generic shuffle is the lane of the work-item itself if it is not below
+    /// the maximum sub-group size. The Intel target keeps the Intel shuffles, whose
+    /// relative forms take the value twice.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ShuffleKernelNames))]
+    public void GenericTarget_EmitsTheKhronosShuffles(string kernelName)
+    {
+        var (generic, usage, wrapper) = Generate(kernelName, Target.Generic);
+        Assert.Equal(WarpUsage.Operations | WarpUsage.Shuffles, usage);
+        Assert.DoesNotContain("intel_", generic, StringComparison.Ordinal);
+        Assert.Contains(
+            "#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle : enable",
+            generic,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("cl_intel_subgroups", generic, StringComparison.Ordinal);
+
+        // The relative shuffles are an extension of their own, which the AMD target
+        // enables as well, and the Intel target neither
+        var (amd, _, _) = Generate(kernelName, Target.Amd);
+        foreach (var source in new[] { generic, amd })
+        {
+            Assert.Contains(
+                "#pragma OPENCL EXTENSION cl_khr_subgroup_shuffle_relative : enable",
+                source,
+                StringComparison.Ordinal);
+        }
+        Assert.Matches(
+            @"\bsub_group_shuffle\((\(int\))?[^(),]+, " +
+                @"\(uint\)(\w+) < " +
+                @"\(uint\)\(int\)get_max_sub_group_size\(\) \? \2 : " +
+                @"\(int\)get_sub_group_local_id\(\)\)",
+            generic);
+        foreach (var suffix in new[] { "_xor", "_up", "_down" })
+        {
+            Assert.Matches(
+                $@"\bsub_group_shuffle{suffix}\((\(int\))?[^(),]+, [^(),]+\)",
+                generic);
+        }
+        Assert.Contains("SubGroupShuffles = true", wrapper, StringComparison.Ordinal);
+        Assert.DoesNotContain("IntelSubGroupShuffles", wrapper, StringComparison.Ordinal);
+
+        var (intel, _, _) = Generate(kernelName, Target.Intel);
+        Assert.DoesNotMatch(@"\bsub_group_shuffle", intel);
+        Assert.Matches(
+            @"\bintel_sub_group_shuffle_down\(((\(int\))?[^(),]+), \1, ",
+            intel);
+        Assert.Matches(@"\bintel_sub_group_shuffle_xor\(", intel);
+        Assert.DoesNotContain("cl_khr_subgroup_shuffle", intel, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The Khronos shuffles of the generic target compile with clang for SPIR-V,
+    /// which is the compiler of the AMD targets and not that of Intel: the claim that
+    /// the shuffles are vendor-neutral does not rest on ocloc alone. Skipped where
+    /// the clang compiler is not available.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(ShuffleKernelNames))]
+    [Trait("Backend", "OpenCL")]
+    public async Task GenericTarget_KhronosShufflesCompileWithClang(string kernelName)
+    {
+        var manager = await CompilerManagerFactory.ResolveAsync(
+            CompilationTarget.OpenCLAmd);
+        var capabilities = await manager.GetCapabilitiesAsync(
+            System.Threading.CancellationToken.None);
+        Skip.IfNot(
+            capabilities.Compilers.Any(
+                compiler => compiler.Target == CompilationTarget.OpenCLAmd &&
+                    compiler.Available),
+            "The clang compiler for SPIR-V is not available");
+        var (compiled, _) = GenerateKernel(kernelName, Target.Generic);
+        var result = await new OpenCLAmdBackend(2, 0, OpenCLTargets.AmdWavefrontSize)
+            .CompileSourceAsync(compiled, manager, new CompilationProperties());
+        Assert.NotNull(result);
+        Assert.True(result.Success, result.StdErr);
+    }
+
+    /// <summary>
+    /// The Khronos shuffles of the generic target compile with ocloc for every value
+    /// type. Skipped where the OpenCL compiler is not available.
+    /// </summary>
+    [SkippableTheory]
+    [MemberData(nameof(ShuffleKernelNames))]
+    public async Task GenericTarget_KhronosShufflesCompileWithOcloc(string kernelName)
+    {
+        Skip.IfNot(
+            await Availability.IsCompilerAvailableAsync(BackendType.OpenCL),
+            "The OpenCL compiler is not available yet");
+        var (compiled, _) = GenerateKernel(kernelName, Target.Generic);
+        Assert.Matches(@"\bsub_group_shuffle_down\(", compiled.SourceCode);
+        var manager = await CompilerManagerFactory.ResolveAsync(
+            CompilationTarget.OpenCLIntel);
+        // The generic backend embeds the source; ocloc compiles it as it compiles
+        // the sources of the Intel target
+        var result = await new OpenCLIntelBackend(2, 0)
+            .CompileSourceAsync(compiled, manager, new CompilationProperties());
+        Assert.NotNull(result);
+        Assert.True(result.Success, result.StdErr);
+    }
+
+    /// <summary>
+    /// The accelerator loads the shuffle kernels of the generic target on devices
+    /// with the Khronos shuffle extensions, such as AMD devices, and skips them by
+    /// their capabilities on devices with only cl_intel_subgroups instead of failing
+    /// to build them.
     /// </summary>
     [Fact]
-    public void GenericShuffleKernelClass_IsSkippedWithoutTheIntelSubGroupExtension()
+    public void GenericShuffleKernelClass_RequiresTheKhronosShuffleExtensions()
     {
         var kernel = CreateCompiledKernel(
             Target.Generic,
             nameof(Kernels.WarpShuffleBarrierKernel));
-        var khronosDevice = new CLAcceleratorCapabilities
+        var intelDevice = new CLAcceleratorCapabilities
         {
             GenericAddressSpace = true,
             SubGroups = true,
+            IntelSubGroupShuffles = true,
+        };
+        var khronosDevice = intelDevice with
+        {
+            IntelSubGroupShuffles = false,
             SubGroupShuffles = true,
         };
-        var intelDevice = khronosDevice with { IntelSubGroupShuffles = true };
-        Assert.False(khronosDevice.IsCompatible(kernel.RequiredCapabilities));
+        Assert.True(khronosDevice.IsCompatible(kernel.RequiredCapabilities));
+        khronosDevice.CheckCompatibility(kernel.RequiredCapabilities);
+        Assert.False(intelDevice.IsCompatible(kernel.RequiredCapabilities));
         Assert.Throws<CapabilityNotSupportedException>(
-            () => khronosDevice.CheckCompatibility(kernel.RequiredCapabilities));
-        Assert.True(intelDevice.IsCompatible(kernel.RequiredCapabilities));
+            () => intelDevice.CheckCompatibility(kernel.RequiredCapabilities));
     }
 
     /// <summary>
@@ -543,6 +789,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [InlineData(Target.Intel, 16, 8)]
     [InlineData(Target.Intel, 16, 32)]
     [InlineData(Target.Amd, 64, 32)]
+    [InlineData(Target.Amd32, 32, 64)]
     [InlineData(Target.Generic, 8, 4)]
     [InlineData(Target.Generic, 32, 4)]
     public void SubGroupKernelClasses_CheckTheSubGroupSize(
@@ -613,6 +860,7 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Target.Intel)]
     [InlineData(Target.Amd)]
+    [InlineData(Target.Amd32)]
     [InlineData(Target.Generic)]
     public void OtherKernelClasses_DoNotDeclareASubGroupSize(Target target)
     {

@@ -85,7 +85,10 @@ public sealed class BackendFlagTests
         foreach (var (major, minor) in new[] { (1, 2), (2, 0), (3, 0) })
         {
             yield return new OpenCLIntelBackend(major, minor);
-            yield return new OpenCLAmdBackend(major, minor);
+            yield return new OpenCLAmdBackend(
+                major,
+                minor,
+                OpenCLTargets.AmdWavefrontSize);
         }
     }
 

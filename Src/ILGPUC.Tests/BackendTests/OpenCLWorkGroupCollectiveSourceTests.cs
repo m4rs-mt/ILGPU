@@ -199,7 +199,7 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
         target switch
         {
             "intel" => new OpenCLIntelBackend(2, 0),
-            "amd" => new OpenCLAmdBackend(2, 0),
+            "amd" => new OpenCLAmdBackend(2, 0, OpenCLTargets.AmdWavefrontSize),
             _ => new OpenCLBackend(2, 0),
         };
 

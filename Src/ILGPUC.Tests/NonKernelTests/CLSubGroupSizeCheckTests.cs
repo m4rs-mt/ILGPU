@@ -214,12 +214,27 @@ public sealed class CLSubGroupSizeCheckTests
     [Fact]
     public void AmdKernels_RejectWavefrontsOfTheOtherSize()
     {
-        AssertRejected(
+        var exception = AssertRejected(
             () => AmdKernel.VerifySubGroupSize(32),
             CLSubGroupSizeError.DifferentSize);
         AssertRejected(
             () => Amd32Kernel.VerifySubGroupSize(64),
             CLSubGroupSizeError.DifferentSize);
+
+        // The message names the target of every sub-group size
+        Assert.Contains(
+            "--opencl-target intel: 16, amd32: 32, amd: 64 work-items",
+            exception.Message,
+            StringComparison.Ordinal);
+
+        // The generic target shuffles with the Khronos shuffle built-ins, which
+        // need extensions beyond cl_khr_subgroups
+        Assert.Contains(
+            "kernels of the generic target that shuffle also require the " +
+                "cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative " +
+                "extensions",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     [Theory]
@@ -437,7 +452,7 @@ public sealed class CLSubGroupSizeCheckTests
     }
 
     /// <summary>
-    /// Shuffle kernels of the Intel and generic targets load only on devices with
+    /// Shuffle kernels of the Intel target load only on devices with
     /// cl_intel_subgroups, which the Khronos shuffle extensions do not replace.
     /// </summary>
     [Fact]
@@ -471,11 +486,12 @@ public sealed class CLSubGroupSizeCheckTests
 
     /// <summary>
     /// The rejections that advise the generic target say that its shuffle kernels
-    /// also need cl_intel_subgroups: AMD drivers do not provide it, so the generic
-    /// target runs only the kernels without shuffles on AMD devices.
+    /// also need the Khronos shuffle extensions, which not every device with
+    /// sub-groups provides, and no longer name cl_intel_subgroups, which the generic
+    /// target does not use.
     /// </summary>
     [Fact]
-    public void GenericTargetAdvice_NamesTheIntelShuffleExtension()
+    public void GenericTargetAdvice_NamesTheKhronosShuffleExtensions()
     {
         var differentSize = AssertRejected(
             () => AmdKernel.VerifySubGroupSize(32),
@@ -483,14 +499,22 @@ public sealed class CLSubGroupSizeCheckTests
         var notSupported = AssertRejected(
             () => AmdKernel.VerifyDeviceSubGroupSizes([8, 16, 32]),
             CLSubGroupSizeError.SizeNotSupportedByDevice);
-        foreach (var exception in new[] { differentSize, notSupported })
+        var requestNotKept = AssertRejected(
+            () => IntelKernel.VerifySubGroupSize(16, 0),
+            CLSubGroupSizeError.RequestNotKept);
+        foreach (var exception in new[] { differentSize, notSupported, requestNotKept })
         {
             Assert.Contains(
                 "--opencl-target source",
                 exception.Message,
                 StringComparison.Ordinal);
             Assert.Contains(
-                "that shuffle also require the cl_intel_subgroups extension",
+                "that shuffle also require the cl_khr_subgroup_shuffle and " +
+                    "cl_khr_subgroup_shuffle_relative extensions",
+                exception.Message,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "cl_intel_subgroups",
                 exception.Message,
                 StringComparison.Ordinal);
         }

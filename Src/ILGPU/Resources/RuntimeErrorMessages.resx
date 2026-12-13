@@ -350,7 +350,7 @@
     <comment/>
   </data>
   <data name="NotSupportedOpenCLSubGroupSize" xml:space="preserve">
-    <value>Kernel '{0}' was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_intel_subgroups extension</value>
+    <value>Kernel '{0}' was compiled for sub-groups of {1} work-items, but the OpenCL device runs it in sub-groups of {2} work-items. Compile it for the OpenCL target of this sub-group size (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions</value>
     <comment/>
   </data>
   <data name="NotSupportedOpenCLMinSubGroupSize" xml:space="preserve">
@@ -362,12 +362,12 @@
     <comment/>
   </data>
   <data name="NotSupportedOpenCLDeviceSubGroupSize" xml:space="preserve">
-    <value>Kernel '{0}' was compiled for sub-groups of {1} work-items, but the OpenCL device supports only sub-groups of {2} work-items. Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_intel_subgroups extension</value>
+    <value>Kernel '{0}' was compiled for sub-groups of {1} work-items, but the OpenCL device supports only sub-groups of {2} work-items. Compile it for the OpenCL target of a sub-group size it supports (--opencl-target intel: 16, amd32: 32, amd: 64 work-items) or for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions</value>
     <comment/>
   </data>
   <data name="NotSupportedOpenCLCompileSubGroupSize" xml:space="preserve">
-    <value>Kernel '{0}' requires sub-groups of {1} work-items from the OpenCL compiler, but the driver reports {2} as its required sub-group size (0 means none). Compile it for the generic OpenCL target (--opencl-target source) to run it on this device</value>
-    <comment/>
+    <value>Kernel '{0}' requires sub-groups of {1} work-items from the OpenCL compiler, but the driver reports {2} as its required sub-group size (0 means none). Compile it for the generic OpenCL target (--opencl-target source) to run it on this device; kernels of the generic target that shuffle also require the cl_khr_subgroup_shuffle and cl_khr_subgroup_shuffle_relative extensions</value>
+    <comment>Only the generic target (--opencl-target source) applies: the error is reported for kernels that request a sub-group size from the compiler, which only the Intel target does, and the AMD targets cannot request one.</comment>
   </data>
   <data name="InvalidKernelLaunchKernelGroupDimension" xml:space="preserve">
     <value>Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3})</value>
