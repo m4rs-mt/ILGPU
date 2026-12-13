@@ -62,6 +62,9 @@ public sealed class CompilerFlagPolicyTests
         { CompilationTarget.Hip, "--offload-arch=gfx1100 -ffast-math -S" },
         { CompilationTarget.Metal, "-fno-fast-math" },
         { CompilationTarget.Metal, "-ffast-math -ffp-contract=off -O2" },
+        // The device output of Interop.Write and Interop.WriteLine (os_log)
+        { CompilationTarget.Metal, "-fmetal-enable-logging" },
+        { CompilationTarget.Metal, "-ffast-math -fmetal-enable-logging -O2" },
         { CompilationTarget.OpenCLIntel, "-cl-fast-relaxed-math -cl-denorms-are-zero" },
         { CompilationTarget.OpenCLAmd, "-cl-fast-relaxed-math -cl-denorms-are-zero" },
         { CompilationTarget.OpenCLAmd, "-cl-denorms-are-zero -O3" },
@@ -95,6 +98,10 @@ public sealed class CompilerFlagPolicyTests
         { CompilationTarget.OpenCLIntel, "-ffast-math" },
         { CompilationTarget.OpenCLAmd, "-ffp-contract=off" },
         { CompilationTarget.OpenCLAmd, "--fmad=false" },
+        { CompilationTarget.Cuda, "-fmetal-enable-logging" },
+        { CompilationTarget.Hip, "-fmetal-enable-logging" },
+        { CompilationTarget.OpenCLIntel, "-fmetal-enable-logging" },
+        { CompilationTarget.OpenCLAmd, "-fmetal-enable-logging" },
     };
 
     [Theory]

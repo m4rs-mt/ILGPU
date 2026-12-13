@@ -109,6 +109,19 @@ double quotes, so values can be quoted either way, also on the command line:
 `-p:ILGPUCompilationOptions="--optimization-level 'O1'"`. A single quote inside a word, as in
 `O'Brien`, stays as it is.
 
+### Example: Device output
+
+`Interop.Write` and `Interop.WriteLine` are removed from kernels unless IO
+operations are enabled with `-io` (or `-d`, which enables all debug settings).
+Cuda, ROCm and OpenCL write the output with `printf`, Metal with `os_log`
+(Metal 3.2, macOS 15) and the CPU with `Console.Write`.
+
+```xml
+<PropertyGroup>
+  <ILGPUCompilationOptions>-io</ILGPUCompilationOptions>
+</PropertyGroup>
+```
+
 ### Example: Multiple backends
 
 ```xml

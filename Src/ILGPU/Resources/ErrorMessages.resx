@@ -941,4 +941,8 @@
     <value>The IL code ends within an instruction</value>
     <comment/>
   </data>
+  <data name="NotSupportedInlinePTX" xml:space="preserve">
+    <value>Inline PTX assembly '{0}' is only supported by the Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit or CudaAsm.EmitRef</value>
+    <comment/>
+  </data>
 </root>

@@ -48,12 +48,14 @@ sealed class MetalCompiledKernelEmitter(
         // and next to a binary, which the runtime compiles again when Apple's
         // GPU compiler fails on it. Source compiled at runtime defaults to
         // strict math; the fast math modes opt into the Metal compiler's fast
-        // math.
+        // math. Device output needs logging to be enabled.
         if (ctx.EmbedsSource)
         {
             args.Add("KernelSource");
             if (ctx.MathMode != MathMode.Default)
                 args.Add("fastMath: true");
+            if (ctx.UsesDeviceOutput)
+                args.Add("enableLogging: true");
         }
 
         // Kernels whose thread storage may start at address 0 tell the

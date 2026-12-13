@@ -538,6 +538,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Inline PTX assembly &apos;{0}&apos; is only supported by the Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit or CudaAsm.EmitRef.
+        /// </summary>
+        internal static string NotSupportedInlinePTX {
+            get {
+                return ResourceManager.GetString("NotSupportedInlinePTX", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Not supported inline PTX format &apos;{0}&apos;.
         /// </summary>
         internal static string NotSupportedInlinePTXFormat {

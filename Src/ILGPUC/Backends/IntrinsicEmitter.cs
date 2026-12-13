@@ -638,6 +638,54 @@ abstract class IntrinsicEmitter
 
     #endregion
 
+    #region Device Output and Inline Assembly
+
+    /// <summary>
+    /// Returns the function that writes formatted output on the device, which
+    /// takes a printf format string followed by the arguments to format.
+    /// </summary>
+    public virtual string PrintFFunction => "printf";
+
+    /// <summary>
+    /// Returns the printf conversion of an output argument and the expression
+    /// that passes it: arguments that printf promotes or does not accept are
+    /// converted.
+    /// </summary>
+    /// <param name="argument">
+    /// The argument expression, cast to the type of the argument.
+    /// </param>
+    /// <param name="type">The arithmetic type of the managed argument.</param>
+    /// <returns>The conversion specification and the argument expression.</returns>
+    public virtual (string Specifier, string Argument) GetPrintFArgument(
+        string argument,
+        ArithmeticBasicValueType type) =>
+        type switch
+        {
+            ArithmeticBasicValueType.UInt1 or
+            ArithmeticBasicValueType.Int8 or
+            ArithmeticBasicValueType.Int16 => ("%d", $"(int){argument}"),
+            ArithmeticBasicValueType.UInt8 or
+            ArithmeticBasicValueType.UInt16 => ("%u", $"(unsigned int){argument}"),
+            ArithmeticBasicValueType.Int32 => ("%d", argument),
+            ArithmeticBasicValueType.UInt32 => ("%u", argument),
+            ArithmeticBasicValueType.Int64 => ($"%{PrintFInt64Modifier}d", argument),
+            ArithmeticBasicValueType.UInt64 => ($"%{PrintFInt64Modifier}u", argument),
+            ArithmeticBasicValueType.Float16 => ("%f", $"(float){argument}"),
+            _ => ("%f", argument),
+        };
+
+    /// <summary>
+    /// Returns the printf length modifier of 64-bit integers.
+    /// </summary>
+    protected virtual string PrintFInt64Modifier => "ll";
+
+    /// <summary>
+    /// Returns true if the backend supports inline PTX assembly.
+    /// </summary>
+    public virtual bool SupportsInlinePTX => false;
+
+    #endregion
+
     #region Constant Emission
 
     /// <summary>

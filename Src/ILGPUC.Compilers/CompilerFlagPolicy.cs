@@ -24,14 +24,14 @@ namespace ILGPUC.Compilers;
 /// the math modes (<c>--use_fast_math</c>, <c>-ffast-math</c>,
 /// <c>-cl-fast-relaxed-math</c>), flushing denormals to zero, multiply-add fusion
 /// (<c>--fmad=</c>, <c>-ffp-contract=</c>), wrapping signed integer arithmetic
-/// (<c>-fwrapv</c>) and the optimization level. Every other flag is rejected, since
-/// the native compilers take flags that write files (<c>-o</c>, <c>-MF</c>,
-/// <c>-save-temps</c>), read files (<c>-include</c>, response files <c>@file</c>),
-/// load code (<c>-fplugin=</c>, <c>-Xclang -load</c>) or change the input language
-/// and target, which a compiler service must not run on behalf of its clients.
+/// (<c>-fwrapv</c>), the logging of the device output of Metal
+/// (<c>-fmetal-enable-logging</c>) and the optimization level. Every other flag is
+/// rejected, since the native compilers take flags that write files (<c>-o</c>,
+/// <c>-MF</c>, <c>-save-temps</c>), read files (<c>-include</c>, response files
+/// <c>@file</c>), load code (<c>-fplugin=</c>, <c>-Xclang -load</c>) or change the input
+/// language and target, which a compiler service must not run on behalf of its clients.
 /// Flags have no quoting: they are separated by whitespace, and quotes, backslashes,
-/// control characters and shell metacharacters are rejected before any flag is
-/// checked.
+/// control characters and shell metacharacters are rejected before any flag is checked.
 /// </remarks>
 public static partial class CompilerFlagPolicy
 {
@@ -113,6 +113,7 @@ public static partial class CompilerFlagPolicy
     [
         new("-f(no-)?fast-math", "-ffast-math, -fno-fast-math"),
         new("-ffp-contract=(on|off|fast)", "-ffp-contract=on|off|fast"),
+        new("-fmetal-enable-logging", "-fmetal-enable-logging"),
         OptimizationLevel,
     ];
 

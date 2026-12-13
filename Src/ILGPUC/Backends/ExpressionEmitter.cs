@@ -14,6 +14,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using ILGPU.Resources;
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
@@ -144,6 +146,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             // when their return value (the old value) is unused.
             GenericAtomic atomic => $"{EmitAtomicOperation(atomic).Text};",
             AtomicCAS cas => $"{EmitAtomicCAS(cas).Text};",
+            WriteToOutput write => EmitWriteToOutput(write),
+            LanguageEmitValue emit => EmitLanguageEmit(emit),
             _ => string.Empty
         };
     }
@@ -1763,12 +1767,23 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// Emits a view length access. After view lowering, the view is a struct
     /// where <c>Field1</c> is the length (a <c>long</c>).
     /// </summary>
+    /// <remarks>
+    /// The <c>IntLength</c> view intrinsics produce 32-bit lengths. The C-like
+    /// languages narrow the 64-bit field implicitly, but C# does not, so the
+    /// access is narrowed explicitly to the type of the IR value.
+    /// </remarks>
     private Emitted EmitGetViewLength(GetViewLength viewLen)
     {
         var source = Emit(viewLen.Source);
         var inner = Parenthesize(source, Prec.Atom);
         var fieldName = context.LanguageConfig.ViewLengthFieldName;
-        return new Emitted($"{inner}.{fieldName}", Prec.Atom);
+        var access = $"{inner}.{fieldName}";
+        if (viewLen.LengthType == BasicValueType.Int64)
+            return new Emitted(access, Prec.Atom);
+
+        var targetType = context.LanguageConfig.GetPrimitiveTypeName(
+            viewLen.LengthType);
+        return new Emitted($"({targetType}){access}", Prec.Unary);
     }
 
     /// <summary>
@@ -2651,7 +2666,256 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
 
     #endregion
 
-    #region Statement Helpers
+    #region Device Output and Inline Assembly
+
+    /// <summary>
+    /// Emits a device output statement that passes the format and the
+    /// arguments it refers to, in the order of the format, to the printf
+    /// function of the backend.
+    /// </summary>
+    private string EmitWriteToOutput(WriteToOutput write)
+    {
+        var format = new StringBuilder();
+        var arguments = new StringBuilder();
+        foreach (var expression in write.Expressions)
+        {
+            if (!expression.HasArgument)
+            {
+                format.Append(expression.String.AsNotNull().Replace(
+                    "%",
+                    "%%",
+                    StringComparison.Ordinal));
+                continue;
+            }
+
+            // Integers are cast to their managed types, which tell whether
+            // they are signed. Other native integers, such as elements of
+            // views, are untyped pointers in the IR and are converted to the
+            // unsigned 64-bit integers of their bits first.
+            var argument = write.GetValue<Value>(expression.Argument);
+            var text = EmitIOArgument(argument);
+            if (argument.Type is PointerType && argument is not IntAsPointerCast)
+            {
+                var bits = context.LanguageConfig.GetPrimitiveTypeName(
+                    ArithmeticBasicValueType.UInt64);
+                text = $"({bits}){text}";
+            }
+            var type = write.ArgumentTypes[expression.Argument];
+            var (specifier, passed) = IntrinsicEmitter.GetPrintFArgument(
+                $"({context.LanguageConfig.GetPrimitiveTypeName(type)}){text}",
+                type);
+            format.Append(specifier);
+            arguments.Append(", ").Append(passed);
+        }
+        return $"{IntrinsicEmitter.PrintFFunction}(" +
+            $"{FormatStringLiteral(format.ToString())}{arguments});";
+    }
+
+    /// <summary>
+    /// Emits an argument of a device output or inline PTX statement. Native
+    /// integers made from integers, such as <c>(nint)i</c>, are untyped pointers
+    /// in the IR and are passed as the integers they were made from.
+    /// </summary>
+    private string EmitIOArgument(Value argument) =>
+        Parenthesize(
+            Emit(argument is IntAsPointerCast cast ? cast.Source : argument),
+            Prec.Unary);
+
+    /// <summary>
+    /// Emits an inline PTX statement as an <c>asm volatile</c> statement whose
+    /// operands are the arguments in their order. Outputs are written to
+    /// temporaries of their register types and stored to their targets
+    /// afterwards.
+    /// </summary>
+    private string EmitLanguageEmit(LanguageEmitValue emit)
+    {
+        if (emit.Kind != LanguageEmitKind.PTX || !IntrinsicEmitter.SupportsInlinePTX)
+        {
+            throw emit.Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedInlinePTX,
+                GetInlinePTXString(emit));
+        }
+
+        // Asm statements number their outputs before their inputs. Only the
+        // first argument of CudaAsm.Emit can be an output, so the operand
+        // numbers are the argument numbers that the PTX code refers to.
+        for (int i = 1; i < emit.Count; ++i)
+        {
+            emit.Assert(
+                !IsInlinePTXOutput(emit, i) || IsInlinePTXOutput(emit, i - 1),
+                "Inline PTX outputs must precede the inputs");
+        }
+
+        var declarations = new StringBuilder();
+        var outputs = new StringBuilder();
+        var inputs = new StringBuilder();
+        var stores = new StringBuilder();
+        for (int i = 0; i < emit.Count; ++i)
+        {
+            var argument = emit.GetValue<Value>(i);
+            var text = EmitIOArgument(argument);
+            if (!IsInlinePTXOutput(emit, i))
+            {
+                var inputType = argument.Type is PointerType
+                    ? BasicValueType.Int64
+                    : argument.BasicValueType;
+                var (constraint, registerType) =
+                    GetInlinePTXRegister(emit, i, inputType);
+                // The 8-bit integers of the backend are signed, so unsigned ones
+                // are zero-extended explicitly
+                var input = argument.Type is PointerType ||
+                    inputType == BasicValueType.Int1
+                    ? $"({registerType}){text}"
+                    : inputType switch
+                    {
+                        BasicValueType.Int8 when emit.ArgumentTypes[i] ==
+                            ArithmeticBasicValueType.UInt8 =>
+                            $"(unsigned short)(unsigned char){text}",
+                        BasicValueType.Int8 => $"(short){text}",
+                        BasicValueType.Float16 => $"__half_as_ushort({text})",
+                        _ => text,
+                    };
+                inputs.Append(inputs.Length > 0 ? ", " : " ");
+                inputs.Append($"\"{constraint}\"({input})");
+                continue;
+            }
+
+            if (argument.Type is not PointerType { ElementType: PrimitiveType target })
+            {
+                throw emit.Location.GetNotSupportedException(
+                    ErrorMessages.NotSupportedInlinePTXFormatArgumentType,
+                    GetInlinePTXString(emit),
+                    emit.ArgumentTypeNames[i]);
+            }
+            var (outputConstraint, outputType) =
+                GetInlinePTXRegister(emit, i, target.BasicValueType);
+            var temporary = $"_ptx{i.ToString(CultureInfo.InvariantCulture)}";
+            var value = target.BasicValueType switch
+            {
+                BasicValueType.Int1 => $"{temporary} != 0",
+                BasicValueType.Float16 => $"__ushort_as_half({temporary})",
+                _ => $"({typeEmitter.GetTypeName(target)}){temporary}",
+            };
+            declarations.Append($"{outputType} {temporary}; ");
+            outputs.Append(outputs.Length > 0 ? ", " : " ");
+            outputs.Append($"\"={outputConstraint}\"({temporary})");
+            stores.Append($" *{text} = {value};");
+        }
+
+        // The memory clobber keeps memory operations in program order
+        var code = GetInlinePTXString(emit);
+        var statement = $"asm volatile({FormatStringLiteral(code)} :" +
+            $"{outputs} :{inputs} : \"memory\");";
+        return declarations.Length > 0
+            ? $"{{ {declarations}{statement}{stores} }}"
+            : statement;
+    }
+
+    /// <summary>
+    /// Returns true if the given argument of an inline PTX statement is an
+    /// output.
+    /// </summary>
+    private static bool IsInlinePTXOutput(LanguageEmitValue emit, int argument) =>
+        emit.Directions[argument].HasFlag(EmitParameterDirection.Out);
+
+    /// <summary>
+    /// Returns the operand constraint of an inline PTX operand and the type of
+    /// the register it is passed in. PTX has no 8-bit or predicate registers:
+    /// 8-bit values are passed in 16-bit registers and booleans in 32-bit ones.
+    /// </summary>
+    private static (string Constraint, string RegisterType) GetInlinePTXRegister(
+        LanguageEmitValue emit,
+        int argument,
+        BasicValueType type) =>
+        type switch
+        {
+            BasicValueType.Int1 or BasicValueType.Int32 => ("r", "unsigned int"),
+            BasicValueType.Int8 or BasicValueType.Int16 or BasicValueType.Float16 =>
+                ("h", "unsigned short"),
+            BasicValueType.Int64 => ("l", "unsigned long long"),
+            BasicValueType.Float32 => ("f", "float"),
+            BasicValueType.Float64 => ("d", "double"),
+            _ => throw emit.Location.GetNotSupportedException(
+                ErrorMessages.NotSupportedInlinePTXFormatArgumentType,
+                GetInlinePTXString(emit),
+                emit.ArgumentTypeNames[argument]),
+        };
+
+    /// <summary>
+    /// Returns the PTX code of an inline PTX statement as written in the
+    /// kernel, with <c>%n</c> referring to the n-th argument and <c>%%</c>
+    /// standing for <c>%</c>, which is also the syntax of asm statements.
+    /// </summary>
+    private static string GetInlinePTXString(LanguageEmitValue emit)
+    {
+        var result = new StringBuilder();
+        foreach (var expression in emit.Expressions)
+        {
+            if (expression.HasArgument)
+            {
+                result.Append('%');
+                result.Append(
+                    expression.Argument.ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                result.Append(expression.String.AsNotNull().Replace(
+                    "%",
+                    "%%",
+                    StringComparison.Ordinal));
+            }
+        }
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// Formats the given text as a C string literal. New lines of the
+    /// compiling platform are written as <c>\n</c>.
+    /// </summary>
+    private static string FormatStringLiteral(string text)
+    {
+        var result = new StringBuilder(text.Length + 2);
+        result.Append('"');
+        char previous = '\0';
+        foreach (char c in text.Replace(
+            Environment.NewLine,
+            "\n",
+            StringComparison.Ordinal))
+        {
+            switch (c)
+            {
+                case '"':
+                    result.Append("\\\"");
+                    break;
+                case '\\':
+                    result.Append("\\\\");
+                    break;
+                case '\n':
+                    result.Append("\\n");
+                    break;
+                case '\r':
+                    result.Append("\\r");
+                    break;
+                case '\t':
+                    result.Append("\\t");
+                    break;
+                case '?' when previous == '?':
+                    // Prevents trigraphs such as ??/ in C dialects
+                    result.Append("\\?");
+                    break;
+                case < ' ' or '\x7f':
+                    result.Append('\\');
+                    result.Append(Convert.ToString(c, 8).PadLeft(3, '0'));
+                    break;
+                default:
+                    result.Append(c);
+                    break;
+            }
+            previous = c;
+        }
+        result.Append('"');
+        return result.ToString();
+    }
 
     #endregion
 }

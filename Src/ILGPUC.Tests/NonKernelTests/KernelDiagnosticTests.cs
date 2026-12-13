@@ -1297,6 +1297,86 @@ public sealed class KernelDiagnosticTests
 
     #endregion
 
+    #region Inline PTX on Other Backends (ILGPU1200)
+
+    /// <summary>
+    /// Inline PTX was dropped silently from the generated code of every backend.
+    /// Backends other than Cuda cannot run it, so they reject it at the call.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Metal)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.ROCm)]
+    public Task InlinePTX_FailsBuildOnOtherBackends(BackendType backend) =>
+        AssertBuildErrorAsync(
+            """
+            using ILGPU.Runtime.Cuda;
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    int value = data[i];
+                    CudaAsm.Emit("add.s32 %0, %1, %1;", out value, value); // error
+                    data[i] = value;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Inline PTX assembly 'add.s32 %0, %1, %1;' is only supported by the " +
+            "Cuda backend; check CudaAsm.IsSupported before calling CudaAsm.Emit or " +
+            "CudaAsm.EmitRef",
+            backend: backend);
+
+    /// <summary>
+    /// The error names the special registers of the PTX code as written.
+    /// </summary>
+    [Fact]
+    public Task InlinePTXSpecialRegister_FailsBuildOnCPU() =>
+        AssertBuildErrorAsync(
+            """
+            using ILGPU.Runtime.Cuda;
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    CudaAsm.Emit("mov.u32 %0, %%laneid;", out int lane); // error
+                    data[i] = lane;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Inline PTX assembly 'mov.u32 %0, %%laneid;' is only supported by the " +
+            "Cuda backend");
+
+    /// <summary>
+    /// Outputs that fit no PTX register, such as native integers, are rejected
+    /// on Cuda with their C# type instead of their IR type.
+    /// </summary>
+    [Fact]
+    public Task InlinePTXNativeIntegerOutput_FailsBuildOnCuda() =>
+        AssertBuildErrorAsync(
+            """
+            using ILGPU.Runtime.Cuda;
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    CudaAsm.Emit("mov.u64 %0, 0;", out nint p); // error
+                    data[i] = (int)p;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Not supported inline PTX format argument type 'nint' in " +
+            "'mov.u64 %0, 0;'",
+            backend: BackendType.Cuda);
+
+    #endregion
+
     #region Unresolved Delegates (ILGPU1202)
 
     // r1_returned: computed 303 304 305 306 instead of 300 302 304 306 on CPU

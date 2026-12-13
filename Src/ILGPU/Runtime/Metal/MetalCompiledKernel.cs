@@ -52,7 +52,8 @@ public class MetalCompiledKernel(
     MetalGPUFamily gpuFamily,
     string? source = null,
     bool fastMath = false,
-    bool nullSafeLocals = true) :
+    bool nullSafeLocals = true,
+    bool enableLogging = false) :
     CompiledKernel(guid, kernelName, kernelType, sharedMemoryMode),
     ICompiledKernelKind
 {
@@ -96,6 +97,52 @@ public class MetalCompiledKernel(
     /// accelerators, compile it without optimizations right away.
     /// </summary>
     internal bool LoadsUnoptimized { get; set; }
+
+    /// <summary>
+    /// Returns true if source compiled at runtime writes device output, which
+    /// requires logging to be enabled.
+    /// </summary>
+    public bool EnableLogging { get; } = enableLogging;
+
+    /// <summary>
+    /// Creates a compiled Metal kernel whose source writes no device output,
+    /// with the parameters this class had before device output was supported.
+    /// </summary>
+    /// <param name="guid">The compile-time GUID of the kernel.</param>
+    /// <param name="kernelName">The name of the entry point function.</param>
+    /// <param name="kernelType">The kernel type.</param>
+    /// <param name="sharedMemoryMode">The shared memory mode.</param>
+    /// <param name="targetOS">The target OS.</param>
+    /// <param name="gpuFamily">The target GPU family.</param>
+    /// <param name="source">The Metal shader source code, if any.</param>
+    /// <param name="fastMath">
+    /// True if source compiled at runtime may use fast math.
+    /// </param>
+    /// <param name="nullSafeLocals">
+    /// True if the kernel keeps its locals away from address 0.
+    /// </param>
+    public MetalCompiledKernel(
+        Guid guid,
+        string kernelName,
+        CompiledKernelType kernelType,
+        CompiledKernelSharedMemoryMode sharedMemoryMode,
+        MetalTargetOS targetOS,
+        MetalGPUFamily gpuFamily,
+        string? source,
+        bool fastMath,
+        bool nullSafeLocals)
+        : this(
+            guid,
+            kernelName,
+            kernelType,
+            sharedMemoryMode,
+            targetOS,
+            gpuFamily,
+            source,
+            fastMath,
+            nullSafeLocals,
+            enableLogging: false)
+    { }
 
     /// <inheritdoc/>
     public override AcceleratorCapabilities RequiredCapabilities =>

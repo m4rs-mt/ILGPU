@@ -547,4 +547,41 @@ public abstract class ArrayViewExecutionTests : ExecutionTestBase
     private static string AsAlignedBuffer(int offset) =>
         string.Join(" ", Enumerable.Range(0, 16).Select(i =>
             i < offset || i >= offset + 8 ? 0 : 100 + i - offset));
+
+    [SkippableTheory]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Release)]
+    [InlineData(OptimizationLevel.O0, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O1, RoslynOptimizationLevel.Debug)]
+    [InlineData(OptimizationLevel.O2, RoslynOptimizationLevel.Debug)]
+    public async Task UniformViewLength_ProducesCorrectOutput(
+        OptimizationLevel level,
+        RoslynOptimizationLevel programOptimization)
+    {
+        // The lengths, extents and strides of views that are the same in all
+        // lanes combined with the lane index, data[i] = i + 1
+        await VerifyProgramOutputAsync(
+            "TestPrograms/ArrayView/UniformViewLength.cs",
+            [
+                "Kernels.IntLengthKernel",
+                "Kernels.LengthKernel",
+                "Kernels.SumViewKernel",
+                "Kernels.HelperKernel",
+                "Kernels.HelperLengthKernel",
+                "Kernels.SubViewKernel",
+                "Kernels.View2DKernel",
+            ],
+            [
+                "0 8 16 24",
+                "8 16 24 32",
+                "36 37 38 39",
+                "360 368 376 384",
+                "3 11 19 27",
+                "500 505 510 515",
+                "4240 4242 4244 4246",
+            ],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
 }

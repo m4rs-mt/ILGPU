@@ -14,6 +14,7 @@ using ILGPU.Runtime;
 using ILGPU.Runtime.Metal;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
+using ILGPUC.Tests.Kernels;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -167,6 +168,32 @@ public sealed class MetalUnoptimizedSourceTests
 
         Assert.DoesNotContain("KernelSource", wrapper);
         Assert.DoesNotContain("fastMath", wrapper);
+    }
+
+    /// <summary>
+    /// A wrapper with a native binary and embedded source of a kernel that writes
+    /// device output enables logging for the source that the runtime compiles,
+    /// such as in the retry without optimizations. Without embedded source, the
+    /// binary is compiled with logging and the wrapper passes neither.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Wrapper_EnablesLoggingOfEmbeddedSource(bool embedSource)
+    {
+        using var helper = new CompilationHelper(BackendType.Metal);
+        var (compiled, wrapper) = helper.GenerateLauncher(
+            typeof(InteropKernels).GetMethod(nameof(InteropKernels.WriteLineKernel))!,
+            BackendType.Metal,
+            props: new CompilationProperties { EmbedKernelSource = embedSource },
+            compiledBinary: [1, 2, 3]);
+
+        Assert.True(compiled.UsesDeviceOutput);
+        Assert.Contains("KernelBinary = Convert.FromBase64String(", wrapper);
+        int start = wrapper.IndexOf(": base(", StringComparison.Ordinal);
+        var constructor = wrapper[start..wrapper.IndexOf('{', start)];
+        Assert.Equal(embedSource, constructor.Contains("KernelSource"));
+        Assert.Equal(embedSource, constructor.Contains("enableLogging: true"));
     }
 
     /// <summary>

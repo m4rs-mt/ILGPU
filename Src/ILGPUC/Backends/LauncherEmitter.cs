@@ -268,6 +268,12 @@ sealed class LauncherEmissionContext
     public bool NullSafeLocals { get; init; } = true;
 
     /// <summary>
+    /// True if the kernel writes device output. Used by emitters whose runtime
+    /// compiles embedded source and needs to enable the output.
+    /// </summary>
+    public bool UsesDeviceOutput { get; init; }
+
+    /// <summary>
     /// Number of index dimensions (1 = scalar, 2 = Index2D, 3 = Index3D).
     /// Used by the CPU backend to decompose linear indices into multi-dim
     /// struct fields. Set by CompiledKernelGenerator from the entry point's

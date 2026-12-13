@@ -761,6 +761,14 @@ sealed class CLIntrinsicEmitter(CLVendor vendor, CLCVersion cVersion) : Intrinsi
 
     #endregion
 
+    #region Device Output
+
+    /// <inheritdoc/>
+    /// <remarks>OpenCL's <c>long</c> is a 64-bit integer.</remarks>
+    protected override string PrintFInt64Modifier => "l";
+
+    #endregion
+
     #region Constant Emission
 
     /// <inheritdoc/>

@@ -386,6 +386,50 @@ public sealed class MetalSourceTests
     }
 
     /// <summary>
+    /// The constructor with the parameters from before device output creates a
+    /// kernel without device output, and the one with all parameters still
+    /// takes device output as a named argument.
+    /// </summary>
+    [Fact]
+    public void CompiledKernel_KeepsConstructorWithoutDeviceOutput()
+    {
+        Assert.NotNull(typeof(MetalCompiledKernel).GetConstructor(
+        [
+            typeof(Guid),
+            typeof(string),
+            typeof(CompiledKernelType),
+            typeof(CompiledKernelSharedMemoryMode),
+            typeof(MetalTargetOS),
+            typeof(MetalGPUFamily),
+            typeof(string),
+            typeof(bool),
+            typeof(bool),
+        ]));
+        var withoutOutput = new MetalCompiledKernel(
+            Guid.NewGuid(),
+            "Kernel",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            MetalTargetOS.macOS,
+            MetalGPUFamily.Apple7,
+            null,
+            false,
+            true);
+        Assert.False(withoutOutput.EnableLogging);
+        Assert.True(withoutOutput.NullSafeLocals);
+
+        var withOutput = new MetalCompiledKernel(
+            Guid.NewGuid(),
+            "Kernel",
+            CompiledKernelType.Auto,
+            CompiledKernelSharedMemoryMode.Static,
+            MetalTargetOS.macOS,
+            MetalGPUFamily.Apple7,
+            enableLogging: true);
+        Assert.True(withOutput.EnableLogging);
+    }
+
+    /// <summary>
     /// Reads a byte of a pointer selected between two int locals, a byte at
     /// offset 1 of one of them and writes a byte of a second selected pointer.
     /// </summary>

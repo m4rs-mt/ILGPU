@@ -67,7 +67,9 @@ public sealed class MetalStream : AcceleratorStream
     {
         // Releases the objects Metal autoreleases while creating the command queue
         using var autoreleasePool = MetalAutoreleasePool.Push();
-        CommandQueue = MetalAPI.NewCommandQueue(accelerator.DeviceHandle);
+        CommandQueue = MetalAPI.NewCommandQueue(
+            accelerator.DeviceHandle,
+            accelerator.LogState);
         MetalException.ThrowIfNull(
             CommandQueue,
             IntPtr.Zero,

@@ -9,11 +9,14 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPU.Util;
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using ILGPUC.Util;
+using Microsoft.CodeAnalysis.CSharp;
+using System.Globalization;
 
 namespace ILGPUC.Backends.CPU;
 
@@ -1799,6 +1802,69 @@ sealed class CPUExpressionEmitter(
         var text = context.IntrinsicEmitter.EmitShuffle(
             variable, lanes, ShuffleKind.Generic, type);
         context.WriteLine($"{result} = {text};");
+    }
+
+    /// <summary>
+    /// Emits a device output operation that writes the formatted arguments of
+    /// every active lane to the console, one lane after another. Arguments are
+    /// formatted as values of their managed types with the invariant culture,
+    /// which the printf output of the GPU backends uses as well.
+    /// </summary>
+    public void EmitWriteToOutput(WriteToOutput write)
+    {
+        var config = (CPULanguageConfiguration)context.LanguageConfig;
+        var format = new System.Text.StringBuilder();
+        var arguments = new System.Text.StringBuilder();
+        int numArguments = 0;
+        foreach (var expression in write.Expressions)
+        {
+            if (!expression.HasArgument)
+            {
+                format.Append(expression.String.AsNotNull()
+                    .Replace("{", "{{", System.StringComparison.Ordinal)
+                    .Replace("}", "}}", System.StringComparison.Ordinal));
+                continue;
+            }
+
+            // Values are cast to their managed types, and native integers, which
+            // are pointers, to signed or unsigned 64-bit integers
+            var argument = write.GetValue<Value>(expression.Argument);
+            var type = config.GetPrimitiveTypeName(
+                write.ArgumentTypes[expression.Argument]);
+            string operand;
+            if (argument.Type is PointerType)
+            {
+                operand = $"_write_ptrs_{write.Id}_" +
+                    numArguments.ToString(CultureInfo.InvariantCulture);
+                context.WriteLine($"var {operand} = new nint[SIMDWidth];");
+                EmitPointerCopy(operand, argument);
+                operand = $"({type}){operand}[_si]";
+            }
+            else
+            {
+                operand = ResolveOperand(argument);
+                operand = analysis.IsScalar(argument)
+                    ? $"({type})({operand})"
+                    : $"({type}){operand}[_si]";
+            }
+            format.Append('{');
+            format.Append(numArguments++.ToString(CultureInfo.InvariantCulture));
+            format.Append('}');
+            arguments.Append(", (object)").Append(operand);
+        }
+
+        var text = SymbolDisplay.FormatLiteral(
+            format.ToString().Replace(
+                System.Environment.NewLine,
+                "\n",
+                System.StringComparison.Ordinal),
+            quote: true);
+        context.WriteLine("for (int _si = 0; _si < SIMDWidth; _si++)");
+        context.WriteLine($"    if ({ActiveMaskName}[_si])");
+        context.WriteLine(
+            "        global::System.Console.Write(global::System.String.Format(" +
+            "global::System.Globalization.CultureInfo.InvariantCulture, " +
+            $"{text}{arguments}));");
     }
 
     /// <summary>
