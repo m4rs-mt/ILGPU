@@ -26,7 +26,12 @@ sealed class OpenCLAmdBackend(int clcMajor, int clcMinor) :
 {
     /// <inheritdoc/>
     public override CompiledKernelEmitter CreateCompiledKernelEmitter() =>
-        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor, KernelEmbedMode.Binary);
+        new OpenCLCompiledKernelEmitter(
+            clcMajor,
+            clcMinor,
+            Vendor,
+            CurrentWarpSize,
+            KernelEmbedMode.Binary);
 
     /// <inheritdoc/>
     public override async Task<CompilationResult?> CompileSourceAsync<TManager>(

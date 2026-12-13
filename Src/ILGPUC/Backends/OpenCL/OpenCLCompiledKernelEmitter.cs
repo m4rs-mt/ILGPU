@@ -18,9 +18,18 @@ namespace ILGPUC.Backends.OpenCL;
 /// OpenCL-specific compiled kernel emitter that generates classes deriving from
 /// CLCompiledKernel.
 /// </summary>
+/// <param name="clcMajor">The major OpenCL C version.</param>
+/// <param name="clcMinor">The minor OpenCL C version.</param>
+/// <param name="vendor">The vendor whose intrinsics the kernels use.</param>
+/// <param name="subGroupSize">
+/// The sub-group size the kernels are compiled for, or null if the driver picks it.
+/// </param>
+/// <param name="embedMode">The kernel embedding mode.</param>
 sealed class OpenCLCompiledKernelEmitter(
     int clcMajor,
     int clcMinor,
+    CLVendor vendor,
+    int? subGroupSize,
     KernelEmbedMode embedMode = KernelEmbedMode.Source) : CompiledKernelEmitter
 {
     public override string BaseClassName => "CLCompiledKernel";
@@ -61,13 +70,15 @@ sealed class OpenCLCompiledKernelEmitter(
 
     /// <remarks>
     /// The capabilities are the optional features that the code generator
-    /// recorded for the generated OpenCL C source. Without them, the
-    /// accelerator would try to build a kernel that uses e.g. <c>double</c> on
-    /// a device without fp64 and fail.
+    /// recorded for the generated OpenCL C source, and the sub-group functions
+    /// the code generator emitted. Without them, the accelerator would try to
+    /// build a kernel that uses e.g. <c>double</c> on a device without fp64 and
+    /// fail.
     /// </remarks>
     public override void EmitRequiredCapabilitiesProperty(LauncherEmissionContext ctx)
     {
         var features = ctx.RequiredFeatures;
+        var warpUsage = ctx.WarpUsage;
         var required = new List<string>();
         if (features.HasFlag(KernelFeatures.Float64))
             required.Add("Float64 = true");
@@ -75,14 +86,41 @@ sealed class OpenCLCompiledKernelEmitter(
             required.Add("Float16 = true");
         if (features.HasFlag(KernelFeatures.Int64Atomics))
             required.Add("Int64Atomics = true");
-        if (features.HasFlag(KernelFeatures.SubGroups))
+        if (features.HasFlag(KernelFeatures.SubGroups) ||
+            warpUsage != WarpUsage.None)
             required.Add("SubGroups = true");
         if (features.HasFlag(KernelFeatures.WorkGroupCollectives))
             required.Add("WorkGroupCollectives = true");
+
+        // The shuffles come from extensions beyond cl_khr_subgroups: the Khronos
+        // shuffles (sub_group_shuffle, sub_group_shuffle_xor and the relative
+        // sub_group_shuffle_up and sub_group_shuffle_down) from two Khronos
+        // extensions, and the Intel shuffles of the Intel and generic targets from
+        // cl_intel_subgroups, which other vendors' devices do not provide
+        if ((warpUsage & WarpUsage.Shuffles) != 0)
+        {
+            required.Add(vendor == CLVendor.Intel
+                ? "IntelSubGroupShuffles = true"
+                : "SubGroupShuffles = true");
+        }
 
         ctx.WriteLine("public override AcceleratorCapabilities RequiredCapabilities =>");
         ctx.WriteLine(required.Count == 0
             ? "    new CLAcceleratorCapabilities();"
             : $"    new CLAcceleratorCapabilities {{ {string.Join(", ", required)} }};");
+
+        // The accelerator checks the sub-group size of kernels using sub-groups
+        // when it loads them: kernels of the Intel and AMD targets are compiled for
+        // one sub-group size, which the Intel target also requests from the
+        // compiler, and kernels of the generic target support sub-groups of at
+        // least MinUnknownSubGroupSize work-items.
+        if (warpUsage == WarpUsage.None)
+            return;
+        ctx.WriteLine(subGroupSize is int size
+            ? $"public override int RequiredSubGroupSize => {size};"
+            : "public override int MinSubGroupSize => " +
+                $"{OpenCLBackend.MinUnknownSubGroupSize};");
+        if (OpenCLBackend.PinsSubGroupSize(vendor, subGroupSize, warpUsage))
+            ctx.WriteLine("public override bool PinsSubGroupSize => true;");
     }
 }

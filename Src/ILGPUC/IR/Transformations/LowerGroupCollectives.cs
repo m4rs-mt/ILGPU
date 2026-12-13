@@ -133,9 +133,10 @@ sealed class LowerGroupCollectives(
     /// The number of lanes of a warp that the lowering assumes if the warp size
     /// is unknown at compile time, such as the sub-group size of an OpenCL
     /// device, which its driver picks: the smallest sub-group size of the Intel
-    /// GPUs.
+    /// GPUs. The OpenCL backend requires the same size from the devices that
+    /// run its generic target.
     /// </summary>
-    private const int MinUnknownWarpSize = 8;
+    internal const int MinUnknownWarpSize = 8;
 
     /// <summary>
     /// The number of key bits that a pass of a group radix sort sorts by: a

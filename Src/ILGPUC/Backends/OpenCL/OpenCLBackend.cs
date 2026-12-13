@@ -11,7 +11,13 @@
 
 using ILGPU.Runtime;
 using ILGPU.Runtime.OpenCL;
+using ILGPUC.IR;
+using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.MethodValues;
+using ILGPUC.IR.ModuleValues;
+using ILGPUC.IR.PureValues;
 using ILGPUC.IR.Transformations;
+using System;
 using System.Collections.Generic;
 
 namespace ILGPUC.Backends.OpenCL;
@@ -19,6 +25,14 @@ namespace ILGPUC.Backends.OpenCL;
 /// <summary>
 /// Represents an ILGPU backend for OpenCL.
 /// </summary>
+/// <remarks>
+/// Without a warp size (the generic target), the sub-group size is the one the
+/// driver picks at run time. With a warp size (the Intel and AMD targets), the
+/// compiler folds the warp dimension and sizes the shared memory of the group
+/// collectives for it: the sub-group size is then a requirement of every kernel
+/// using sub-group functions, which the Intel target requests from the compiler
+/// and which the accelerator checks when it loads the kernel.
+/// </remarks>
 class OpenCLBackend(
     int clcMajor,
     int clcMinor,
@@ -26,6 +40,14 @@ class OpenCLBackend(
     int? warpSize = null) :
     Backend(BackendType.OpenCL, AcceleratorType.OpenCL, new CLAcceleratorCapabilities())
 {
+    /// <summary>
+    /// The smallest sub-group size that kernels of the generic target support:
+    /// the smallest sub-group size of Intel GPUs. The accelerator rejects kernels
+    /// using sub-groups on devices that run them in smaller sub-groups.
+    /// </summary>
+    public const int MinUnknownSubGroupSize =
+        LowerGroupCollectives.MinUnknownWarpSize;
+
     /// <summary>
     /// Returns the warp size (sub_group_size) for this OpenCL target.
     /// </summary>
@@ -41,9 +63,118 @@ class OpenCLBackend(
     public override LauncherEmitter CreateLauncherEmitter() =>
         new OpenCLLauncherEmitter();
 
+    /// <summary>
+    /// Returns the vendor whose intrinsics the generated code uses.
+    /// </summary>
+    protected CLVendor Vendor => ((CLLanguageConfiguration)LanguageConfiguration).Vendor;
+
     /// <inheritdoc/>
     public override CompiledKernelEmitter CreateCompiledKernelEmitter() =>
-        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor);
+        new OpenCLCompiledKernelEmitter(clcMajor, clcMinor, Vendor, CurrentWarpSize);
+
+    /// <summary>
+    /// Returns true if a kernel of the given vendor and warp size with the given
+    /// warp operations requires its sub-group size from the OpenCL compiler
+    /// (<c>intel_reqd_sub_group_size</c>): the Intel compilers would otherwise pick
+    /// a sub-group size per kernel. AMD drivers pick the wavefront size per device,
+    /// which a kernel cannot request.
+    /// </summary>
+    /// <param name="vendor">The vendor whose intrinsics the code uses.</param>
+    /// <param name="warpSize">The warp size the code is compiled for, if any.</param>
+    /// <param name="warpUsage">The warp operations of the code.</param>
+    internal static bool PinsSubGroupSize(
+        CLVendor vendor,
+        int? warpSize,
+        WarpUsage warpUsage) =>
+        vendor == CLVendor.Intel &&
+        warpSize.HasValue &&
+        warpUsage != WarpUsage.None;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Kernels whose generated code uses sub-group functions depend on the
+    /// sub-group size. An Intel kernel of a known warp size requires it with
+    /// <c>__attribute__((intel_reqd_sub_group_size(W)))</c> that the language
+    /// configuration emits with the entry point.
+    /// Kernels without sub-group functions keep the choice of the compiler.
+    /// </remarks>
+    protected override CodeGenerationResult GenerateCode(
+        Module module,
+        EntryPointLaunch launch)
+    {
+        var warpUsage = GetWarpUsage(module);
+        var languageConfig = (CLLanguageConfiguration)LanguageConfiguration;
+        if (PinsSubGroupSize(Vendor, CurrentWarpSize, warpUsage))
+        {
+            languageConfig = languageConfig.WithRequiredSubGroupSize(
+                CurrentWarpSize!.Value);
+        }
+        var codeGenerator = new CodeGenerator(module, languageConfig, launch);
+        return codeGenerator.GenerateCode() with { WarpUsage = warpUsage };
+    }
+
+    /// <summary>
+    /// Returns the warp operations of the generated code of the given module:
+    /// the values of its methods that the code generator emits as sub-group
+    /// functions.
+    /// </summary>
+    /// <remarks>
+    /// The accelerator specializer folds reads of the warp dimension to a constant
+    /// if the target has a known warp size. A kernel that only reads the warp
+    /// dimension on such a target therefore has no warp operations: its sub-group
+    /// size is neither required of the compiler nor checked at load.
+    /// </remarks>
+    /// <param name="module">The module after all transformations.</param>
+    internal static WarpUsage GetWarpUsage(Module module)
+    {
+        var usage = WarpUsage.None;
+        var visited = new HashSet<Value>();
+        var worklist = new Stack<Value>();
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation)
+                continue;
+
+            // Pure values are not part of the value chain of any block: reach
+            // them as operands
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block)
+                    worklist.Push(value);
+                if (block.TerminationValue is { } terminationValue)
+                    worklist.Push(terminationValue);
+            }
+            while (worklist.TryPop(out var value))
+            {
+                if (value is Method or TypeValue or BasicBlock || !visited.Add(value))
+                    continue;
+                usage |= GetWarpUsage(value);
+                foreach (var operand in value.Values)
+                    worklist.Push(operand);
+            }
+        }
+        return usage;
+    }
+
+    /// <summary>
+    /// Returns the warp operations of a single value, as
+    /// <see cref="CLIntrinsicEmitter"/> emits it.
+    /// </summary>
+    private static WarpUsage GetWarpUsage(Value value) =>
+        value switch
+        {
+            Shuffle => WarpUsage.Operations | WarpUsage.Shuffles,
+            SubGroupIndexValue or
+            SubGroupLaneIndexValue or
+            SubGroupDimensionValue or
+            WarpReduce or
+            WarpScan or
+            Broadcast { Kind: BroadcastKind.WarpLevel } or
+            Barrier { Kind: BarrierKind.WarpLevel } or
+            PredicateBarrier { Kind: PredicateBarrierKind.WarpLevel } =>
+                WarpUsage.Operations,
+            _ => WarpUsage.None,
+        };
 
     /// <inheritdoc/>
     /// <remarks>

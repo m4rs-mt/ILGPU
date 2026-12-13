@@ -487,6 +487,10 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
             Float64 = HasAllExtensions(CLAcceleratorCapabilities.Float64Extensions),
             Int64Atomics = HasAllExtensions(
                 CLAcceleratorCapabilities.Int64AtomicsExtensions),
+            SubGroupShuffles = HasAllExtensions(
+                CLAcceleratorCapabilities.SubGroupShuffleExtensions),
+            IntelSubGroupShuffles = HasAllExtensions(
+                CLAcceleratorCapabilities.IntelSubGroupShuffleExtensions),
             // GenericAddressSpace, SubGroups and WorkGroupCollectives are
             // determined in subsequent init steps.
             GenericAddressSpace = false,
@@ -839,6 +843,12 @@ public sealed unsafe class CLDevice : Device, IDeviceAcceleratorTypeInfo
 
         writer.Write("  Has sub group support:                   ");
         writer.WriteLine(Capabilities.SubGroups);
+
+        writer.Write("  Has sub group shuffle support:           ");
+        writer.WriteLine(Capabilities.SubGroupShuffles);
+
+        writer.Write("  Has Intel sub group shuffle support:     ");
+        writer.WriteLine(Capabilities.IntelSubGroupShuffles);
 
         writer.Write("  Has generic address space support:       ");
         writer.WriteLine(Capabilities.GenericAddressSpace);

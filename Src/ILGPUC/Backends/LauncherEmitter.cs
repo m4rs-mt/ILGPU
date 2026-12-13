@@ -291,6 +291,11 @@ sealed class LauncherEmissionContext
     public KernelFeatures RequiredFeatures { get; init; }
 
     /// <summary>
+    /// The hardware warp operations of the generated device code.
+    /// </summary>
+    public WarpUsage WarpUsage { get; init; }
+
+    /// <summary>
     /// The expression of the compiled single-warp variant of the kernel, which the
     /// generated launcher runs for groups of at most
     /// <see cref="SingleWarpGroupSize"/> threads, or <see langword="null"/> if the

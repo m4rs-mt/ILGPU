@@ -84,6 +84,12 @@ public sealed class CLAccelerator : Accelerator
     #region Instance
 
     /// <summary>
+    /// The sub-group sizes the device supports, or an empty array if it does not
+    /// report them.
+    /// </summary>
+    private ImmutableArray<int> _subGroupSizes = [];
+
+    /// <summary>
     /// Constructs a new OpenCL accelerator.
     /// </summary>
     /// <param name="context">The ILGPU context.</param>
@@ -108,6 +114,7 @@ public sealed class CLAccelerator : Accelerator
         // derives its number of warps per group from it
         InitVendorFeatures();
         InitSubGroupSupport(description);
+        InitSubGroupSizes();
         InitWarpSizeFallback();
 
         DefaultStream = CreateStreamInternal(AcceleratorStreamFlags.None);
@@ -214,6 +221,25 @@ public sealed class CLAccelerator : Accelerator
             Device.SetCapabilities(
                 Device.Capabilities with { SubGroups = true });
         }
+    }
+
+    /// <summary>
+    /// Initializes the sub-group sizes the device supports, if it reports them.
+    /// </summary>
+    private void InitSubGroupSizes()
+    {
+        if (!Capabilities.SubGroups ||
+            CurrentAPI.GetDeviceInfoArray(
+                DeviceId,
+                CLDeviceInfoType.CL_DEVICE_SUB_GROUP_SIZES_INTEL,
+                out IntPtr[] sizes) != CLError.CL_SUCCESS)
+        {
+            return;
+        }
+        var builder = ImmutableArray.CreateBuilder<int>(sizes.Length);
+        foreach (var size in sizes)
+            builder.Add(size.ToInt32());
+        _subGroupSizes = builder.MoveToImmutable();
     }
 
     /// <summary>
@@ -330,9 +356,65 @@ public sealed class CLAccelerator : Accelerator
     {
         var clCompiledKernel = (CLCompiledKernel)compiledKernel;
 
+        // Reject kernels compiled for a sub-group size the device does not support
+        // before the driver builds them
+        bool dependsOnSubGroupSize = clCompiledKernel.DependsOnSubGroupSize;
+        if (dependsOnSubGroupSize)
+            clCompiledKernel.VerifyDeviceSubGroupSizes(_subGroupSizes);
+
         // Load new compiled program kernel
-        return new CLKernel(this, clCompiledKernel);
+        var kernel = new CLKernel(this, clCompiledKernel);
+        if (!dependsOnSubGroupSize)
+            return kernel;
+
+        // Verify that the device runs the kernel in sub-groups of a size the kernel
+        // was compiled for
+        try
+        {
+            var localGroupSizes = GetMaxLocalGroupSizes(kernel);
+            clCompiledKernel.VerifyLoadedSubGroupSize(
+                type => GetKernelSubGroupInfo(kernel, type, localGroupSizes));
+        }
+        catch
+        {
+            kernel.Dispose();
+            throw;
+        }
+        return kernel;
     }
+
+    /// <summary>
+    /// Returns the local sizes of the largest group of the given kernel.
+    /// </summary>
+    /// <param name="kernel">The loaded kernel.</param>
+    private IntPtr[] GetMaxLocalGroupSizes(CLKernel kernel)
+    {
+        int groupSize = CurrentAPI.GetKernelWorkGroupInfo<IntPtr>(
+            kernel.KernelPtr,
+            DeviceId,
+            CLKernelWorkGroupInfoType.CL_KERNEL_WORK_GROUP_SIZE).ToInt32();
+        return [new(XMath.Clamp(groupSize, 1, MaxNumThreadsPerGroup))];
+    }
+
+    /// <summary>
+    /// Returns sub-group information of the given kernel, or null if the driver
+    /// does not report it.
+    /// </summary>
+    /// <param name="kernel">The loaded kernel.</param>
+    /// <param name="type">The information type.</param>
+    /// <param name="localGroupSizes">The local sizes the information is for.</param>
+    private int? GetKernelSubGroupInfo(
+        CLKernel kernel,
+        CLKernelSubGroupInfoType type,
+        IntPtr[] localGroupSizes) =>
+        Device.TryGetKernelSubGroupInfo(
+            kernel.KernelPtr,
+            DeviceId,
+            type,
+            localGroupSizes,
+            out IntPtr value)
+            ? value.ToInt32()
+            : null;
 
     /// <summary>
     /// Launches the given OpenCL kernel using the stream and launch config provided.
@@ -396,6 +478,16 @@ public sealed class CLAccelerator : Accelerator
             }
         }
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A kernel compiled for a sub-group size that the device does not provide
+    /// (<see cref="CLSubGroupSizeException"/>) is incompatible with the device, as
+    /// a kernel that requires capabilities the device lacks.
+    /// </remarks>
+    protected override bool IsKernelIncompatibility(Exception exception) =>
+        exception is CLSubGroupSizeException ||
+        base.IsKernelIncompatibility(exception);
 
     /// <inheritdoc/>
     protected override AcceleratorStream CreateStreamInternal(
