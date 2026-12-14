@@ -17,7 +17,9 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace ILGPUC.Backends.CPU;
 
@@ -36,6 +38,25 @@ sealed class CPUMethodEmitter(
     bool poolBuffers = false)
 {
     private int _maskCounter;
+
+    /// <summary>
+    /// Ceiling on aggregate nesting depth accepted by <c>CollectFieldReads</c>.
+    /// Aggregates nest shallowly in practice; exceeding the ceiling declines the
+    /// exemption rather than risk unbounded recursion. Consumed as a remaining
+    /// budget, so it counts DOWN toward zero as the walk descends.
+    /// </summary>
+    private const int AggregateNestingDepthLimit = 16;
+
+    /// <summary>
+    /// Cap on successive <c>GetField</c> hops walked while projecting a phi's
+    /// incoming fields onto slots. Counts UP, and is the only termination
+    /// guarantee on that path. Kept separate from
+    /// <c>AggregateNestingDepthLimit</c>: bounding lateral chaining and bounding
+    /// descent into nested aggregates are unrelated measurements that happen to
+    /// share a magnitude.
+    /// </summary>
+    private const int ChainHopLimit = 16;
+    private int _phiTempCounter;
     private HashSet<PhiValue> _handledMergePhis = [];
 
     /// <summary>
@@ -54,9 +75,21 @@ sealed class CPUMethodEmitter(
     /// </summary>
     public void EmitMethodImplementations()
     {
+        var entryPoint = context.Module.EntryPoint;
+
         foreach (var method in context.Module.MethodsInReversePostOrder)
         {
-            if (!method.HasImplementation)
+            // This is a THIRD emission roster: CPUCodeGenerator constructs a
+            // CPUMethodEmitter and never the base MethodEmitter, so the guard
+            // in MethodEmitter's rosters does not reach the CPU backend. Guard
+            // here too, or a bodiless entry point is silently withheld and the
+            // generated module ships without a kernel.
+            MethodEmitter.RejectBodilessEntryPoint(entryPoint, method);
+
+            // Mirror the base MethodEmitter roster: only methods with an
+            // emittable body get a definition, matching the call-site guard
+            // in ExpressionEmitter.EmitMethodCall.
+            if (!method.HasEmittableBody)
                 continue;
 
             EmitVectorizedMethod(method);
@@ -69,6 +102,7 @@ sealed class CPUMethodEmitter(
     private void EmitVectorizedMethod(Method method)
     {
         _maskCounter = 0;
+        _phiTempCounter = 0;
         _handledMergePhis = [];
 
         bool isEntryPoint = method == context.Module.EntryPoint;
@@ -1093,6 +1127,10 @@ sealed class CPUMethodEmitter(
                 expressionEmitter.EmitAtomic(atomic);
                 break;
 
+            case AtomicCAS cas:
+                expressionEmitter.EmitAtomicCAS(cas);
+                break;
+
             case ConvertValue convert:
                 expressionEmitter.EmitConvert(convert);
                 break;
@@ -1354,9 +1392,9 @@ sealed class CPUMethodEmitter(
         if (analysis.IsScalar(ifStmt.Condition))
         {
             {
-                // Collect only DIRECT blocks in each branch (not blocks
-                // from nested sub-structures) for phi assignment. Nested
-                // if/else chains handle their own phi assignments.
+                // Collect the blocks each branch contributes to the enclosing
+                // merge for phi assignment. A nested if/else chain handles its
+                // own phi assignments, so only its merge block counts here.
                 var sTrueBlocks = new HashSet<BasicBlock>();
                 CollectDirectBlocks(ifStmt.TrueBranch, sTrueBlocks);
                 var sFalseBlocks = new HashSet<BasicBlock>();
@@ -1399,11 +1437,19 @@ sealed class CPUMethodEmitter(
             $"var {savedMask} = CPUVectorIntrinsics.CopyMask({am});");
         context.WriteLine();
 
-        // Pre-compute which blocks belong to each branch for phi Select emission
+        // Pre-compute which blocks belong to each branch for phi Select emission.
+        //
+        // Only the DIRECT blocks of a branch contribute an incoming here. A
+        // nested if/else inside the branch owns its own merge selection and
+        // emits its own Selects under the mask that identifies its arms, so
+        // collecting the whole subtree would re-emit those same incomings under
+        // the blanket branch mask. The re-emission lands after the nested
+        // region has restored the wider mask, so the last incoming wins for
+        // every lane of the branch and the per-lane selection collapses.
         var trueBlocks = new HashSet<BasicBlock>();
-        CollectBlocks(ifStmt.TrueBranch, trueBlocks);
+        CollectDirectBlocks(ifStmt.TrueBranch, trueBlocks);
         var falseBlocks = new HashSet<BasicBlock>();
-        CollectBlocks(ifStmt.FalseBranch, falseBlocks);
+        CollectDirectBlocks(ifStmt.FalseBranch, falseBlocks);
 
         // True branch: activeMask = savedMask & mask
         context.WriteLine("// True branch");
@@ -1877,6 +1923,33 @@ sealed class CPUMethodEmitter(
         var condType = switchStmt.Condition.Type is PrimitiveType cpt
             ? swConfig.GetPrimitiveTypeName(cpt.BasicValueType) : "int";
 
+        // The divergent path below runs every case under a complementary mask
+        // and performs no phi selection at all, so a merge block that needs one
+        // cannot be served here. Above the early return the condition is scalar
+        // and a native switch runs exactly one case, which needs no selection.
+        if (switchStmt.MergeBlock != null)
+        {
+            // Only phis the switch actually feeds can be disturbed by the masked
+            // emission below. A phi whose incomings all originate outside the
+            // cases is never assigned here, so rejecting it would fail programs
+            // that compile and run correctly today.
+            var caseBlocks = new HashSet<BasicBlock>();
+            foreach (var (_, caseBody) in switchStmt.Cases)
+                CollectDirectBlocks(caseBody, caseBlocks);
+            CollectDirectBlocks(switchStmt.DefaultCase, caseBlocks);
+
+            foreach (var value in switchStmt.MergeBlock.Values)
+            {
+                if (value is not PhiValue mergePhi)
+                    continue;
+
+                if (!SuppliesIncomingFrom(mergePhi, caseBlocks))
+                    continue;
+
+                GuardCompositeMerge(mergePhi, isInMaskedContext: true);
+            }
+        }
+
         // Save current mask
         context.WriteLine(
             $"var {savedMask} = CPUVectorIntrinsics.CopyMask({am});");
@@ -1932,10 +2005,27 @@ sealed class CPUMethodEmitter(
     }
 
     /// <summary>
-    /// Collects all <see cref="BasicBlock"/> instances reachable within a
-    /// control flow structure into <paramref name="result"/>.
+    /// Collects the BasicBlocks a branch contributes to an enclosing merge,
+    /// representing a converging nested if/else by its merge block and
+    /// descending through loops, switches and unstructured regions.
     /// </summary>
-    private static void CollectBlocks(
+    /// <remarks>
+    /// A nested if/else inside the branch owns its own merge selection and
+    /// emits its own Selects under the mask identifying its arms, so pulling
+    /// its blocks into the outer branch's set re-emits those same incomings
+    /// after the nested region has restored the wider mask. Loops, switches
+    /// and unstructured regions own merges of their own too, but those live in
+    /// THEIR merge block rather than the enclosing one, so their blocks cannot
+    /// collide with the outer selection. Halting at their boundary instead
+    /// would drop the blocks sitting between the branch head and the enclosing
+    /// merge — a switch continuation reconstructed inside the branch, for
+    /// instance — leaving the matching phi incoming unselected and the merged
+    /// variable carrying whatever the pool happened to hold. A loop's exit
+    /// block is appended to the enclosing structure as a sibling of the loop
+    /// itself, so it is reached as a top-level element whichever way the loop
+    /// body is walked.
+    /// </remarks>
+    private static void CollectDirectBlocks(
         ControlFlowStructure structure,
         HashSet<BasicBlock> result)
     {
@@ -1946,17 +2036,39 @@ sealed class CPUMethodEmitter(
                 case BasicBlock block:
                     result.Add(block);
                     break;
-                case IfStatement nested:
-                    CollectBlocks(nested.TrueBranch, result);
-                    CollectBlocks(nested.FalseBranch, result);
-                    break;
                 case LoopStatement loop:
-                    CollectBlocks(loop.Body, result);
+                    CollectDirectBlocks(loop.Body, result);
                     break;
                 case SwitchStatement sw:
                     foreach (var (_, body) in sw.Cases)
-                        CollectBlocks(body, result);
-                    CollectBlocks(sw.DefaultCase, result);
+                        CollectDirectBlocks(body, result);
+                    CollectDirectBlocks(sw.DefaultCase, result);
+                    break;
+                case IfStatement ifs:
+                    // A nested if/else contributes exactly one block to the
+                    // enclosing scope: its merge block, which stands in for the
+                    // whole nested subtree as a predecessor of the enclosing
+                    // merge. Dropping it loses that incoming from the enclosing
+                    // merge phi (lanes taking this branch would leave the phi
+                    // unselected); descending into the nested branches instead
+                    // would re-collect blocks owned by the nested statement's
+                    // own phi emissions.
+                    //
+                    // With no merge block the nested arms never reconverge, so
+                    // there is no nested selection to collide with and no block
+                    // standing in for the subtree. Descend instead, or an arm
+                    // that falls through to the enclosing merge would contribute
+                    // nothing and leave that incoming unassigned. Membership is
+                    // filtered against the enclosing merge's phi sources by the
+                    // caller, so blocks belonging to some other merge cannot
+                    // slip in.
+                    if (ifs.MergeBlock is not null)
+                        result.Add(ifs.MergeBlock);
+                    else
+                    {
+                        CollectDirectBlocks(ifs.TrueBranch, result);
+                        CollectDirectBlocks(ifs.FalseBranch, result);
+                    }
                     break;
                 case UnstructuredRegion ur:
                     foreach (var b in ur.Blocks)
@@ -1967,27 +2079,31 @@ sealed class CPUMethodEmitter(
     }
 
     /// <summary>
-    /// Collects only the direct BasicBlocks at the top level of a structure,
-    /// without recursing into sub-structures (IfStatement, loops, etc.).
-    /// This is used for scalar phi assignments so that nested if/else chains
-    /// don't cause duplicate assignments at outer nesting levels.
+    /// Reports whether <paramref name="phi"/> draws at least one incoming from a
+    /// block inside <paramref name="candidatePredecessors"/>.
     /// </summary>
-    private static void CollectDirectBlocks(
-        ControlFlowStructure structure,
-        HashSet<BasicBlock> result)
+    /// <remarks>
+    /// Divergent-join rejection has to be aimed at the phis the surrounding
+    /// construct actually assigns. Masked emission touches only the predecessors
+    /// it walks, so a phi fed exclusively from elsewhere in the block is never
+    /// overwritten by this construct and rejects spuriously — turning a program
+    /// that compiles and runs correctly today into an
+    /// <see cref="InternalCompilerException"/>. Filtering on membership keeps the
+    /// guard firing precisely where the construct supplies an incoming.
+    /// </remarks>
+    private static bool SuppliesIncomingFrom(
+        PhiValue phi,
+        HashSet<BasicBlock> candidatePredecessors)
     {
-        foreach (var element in structure.Elements)
+        for (int i = 0; i < phi.NumArguments; i++)
         {
-            if (element is BasicBlock block)
-                result.Add(block);
+            if (candidatePredecessors.Contains(phi.Sources[i]))
+                return true;
         }
+
+        return false;
     }
 
-    /// <summary>
-    /// At the end of a scalar if/else branch, emits phi assignments for the
-    /// merge block. For scalar incoming values assigned to vectorized phi vars,
-    /// broadcasts the scalar to the vectorized target.
-    /// </summary>
     /// <summary>
     /// Emits back-edge updates for loop-carried phi values. When the
     /// back-edge is a Predicate (select), decomposes it into a vectorized
@@ -2012,6 +2128,11 @@ sealed class CPUMethodEmitter(
                 && innerPhi.NumArguments == 2
                 && !analysis.IsScalar(phi))
             {
+                // Vectorized Select path: a composite phi would emit
+                // Select<struct_N>, which does not compile — reject with the
+                // named diagnostic unless an exemption proves the merge safe.
+                GuardCompositeMerge(phi, isInMaskedContext: true, backEdge);
+
                 // Find which argument is the self-reference (continue path)
                 int selfIdx = -1;
                 for (int a = 0; a < 2; a++)
@@ -2070,7 +2191,7 @@ sealed class CPUMethodEmitter(
                             {
                                 // True goes elsewhere → otherBlock is False
                                 // Negate: use NOT condition
-                                var negCond = $"_negcond_{phi.Id}";
+                                var negCond = NewPhiTemp("_negcond", phi);
                                 context.WriteLine(
                                     $"var {negCond} = " +
                                     $"CPUVectorIntrinsics.NotMask({condName});");
@@ -2108,7 +2229,7 @@ sealed class CPUMethodEmitter(
                         // Broadcast scalar values if needed
                         if (analysis.IsScalar(otherArg))
                         {
-                            var bcast = $"_selbcast_{phi.Id}";
+                            var bcast = NewPhiTemp("_selbcast", phi);
                             context.WriteLine(
                                 $"var {bcast} = new {elemType}[SIMDWidth];");
                             context.WriteLine(
@@ -2131,6 +2252,10 @@ sealed class CPUMethodEmitter(
             // into a vectorized Select using the Predicate's operands.
             if (backEdge is Predicate pred && !analysis.IsScalar(phi))
             {
+                // Predicate back-edge onto a vectorized phi: same Select path,
+                // same composite hazard — guard before any emission.
+                GuardCompositeMerge(phi, isInMaskedContext: true, backEdge);
+
                 var elemType = phi.Type is PrimitiveType pt
                     ? config.GetPrimitiveTypeName(pt.BasicValueType) : "int";
 
@@ -2150,7 +2275,7 @@ sealed class CPUMethodEmitter(
                 // Broadcast scalar condition to bool[] if needed
                 if (analysis.IsScalar(pred.Condition))
                 {
-                    var bcast = $"_selcond_{phi.Id}";
+                    var bcast = NewPhiTemp("_selcond", phi);
                     context.WriteLine(
                         $"var {bcast} = new bool[SIMDWidth];");
                     context.WriteLine(
@@ -2162,7 +2287,7 @@ sealed class CPUMethodEmitter(
                 // Broadcast scalar true/false values
                 if (analysis.IsScalar(pred.TrueValue))
                 {
-                    var bcast = $"_seltrue_{phi.Id}";
+                    var bcast = NewPhiTemp("_seltrue", phi);
                     context.WriteLine(
                         $"var {bcast} = new {elemType}[SIMDWidth];");
                     context.WriteLine(
@@ -2172,7 +2297,7 @@ sealed class CPUMethodEmitter(
                 }
                 if (analysis.IsScalar(pred.FalseValue))
                 {
-                    var bcast = $"_selfalse_{phi.Id}";
+                    var bcast = NewPhiTemp("_selfalse", phi);
                     context.WriteLine(
                         $"var {bcast} = new {elemType}[SIMDWidth];");
                     context.WriteLine(
@@ -2187,7 +2312,10 @@ sealed class CPUMethodEmitter(
             }
             else if (analysis.IsScalar(phi))
             {
-                // Scalar phi: simple assignment
+                // Scalar phi: simple assignment. Reachable for both a Predicate
+                // back-edge (whose condition may diverge per lane) and a plain
+                // one, so the merge is checked before the mask is discarded.
+                GuardCompositeMerge(phi, isInMaskedContext: true, backEdge);
                 var newVal = (analysis.IsScalar(backEdge)
                     || !context.NeedsVariable(backEdge))
                     ? exprEmitter.EmitExpression(backEdge)
@@ -2197,6 +2325,8 @@ sealed class CPUMethodEmitter(
             else
             {
                 // Vectorized phi with non-Predicate back-edge
+                GuardCompositeMerge(phi, isInMaskedContext: true, backEdge);
+
                 var newVal = context.NeedsVariable(backEdge)
                     ? context.GetValueName(backEdge)
                     : exprEmitter.EmitExpression(backEdge);
@@ -2298,6 +2428,321 @@ sealed class CPUMethodEmitter(
     }
 
     /// <summary>
+    /// Mints a unique temporary name for a stub backing a phi resolution. The
+    /// same phi can be resolved in more than one lexical scope (nested branches,
+    /// repeated merge points), so the name carries a per-method serial number:
+    /// re-declaring an identifier that an enclosing scope already bound is a
+    /// C# scope violation.
+    /// </summary>
+    private string NewPhiTemp(string prefix, PhiValue phi)
+    {
+        return $"{prefix}_{phi.Id}_{_phiTempCounter++}";
+    }
+
+    /// <summary>
+    /// Rejects a composite-typed phi that merges under a per-lane divergent
+    /// condition, where the only available emission flattens the merge.
+    /// </summary>
+    /// <remarks>
+    /// Under a mask both sides of a join execute, separated only by complementary
+    /// masks, so a phi assigned plainly — with no <c>Select</c> blend — ends up
+    /// holding whichever side ran last for every lane, and a masked switch does
+    /// not assign it at all. Primitive phis escape this because the merge sites
+    /// blend them with <c>CPUVectorIntrinsics.Select</c>; composite types have no
+    /// equivalent blend yet. <c>VectorizationAnalysis.SelectsPerLane</c> therefore
+    /// restricts its per-lane predicate to <see cref="PrimitiveType"/>, admitting
+    /// a composite phi as scalar even when its condition diverges, and widening
+    /// that predicate alone would not help: the blending path addresses elements
+    /// by primitive type. Emitting the flattened merge silently would corrupt
+    /// results, so the combination is rejected by name instead. Closing the gap
+    /// for real needs a per-lane field accessor hooked through
+    /// <c>LanguageConfiguration</c>, which is separate work.
+    /// <para>
+    /// The exemptions below admit only merges that cannot observably differ
+    /// between arms, so the guard rejects programs that are wrong today and
+    /// leaves correct ones compiling.
+    /// </para>
+    /// </remarks>
+    /// <param name="phi">The phi merged at a divergent join.</param>
+    /// <param name="isInMaskedContext">
+    /// True when the merge is emitted under per-lane masks. A native if/else or
+    /// a native switch runs a single arm for every lane, so its merges are
+    /// lane-uniform and never need rejecting.
+    /// </param>
+    /// <param name="backEdge">
+    /// The value a loop back edge feeds into <paramref name="phi"/>, or null at
+    /// a branch or switch merge. Used to recognise an invariant carrier.
+    /// </param>
+    private static void GuardCompositeMerge(
+        PhiValue phi,
+        bool isInMaskedContext,
+        Value? backEdge = null)
+    {
+        // Unmasked constructs execute one arm for all lanes: nothing to blend.
+        if (!isInMaskedContext)
+            return;
+
+        // Primitives are blended per lane by the existing Select path.
+        if (phi.Type is PrimitiveType)
+            return;
+
+        // A lone incoming has nothing to select between.
+        if (phi.NumArguments <= 1)
+            return;
+
+        // Converging incomings make the emission order irrelevant: however many
+        // times the merge is assigned, every lane observes the same value.
+        bool incomingsConverge = true;
+        for (int i = 1; i < phi.NumArguments; i++)
+        {
+            if (!ReferenceEquals(phi.Arguments[0], phi.Arguments[i]))
+            {
+                incomingsConverge = false;
+                break;
+            }
+        }
+
+        if (incomingsConverge)
+            return;
+
+        // Every arm rebuilds the same aggregate out of one common source, so
+        // each writes identical bits and the winner is immaterial. This is the
+        // shape a view parameter takes once the frontend lowers it to a struct
+        // of field extracts: a branch that only forwards the parameter produces
+        // two distinct nodes denoting one value, which the pairwise check above
+        // cannot see.
+        if (IncomingsShareOneAggregate(phi))
+            return;
+
+        // An invariant carrier: the back edge hands the phi straight back to
+        // itself, field for field, so the merged value never changes across
+        // iterations and is pinned by the pre-header incoming. Whichever arm
+        // runs last writes the very bits the phi already held.
+        if (RepackagesItsOwnFields(backEdge, phi))
+            return;
+
+        throw new InternalCompilerException(
+            $"CPU backend: composite-typed phi '{phi.ToReferenceString()}' " +
+            $"merges under a per-lane divergent condition; per-lane selection " +
+            $"is not implemented for composite types (tracked gap: " +
+            $"VectorizationAnalysis.SelectsPerLane).");
+    }
+
+    /// <summary>
+    /// True when every incoming of <paramref name="phi"/> rebuilds the same
+    /// aggregate from one common source value.
+    /// </summary>
+    /// <remarks>
+    /// Each incoming is decomposed into the (destination, source, field) triples
+    /// it reads. If all incomings read the same triples, they evaluate to one
+    /// value and the merge cannot distinguish them, so the flattened emission is
+    /// harmless. Decomposition follows field extraction chains and nests through
+    /// aggregates; anything else — a computed field, a differing source — defeats
+    /// the exemption and keeps the merge under scrutiny.
+    /// <para>
+    /// The destination ordinal is part of every key BECAUSE the reconstruction
+    /// binds fields by position: two arms that draw the same slots but assign
+    /// them to different fields of the struct produce different values, and a
+    /// comparison that ignored the destination would grant the exemption for
+    /// them. Sorting is retained only to neutralise the visit order of nested
+    /// aggregates, which the destination prefix already disambiguates.
+    /// </para>
+    /// </remarks>
+    private static bool IncomingsShareOneAggregate(PhiValue phi)
+    {
+        List<string>? reference = null;
+
+        for (int i = 0; i < phi.NumArguments; i++)
+        {
+            var reads = new List<string>();
+            if (!CollectFieldReads(
+                    phi.Arguments[i], reads,
+                    AggregateNestingDepthLimit, destination: string.Empty))
+                return false;
+
+            reads.Sort(StringComparer.Ordinal);
+
+            if (reference is null)
+            {
+                reference = reads;
+                continue;
+            }
+
+            if (reads.Count != reference.Count)
+                return false;
+
+            for (int r = 0; r < reads.Count; r++)
+            {
+                if (!string.Equals(reads[r], reference[r], StringComparison.Ordinal))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Records the (source, field) pair every leaf of <paramref name="value"/>
+    /// reads, appending one entry per field slot.
+    /// </summary>
+    /// <param name="value">The incoming to decompose.</param>
+    /// <param name="reads">Accumulator receiving one key per field slot read.</param>
+    /// <param name="depth">Remaining decomposition budget; exhausted means bail out.</param>
+    /// <param name="destination">
+    /// The dotted path locating this value's field slot inside the enclosing
+    /// aggregate, rooted at the phi itself. Prefixing each key with it keeps the
+    /// comparison sensitive to WHICH field a read lands in, not merely to which
+    /// slots were read. Recursion COMPOSES the parent's path with the child's
+    /// ordinal; substituting the ordinal outright would erase the ancestry and
+    /// let unrelated nested layouts compare equal.
+    /// </param>
+    /// <returns>
+    /// False when the value is not a plain aggregate of field reads, in which
+    /// case no exemption can be granted for it.
+    /// </returns>
+    private static bool CollectFieldReads(
+        Value value, List<string> reads, int depth, string destination)
+    {
+        if (depth <= 0)
+            return false;
+
+        switch (value)
+        {
+            case StructureValue structure:
+                int slot = 0;
+                foreach (var field in structure.Values)
+                {
+                    // Field ordinals repeat across siblings, so the child's
+                    // ordinal is only meaningful appended to the parent's path.
+                    var childDestination = destination.Length == 0
+                        ? slot.ToString(CultureInfo.InvariantCulture)
+                        : destination + "." +
+                          slot.ToString(CultureInfo.InvariantCulture);
+
+                    // Spend the budget on NESTING, not on width. Every field
+                    // consumes a slot of the accumulator, but charging one unit
+                    // of depth per field confounds the two: a flat struct with
+                    // seventeen primitives would exhaust the limit and forfeit
+                    // the exemption although it nests nowhere. Descending into
+                    // a nested aggregate is what risks runaway recursion, so
+                    // only that step spends depth.
+                    var childDepth = field is StructureValue ? depth - 1 : depth;
+
+                    if (!CollectFieldReads(
+                            field, reads, childDepth, childDestination))
+                        return false;
+                    slot++;
+                }
+                return true;
+
+            case GetField getField:
+                return AppendProjectedSlots(getField, reads, destination);
+
+            default:
+                // Not a field read: pin the exemption to this exact node.
+                reads.Add(destination + ":" + value.ToReferenceString() + "#-");
+                return true;
+        }
+    }
+
+    /// <summary>
+    /// Appends one entry per field slot touched by a field-extraction chain,
+    /// anchored at the chain's ultimate source.
+    /// </summary>
+    /// <returns>
+    /// False when the chain exceeds the hop budget, in which case the exemption
+    /// is declined rather than guessed at.
+    /// </returns>
+    private static bool AppendProjectedSlots(
+        GetField getField, List<string> reads, string destination)
+    {
+        // Chains are short; walk them iteratively so the recursion budget in
+        // CollectFieldReads stays reserved for aggregate nesting. The hop cap
+        // is the only termination guarantee on this path — a rewriting pass can
+        // in principle re-point a GetField's Source at a value that leads back
+        // to it, and an unbounded spin here would hang the compiler.
+        var slots = new List<(int Hop, int Slot)>();
+        Value cursor = getField;
+        int hops = 0;
+        while (cursor is GetField chain)
+        {
+            if (++hops > ChainHopLimit)
+                return false;
+
+            var span = chain.FieldSpan;
+            for (int slot = span.Access.Index;
+                slot < span.Access.Index + span.Span; slot++)
+            {
+                slots.Add((hops, slot));
+            }
+            cursor = chain.Source;
+        }
+
+        var origin = cursor.ToReferenceString();
+
+        // The hop ordinal records WHERE in the chain a slot came from. Anchoring
+        // every slot to the terminal origin alone lets two arms that traverse the
+        // SAME source through DIFFERENT intermediate fields sort to an identical
+        // key multiset, handing the exemption to a merge that disagrees.
+        foreach (var (hop, slot) in slots)
+        {
+            reads.Add(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}:{1}#{2},{3}",
+                destination, origin, hop, slot));
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// True when <paramref name="candidate"/> rebuilds <paramref name="phi"/>
+    /// from the phi's own fields, covering every field exactly once and in
+    /// declaration order.
+    /// </summary>
+    /// <remarks>
+    /// Such a value is bit-identical to the phi, so assigning it cannot change
+    /// the merge. Partial or reordered repacking does not qualify: it would
+    /// alter the carried value and hide behind the same exemption.
+    /// </remarks>
+    private static bool RepackagesItsOwnFields(Value? candidate, PhiValue phi)
+    {
+        if (candidate is not StructureValue rebuilt)
+            return false;
+
+        if (phi.Type is not StructureType structureType)
+            return false;
+
+        // The invariant-carrier argument rests on ONE other incoming pinning the
+        // phi before the loop spins: the back edge then hands back exactly the
+        // bits that incoming supplied. With extra incomings — a second latch, a
+        // diamond joining the header — those arrivals are unconstrained here and
+        // could disagree, so the exemption is withheld and the merge stays under
+        // scrutiny rather than being waved through on a partial proof.
+        if (phi.NumArguments != 2)
+            return false;
+
+        int covered = 0;
+        foreach (var field in rebuilt.Values)
+        {
+            if (field is not GetField getField)
+                return false;
+
+            if (!ReferenceEquals(getField.Source, phi))
+                return false;
+
+            // Fields must arrive in declaration order, singly, so that the
+            // reconstruction tiles the struct without gaps or overlaps.
+            if (getField.FieldSpan.Access.Index != covered ||
+                getField.FieldSpan.Span != 1)
+                return false;
+
+            covered++;
+        }
+
+        return covered == structureType.NumFields;
+    }
+
+    /// <summary>
     /// At the end of a branch, emits masked Select assignments for every phi in
     /// <paramref name="mergeBlock"/> whose corresponding predecessor block is
     /// contained in <paramref name="branchBlocks"/>. This ensures each lane
@@ -2318,6 +2763,36 @@ sealed class CPUMethodEmitter(
             if (value is not PhiValue phi)
                 continue;
 
+            // Reached only from the masked-if path, so every merge landing here
+            // is a per-lane divergent one — but only for phis this branch
+            // actually feeds. A phi sourced entirely outside branchBlocks is
+            // left untouched by the loop below and needs no blend.
+            if (!SuppliesIncomingFrom(phi, branchBlocks))
+                continue;
+
+            GuardCompositeMerge(phi, isInMaskedContext: true);
+
+            // Loudness guard for the scalar fast path below. Masked emission
+            // runs both arms physically, so an unmasked assignment lets the
+            // LAST arm win for every lane. A primitive phi drawing an
+            // incoming from outside this branch has a rival writer whose
+            // value the assignment would silently discard; the divergence
+            // walk that normally routes such merges to the Select path
+            // missed them. Composite phis are already vetted by
+            // GuardCompositeMerge's exemptions, which prove the incomings
+            // indistinguishable, so they need no second opinion here.
+            if (analysis.IsScalar(phi) && phi.Type is PrimitiveType
+                && HasRivalIncomingOutside(phi, branchBlocks))
+            {
+                throw new InternalCompilerException(
+                    $"CPU backend: primitive-typed phi " +
+                    $"'{phi.ToReferenceString()}' merges under a per-lane " +
+                    $"divergent condition with incomings outside the active " +
+                    $"branch; the scalar fast path would overwrite them " +
+                    $"unmasked (tracked gap: VectorizationAnalysis." +
+                    $"ArmConditionsDiverge walk completeness).");
+            }
+
             for (int i = 0; i < phi.NumArguments; i++)
             {
                 if (!branchBlocks.Contains(phi.Sources[i]))
@@ -2325,6 +2800,21 @@ sealed class CPUMethodEmitter(
 
                 var phiVar = context.GetValueName(phi);
                 var arg = phi.Arguments[i];
+
+                // The merge must consume the phi in the representation the
+                // declaration oracle gave it. Asking the same oracle that
+                // sized the declaration keeps the two sites in agreement:
+                // a scalar phi is assigned directly, a vector phi is blended
+                // per-lane.
+                if (analysis.IsScalar(phi))
+                {
+                    var scalarIncoming = analysis.IsScalar(arg)
+                        ? exprEmitter.EmitExpression(arg)
+                        : context.GetValueName(arg);
+                    context.WriteLine($"{phiVar} = {scalarIncoming};");
+                    _handledMergePhis.Add(phi);
+                    continue;
+                }
 
                 // Scalar incoming values (constants, parameters) need to
                 // be broadcast before Select can use them.
@@ -2338,7 +2828,7 @@ sealed class CPUMethodEmitter(
                     var elemType = phi.Type is PrimitiveType pt
                         ? config.GetPrimitiveTypeName(pt.BasicValueType)
                         : "int";
-                    var bcastName = $"_phi_bcast_{phi.Id}_{i}";
+                    var bcastName = NewPhiTemp($"_phi_bcast_{i}", phi);
                     context.WriteLine(
                         $"var {bcastName} = new {elemType}[SIMDWidth];");
                     context.WriteLine(
@@ -2360,6 +2850,44 @@ sealed class CPUMethodEmitter(
                 _handledMergePhis.Add(phi);
             }
         }
+    }
+
+    /// <summary>
+    /// True when <paramref name="phi"/> draws an incoming from a block
+    /// outside <paramref name="branchBlocks"/> that denotes a value the
+    /// branch's own incomings do not provably agree with.
+    /// </summary>
+    /// <remarks>
+    /// Feeds the scalar-fast-path loudness guard in
+    /// <see cref="EmitPhiSelectsForBranch"/>. Incomings converging on one
+    /// node cannot observably differ, so they never count as rivals;
+    /// anything else drawn from outside the branch is a writer the
+    /// unmasked assignment would silently overwrite.
+    /// </remarks>
+    private static bool HasRivalIncomingOutside(
+        PhiValue phi,
+        HashSet<BasicBlock> branchBlocks)
+    {
+        bool anyOutside = false;
+        for (int i = 0; i < phi.NumArguments; i++)
+        {
+            if (!branchBlocks.Contains(phi.Sources[i]))
+            {
+                anyOutside = true;
+                break;
+            }
+        }
+
+        if (!anyOutside)
+            return false;
+
+        for (int i = 1; i < phi.NumArguments; i++)
+        {
+            if (!ReferenceEquals(phi.Arguments[0], phi.Arguments[i]))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

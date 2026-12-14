@@ -494,7 +494,9 @@ sealed class Module : IGenerationObject, IValueScope, IDumpable
         MethodHandle entryPoint)
     {
         if (methods.Length < 1)
-            throw new InvalidOperationException();
+            throw new InvalidOperationException(
+                "Cannot seal a module with no methods: every method reachable from " +
+                $"the entry point was excluded as external. Entry point: {entryPoint}");
 
         NumValues = numValues;
         TotalNumValues = totalNumValues;
