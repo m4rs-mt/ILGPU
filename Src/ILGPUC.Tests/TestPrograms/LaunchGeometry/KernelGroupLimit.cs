@@ -21,7 +21,7 @@
 // directly through the driver library, with the attribute values of the Cuda
 // driver, HIP and OpenCL APIs, and clamped to the limit of the device), that the
 // limit of a Cuda function is below that of the device, that the automatic group
-// size and the groups of an implicitly grouped launch fit it, that an explicit
+// size fits it and is the group size of an implicitly grouped launch, that an explicit
 // launch with groups of the limit runs all threads, and that groups above the limit
 // are rejected. The driver is not queried on the CPU and Metal accelerators, which
 // bound the limit in other ways and are covered by other programs.
@@ -331,7 +331,9 @@ static class Program
                 ? "auto ok" : $"auto {implicitKernel.AutoGroupSize} limit {limit}");
         Console.WriteLine(
             $"implicit 4096 threads {values[0]} group " +
-            (values[1] >= 1 && values[1] <= limit ? "ok" : $"{values[1]} limit {limit}"));
+            (values[1] == implicitKernel.AutoGroupSize
+                ? "ok"
+                : $"{values[1]} auto {implicitKernel.AutoGroupSize} limit {limit}"));
 
         // Explicitly grouped launches. The kernel is a second function, which can
         // have another limit, so it is loaded by a small launch first.

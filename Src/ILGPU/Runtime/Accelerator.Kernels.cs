@@ -780,32 +780,6 @@ partial class Accelerator
                 MaxNumThreadsPerGroup));
 
     /// <summary>
-    /// Prepares an implicitly grouped kernel launch, whose group size was chosen for
-    /// the accelerator and not by the user. Groups larger than the kernel supports
-    /// are reduced to its maximum number of threads per group, keeping at least the
-    /// number of threads of the given configuration.
-    /// </summary>
-    /// <param name="kernel">The kernel to prepare for launch.</param>
-    /// <param name="kernelConfig">The kernel configuration.</param>
-    [MethodImpl(
-        MethodImplOptions.AggressiveInlining |
-        MethodImplOptions.AggressiveOptimization)]
-    [NotInsideKernel, MustNotBeCalledByClient]
-    public KernelConfig PrepareImplicitKernelLaunch(
-        Kernel kernel,
-        in KernelConfig kernelConfig)
-    {
-        int maxGroupSize = kernel.MaxNumThreadsPerGroup ?? MaxNumThreadsPerGroup;
-        if (kernelConfig.GroupSize <= maxGroupSize)
-            return PrepareKernelLaunch(kernel, kernelConfig);
-
-        long gridSize = XMath.DivRoundUp(kernelConfig.NumThreads, maxGroupSize);
-        return PrepareKernelLaunch(
-            kernel,
-            kernelConfig.WithGridSize(gridSize).WithGroupSize(maxGroupSize));
-    }
-
-    /// <summary>
     /// Disposes all kernels (called with <see cref="_kernelLock"/> and
     /// <see cref="_lock"/> acquired).
     /// </summary>

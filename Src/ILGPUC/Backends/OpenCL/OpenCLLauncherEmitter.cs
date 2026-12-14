@@ -95,7 +95,7 @@ sealed class OpenCLLauncherEmitter : PerArgumentLauncherEmitter
         int nextArgIndex)
     {
         ctx.WriteLine("");
-        BeginLaunches(ctx, "clKernel");
+        BeginLaunches(ctx);
         EmitLaunchDimensions(ctx);
 
         // Hidden launch arguments follow the kernel's own arguments: the

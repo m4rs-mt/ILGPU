@@ -446,17 +446,15 @@ abstract class LauncherEmitter
 
     /// <summary>
     /// Emits the statement that resolves the launch configuration of the given
-    /// loaded kernel. Implicitly grouped launches use a group size chosen for the
-    /// accelerator, which the runtime reduces to the maximum of the kernel.
+    /// loaded kernel. A launch configuration with group size 0 gets the automatic
+    /// group size of the kernel, which never exceeds the maximum of the kernel.
     /// </summary>
     protected static void EmitPrepareKernelLaunch(
         LauncherEmissionContext ctx,
         string kernel)
     {
-        var prepare = ctx.Launch.IsImplicit
-            ? "PrepareImplicitKernelLaunch"
-            : "PrepareKernelLaunch";
-        ctx.WriteLine($"var launchConfig = stream.{prepare}({kernel}, config);");
+        ctx.WriteLine(
+            $"var launchConfig = stream.PrepareKernelLaunch({kernel}, config);");
     }
 
     /// <summary>
@@ -499,17 +497,7 @@ abstract class LauncherEmitter
     /// threads (groups) in <c>_ilgpuc_count</c>.
     /// </summary>
     /// <param name="ctx">The emission context.</param>
-    /// <param name="kernel">The variable of the loaded kernel.</param>
-    /// <param name="singleBlockWhenFits">
-    /// True to launch an implicitly grouped launch that fits in one group as a
-    /// single group of exactly its threads. Backends whose kernels read the
-    /// launched group size as <c>Group.Dimension</c> (Metal) pass false and always
-    /// use the automatic group size.
-    /// </param>
-    protected static void BeginLaunches(
-        LauncherEmissionContext ctx,
-        string kernel,
-        bool singleBlockWhenFits = true)
+    protected static void BeginLaunches(LauncherEmissionContext ctx)
     {
         ctx.WriteLine(
             "int _ilgpuc_groupSize = launchConfig.GroupSize > 0 " +
@@ -525,20 +513,7 @@ abstract class LauncherEmitter
             ctx.WriteLine(
                 "long _ilgpuc_total = userExtent > 0 ? userExtent " +
                 ": (long)launchConfig.GridSize * _ilgpuc_groupSize;");
-            if (singleBlockWhenFits)
-            {
-                // A single group of exactly the threads when they fit
-                ctx.WriteLine(
-                    $"int _ilgpuc_maxBlock = {kernel}.MaxNumThreadsPerGroup ?? " +
-                    "_ilgpuc_groupSize;");
-                ctx.WriteLine(
-                    "int _ilgpuc_blockSize = _ilgpuc_total <= _ilgpuc_maxBlock " +
-                    "? (int)System.Math.Max(_ilgpuc_total, 1L) : _ilgpuc_groupSize;");
-            }
-            else
-            {
-                ctx.WriteLine("int _ilgpuc_blockSize = _ilgpuc_groupSize;");
-            }
+            ctx.WriteLine("int _ilgpuc_blockSize = _ilgpuc_groupSize;");
         }
 
         // Launches with 32-bit indices run once and reject larger launches

@@ -969,6 +969,82 @@ public sealed partial class KernelLoadingTests
     }
 
     /// <summary>
+    /// Prepares a launch of the given number of threads with an automatic group
+    /// size for the loaded kernel, and checks that the group size is the automatic
+    /// group size of the kernel, which does not exceed its maximum, and that the
+    /// grid covers all threads in whole groups.
+    /// </summary>
+    private static void AssertAutoGroupLaunch(
+        Accelerator accelerator,
+        Kernel kernel,
+        long numThreads)
+    {
+        int maxGroupSize = kernel.MaxNumThreadsPerGroup
+            ?? accelerator.MaxNumThreadsPerGroup;
+        Assert.InRange(kernel.AutoGroupSize, 1, maxGroupSize);
+
+        var launchConfig = accelerator.PrepareKernelLaunch(
+            kernel,
+            KernelConfig.ForThreads(numThreads));
+        Assert.Equal(kernel.AutoGroupSize, launchConfig.GroupSize);
+        Assert.Equal(
+            (numThreads + kernel.AutoGroupSize - 1) / kernel.AutoGroupSize,
+            launchConfig.GridSize);
+        Assert.InRange(launchConfig.NumThreads, numThreads, numThreads + maxGroupSize);
+    }
+
+    /// <summary>
+    /// A launch with group size 0 resolves to the automatic group size of the loaded
+    /// kernel with the grid rounded up, and a single thread is a grid of one group.
+    /// </summary>
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(7L)]
+    [InlineData(8L)]
+    [InlineData(1001L)]
+    [InlineData(1L << 33)]
+    public void AutomaticGroupSize_ResolvesForLoadedKernel(long numThreads)
+    {
+        using var context = Context.Create(builder => builder.CPU());
+        using var accelerator = CreateCPUAccelerator(context);
+        var kernel = GetKernel<CPUKernel>(
+            accelerator.DefaultStream,
+            new TestCPUKernel());
+        AssertAutoGroupLaunch(accelerator, kernel, numThreads);
+    }
+
+    /// <summary>
+    /// An automatic launch of no threads is rejected before the launch is prepared.
+    /// </summary>
+    [Fact]
+    public void AutomaticGroupSize_RejectsZeroThreads()
+    {
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => KernelConfig.ForThreads(0));
+        Assert.Equal("numDataElements", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Metal resolves the automatic group size for the pipeline of the loaded
+    /// kernel, which does not exceed the limit of the pipeline.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(1L)]
+    [InlineData(1001L)]
+    [InlineData(1L << 33)]
+    [Trait("Backend", "Metal")]
+    [Trait("Category", "Execution")]
+    public void Metal_AutomaticGroupSize_ResolvesForLoadedKernel(long numThreads)
+    {
+        using var context = CreateMetalContext();
+        using var accelerator = CreateMetalAccelerator(context);
+        var kernel = GetKernel<MetalKernel>(
+            accelerator.DefaultStream,
+            new TestMetalKernel(MetalSource, accelerator.Device.GPUFamily));
+        AssertAutoGroupLaunch(accelerator, kernel, numThreads);
+    }
+
+    /// <summary>
     /// The single-warp variant of a kernel is loaded at its first launch only, and
     /// its status is optional.
     /// </summary>

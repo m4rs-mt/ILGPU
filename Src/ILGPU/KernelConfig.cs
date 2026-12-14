@@ -329,6 +329,24 @@ public readonly record struct KernelConfig(
     #region Methods
 
     /// <summary>
+    /// Creates a configuration that launches the given number of threads and lets
+    /// the accelerator choose the group size: its group size is 0 and its grid size
+    /// is the number of threads, which the launch rounds up to whole groups.
+    /// </summary>
+    /// <param name="numDataElements">
+    /// The number of threads to launch, one per data element to process.
+    /// </param>
+    /// <returns>The kernel configuration with an automatic group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case <paramref name="numDataElements"/> is less than 1.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static KernelConfig ForThreads(long numDataElements) =>
+        numDataElements < 1
+        ? throw new ArgumentOutOfRangeException(nameof(numDataElements))
+        : new(new KernelSize(numDataElements, 0));
+
+    /// <summary>
     /// Specializes grid launch size.
     /// </summary>
     /// <param name="gridSize">Updated grid size information.</param>

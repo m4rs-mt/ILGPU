@@ -56,6 +56,38 @@ public sealed class KernelConfigGroupSizeTests
         }
     }
 
+    [Theory]
+    [InlineData(1L, 1L)]
+    [InlineData(31L, 1L)]
+    [InlineData(32L, 1L)]
+    [InlineData(33L, 2L)]
+    [InlineData(1001L, 32L)]
+    [InlineData(1L << 40, 1L << 35)]
+    public void ForThreads_ResolvesToWholeGroups(long numThreads, long gridSize)
+    {
+        var config = KernelConfig.ForThreads(numThreads);
+        Assert.Equal(new KernelConfig(numThreads, 0), config);
+        Assert.True(config.NeedsAutomaticGrouping);
+        Assert.True(config.IsValid);
+        Assert.Equal(numThreads, config.GridSize);
+        Assert.Equal(0, config.GroupSize);
+
+        var resolved = config.WithAutoGroupSize(AutoGroupSize);
+        Assert.Equal(AutoGroupSize, resolved.GroupSize);
+        Assert.Equal(gridSize, resolved.GridSize);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    [InlineData(long.MinValue)]
+    public void ForThreads_RejectsEmptyAndNegativeLaunches(long numThreads)
+    {
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => KernelConfig.ForThreads(numThreads));
+        Assert.Equal("numDataElements", exception.ParamName);
+    }
+
     public static TheoryData<string, Func<KernelConfig>> NegativeGroupComponents => new()
     {
         { "(-1, 4)", () => new KernelConfig(new Index2D(8, 1), new Index2D(-1, 4)) },

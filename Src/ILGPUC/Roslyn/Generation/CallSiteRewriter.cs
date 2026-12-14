@@ -30,7 +30,7 @@ namespace ILGPUC.Roslyn.Generation;
 ///     Index1D _ilgpuc_extent = 1024;
 ///     MainKernel_CompiledKernel.Launch(
 ///       _ilgpuc_stream,
-///       _ilgpuc_stream.ComputeKernelConfig(_ilgpuc_extent),
+///       global::ILGPU.KernelConfig.ForThreads(_ilgpuc_extent),
 ///       (long)(int)_ilgpuc_extent,
 ///       a.View,
 ///       b.View,
@@ -351,7 +351,6 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
         // Second arg: kernel config
         var configExpr = BuildConfigExpression(
-            streamExpr,
             extentOrConfig,
             kernel.Variant);
         arguments.Add(SyntaxFactory.Argument(configExpr));
@@ -566,11 +565,11 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
 
     /// <summary>
     /// Builds the kernel config argument: passes the extent through
-    /// <c>stream.ComputeKernelConfig(extent)</c> for auto-size variants,
-    /// or passes a pre-built <c>KernelConfig</c> directly for grouped launches.
+    /// <c>KernelConfig.ForThreads(extent)</c> for auto-size variants, which
+    /// leaves the group size to the runtime, or passes a pre-built
+    /// <c>KernelConfig</c> directly for grouped launches.
     /// </summary>
     private static ExpressionSyntax BuildConfigExpression(
-        ExpressionSyntax streamExpr,
         ExpressionSyntax extentOrConfig,
         LaunchVariant variant)
     {
@@ -579,16 +578,13 @@ sealed class CallSiteRewriter : CSharpSyntaxRewriter
             return extentOrConfig;
 
         // For multi-dimensional auto launches, flatten the extent to
-        // a scalar before passing to ComputeKernelConfig(long)
+        // a scalar before passing to KernelConfig.ForThreads(long)
         var scalarExtent = BuildThreadCount(extentOrConfig, variant)
             ?? extentOrConfig;
 
-        // stream.ComputeKernelConfig(scalarExtent)
+        // KernelConfig.ForThreads(scalarExtent)
         return SyntaxFactory.InvocationExpression(
-            SyntaxFactory.MemberAccessExpression(
-                SyntaxKind.SimpleMemberAccessExpression,
-                streamExpr,
-                SyntaxFactory.IdentifierName("ComputeKernelConfig")),
+            SyntaxFactory.ParseExpression("global::ILGPU.KernelConfig.ForThreads"),
             SyntaxFactory.ArgumentList(
                 SyntaxFactory.SingletonSeparatedList(
                     SyntaxFactory.Argument(scalarExtent))));
