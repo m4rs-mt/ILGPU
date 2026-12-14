@@ -101,16 +101,26 @@ readonly record struct Transformer(ImmutableArray<TransformationProvider> Transf
         TypeInformationManager typeInformationManager,
         Module module)
     {
+        // Every transformed module is verified once after its pass. The next pass
+        // does not verify it again as its input, and a pass that leaves the module
+        // as it is does not need to be verified again either.
         var current = module;
+        Module? verified = null;
         foreach (var provider in Transformations)
         {
             var args = new TransformationArgs(
                 properties,
                 typeInformationManager,
-                current);
+                current,
+                verified);
             var transformation = provider(args);
-            current = transformation?.Transform() ?? current;
-            IRVerifier.Verify(current, transformation?.GetType().Name);
+            var transformed = transformation?.Transform() ?? current;
+            if (!ReferenceEquals(transformed, verified))
+            {
+                IRVerifier.Verify(transformed, transformation?.GetType().Name);
+                verified = transformed;
+            }
+            current = transformed;
         }
 
         return current;

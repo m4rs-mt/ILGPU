@@ -1069,6 +1069,11 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
     /// resolved and compiled. Compiled kernels do not need these methods, so
     /// the final rewrite leaves them out.
     /// </param>
+    /// <remarks>
+    /// The rewritten launch sites map back to their original lines with
+    /// <c>#line</c> directives, so that errors and debug information of the
+    /// rewritten compilation point at the user's source.
+    /// </remarks>
     public RewriteResult Rewrite(
         CSharpCompilation compilation,
         AnalysisResult analysis,
@@ -1111,6 +1116,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         // Rewrite call sites in original trees
         var rewriter = new CallSiteRewriter(
             analysis,
+            emitLineDirectives: true,
             liftInlineKernels: liftInlineKernels);
         foreach (var tree in compilation.SyntaxTrees)
         {

@@ -145,7 +145,7 @@ sealed record BuildDiagnostic(
     {
         var severity = IsError ? "error" : "warning";
         var origin = "ILGPUC";
-        if (Location is { } location && location.GetLineSpan() is
+        if (Location is { } location && location.GetMappedLineSpan() is
             { IsValid: true, Path.Length: > 0 } span)
         {
             var start = span.StartLinePosition;

@@ -69,6 +69,20 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Structures that wrap a single unsigned byte, ushort or char, also nested,
+    /// are zero-extended when they are loaded and widened, while the wrapper of a
+    /// signed byte stays sign-extended.
+    /// </summary>
+    [SkippableFact]
+    public async Task ByteWrapperLoads_ZeroExtendUnsignedWrappers()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/ByteWrapperLoads.cs",
+            ["Kernels.WrapperKernel"],
+            ["mismatches 0"]);
+    }
+
+    /// <summary>
     /// Int128, UInt128 and decimal values, and structures holding them, are
     /// copied unchanged through views, locals, fields, parameters and helpers.
     /// </summary>

@@ -60,15 +60,18 @@ public abstract class BackendTestBase : DisposeBase
             ? AssertCpuCompilationSucceeds(kernel, props)
             : AssertionRecorder.Run(
                 () => _helper.GenerateBackendCode(kernel, Backend, props));
-        _output.WriteLine($"// Entry point: {result.EntryPointName}");
-        _output.WriteLine(result.SourceCode);
 
-        Assert.False(
-            string.IsNullOrWhiteSpace(result.SourceCode),
-            "Source code generation produced empty output");
-        Assert.False(
-            string.IsNullOrWhiteSpace(result.EntryPointName),
-            "Entry point name is empty");
+        // The source is only written to the test output if a check fails, as it
+        // would otherwise be marshalled to the test host for every passing case
+        bool isSourceEmpty = string.IsNullOrWhiteSpace(result.SourceCode);
+        bool isEntryPointEmpty = string.IsNullOrWhiteSpace(result.EntryPointName);
+        if (isSourceEmpty || isEntryPointEmpty)
+        {
+            _output.WriteLine($"// Entry point: {result.EntryPointName}");
+            _output.WriteLine(result.SourceCode);
+        }
+        Assert.False(isSourceEmpty, "Source code generation produced empty output");
+        Assert.False(isEntryPointEmpty, "Entry point name is empty");
     }
 
     /// <summary>
@@ -117,9 +120,20 @@ public abstract class BackendTestBase : DisposeBase
         {
             // Launchers cannot reach the fields of Int128 values one by one (see
             // StructParameterLauncherTests)
-            _output.WriteLine($"// No launcher, it cannot reach {reason}");
-            var exception = Assert.Throws<KernelCompilationException>(() => Generate());
-            Assert.Equal(KernelDiagnostic.UnsupportedConstructId, exception.Id);
+            bool isRejected = false;
+            try
+            {
+                var exception = Assert.Throws<KernelCompilationException>(
+                    () => Generate());
+                Assert.Equal(KernelDiagnostic.UnsupportedConstructId, exception.Id);
+                isRejected = true;
+            }
+            finally
+            {
+                // The note is only written if a check fails
+                if (!isRejected)
+                    _output.WriteLine($"// No launcher, it cannot reach {reason}");
+            }
             return AssertionRecorder.Run(
                 () => _helper.GenerateBackendCode(kernel, Backend, props));
         }

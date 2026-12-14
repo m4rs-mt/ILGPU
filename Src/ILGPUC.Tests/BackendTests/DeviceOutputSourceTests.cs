@@ -18,8 +18,9 @@ using Xunit;
 namespace ILGPUC.Tests.BackendTests;
 
 /// <summary>
-/// Checks the code of <c>Interop.Write</c>, <c>Interop.WriteLine</c> and
-/// <c>CudaAsm.Emit</c>, which every backend dropped from the generated code.
+/// Checks the code of <c>Interop.Write</c>, <c>Interop.WriteLine</c>,
+/// <c>CudaAsm.Emit</c> and <c>CudaAsm.EmitRef</c>, which every backend dropped
+/// from the generated code.
 /// </summary>
 public sealed class DeviceOutputSourceTests
 {
@@ -331,10 +332,88 @@ public sealed class DeviceOutputSourceTests
     [InlineData(BackendType.Metal)]
     public void InlinePtx_Guarded_OnlyRemainsOnCuda(BackendType backend)
     {
+        foreach (var kernelName in new[]
+        {
+            nameof(InteropKernels.InlinePtxGuardedKernel),
+            nameof(InteropKernels.InlinePtxRefGuardedKernel),
+        })
+        {
+            var source = GenerateSource(backend, kernelName);
+            Assert.Equal(
+                backend == BackendType.Cuda,
+                source.Contains("asm volatile"));
+        }
+    }
+
+    /// <summary>
+    /// Cuda passes the arguments of inline PTX by reference as operands that
+    /// are outputs, both outputs and inputs, or inputs, and refers to them by
+    /// their operand numbers, which count the outputs first.
+    /// </summary>
+    [Theory]
+    [InlineData(OptimizationLevel.O0)]
+    [InlineData(OptimizationLevel.O1)]
+    [InlineData(OptimizationLevel.O2)]
+    public void InlinePtxRef_EmitsAsmOnCuda(OptimizationLevel level)
+    {
         var source = GenerateSource(
-            backend,
-            nameof(InteropKernels.InlinePtxGuardedKernel));
-        Assert.Equal(backend == BackendType.Cuda, source.Contains("asm volatile"));
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxRefOperandsKernel),
+            new CompilationProperties(OptimizationLevel: level));
+        Assert.Matches(
+            @"\{ unsigned long long _ptx1; unsigned int _ptx2 = \*(tmp_\d+); " +
+            @"asm volatile\(""\{ \.reg \.s64 t0; \.reg \.s64 t2; " +
+            @"cvt\.s64\.s32 t0, %2; cvt\.s64\.s32 t2, %1; sub\.s64 %0, t2, t0; " +
+            @"add\.s32 %1, %1, 1; \}"" : ""=l""\(_ptx1\), ""\+r""\(_ptx2\) : " +
+            @"""r""\(\*tmp_\d+\) : ""memory""\); " +
+            @"\*tmp_\d+ = \(long long\)_ptx1; \*\1 = \(int\)_ptx2; \}",
+            source);
+    }
+
+    /// <summary>
+    /// The operand numbers of more than ten arguments by reference replace their
+    /// argument numbers of one or two digits, with the outputs first, and an
+    /// unsigned byte that is both an input and an output is zero-extended.
+    /// </summary>
+    [Fact]
+    public void InlinePtxRef_RenumbersManyOperands()
+    {
+        var source = GenerateSource(
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxRefManyOperandsKernel));
+        Assert.Contains(
+            "asm volatile(\"add.s32 %1, %5, %12; add.s32 %3, %0, %11; " +
+            "add.s32 %0, %0, %6; add.s64 %2, %2, 1; add.u16 %4, %4, 1; " +
+            "// 100%% done\" : \"+r\"(_ptx1), \"=r\"(_ptx3), \"+l\"(_ptx5), " +
+            "\"=r\"(_ptx11), \"+h\"(_ptx12) : \"r\"(",
+            source);
+        Assert.Matches(
+            @"unsigned short _ptx12 = \(unsigned short\)\(unsigned char\)\*tmp_\d+;",
+            source);
+    }
+
+    /// <summary>
+    /// Arguments of inline PTX by reference are loaded into and stored from
+    /// the registers of their types.
+    /// </summary>
+    [Fact]
+    public void InlinePtxRef_ConvertsRegisterTypes()
+    {
+        var source = GenerateSource(
+            BackendType.Cuda,
+            nameof(InteropKernels.InlinePtxRefTypesKernel));
+        Assert.Matches(
+            @"\{ float _ptx0 = \*(tmp_\d+); " +
+            @"unsigned short _ptx2 = __half_as_ushort\(\*(tmp_\d+)\); " +
+            @"unsigned int _ptx3; asm volatile\(""\{ \.reg \.pred p; " +
+            @"cvt\.rn\.f32\.u16 %0, %3; add\.f16 %1, %1, %1; " +
+            @"setp\.ne\.f32 p, %0, 0\.0; selp\.u32 %2, 1, 0, p; \}"" : " +
+            @"""\+f""\(_ptx0\), ""\+h""\(_ptx2\), ""=r""\(_ptx3\) : " +
+            @"""h""\(\(unsigned short\)\(unsigned char\)\*tmp_\d+\) : " +
+            @"""memory""\); " +
+            @"\*\1 = \(float\)_ptx0; \*\2 = __ushort_as_half\(_ptx2\); " +
+            @"\*tmp_\d+ = _ptx3 != 0; \}",
+            source);
     }
 
     /// <summary>
@@ -359,6 +438,37 @@ public sealed class DeviceOutputSourceTests
             "Cuda backend",
             exception.InnerException!.Message);
         Assert.Contains("InteropKernels.cs", exception.Message);
+    }
+
+    /// <summary>
+    /// Backends other than Cuda reject inline PTX with arguments by reference
+    /// at the call at every optimization level, naming the PTX code as written.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void InlinePtxRef_ReportsErrorOnOtherBackends(BackendType backend)
+    {
+        var kernel = typeof(InteropKernels).GetMethod(
+            nameof(InteropKernels.InlinePtxRefOperandsKernel))!;
+        using var helper = new CompilationHelper(backend);
+        foreach (var level in System.Enum.GetValues<OptimizationLevel>())
+        {
+            var exception = Assert.Throws<InternalCompilerException>(
+                () => helper.GenerateBackendCode(
+                    kernel,
+                    backend,
+                    new CompilationProperties(OptimizationLevel: level)));
+            Assert.IsType<System.NotSupportedException>(exception.InnerException);
+            Assert.Contains(
+                "Inline PTX assembly '{ .reg .s64 t0; .reg .s64 t2; " +
+                "cvt.s64.s32 t0, %0; cvt.s64.s32 t2, %2; sub.s64 %1, t2, t0; " +
+                "add.s32 %2, %2, 1; }' is only supported by the Cuda backend",
+                exception.InnerException!.Message);
+            Assert.Contains("InteropKernels.cs", exception.Message);
+        }
     }
 
     /// <summary>

@@ -29,10 +29,15 @@ namespace ILGPUC.IR.Transformations;
 /// <param name="Properties">The properties to use.</param>
 /// <param name="TypeInformationManager">The shared type information manager.</param>
 /// <param name="Module">The module to transform.</param>
+/// <param name="VerifiedModule">
+/// The module that the transformer has already verified, if any, which is not
+/// verified again as the input of the transformation.
+/// </param>
 sealed record class TransformationArgs(
     CompilationProperties Properties,
     TypeInformationManager TypeInformationManager,
-    Module Module);
+    Module Module,
+    Module? VerifiedModule = null);
 
 /// <summary>
 /// Represents a generic transformation.
@@ -330,8 +335,10 @@ abstract partial class Transformation(TransformationArgs args)
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     protected virtual Module TransformInternal(Module module)
     {
-        // Verify input module integrity before transformation
-        IRVerifier.Verify(module, $"INPUT to {GetType().Name}");
+        // Verify input module integrity before transformation, unless the
+        // transformer has just verified this module
+        if (!ReferenceEquals(module, args.VerifiedModule))
+            IRVerifier.Verify(module, $"INPUT to {GetType().Name}");
 
         var transform = new ModuleTransform(
             this,

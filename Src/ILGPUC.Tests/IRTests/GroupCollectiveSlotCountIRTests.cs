@@ -49,7 +49,7 @@ namespace ILGPUC.Tests.IRTests;
 /// memory, as the OpenCL C specification gives the work-group functions no
 /// memory ordering.
 /// </summary>
-public sealed class GroupCollectiveSlotCountIRTests
+public abstract class GroupCollectiveSlotCountIRTests
 {
     /// <summary>
     /// Methods compiled directly via <see cref="CompilationHelper"/>. This class
@@ -501,7 +501,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     }
 
     [Theory]
-    [MemberData(nameof(Cases))]
+    [ShardedMemberData(nameof(Cases))]
     public void GroupCollective_ComputesResultsOfGroupsWithManyWarps(
         string kernelName,
         string targetName)
@@ -542,11 +542,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                 {
                     if (expected[thread] is not long value)
                         continue;
-                    Assert.True(
-                        value == actual[thread],
-                        $"group of {groupSize} threads in warps of " +
-                        $"{target.DeviceWarpSize}: thread {thread} computed " +
-                        $"{actual[thread]} instead of {value}");
+                    if (value != actual[thread])
+                        Assert.Fail(
+                            $"group of {groupSize} threads in warps of " +
+                            $"{target.DeviceWarpSize}: thread {thread} computed " +
+                            $"{actual[thread]} instead of {value}");
                 }
             }
         }
@@ -567,7 +567,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// slot that a call reads before any thread stored to it changes the result.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Cases))]
+    [ShardedMemberData(nameof(Cases))]
     public void GroupCollective_TwoCallsFromOneCallSite_DoNotRace(
         string kernelName,
         string targetName) =>
@@ -581,7 +581,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// thread stored to them.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Cases))]
+    [ShardedMemberData(nameof(Cases))]
     public void GroupCollective_GroupedLaunch_TwoCallsFromOneCallSite_DoNotRace(
         string kernelName,
         string targetName) =>
@@ -597,7 +597,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// the slots of warps that the group does not have.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Cases))]
+    [ShardedMemberData(nameof(Cases))]
     public void GroupCollective_ExactGroupThreadCount_TwoCallsFromOneCallSite_DoNotRace(
         string kernelName,
         string targetName) =>
@@ -661,11 +661,11 @@ public sealed class GroupCollectiveSlotCountIRTests
                     {
                         if (expected[call][thread] is not long value)
                             continue;
-                        Assert.True(
-                            value == actual[call][thread],
-                            $"call {call} of {Calls}, group of {groupSize} threads " +
-                            $"in warps of {target.DeviceWarpSize}: thread {thread} " +
-                            $"computed {actual[call][thread]} instead of {value}");
+                        if (value != actual[call][thread])
+                            Assert.Fail(
+                                $"call {call} of {Calls}, group of {groupSize} threads " +
+                                $"in warps of {target.DeviceWarpSize}: thread {thread} " +
+                                $"computed {actual[call][thread]} instead of {value}");
                     }
                 }
             }
@@ -717,7 +717,7 @@ public sealed class GroupCollectiveSlotCountIRTests
     /// and runs the final IR that the code generator receives on the simulator.
     /// </summary>
     [Theory]
-    [MemberData(nameof(OpenCLCases))]
+    [ShardedMemberData(nameof(OpenCLCases))]
     public void GroupCollective_FinalOpenCLIR_ComputesResultsOfGroupsWithManyWarps(
         string kernelName,
         string targetName)
@@ -756,106 +756,6 @@ public sealed class GroupCollectiveSlotCountIRTests
         Assert.NotNull(method);
 
         AssertSimulatedResults(method, kernelName, target, specification);
-    }
-
-    /// <summary>
-    /// The targets of groups with more than one warp, whose radix sorts scan the
-    /// counts of the warps, as names.
-    /// </summary>
-    public static TheoryData<string> MultiWarpTargets() =>
-        new(Targets
-            .Where(target => target.MaxNumThreadsPerGroup > target.DeviceWarpSize)
-            .Select(target => target.Name));
-
-    /// <summary>
-    /// The targets of groups that are one warp, as names.
-    /// </summary>
-    public static TheoryData<string> SingleWarpTargets() =>
-        new(Targets
-            .Where(target => target.MaxNumThreadsPerGroup == target.DeviceWarpSize)
-            .Select(target => target.Name));
-
-    /// <summary>
-    /// A radix sort of a single warp whose keys are all equal puts the count of
-    /// every lane in the field of one digit value per digit, which is 256 in the
-    /// byte of an int for warps of 256 lanes and overflows it for wider warps.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(SingleWarpTargets))]
-    public void GroupRadixSort_SingleWarpOfEqualKeys_KeepsTheKeys(string targetName)
-    {
-        var target = Targets.Single(t => t.Name == targetName);
-        var (specification, method) = Lower(
-            nameof(SlotCountKernels.GroupRadixSort),
-            target);
-        foreach (int key in new[] { 0, -1, 7, int.MinValue, int.MaxValue })
-        {
-            foreach (int groupSize in new[] { target.MaxNumThreadsPerGroup, 5 })
-            {
-                var simulator = new GroupSimulator(
-                    method,
-                    groupSize,
-                    target.DeviceWarpSize,
-                    target.ShortLastWarpDimension,
-                    specification,
-                    reverseWarps: false);
-                var actual = simulator.Run((_, _) => key);
-                for (int thread = 0; thread < groupSize; ++thread)
-                {
-                    Assert.True(
-                        actual[thread] == key,
-                        $"group of {groupSize} threads of key {key}: thread " +
-                        $"{thread} computed {actual[thread]}");
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Only the first warp of a group radix sort scans the counts of the warps:
-    /// every other warp runs the two warp collectives per digit that rank its
-    /// elements and count its digit values, and waits at the barrier while the
-    /// first warp scans.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(MultiWarpTargets))]
-    public void GroupRadixSort_OnlyTheFirstWarpScansTheCountsOfTheWarps(
-        string targetName)
-    {
-        // 16 digits of 2 bits
-        const int WarpCollectivesPerWarp = 2 * 16;
-        var target = Targets.Single(t => t.Name == targetName);
-        foreach (bool groupedLaunch in new[] { false, true })
-        {
-            // Explicitly grouped launches of targets with native work-group
-            // collectives rank with them and scan no counts of warps
-            if (groupedLaunch && target.NativeGroupCollectives)
-                continue;
-            var (specification, method) = Lower(
-                nameof(SlotCountKernels.GroupRadixSort),
-                target,
-                groupedLaunch);
-            int groupSize = target.MaxNumThreadsPerGroup;
-            var simulator = new GroupSimulator(
-                method,
-                groupSize,
-                target.DeviceWarpSize,
-                target.ShortLastWarpDimension,
-                specification,
-                reverseWarps: false);
-            simulator.Run((thread, _) => GetInput(thread));
-            var counts = simulator.WarpCollectives;
-            Assert.True(
-                counts[0] > WarpCollectivesPerWarp,
-                $"the first warp ran {counts[0]} warp collectives");
-            for (int warp = 1; warp < counts.Length; ++warp)
-            {
-                Assert.True(
-                    counts[warp] == WarpCollectivesPerWarp,
-                    $"warp {warp} of {counts.Length} ran {counts[warp]} warp " +
-                    $"collectives instead of {WarpCollectivesPerWarp}");
-            }
-        }
     }
 
     /// <summary>
@@ -920,40 +820,217 @@ public sealed class GroupCollectiveSlotCountIRTests
     }
 
     /// <summary>
-    /// A block with as many group collectives in sequence as the passes that
-    /// lower them for a warp size unknown at compile time is lowered: every
-    /// reduction to its 3 barriers.
+    /// The tests that run once, instead of in every shard: the radix sorts of the
+    /// groups of the targets and the sequences of group collectives.
     /// </summary>
-    [Fact]
-    public void GroupCollectivesInSequence_UpToThePassCap_AreLowered()
+    public sealed class SingleRunTests
     {
-        var source = GenerateGenericOpenCL(
-            nameof(SequenceKernels.GroupReduce256Kernel)).SourceCode;
-        Assert.Equal(
-            3 * 256,
-            source.Split("barrier(CLK_LOCAL_MEM_FENCE").Length - 1);
+        /// <summary>
+        /// The targets of groups with more than one warp, whose radix sorts scan the
+        /// counts of the warps, as names.
+        /// </summary>
+        public static TheoryData<string> MultiWarpTargets() =>
+            new(Targets
+                .Where(target => target.MaxNumThreadsPerGroup > target.DeviceWarpSize)
+                .Select(target => target.Name));
+
+        /// <summary>
+        /// The targets of groups that are one warp, as names.
+        /// </summary>
+        public static TheoryData<string> SingleWarpTargets() =>
+            new(Targets
+                .Where(target => target.MaxNumThreadsPerGroup == target.DeviceWarpSize)
+                .Select(target => target.Name));
+
+        /// <summary>
+        /// A radix sort of a single warp whose keys are all equal puts the count of
+        /// every lane in the field of one digit value per digit, which is 256 in the
+        /// byte of an int for warps of 256 lanes and overflows it for wider warps.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(SingleWarpTargets))]
+        public void GroupRadixSort_SingleWarpOfEqualKeys_KeepsTheKeys(string targetName)
+        {
+            var target = Targets.Single(t => t.Name == targetName);
+            var (specification, method) = Lower(
+                nameof(SlotCountKernels.GroupRadixSort),
+                target);
+            foreach (int key in new[] { 0, -1, 7, int.MinValue, int.MaxValue })
+            {
+                foreach (int groupSize in new[] { target.MaxNumThreadsPerGroup, 5 })
+                {
+                    var simulator = new GroupSimulator(
+                        method,
+                        groupSize,
+                        target.DeviceWarpSize,
+                        target.ShortLastWarpDimension,
+                        specification,
+                        reverseWarps: false);
+                    var actual = simulator.Run((_, _) => key);
+                    for (int thread = 0; thread < groupSize; ++thread)
+                    {
+                        if (actual[thread] != key)
+                            Assert.Fail(
+                                $"group of {groupSize} threads of key {key}: thread " +
+                                $"{thread} computed {actual[thread]} instead of {key}");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Only the first warp of a group radix sort scans the counts of the warps:
+        /// every other warp runs the two warp collectives per digit that rank its
+        /// elements and count its digit values, and waits at the barrier while the
+        /// first warp scans.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(MultiWarpTargets))]
+        public void GroupRadixSort_OnlyTheFirstWarpScansTheCountsOfTheWarps(
+            string targetName)
+        {
+            // 16 digits of 2 bits
+            const int WarpCollectivesPerWarp = 2 * 16;
+            var target = Targets.Single(t => t.Name == targetName);
+            foreach (bool groupedLaunch in new[] { false, true })
+            {
+                // Explicitly grouped launches of targets with native work-group
+                // collectives rank with them and scan no counts of warps
+                if (groupedLaunch && target.NativeGroupCollectives)
+                    continue;
+                var (specification, method) = Lower(
+                    nameof(SlotCountKernels.GroupRadixSort),
+                    target,
+                    groupedLaunch);
+                int groupSize = target.MaxNumThreadsPerGroup;
+                var simulator = new GroupSimulator(
+                    method,
+                    groupSize,
+                    target.DeviceWarpSize,
+                    target.ShortLastWarpDimension,
+                    specification,
+                    reverseWarps: false);
+                simulator.Run((thread, _) => GetInput(thread));
+                var counts = simulator.WarpCollectives;
+                if (counts[0] <= WarpCollectivesPerWarp)
+                    Assert.Fail(
+                        $"the first warp ran {counts[0]} warp collectives, more " +
+                        $"than {WarpCollectivesPerWarp} expected");
+                for (int warp = 1; warp < counts.Length; ++warp)
+                {
+                    if (counts[warp] != WarpCollectivesPerWarp)
+                        Assert.Fail(
+                            $"warp {warp} of {counts.Length} ran {counts[warp]} warp " +
+                            $"collectives instead of {WarpCollectivesPerWarp}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// A block with as many group collectives in sequence as the passes that
+        /// lower them for a warp size unknown at compile time is lowered: every
+        /// reduction to its 3 barriers.
+        /// </summary>
+        [Fact]
+        public void GroupCollectivesInSequence_UpToThePassCap_AreLowered()
+        {
+            var source = GenerateGenericOpenCL(
+                nameof(SequenceKernels.GroupReduce256Kernel)).SourceCode;
+            Assert.Equal(
+                3 * 256,
+                source.Split("barrier(CLK_LOCAL_MEM_FENCE").Length - 1);
+        }
+
+        /// <summary>
+        /// A block with more group collectives in sequence than the passes that lower
+        /// them for a warp size unknown at compile time is rejected with a diagnostic
+        /// that names its method, instead of failing in the code generator.
+        /// </summary>
+        [Fact]
+        public void GroupCollectivesInSequence_BeyondThePassCap_AreRejected()
+        {
+            var exception = Assert.Throws<KernelCompilationException>(
+                () => GenerateGenericOpenCL(
+                    nameof(SequenceKernels.GroupReduce257Kernel)));
+            Assert.Equal("ILGPU1200", exception.Id);
+            Assert.Equal(
+                "Method 'GroupReduce257Kernel' runs more than 256 group collectives " +
+                "in sequence, such as Group.Reduce, which is not supported for a " +
+                "warp size unknown at compile time, as on the generic OpenCL target. " +
+                "Run the collectives in a loop instead of unrolling them, or compile " +
+                "for an OpenCL target with a known sub-group size.",
+                exception.Message);
+        }
     }
 
     /// <summary>
-    /// A block with more group collectives in sequence than the passes that lower
-    /// them for a warp size unknown at compile time is rejected with a diagnostic
-    /// that names its method, instead of failing in the code generator.
+    /// The number of shards of the theories over all cases.
     /// </summary>
-    [Fact]
-    public void GroupCollectivesInSequence_BeyondThePassCap_AreRejected()
-    {
-        var exception = Assert.Throws<KernelCompilationException>(
-            () => GenerateGenericOpenCL(
-                nameof(SequenceKernels.GroupReduce257Kernel)));
-        Assert.Equal("ILGPU1200", exception.Id);
-        Assert.Equal(
-            "Method 'GroupReduce257Kernel' runs more than 256 group collectives " +
-            "in sequence, such as Group.Reduce, which is not supported for a " +
-            "warp size unknown at compile time, as on the generic OpenCL target. " +
-            "Run the collectives in a loop instead of unrolling them, or compile " +
-            "for an OpenCL target with a known sub-group size.",
-            exception.Message);
-    }
+    private const int NumShards = 16;
+
+    /// <summary>Runs the cases of the shard 0.</summary>
+    [TestShard(0, NumShards)]
+    public sealed class Shard00 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 1.</summary>
+    [TestShard(1, NumShards)]
+    public sealed class Shard01 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 2.</summary>
+    [TestShard(2, NumShards)]
+    public sealed class Shard02 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 3.</summary>
+    [TestShard(3, NumShards)]
+    public sealed class Shard03 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 4.</summary>
+    [TestShard(4, NumShards)]
+    public sealed class Shard04 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 5.</summary>
+    [TestShard(5, NumShards)]
+    public sealed class Shard05 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 6.</summary>
+    [TestShard(6, NumShards)]
+    public sealed class Shard06 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 7.</summary>
+    [TestShard(7, NumShards)]
+    public sealed class Shard07 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 8.</summary>
+    [TestShard(8, NumShards)]
+    public sealed class Shard08 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 9.</summary>
+    [TestShard(9, NumShards)]
+    public sealed class Shard09 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 10.</summary>
+    [TestShard(10, NumShards)]
+    public sealed class Shard10 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 11.</summary>
+    [TestShard(11, NumShards)]
+    public sealed class Shard11 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 12.</summary>
+    [TestShard(12, NumShards)]
+    public sealed class Shard12 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 13.</summary>
+    [TestShard(13, NumShards)]
+    public sealed class Shard13 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 14.</summary>
+    [TestShard(14, NumShards)]
+    public sealed class Shard14 : GroupCollectiveSlotCountIRTests { }
+
+    /// <summary>Runs the cases of the shard 15.</summary>
+    [TestShard(15, NumShards)]
+    public sealed class Shard15 : GroupCollectiveSlotCountIRTests { }
 
     /// <summary>
     /// A shared memory location: an element of a shared global.
@@ -1183,10 +1260,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             var lanes = GetLanes(warp).ToArray();
             for (int count = 0; ; ++count)
             {
-                Assert.True(
-                    count < MaxOperationsPerPhase,
-                    $"warp {warp} runs more than {MaxOperationsPerPhase} " +
-                    "operations between two barriers");
+                if (count >= MaxOperationsPerPhase)
+                    Assert.Fail(
+                        $"warp {warp} runs more than {MaxOperationsPerPhase} " +
+                        "operations between two barriers");
                 var operations = GetOperations(block);
                 if (index < operations.Count)
                 {
@@ -1240,9 +1317,10 @@ public sealed class GroupCollectiveSlotCountIRTests
                                 AsLong(Evaluate(block.TerminationValue!, thread)) != 0)
                             .Distinct()
                             .ToArray();
-                        Assert.True(
-                            conditions.Length == 1,
-                            $"the lanes of warp {warp} take different branches");
+                        if (conditions.Length != 1)
+                            Assert.Fail(
+                                $"the lanes of warp {warp} take different " +
+                                "branches");
                         block = block.Successors[conditions[0] ? 0 : 1];
                         break;
                     default:
@@ -1373,14 +1451,14 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             var cell = GetCell(address);
             int agent = GetAgent(warp, thread);
-            Assert.False(
-                cell.Writer >= 0 && cell.Writer != agent,
-                $"thread {thread} of warp {warp} reads element {address.Index} " +
-                $"that {GetAgentName(cell.Writer)} writes between the same barriers");
-            Assert.False(
-                cell.HasConflictingWrites,
-                $"thread {thread} reads element {address.Index}, to which " +
-                "threads stored different values between the same barriers");
+            if (cell.Writer >= 0 && cell.Writer != agent)
+                Assert.Fail(
+                    $"thread {thread} of warp {warp} reads element {address.Index} " +
+                    $"that {GetAgentName(cell.Writer)} writes between the same barriers");
+            if (cell.HasConflictingWrites)
+                Assert.Fail(
+                    $"thread {thread} reads element {address.Index}, to which " +
+                    "threads stored different values between the same barriers");
             cell.Readers.Add(agent);
             return cell.Value;
         }
@@ -1396,10 +1474,10 @@ public sealed class GroupCollectiveSlotCountIRTests
             int agent = GetAgent(warp, thread);
             foreach (int reader in cell.Readers)
             {
-                Assert.False(
-                    reader != agent,
-                    $"{GetAgentName(agent)} writes element {address.Index} that " +
-                    $"{GetAgentName(reader)} reads between the same barriers");
+                if (reader != agent)
+                    Assert.Fail(
+                        $"{GetAgentName(agent)} writes element {address.Index} that " +
+                        $"{GetAgentName(reader)} reads between the same barriers");
             }
             bool concurrent = cell.Writer >= 0 &&
                 (cell.Writer != agent || cell.WriteOperation == operation);
@@ -1487,9 +1565,8 @@ public sealed class GroupCollectiveSlotCountIRTests
                 }
                 case Shuffle shuffle:
                 {
-                    Assert.True(
-                        shuffle.Kind is ShuffleKind.Generic or ShuffleKind.Up,
-                        $"Unexpected shuffle kind {shuffle.Kind}");
+                    if (shuffle.Kind is not (ShuffleKind.Generic or ShuffleKind.Up))
+                        Assert.Fail($"Unexpected shuffle kind {shuffle.Kind}");
                     var data = lanes.ToDictionary(
                         thread => thread - lanes[0],
                         thread => AsLong(Evaluate(shuffle.Variable, thread)));
@@ -1546,9 +1623,8 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             if (value is BasicBlockValue)
             {
-                Assert.True(
-                    _results[thread].TryGetValue(value, out var basicBlockResult),
-                    $"thread {thread} uses {value} before it runs");
+                if (!_results[thread].TryGetValue(value, out var basicBlockResult))
+                    Assert.Fail($"thread {thread} uses {value} before it runs");
                 return basicBlockResult;
             }
 
@@ -1614,10 +1690,10 @@ public sealed class GroupCollectiveSlotCountIRTests
         {
             Assert.Equal(MemoryAddressSpace.Shared, view.Global.AddressSpace);
             long length = GetMemory(view.Global).Length;
-            Assert.True(
-                index >= 0 && index < view.Length && index < length,
-                $"thread {thread} accesses element {index} of shared memory " +
-                $"with {Math.Min(view.Length, length)} elements");
+            if (!(index >= 0 && index < view.Length && index < length))
+                Assert.Fail(
+                    $"thread {thread} accesses element {index} of shared memory " +
+                    $"with {Math.Min(view.Length, length)} elements");
             return new Address(view.Global, index);
         }
 

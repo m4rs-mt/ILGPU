@@ -253,7 +253,7 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     /// </summary>
     public override string ToString()
     {
-        var span = Location.GetLineSpan();
+        var span = Location.GetMappedLineSpan();
         var position = span.StartLinePosition;
         var path = string.IsNullOrEmpty(span.Path) ? "ILGPUC" : span.Path;
         return $"{path}({position.Line + 1},{position.Character + 1}): " +

@@ -198,9 +198,10 @@ public sealed class InlineLambdaDiagnosticTests
         // The Type should be the view type, not the buffer type
         Assert.Contains("ArrayView", bufferParam.Type.Name);
 
-        // The lifted kernel receives the view under the buffer's name
+        // The lifted kernel receives the view under the buffer's name, padded
+        // to keep the columns of the line (see LaunchRewriteLineTests)
         var lifted = kernel.LiftedKernel!.ToString();
-        Assert.Contains("buffer[index]", lifted);
+        Assert.Matches(@"\bbuffer\s*\[index\]", lifted);
         Assert.DoesNotContain("buffer.View", lifted);
     }
 

@@ -17,6 +17,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using ILGPUC.Roslyn.Analysis;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -1897,13 +1898,6 @@ sealed partial class CPUMethodEmitter(
     #endregion
 
     /// <summary>
-    /// The characters that end the file name of a #line directive: the quote
-    /// and the line breaks of C#.
-    /// </summary>
-    private static readonly SearchValues<char> UnmappablePathChars =
-        SearchValues.Create("\"\r\n\u0085\u2028\u2029");
-
-    /// <summary>
     /// Maps every line written next to the given source location with a #line
     /// directive in front of it for debugging support.
     /// </summary>
@@ -1917,7 +1911,7 @@ sealed partial class CPUMethodEmitter(
     {
         if (!emitDebugSymbols ||
             location is not FileLocation fileLocation ||
-            fileLocation.FileName.AsSpan().ContainsAny(UnmappablePathChars))
+            !LineDirectivePaths.CanName(fileLocation.FileName))
         {
             return false;
         }

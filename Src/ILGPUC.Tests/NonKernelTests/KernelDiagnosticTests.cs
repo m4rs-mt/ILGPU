@@ -6271,6 +6271,69 @@ public sealed class KernelDiagnosticTests
                 """),
             optimizationLevel);
 
+    /// <summary>
+    /// Builds for backends other than Cuda report inline PTX with arguments by
+    /// reference at the call, also for kernels compiled from debug IL.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU, RoslynOptimizationLevel.Release)]
+    [InlineData(BackendType.Metal, RoslynOptimizationLevel.Release)]
+    [InlineData(BackendType.OpenCL, RoslynOptimizationLevel.Release)]
+    [InlineData(BackendType.ROCm, RoslynOptimizationLevel.Release)]
+    [InlineData(BackendType.CPU, RoslynOptimizationLevel.Debug)]
+    public Task InlinePTXRef_FailsBuildOnOtherBackends(
+        BackendType backend,
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            using ILGPU.Runtime.Cuda;
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    var sum = new Output<int>();
+                    Input<int> x = data[i];
+                    CudaAsm.EmitRef("add.u32 %0, %1, %%laneid;", ref sum, ref x); // error
+                    data[i] = sum.Value;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Inline PTX assembly 'add.u32 %0, %1, %%laneid;' is only supported by " +
+            "the Cuda backend",
+            optimizationLevel,
+            backend: backend);
+
+    /// <summary>
+    /// Values passed by reference that fit no PTX register are rejected at the
+    /// call with their C# type.
+    /// </summary>
+    [Theory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public Task InlinePTXRefNativeInteger_FailsBuildOnCuda(
+        RoslynOptimizationLevel optimizationLevel) =>
+        AssertBuildErrorAsync(
+            """
+            using ILGPU.Runtime.Cuda;
+
+            static class K
+            {
+                public static void Kern(Index1D i, ArrayView1D<int, Stride1D.Dense> data)
+                {
+                    Ref<nint> p = data[i];
+                    CudaAsm.EmitRef("add.s64 %0, %0, 1;", ref p); // error
+                    data[i] = (int)p.Value;
+                }
+            }
+            """,
+            "ILGPU1200",
+            "Not supported inline PTX format argument type 'nint' in " +
+            "'add.s64 %0, %0, 1;'",
+            optimizationLevel,
+            backend: BackendType.Cuda);
+
     #endregion
 
     #region Build Diagnostics

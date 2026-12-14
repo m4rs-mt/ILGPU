@@ -51,6 +51,16 @@ sealed class ProgramBuilder : DisposeBase
     private static readonly string? SourceDumpDirectory =
         Environment.GetEnvironmentVariable("ILGPU_DUMP_SOURCE");
 
+    /// <summary>
+    /// The frontend cache shared by all programs of the test process. It holds the
+    /// disassembled bodies and PDBs of the ILGPU library methods that every program
+    /// uses, which every frontend would load again otherwise. The entries of the
+    /// assembly of a program are removed before its load context is unloaded, so
+    /// the cache does not keep the context alive (see
+    /// <see cref="EvictLoadContext"/>).
+    /// </summary>
+    private static readonly ILFrontendCache s_frontendCache = new();
+
     private readonly string _tempDir;
     private readonly BackendType _backend;
     private readonly ITestOutputHelper? _output;
@@ -81,6 +91,13 @@ sealed class ProgramBuilder : DisposeBase
             $"ILGPU assembly: {typeof(ILGPU.Index1D).Assembly.Location}");
         EnsureIntrinsicsInitialized();
     }
+
+    /// <summary>
+    /// Returns a weak reference to the load context of the stub assembly of the
+    /// last program that this builder built, so that tests can check that the
+    /// context unloads.
+    /// </summary>
+    internal WeakReference? LastLoadContext { get; private set; }
 
     /// <summary>
     /// The SIMD width the CPU backend compiles kernels for. Programs that create
@@ -177,6 +194,7 @@ sealed class ProgramBuilder : DisposeBase
 
         var alc = new AssemblyLoadContext(
             $"ProgramBuilder_{Guid.NewGuid():N}", isCollectible: true);
+        LastLoadContext = new WeakReference(alc);
         try
         {
             alc.Resolving += (ctx, name) =>
@@ -293,7 +311,14 @@ sealed class ProgramBuilder : DisposeBase
         }
         finally
         {
-            alc.Unload();
+            try
+            {
+                EvictLoadContext(alc);
+            }
+            finally
+            {
+                alc.Unload();
+            }
         }
     }
 
@@ -310,6 +335,7 @@ sealed class ProgramBuilder : DisposeBase
 
         var alc = new AssemblyLoadContext(
             $"ProgramBuilder_{Guid.NewGuid():N}", isCollectible: true);
+        LastLoadContext = new WeakReference(alc);
         try
         {
             alc.Resolving += (ctx, name) =>
@@ -356,9 +382,86 @@ sealed class ProgramBuilder : DisposeBase
         }
         finally
         {
-            alc.Unload();
+            try
+            {
+                EvictLoadContext(alc);
+            }
+            finally
+            {
+                alc.Unload();
+            }
         }
     }
+
+    /// <summary>
+    /// Removes the entries of <see cref="s_frontendCache"/> that refer to an
+    /// assembly of <paramref name="alc"/>, directly or through a type argument.
+    /// </summary>
+    private static void EvictLoadContext(AssemblyLoadContext alc)
+    {
+        // Enumerating a concurrent dictionary takes no locks, unlike its Keys
+        foreach (var (key, _) in s_frontendCache.Disassembly)
+        {
+            if (IsFromContext(key, alc))
+                s_frontendCache.Disassembly.TryRemove(key, out _);
+        }
+        foreach (var (key, _) in s_frontendCache.ConstantEvaluations)
+        {
+            if (IsFromContext(key.Method, alc))
+                s_frontendCache.ConstantEvaluations.TryRemove(key, out _);
+        }
+        foreach (var (key, _) in s_frontendCache.Pdb)
+        {
+            if (IsFromContext(key, alc))
+                s_frontendCache.Pdb.TryRemove(key, out _);
+        }
+        foreach (var (key, _) in s_frontendCache.AssemblyWalkability)
+        {
+            if (IsFromContext(key, alc))
+                s_frontendCache.AssemblyWalkability.TryRemove(key, out _);
+        }
+    }
+
+    private static bool IsFromContext(MethodBase method, AssemblyLoadContext alc)
+    {
+        if (method.DeclaringType is { } type && IsFromContext(type, alc))
+            return true;
+        if (method.IsGenericMethod && !method.IsGenericMethodDefinition)
+        {
+            foreach (var argument in method.GetGenericArguments())
+            {
+                if (IsFromContext(argument, alc))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsFromContext(Type type, AssemblyLoadContext alc)
+    {
+        if (IsFromContext(type.Assembly, alc))
+            return true;
+        if (type.IsFunctionPointer)
+        {
+            return IsFromContext(type.GetFunctionPointerReturnType(), alc) ||
+                type.GetFunctionPointerParameterTypes()
+                    .Any(parameter => IsFromContext(parameter, alc));
+        }
+        if (type.HasElementType)
+            return IsFromContext(type.GetElementType()!, alc);
+        if (type.IsGenericType && !type.IsGenericTypeDefinition)
+        {
+            foreach (var argument in type.GetGenericArguments())
+            {
+                if (IsFromContext(argument, alc))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsFromContext(Assembly assembly, AssemblyLoadContext alc) =>
+        AssemblyLoadContext.GetLoadContext(assembly) == alc;
 
     /// <summary>
     /// Resolves a kernel method from a KernelDescriptor through its Roslyn
@@ -437,7 +540,7 @@ sealed class ProgramBuilder : DisposeBase
         string? displayName = null)
     {
         // Frontend: MethodInfo → Module
-        var frontend = new ILFrontend(_backend, _tempDir);
+        var frontend = new ILFrontend(_backend, s_frontendCache, _tempDir);
         frontend.LoadMethods([method]);
 
         var moduleBuilder = new ModuleBuilder(

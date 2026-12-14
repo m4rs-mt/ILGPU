@@ -300,7 +300,31 @@ static class TypeExtensions
     /// <param name="type">The type to convert.</param>
     /// <returns>The required conversion flags.</returns>
     public static ConvertFlags ToTargetUnsignedFlags(this Type type) =>
-        type.IsUnsignedInt() ? ConvertFlags.TargetUnsigned : ConvertFlags.None;
+        type.IsUnsignedInt() || IsUnsignedSmallIntWrapper(type)
+            ? ConvertFlags.TargetUnsigned
+            : ConvertFlags.None;
+
+    /// <summary>
+    /// Returns true if the given type is a value type whose only field is an unsigned
+    /// integer of less than 32 bits (or such a value type), like
+    /// <c>Ref&lt;byte&gt;</c>. Its IR type is that integer, which has to be
+    /// zero-extended when the value is loaded onto the evaluation stack.
+    /// </summary>
+    /// <param name="type">The type to check.</param>
+    /// <returns>True, if the type wraps an unsigned small integer.</returns>
+    private static bool IsUnsignedSmallIntWrapper(Type type)
+    {
+        if (!type.IsValueType || type.IsPrimitive || type.IsEnum)
+            return false;
+        var fields = type.GetFields(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (fields.Length != 1)
+            return false;
+        var fieldType = fields[0].FieldType;
+        return Type.GetTypeCode(fieldType) is
+            TypeCode.Boolean or TypeCode.Byte or TypeCode.Char or TypeCode.UInt16 ||
+            IsUnsignedSmallIntWrapper(fieldType);
+    }
 
     /// <summary>
     /// Computes the size of the given type.

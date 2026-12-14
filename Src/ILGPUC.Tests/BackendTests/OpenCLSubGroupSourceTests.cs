@@ -351,53 +351,6 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The warp operations agree with the sub-group functions of the generated
-    /// source for every registered kernel and every OpenCL target.
-    /// </summary>
-    [SkippableTheory]
-    [MemberData(
-        nameof(KernelRegistry.AllKernelNames),
-        MemberType = typeof(KernelRegistry))]
-    public void WarpUsage_MatchesTheSubGroupFunctionsOfEveryKernel(string kernelName)
-    {
-        var unsupported = BackendCapabilities.GetUnsupported(
-            BackendType.OpenCL,
-            KernelRegistry.GetRequiredCapabilities(kernelName));
-        Skip.If(
-            unsupported != BackendCapability.None,
-            $"OpenCL does not support: {unsupported}");
-
-        var kernel = KernelRegistry.Resolve(kernelName);
-        var properties = new CompilationProperties();
-        using var helper = new CompilationHelper(BackendType.OpenCL);
-        foreach (var target in Enum.GetValues<Target>())
-        {
-            CodeGenerationResult compiled;
-            try
-            {
-                compiled = Generate(helper, kernel, properties, target);
-            }
-            catch (NotSupportedException exception) when (target == Target.Generic)
-            {
-                // Without a warp size, warp radix sorts and warp reductions of
-                // other operations than addition, minimum and maximum are not
-                // lowered yet
-                output.WriteLine($"{target}: {exception.Message}");
-                continue;
-            }
-            var source = compiled.SourceCode;
-            var usage = compiled.WarpUsage;
-            Assert.True(
-                (usage != WarpUsage.None) == SubGroupFunctionRegex().IsMatch(source),
-                $"{target}: warp usage {usage}, source:{Environment.NewLine}{source}");
-            Assert.True(
-                ((usage & WarpUsage.Shuffles) != 0) ==
-                    ShuffleFunctionRegex().IsMatch(source),
-                $"{target}: warp usage {usage}, source:{Environment.NewLine}{source}");
-        }
-    }
-
-    /// <summary>
     /// Generates the code of a registered kernel for the given target.
     /// </summary>
     private static CodeGenerationResult Generate(
@@ -870,4 +823,102 @@ public sealed partial class OpenCLSubGroupSourceTests(ITestOutputHelper output)
         Assert.DoesNotContain("SubGroupSize", wrapper, StringComparison.Ordinal);
         Assert.DoesNotContain("SubGroupShuffles", wrapper, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The check of every registered kernel. xUnit runs the cases of a class one
+    /// after another, so the cases are split among shards that run in parallel.
+    /// </summary>
+    public abstract class EveryKernelTests(ITestOutputHelper output)
+    {
+        /// <summary>
+        /// The warp operations agree with the sub-group functions of the generated
+        /// source for every registered kernel and every OpenCL target.
+        /// </summary>
+        [SkippableTheory]
+        [ShardedMemberData(
+            nameof(KernelRegistry.AllKernelNames),
+            MemberType = typeof(KernelRegistry))]
+        public void WarpUsage_MatchesTheSubGroupFunctionsOfEveryKernel(string kernelName)
+        {
+            var unsupported = BackendCapabilities.GetUnsupported(
+                BackendType.OpenCL,
+                KernelRegistry.GetRequiredCapabilities(kernelName));
+            Skip.If(
+                unsupported != BackendCapability.None,
+                $"OpenCL does not support: {unsupported}");
+
+            var kernel = KernelRegistry.Resolve(kernelName);
+            var properties = new CompilationProperties();
+            using var helper = new CompilationHelper(BackendType.OpenCL);
+            foreach (var target in Enum.GetValues<Target>())
+            {
+                CodeGenerationResult compiled;
+                try
+                {
+                    compiled = Generate(helper, kernel, properties, target);
+                }
+                catch (NotSupportedException exception) when (target == Target.Generic)
+                {
+                    // Without a warp size, warp radix sorts and warp reductions of
+                    // other operations than addition, minimum and maximum are not
+                    // lowered yet
+                    output.WriteLine($"{target}: {exception.Message}");
+                    continue;
+                }
+                var source = compiled.SourceCode;
+                var usage = compiled.WarpUsage;
+                Assert.True(
+                    (usage != WarpUsage.None) == SubGroupFunctionRegex().IsMatch(source),
+                    $"{target}: warp usage {usage}, source:" +
+                    $"{Environment.NewLine}{source}");
+                Assert.True(
+                    ((usage & WarpUsage.Shuffles) != 0) ==
+                        ShuffleFunctionRegex().IsMatch(source),
+                    $"{target}: warp usage {usage}, source:" +
+                    $"{Environment.NewLine}{source}");
+            }
+        }
+    }
+
+    private const int NumShards = 8;
+
+    /// <summary>Shard 0 of the cases of every registered kernel.</summary>
+    [TestShard(0, NumShards)]
+    public sealed class Shard00(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 1 of the cases of every registered kernel.</summary>
+    [TestShard(1, NumShards)]
+    public sealed class Shard01(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 2 of the cases of every registered kernel.</summary>
+    [TestShard(2, NumShards)]
+    public sealed class Shard02(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 3 of the cases of every registered kernel.</summary>
+    [TestShard(3, NumShards)]
+    public sealed class Shard03(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 4 of the cases of every registered kernel.</summary>
+    [TestShard(4, NumShards)]
+    public sealed class Shard04(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 5 of the cases of every registered kernel.</summary>
+    [TestShard(5, NumShards)]
+    public sealed class Shard05(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 6 of the cases of every registered kernel.</summary>
+    [TestShard(6, NumShards)]
+    public sealed class Shard06(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
+
+    /// <summary>Shard 7 of the cases of every registered kernel.</summary>
+    [TestShard(7, NumShards)]
+    public sealed class Shard07(ITestOutputHelper output)
+        : EveryKernelTests(output) { }
 }

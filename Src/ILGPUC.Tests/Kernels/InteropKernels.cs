@@ -245,4 +245,90 @@ static class InteropKernels
             lane = Warp.LaneIndex;
         data[index] = lane;
     }
+
+    /// <summary>
+    /// Passes an input, an output and an input that is also an output to
+    /// inline PTX by reference, with the output between the inputs.
+    /// </summary>
+    [RequiresCapability(BackendCapability.InlinePTX)]
+    public static void InlinePtxRefOperandsKernel(
+        Index1D index, ArrayView1D<long, Stride1D.Dense> data)
+    {
+        Input<int> input = index.X;
+        Output<long> result = default;
+        Ref<int> length = data.IntLength;
+        CudaAsm.EmitRef(
+            "{ .reg .s64 t0; .reg .s64 t2; cvt.s64.s32 t0, %0; " +
+            "cvt.s64.s32 t2, %2; sub.s64 %1, t2, t0; add.s32 %2, %2, 1; }",
+            ref input,
+            ref result,
+            ref length);
+        data[index] = result.Value + length.Value;
+    }
+
+    /// <summary>
+    /// Passes arguments of several register types to inline PTX by reference.
+    /// </summary>
+    [RequiresCapability(BackendCapability.InlinePTX)]
+    public static void InlinePtxRefTypesKernel(
+        Index1D index, ArrayView1D<float, Stride1D.Dense> data)
+    {
+        Ref<float> value = data[index];
+        Input<byte> octet = (byte)index.X;
+        Ref<System.Half> half = (System.Half)data[index];
+        Output<bool> nonZero = default;
+        CudaAsm.EmitRef(
+            "{ .reg .pred p; cvt.rn.f32.u16 %0, %1; add.f16 %2, %2, %2; " +
+            "setp.ne.f32 p, %0, 0.0; selp.u32 %3, 1, 0, p; }",
+            ref value,
+            ref octet,
+            ref half,
+            ref nonZero);
+        data[index] = value.Value + (float)half.Value + (nonZero.Value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Passes 13 arguments by reference to inline PTX, whose code refers to
+    /// argument and operand numbers of two digits.
+    /// </summary>
+    [RequiresCapability(BackendCapability.InlinePTX)]
+    public static void InlinePtxRefManyOperandsKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        Input<int> a0 = data[index];
+        Ref<int> a1 = 1;
+        Input<int> a2 = 2;
+        Output<int> a3 = default;
+        Input<int> a4 = 4;
+        Ref<long> a5 = 5L;
+        Input<int> a6 = 6;
+        Input<int> a7 = 7;
+        Input<int> a8 = 8;
+        Input<int> a9 = 9;
+        Input<int> a10 = 10;
+        Output<int> a11 = default;
+        Ref<byte> a12 = (byte)(200 + index.X);
+        CudaAsm.EmitRef(
+            "add.s32 %3, %0, %10; add.s32 %11, %1, %9; add.s32 %1, %1, %2; " +
+            "add.s64 %5, %5, 1; add.u16 %12, %12, 1; // 100%% done",
+            ref a0, ref a1, ref a2, ref a3, ref a4, ref a5, ref a6,
+            ref a7, ref a8, ref a9, ref a10, ref a11, ref a12);
+        data[index] = a3.Value + a11.Value + a1.Value + (int)a5.Value + a4.Value +
+            a6.Value + a7.Value + a8.Value + a12.Value;
+    }
+
+    /// <summary>
+    /// Uses inline PTX with arguments by reference only on Cuda accelerators,
+    /// so that every backend can compile the kernel.
+    /// </summary>
+    public static void InlinePtxRefGuardedKernel(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> data)
+    {
+        Output<int> lane = default;
+        if (CudaAsm.IsSupported)
+            CudaAsm.EmitRef("mov.u32 %0, %%laneid;", ref lane);
+        else
+            lane.Value = Warp.LaneIndex;
+        data[index] = lane.Value;
+    }
 }

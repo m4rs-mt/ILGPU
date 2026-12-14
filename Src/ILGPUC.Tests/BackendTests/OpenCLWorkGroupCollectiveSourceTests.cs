@@ -768,61 +768,102 @@ public sealed class OpenCLWorkGroupCollectiveSourceTests
     }
 
     /// <summary>
-    /// The code generator marks exactly the kernels whose generated source calls
-    /// a work-group function, for every registered kernel and every OpenCL
-    /// target.
+    /// The check of every registered kernel. xUnit runs the cases of a class one
+    /// after another, so the cases are split among shards that run in parallel.
     /// </summary>
-    [SkippableTheory]
-    [MemberData(
-        nameof(KernelRegistry.AllKernelNames),
-        MemberType = typeof(KernelRegistry))]
-    public void UsesNativeGroupCollectives_MatchesTheWorkGroupFunctionsOfEveryKernel(
-        string kernelName)
+    public abstract class EveryKernelTests
     {
-        var unsupported = BackendCapabilities.GetUnsupported(
-            BackendType.OpenCL,
-            KernelRegistry.GetRequiredCapabilities(kernelName));
-        Skip.If(
-            unsupported != BackendCapability.None,
-            $"OpenCL does not support: {unsupported}");
-
-        var kernel = KernelRegistry.Resolve(kernelName);
-        var properties = new CompilationProperties();
-        using var helper = new CompilationHelper(BackendType.OpenCL);
-        foreach (var target in new[] { "source", "intel", "amd" })
+        /// <summary>
+        /// The code generator marks exactly the kernels whose generated source calls
+        /// a work-group function, for every registered kernel and every OpenCL
+        /// target.
+        /// </summary>
+        [SkippableTheory]
+        [ShardedMemberData(
+            nameof(KernelRegistry.AllKernelNames),
+            MemberType = typeof(KernelRegistry))]
+        public void UsesNativeGroupCollectives_MatchesTheWorkGroupFunctionsOfEveryKernel(
+            string kernelName)
         {
-            CodeGenerationResult compiled;
-            try
+            var unsupported = BackendCapabilities.GetUnsupported(
+                BackendType.OpenCL,
+                KernelRegistry.GetRequiredCapabilities(kernelName));
+            Skip.If(
+                unsupported != BackendCapability.None,
+                $"OpenCL does not support: {unsupported}");
+
+            var kernel = KernelRegistry.Resolve(kernelName);
+            var properties = new CompilationProperties();
+            using var helper = new CompilationHelper(BackendType.OpenCL);
+            foreach (var target in new[] { "source", "intel", "amd" })
             {
-                compiled = AssertionRecorder.Run(() =>
+                CodeGenerationResult compiled;
+                try
                 {
-                    var module = helper.CompileToModule(
-                        kernel,
-                        properties,
-                        BackendType.OpenCL,
-                        null,
-                        out var failedMethods);
-                    var optimized = properties.OptimizationLevel.CreateTransformer()
-                        .Apply(properties, helper.TypeManager, module);
-                    FailedMethodVerifier.Verify(optimized, failedMethods);
-                    return CreateBackend(target).GenerateCode(
-                        properties,
-                        helper.TypeManager,
-                        optimized);
-                });
+                    compiled = AssertionRecorder.Run(() =>
+                    {
+                        var module = helper.CompileToModule(
+                            kernel,
+                            properties,
+                            BackendType.OpenCL,
+                            null,
+                            out var failedMethods);
+                        var optimized = properties.OptimizationLevel.CreateTransformer()
+                            .Apply(properties, helper.TypeManager, module);
+                        FailedMethodVerifier.Verify(optimized, failedMethods);
+                        return CreateBackend(target).GenerateCode(
+                            properties,
+                            helper.TypeManager,
+                            optimized);
+                    });
+                }
+                catch (NotSupportedException) when (target == "source")
+                {
+                    // Without a warp size, warp radix sorts and warp reductions of
+                    // other operations than addition, minimum and maximum are not
+                    // lowered yet
+                    continue;
+                }
+                Assert.True(
+                    compiled.UsesNativeGroupCollectives ==
+                        WorkGroupFunctionRegex().IsMatch(compiled.SourceCode),
+                    $"{target}: {compiled.UsesNativeGroupCollectives}, source:" +
+                    $"{Environment.NewLine}{compiled.SourceCode}");
             }
-            catch (NotSupportedException) when (target == "source")
-            {
-                // Without a warp size, warp radix sorts and warp reductions of
-                // other operations than addition, minimum and maximum are not
-                // lowered yet
-                continue;
-            }
-            Assert.True(
-                compiled.UsesNativeGroupCollectives ==
-                    WorkGroupFunctionRegex().IsMatch(compiled.SourceCode),
-                $"{target}: {compiled.UsesNativeGroupCollectives}, source:" +
-                $"{Environment.NewLine}{compiled.SourceCode}");
         }
     }
+
+    private const int NumShards = 8;
+
+    /// <summary>Shard 0 of the cases of every registered kernel.</summary>
+    [TestShard(0, NumShards)]
+    public sealed class Shard00 : EveryKernelTests { }
+
+    /// <summary>Shard 1 of the cases of every registered kernel.</summary>
+    [TestShard(1, NumShards)]
+    public sealed class Shard01 : EveryKernelTests { }
+
+    /// <summary>Shard 2 of the cases of every registered kernel.</summary>
+    [TestShard(2, NumShards)]
+    public sealed class Shard02 : EveryKernelTests { }
+
+    /// <summary>Shard 3 of the cases of every registered kernel.</summary>
+    [TestShard(3, NumShards)]
+    public sealed class Shard03 : EveryKernelTests { }
+
+    /// <summary>Shard 4 of the cases of every registered kernel.</summary>
+    [TestShard(4, NumShards)]
+    public sealed class Shard04 : EveryKernelTests { }
+
+    /// <summary>Shard 5 of the cases of every registered kernel.</summary>
+    [TestShard(5, NumShards)]
+    public sealed class Shard05 : EveryKernelTests { }
+
+    /// <summary>Shard 6 of the cases of every registered kernel.</summary>
+    [TestShard(6, NumShards)]
+    public sealed class Shard06 : EveryKernelTests { }
+
+    /// <summary>Shard 7 of the cases of every registered kernel.</summary>
+    [TestShard(7, NumShards)]
+    public sealed class Shard07 : EveryKernelTests { }
 }
