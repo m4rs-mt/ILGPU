@@ -15,7 +15,9 @@ using ILGPU.Runtime.Metal;
 using ILGPUC.Backends;
 using ILGPUC.Tests.Framework;
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -43,6 +45,12 @@ public sealed partial class MetalKernelLoadFailureTests
     /// The number of failing loads per test.
     /// </summary>
     private const int NumLoads = 8;
+
+    /// <summary>
+    /// The time that the retain count of the device gets to settle after a kernel is
+    /// disposed.
+    /// </summary>
+    private static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// A valid Metal kernel.
@@ -207,19 +215,41 @@ public sealed partial class MetalKernelLoadFailureTests
         using var accelerator = context.CreateMetalAccelerator(0);
         var device = accelerator.NativePtr;
 
-        long before = ObjC.GetRetainCount(device);
-        var compiledKernel = new TestMetalKernel(
-            MetalSource,
-            "FillKernel",
-            accelerator.Device.GPUFamily);
-        var kernel = accelerator.DefaultStream.GetCompiledKernel<MetalKernel>(
-            compiledKernel,
-            compiledKernel.DisplayName,
-            AcceleratorType.Metal);
-        Assert.NotEqual(IntPtr.Zero, kernel.PipelineState);
-        Assert.True(ObjC.GetRetainCount(device) > before);
+        // Runs the finalizers of earlier tests, which may release buffers and kernels
+        // on the same device
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
 
-        kernel.Dispose();
+        long before = ObjC.GetRetainCount(device);
+
+        // The kernel pushes its own pools: this one only guards against objects
+        // autoreleased on the test thread
+        {
+            using var pool = MetalAutoreleasePool.Push();
+            var compiledKernel = new TestMetalKernel(
+                MetalSource,
+                "FillKernel",
+                accelerator.Device.GPUFamily);
+            var kernel = accelerator.DefaultStream.GetCompiledKernel<MetalKernel>(
+                compiledKernel,
+                compiledKernel.DisplayName,
+                AcceleratorType.Metal);
+            Assert.NotEqual(IntPtr.Zero, kernel.PipelineState);
+            Assert.True(ObjC.GetRetainCount(device) > before);
+
+            kernel.Dispose();
+        }
+
+        // Metal releases the references of retired work on its own threads, so waits
+        // for the count to settle, which a leak never does. No GC here: the kernel
+        // releases at once, not in a finalizer
+        var timeout = Stopwatch.StartNew();
+        while (ObjC.GetRetainCount(device) != before &&
+            timeout.Elapsed < SettleTimeout)
+        {
+            Thread.Sleep(20);
+        }
         Assert.Equal(before, ObjC.GetRetainCount(device));
     }
 }

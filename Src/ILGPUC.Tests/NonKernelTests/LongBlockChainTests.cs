@@ -17,7 +17,6 @@ using ILGPUC.Tests.Framework;
 using System;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
-using System.Threading;
 using Xunit;
 
 namespace ILGPUC.Tests.NonKernelTests;
@@ -102,29 +101,18 @@ public sealed class LongBlockChainTests
 
     /// <summary>
     /// Runs <paramref name="action"/> on a new thread with a stack of
-    /// <see cref="StackSize"/> bytes and rethrows its exception, if any.
+    /// <see cref="StackSize"/> bytes, of which only what a fresh stack of that size
+    /// leaves is left to the action, whatever the real size of the stack is, and
+    /// rethrows its exception, if any.
     /// </summary>
     private static void RunWithSmallStack(Action action)
     {
-        ExceptionDispatchInfo? exception = null;
-        var thread = new Thread(
-            () =>
-            {
-                try
-                {
-                    action();
-                }
-#pragma warning disable CA1031 // Do not catch general exception types
-                catch (Exception e)
-#pragma warning restore CA1031
-                {
-                    exception = ExceptionDispatchInfo.Capture(e);
-                }
-            },
-            StackSize);
-        thread.Start();
-        thread.Join();
-        exception?.Throw();
+        var exception = SmallStackRunner.Run(
+            StackSize,
+            SmallStackRunner.FreshBudget(StackSize),
+            action);
+        if (exception is not null)
+            ExceptionDispatchInfo.Capture(exception).Throw();
     }
 
     [Theory]
