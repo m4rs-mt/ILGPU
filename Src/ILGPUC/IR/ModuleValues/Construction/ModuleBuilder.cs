@@ -1001,6 +1001,19 @@ partial class ModuleBuilder : IGenerationObject
                 orderedMethods.Add(m);
         }
 
+        // An empty result means every method reachable from the entry point was
+        // excluded as external. Name the entry point and the reason here, while
+        // that context is available, rather than deferring to a message-less
+        // failure deeper in Module.Seal.
+        if (orderedMethods.Count < 1)
+            throw new InvalidOperationException(
+                $"No compilable methods remain: all {allMethods.Count} method(s) " +
+                $"reachable from entry point '{entryPoint.ToReferenceString()}' were " +
+                "excluded as external, leaving nothing to compile. This usually means " +
+                "the kernel depends on a construct that cannot be translated to " +
+                "GPU IR, such as a call into a referenced assembly whose bodies " +
+                "were never walked.");
+
         // Compute all uses for all methods and nested values
         var usesSet = new GlobalValueSet(Generation, totalNumValues);
         foreach (var method in orderedMethods)
@@ -1027,6 +1040,124 @@ partial class ModuleBuilder : IGenerationObject
                         $"{mv.ToReferenceString()} " +
                         $"(gen={mv.Generation}, sealed={mv.IsSealed})");
                 }
+
+                // Enumerate every block and every value it owns, sealed or not.
+                // The method-level dump above cannot implicate anything: the
+                // values that fail are block-local, so a report that lists only
+                // method values will always show an all-green roster and then
+                // complain about a value it never examined.
+                foreach (var blk in method.Blocks)
+                {
+                    sb.AppendLine($"  Block {blk.Name} (gen={blk.Generation}):");
+                    foreach (var pv in blk.PhiValues)
+                    {
+                        sb.AppendLine($"    phi: {pv.GetType().Name}:" +
+                            $"{pv.ToReferenceString()} " +
+                            $"(gen={pv.Generation}, sealed={pv.IsSealed})");
+                    }
+                    foreach (var (bv, _) in blk.BasicBlockValues)
+                    {
+                        sb.AppendLine($"    _value: {bv.GetType().Name}:" +
+                            $"{bv.ToReferenceString()} " +
+                            $"(gen={bv.Generation}, sealed={bv.IsSealed})");
+                    }
+                    if (blk.TerminationValue is { } termV)
+                    {
+                        sb.AppendLine($"    _term: {termV.GetType().Name}:" +
+                            $"{termV.ToReferenceString()} " +
+                            $"(gen={termV.Generation}, sealed={termV.IsSealed})");
+                    }
+                }
+
+                // Cross-reference the block collection against the blocks the
+                // graph actually cites. A block can be referenced by a phi and
+                // still be absent from the collection, because the collection is
+                // rebuilt by traversing successor links and a block the traversal
+                // never reaches simply drops out — taking its registration with
+                // it while leaving every citation intact. Such a block is invisible
+                // to the rosters above, which only ever walk registered blocks,
+                // so the report would otherwise accuse a value it never examined.
+#pragma warning disable CA1031 // Do not catch general exception types
+                try
+                {
+                    var registered = new HashSet<BasicBlock>(new Value.Comparer());
+                    foreach (var blk in method.Blocks)
+                        registered.Add(blk);
+
+                    sb.AppendLine($"  Registration cross-check: " +
+                        $"{registered.Count} registered block(s)");
+
+                    foreach (var blk in method.Blocks)
+                    {
+                        foreach (var pv in blk.PhiValues)
+                        {
+                            foreach (var src in pv.Sources)
+                            {
+                                if (registered.Contains(src)) continue;
+
+                                sb.AppendLine(
+                                    $"    ORPHAN: {src.GetType().Name}:" +
+                                    $"{src.ToReferenceString()} (gen={src.Generation}, " +
+                                    $"sealed={src.IsSealed})");
+                                sb.AppendLine(
+                                    $"      cited by phi {pv.GetType().Name}:" +
+                                    $"{pv.ToReferenceString()} in registered block " +
+                                    $"'{blk.Name}', but the source block is not a " +
+                                    $"member of the method's block collection.");
+
+                                // Name the owning method. An orphan that belongs to the
+                                // method being sealed was dropped from the collection;
+                                // an orphan that belongs to some *other* method leaked
+                                // across a boundary, which is a different fault with a
+                                // different fix. Printing the identity separates the two
+                                // instead of letting them share one message.
+                                var owner = src.Method;
+                                sb.AppendLine(
+                                    $"      owning method: " +
+                                    $"{(owner is null
+                                        ? "<null>"
+                                        : owner.ToReferenceString())}" +
+                                    $" (same object as the method being sealed: " +
+                                    $"{ReferenceEquals(owner, method)})");
+
+                                // Census the incoming edges. Membership in the
+                                // collection is decided by the successor traversal, so
+                                // an orphan is either a block the traversal wrongly
+                                // missed or a block nobody branches to any more. Those
+                                // two readings imply opposite repairs: the first demands
+                                // widening the collection, the second permits pruning the
+                                // vacuous phi lane. Counting the registered blocks that
+                                // actually name the orphan as a successor settles which
+                                // one obtains, instead of leaving the choice to taste.
+                                int incomingEdges = 0;
+                                foreach (var cand in method.Blocks)
+                                {
+                                    foreach (var succ in cand.GetSuccessors<Forwards>())
+                                        if (ReferenceEquals(succ, src)) incomingEdges++;
+                                    foreach (var succ in cand.GetSuccessors<Backwards>())
+                                        if (ReferenceEquals(succ, src)) incomingEdges++;
+                                }
+                                sb.AppendLine(
+                                    $"      incoming edges from registered blocks: " +
+                                    $"{incomingEdges} " +
+                                    $"({(incomingEdges == 0
+                                        ? "vacuous lane — no registered block " +
+                                          "transfers control here"
+                                        : "live lane — the collection omits a " +
+                                          "genuine CFG node")})");
+                            }
+                        }
+                    }
+                }
+                catch (Exception censusEx)
+                {
+                    // A fault inside the census itself must not escape and
+                    // shadow the original failure rethrown below; degrade to
+                    // a note and keep reporting.
+                    sb.AppendLine($"  <orphan census incomplete: " +
+                        $"{censusEx.GetType().Name}>");
+                }
+#pragma warning restore CA1031 // Do not catch general exception types
 
                 // Deep recursive scan for stale values
                 var visited = new HashSet<Value>(ReferenceEqualityComparer.Instance);
@@ -1079,11 +1210,16 @@ partial class ModuleBuilder : IGenerationObject
 
     #endregion
 
-#if DEBUG
     /// <summary>
     /// Recursively finds stale operands in a value's entire operand tree (debug
     /// diagnostics). Traverses into ALL operand types (BBValues, Methods, PureValues).
     /// </summary>
+    /// <remarks>
+    /// Wrapped in a conditional-compilation directive together with its call
+    /// sites, which likewise sit inside a <c>#if DEBUG</c> region, so neither
+    /// the declaration nor the calls reach a Release build.
+    /// </remarks>
+#if DEBUG
     private static void FindStaleDeep(
         System.Text.StringBuilder sb,
         Value root,
