@@ -293,6 +293,24 @@ sealed class CLIntrinsicEmitter(CLVendor vendor) : IntrinsicEmitter
     public override string EmitMemoryFence() =>
         "mem_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)";
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <c>mem_fence</c> addresses a memory window rather than a hardware scope. The
+    /// group level keeps the historical dual window: the flags are independent memory
+    /// windows, not nested scopes, so restricting it to local memory alone would
+    /// weaken kernels that relied on the blanket fence ordering global traffic too.
+    /// The device level restricts to global memory; the system level combines both -
+    /// OpenCL offers nothing stronger, so SystemLevel degrades to that union. As with
+    /// every fence, none of these impose an arrival requirement on the other
+    /// work-items.
+    /// </remarks>
+    public override string EmitMemoryFenceStatement(MemoryBarrierKind kind) =>
+        kind switch
+        {
+            MemoryBarrierKind.DeviceLevel => "mem_fence(CLK_GLOBAL_MEM_FENCE);",
+            _ => "mem_fence(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE);"
+        };
+
     #endregion
 
     #region Warp/Wave Primitives

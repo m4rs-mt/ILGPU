@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -44,7 +45,10 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             BasicValueType.Int64 => "long",
             BasicValueType.Float16 => "half",
             BasicValueType.Float32 => "float",
-            BasicValueType.Float64 => "double",
+            BasicValueType.Float64 => throw new NotSupportedException(
+                $"Double precision ({basicType}) is not supported by the " +
+                "Metal backend: the Metal Shading Language specification " +
+                "defines no 64-bit floating-point type."),
             _ => "void"
         };
 
@@ -59,13 +63,36 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             ArithmeticBasicValueType.Int64 => "long",
             ArithmeticBasicValueType.Float16 => "half",
             ArithmeticBasicValueType.Float32 => "float",
-            ArithmeticBasicValueType.Float64 => "double",
+            ArithmeticBasicValueType.Float64 => throw new NotSupportedException(
+                $"Double precision ({basicType}) is not supported by the " +
+                "Metal backend: the Metal Shading Language specification " +
+                "defines no 64-bit floating-point type."),
             ArithmeticBasicValueType.UInt8 => "uchar",
             ArithmeticBasicValueType.UInt16 => "ushort",
             ArithmeticBasicValueType.UInt32 => "uint",
             ArithmeticBasicValueType.UInt64 => "ulong",
             _ => "void"
         };
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The base formatter spells negative Int64 constants as
+    /// <c>(long)0x….ULL</c>, but MSL defines no <c>ULL</c> suffix. MSL's
+    /// <c>long</c> is 64-bit, so the decimal spelling with a plain <c>L</c>
+    /// suffix round-trips exactly. <see cref="long.MinValue"/> is spelled as
+    /// a subtraction because its magnitude is not representable as a positive
+    /// literal.
+    /// </remarks>
+    public override string FormatInt64Constant(long value)
+    {
+        if (value >= 0)
+            return value.ToString() + "L";
+
+        if (value == long.MinValue)
+            return "(-9223372036854775807L - 1L)";
+
+        return "(-" + (-value).ToString() + "L)";
+    }
 
     /// <inheritdoc/>
     public override string PointerSyntax => "*";
@@ -88,6 +115,52 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     {
         yield return "#include <metal_stdlib>";
         yield return "using namespace metal;";
+        yield return GetAtomicCasHelpers();
+    }
+
+    /// <summary>
+    /// Builds the compare-exchange helper block appended to every generated
+    /// shader. MSL's <c>atomic_compare_exchange_*</c> family demands a
+    /// writable pointer to the expected value and returns a success boolean,
+    /// while generated call sites normally pass immutable expressions and
+    /// expect ILGPU's <c>CompareExchange</c> semantics (the observed old
+    /// value). Each helper therefore seeds a local with the expected value,
+    /// lets the weak compare-exchange overwrite it with the observed value on
+    /// failure, and returns that local. One overload per address space times
+    /// element type combination MSL's atomic types support.
+    /// </summary>
+    private static string GetAtomicCasHelpers()
+    {
+        static string Helper(string qualifier, string atomicType, string elementType) =>
+            $"inline {elementType} ilgpu_atomic_cas_{qualifier}_{elementType}" +
+            $"({qualifier} {atomicType}* atomicObj, " +
+            $"{elementType} expected, {elementType} desired) {{\n" +
+            $"    {elementType} observed = expected;\n" +
+            $"    atomic_compare_exchange_weak_explicit(atomicObj, " +
+            $"&observed, desired,\n" +
+            $"        memory_order_relaxed, memory_order_relaxed);\n" +
+            $"    return observed;\n" +
+            "}\n";
+
+        var sb = new StringBuilder();
+        sb.Append("// ILGPU atomic compare-exchange helpers " +
+                  "---------------------------------\n");
+        sb.Append("// MSL's atomic_compare_exchange_* family requires a " +
+                  "writable pointer to\n");
+        sb.Append("// the expected value; these helpers copy it into a local first.\n");
+        foreach (var qualifier in new[] { "device", "threadgroup" })
+        {
+            sb.Append(Helper(qualifier, "atomic_int", "int"));
+            sb.Append(Helper(qualifier, "atomic_uint", "uint"));
+            sb.Append(Helper(qualifier, "atomic_bool", "bool"));
+            // MSL admits compare-exchange on atomic<float> in the device
+            // address space only; the threadgroup instantiation fails
+            // semantic analysis, and non-template inline functions are
+            // analyzed even when uncalled, so it must not be emitted.
+            if (qualifier == "device")
+                sb.Append(Helper(qualifier, "atomic<float>", "float"));
+        }
+        return sb.ToString();
     }
 
     /// <inheritdoc/>
@@ -117,7 +190,7 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
     /// <remarks>
     /// In Metal, thread position and group index values are not pre-declared globals.
     /// They must be declared as kernel function parameters with [[attribute]] qualifiers.
-    /// All four are emitted unconditionally; unused ones are silently ignored by the
+    /// Each is emitted unconditionally; unused ones are silently ignored by the
     /// Metal compiler.
     /// </remarks>
     /// <inheritdoc/>
@@ -152,8 +225,8 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             return lines.ToString().TrimEnd();
         }
 
-        // For struct index types (Index2D/Index3D), compute each field from
-        // the corresponding dimension's built-in thread attributes
+        // For struct index types (Index2D/Index3D), take each field straight
+        // from the hardware's own global coordinate.
         if (indexType is StructureType structType)
         {
             string[] axes = ["x", "y", "z"];
@@ -162,18 +235,36 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             for (int i = 0; i < structType.NumFields && i < 3; i++)
             {
                 var axis = axes[i];
-                lines.AppendLine($"  {paramName}.Field{i} = (int)(" +
-                    $"threadgroup_position_in_grid.{axis} * " +
-                    $"threads_per_threadgroup.{axis} + " +
-                    $"thread_position_in_threadgroup.{axis});");
+                lines.AppendLine($"  {paramName}.Field{i} = " +
+                    $"(int)thread_position_in_grid.{axis};");
             }
             return lines.ToString().TrimEnd();
         }
 
-        // 1D: compute a linear index
+        // 1D: take the linear index straight from the hardware.
+        //
+        // The tempting spelling —
+        //   threadgroup_position_in_grid.x * threads_per_threadgroup.x
+        //       + thread_position_in_threadgroup.x
+        // — is NOT an equivalent identity, however much it resembles one.
+        // threads_per_threadgroup reports the size of the *current* threadgroup,
+        // not the stride between consecutive groups. In a short final group the
+        // multiplier collapses to that group's own size, displacing every lane in
+        // the tail downward by (ngroups - 1) * (G - r) positions, where G is the
+        // full group size and r the short group's. The tail then lands on
+        // addresses earlier groups already wrote, and the top lanes of the launch
+        // are never written at all.
+        //
+        // Measured on an M4 Max, where G is 512: a launch of 1023 threads leaves
+        // lane 1022 permanently unwritten, and a launch of 100000 strands its top
+        // 160. Worse, an abandoned lane whose expected result happens to be zero
+        // reads back as a pass, since a fresh allocation is zero-filled — so the
+        // loss is invisible to a naive differential test.
+        //
+        // thread_position_in_grid is the driver's own answer and stays
+        // authoritative under any partitioning, ragged or not.
         return $"  {typeName} {paramName} = " +
-            $"({typeName})(threadgroup_position_in_grid.x * " +
-            $"threads_per_threadgroup.x + thread_position_in_threadgroup.x);";
+            $"({typeName})thread_position_in_grid.x;";
     }
 
     /// <summary>
@@ -195,6 +286,8 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
 
     public override IEnumerable<string> GetKernelBuiltInParameters()
     {
+        // Built-ins trail the user's parameters, and only user parameters consume
+        // [[buffer(n)]] slots, so the order among these is unconstrained.
         yield return
             "uint3 thread_position_in_threadgroup [[thread_position_in_threadgroup]]";
         yield return
@@ -203,6 +296,15 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             "uint3 threads_per_threadgroup [[threads_per_threadgroup]]";
         yield return
             "uint3 threadgroups_per_grid [[threadgroups_per_grid]]";
+        // The driver's own global coordinate. Unlike threads_per_threadgroup, which
+        // describes whichever threadgroup happens to be current, this is defined
+        // per-thread and stays meaningful in a short final group.
+        //
+        // What no builtin supplies is the *logical* extent the caller asked for:
+        // threadgroups_per_grid and threads_per_threadgroup describe the physical
+        // grid, not the count of elements the launch was meant to cover.
+        yield return
+            "uint3 thread_position_in_grid [[thread_position_in_grid]]";
         // SIMD/warp builtins
         yield return
             "uint thread_index_in_simdgroup [[thread_index_in_simdgroup]]";
