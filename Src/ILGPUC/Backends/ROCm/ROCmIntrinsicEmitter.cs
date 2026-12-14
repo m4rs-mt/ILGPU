@@ -214,7 +214,7 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
         type switch
         {
             ArithmeticBasicValueType.Int32 => $"atomicMin({ptr}, {value})",
-            ArithmeticBasicValueType.Int64 => $"atomicMin((unsigned long long*){ptr}, {value})",
+            ArithmeticBasicValueType.Int64 => $"atomicMin((long long*){ptr}, {value})",
             _ => throw new NotSupportedException(
                 $"Atomic min not supported for type {type} in HIP")
         };
@@ -228,7 +228,7 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
         type switch
         {
             ArithmeticBasicValueType.Int32 => $"atomicMax({ptr}, {value})",
-            ArithmeticBasicValueType.Int64 => $"atomicMax((unsigned long long*){ptr}, {value})",
+            ArithmeticBasicValueType.Int64 => $"atomicMax((long long*){ptr}, {value})",
             _ => throw new NotSupportedException(
                 $"Atomic max not supported for type {type} in HIP")
         };
@@ -317,6 +317,18 @@ sealed class ROCmIntrinsicEmitter : IntrinsicEmitter
 
     /// <inheritdoc/>
     public override string EmitMemoryFence() => "__threadfence()";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Mirrors the CUDA mapping: HIP exposes the same block- and device-scoped fence
+    /// intrinsics, and neither one requires the other lanes of the wavefront to
+    /// arrive. HIP has no fence wider than the device scope, so SystemLevel degrades
+    /// to <c>__threadfence()</c>.
+    /// </remarks>
+    public override string EmitMemoryFenceStatement(MemoryBarrierKind kind) =>
+        kind == MemoryBarrierKind.GroupLevel
+            ? "__threadfence_block();"
+            : "__threadfence();";
 
     #endregion
 

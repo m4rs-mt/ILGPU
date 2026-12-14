@@ -267,6 +267,14 @@ sealed class CPUIntrinsicEmitter(int? vectorWidth) : IntrinsicEmitter
     public override string EmitMemoryFence() =>
         "System.Threading.Thread.MemoryBarrier()";
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Vectorized CPU execution shares a single address space, so the group-, device-
+    /// and system-scoped barriers all collapse onto the same full processor fence.
+    /// </remarks>
+    public override string EmitMemoryFenceStatement(MemoryBarrierKind kind) =>
+        "System.Threading.Thread.MemoryBarrier();";
+
     #endregion
 
     #region Warp/Wave Primitives
