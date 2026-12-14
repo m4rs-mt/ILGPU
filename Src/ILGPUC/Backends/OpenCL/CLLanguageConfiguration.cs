@@ -403,6 +403,10 @@ sealed class CLLanguageConfiguration(
         if (module.FusedMultiplyAddMode == FusedMultiplyAddMode.Off)
             yield return "#pragma OPENCL FP_CONTRACT OFF";
 
+        // The AMD target calls the SPIR-V control barrier as its warp barrier
+        if (vendor == CLVendor.Amd && UsesWarpBarrier(module))
+            yield return CLIntrinsicEmitter.SpirVControlBarrierPrototype;
+
         if (UsesSubGroupCounts(module))
         {
             foreach (var line in vendor == CLVendor.Generic
@@ -473,6 +477,29 @@ sealed class CLLanguageConfiguration(
         .. SubGroupSumMacros,
         "#endif",
     ];
+
+    /// <summary>
+    /// Returns true if a method of the module has a warp-level barrier, which
+    /// the emitter writes as <see cref="CLIntrinsicEmitter.EmitWarpBarrier"/>.
+    /// </summary>
+    private static bool UsesWarpBarrier(Module module)
+    {
+        foreach (var method in module.Methods)
+        {
+            foreach (var block in method.Blocks)
+            {
+                foreach (var value in block)
+                {
+                    if (value.Value is Barrier { Kind: BarrierKind.WarpLevel } or
+                        PredicateBarrier { Kind: PredicateBarrierKind.WarpLevel })
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
 
     /// <summary>
     /// Returns true if a method of the module counts the lanes of a sub-group
