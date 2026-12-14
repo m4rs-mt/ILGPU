@@ -96,6 +96,51 @@ public static class CPUAtomicIntrinsics
     #endregion
 
 <# } /* end type foreach */ #>
+    #region Unsigned Comparisons (Boxed)
+
+<# foreach (var ti in new[] { 0, 1 }) {
+       var t = types[ti];
+       var u = t.Name == "int" ? "uint" : "ulong"; #>
+    // <#= t.Region #> bit patterns viewed as <#= u #>: Min/Max compare
+    // unsigned while the arrays stay <#= t.Name #>[].
+<#     foreach (var op in ops) {
+           if (op.Name != "Min" && op.Name != "Max") continue; #>
+    /// <summary>
+    /// Atomically <#= op.Summary #> treating each target and value as an
+    /// unsigned <#= u #>; the bit patterns travel boxed as
+    /// <see cref="<#= t.Name #>"/>.
+    /// </summary>
+    /// <param name="targets">Per-lane memory target addresses.</param>
+    /// <param name="values">Per-lane values to apply atomically.</param>
+    /// <param name="mask">
+    /// Lane mask; only lanes where <c>mask[i]</c> is true
+    /// perform the operation.
+    /// </param>
+    /// <returns>
+    /// A new array containing per-lane pre-operation values for
+    /// active lanes; inactive lanes return <c>default</c>.
+    /// </returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe <#= t.Name #>[] <#= op.Name #>Unsigned(
+        ReadOnlySpan<nint> targets, ReadOnlySpan<<#= t.Name #>> values,
+        ReadOnlySpan<bool> mask)
+    {
+        var res = new <#= t.Name #>[values.Length];
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (mask[i])
+            {
+                res[i] = (<#= t.Name #>)<#= op.Call #>(
+                    ref Unsafe.AsRef<<#= u #>>((void*)targets[i]), (<#= u #>)values[i]);
+            }
+        }
+        return res;
+    }
+
+<#     } /* end unsigned op foreach */ #>
+<# } /* end boxed type foreach */ #>
+    #endregion
+
     #region In-place Overloads
 
 <# foreach (var type in types) { #>
