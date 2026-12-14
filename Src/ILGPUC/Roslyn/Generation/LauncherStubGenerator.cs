@@ -69,7 +69,7 @@ static class LauncherStubGenerator
                 else if (tp.HasReferenceTypeConstraint)
                     parts.Add("class");
                 foreach (var ct in tp.ConstraintTypes)
-                    parts.Add(FormatTypeNameFull(ct));
+                    parts.Add(FormatTypeName(ct));
                 if (tp.HasConstructorConstraint && !tp.HasValueTypeConstraint)
                     parts.Add("new()");
                 if (parts.Count > 0)
@@ -129,11 +129,6 @@ static class LauncherStubGenerator
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Formats a Roslyn type symbol as a C# type name string suitable for
-    /// use in generated source code. Generic types are expanded recursively;
-    /// well-known primitive types use their C# keyword aliases.
-    /// </summary>
     /// <summary>
     /// Public entry point for formatting type names from external callers.
     /// </summary>
@@ -253,61 +248,48 @@ static class LauncherStubGenerator
                 f.Type.Name is "IntPtr" or "UIntPtr" or "ViewHandle"));
     }
 
+    /// <summary>
+    /// Renders a type as it must be spelled in generated stub source.
+    /// </summary>
+    /// <remarks>
+    /// The display string is handed back untouched for generic types. Roslyn
+    /// already attaches each type argument to the segment that declares it, so
+    /// <c>Ns.Outer&lt;int&gt;.Mid&lt;float, string&gt;.Leaf&lt;char&gt;</c>
+    /// renders with every argument in the place the language requires. Rebuilding
+    /// the name by stripping the brackets and appending the innermost type's
+    /// arguments instead would drop the arguments belonging to the outer segments
+    /// and substitute the declaration's parameter names, naming a type that was
+    /// never declared.
+    /// </remarks>
     private static string FormatTypeName(ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol named && named.IsGenericType)
-        {
-            var baseName = named.Name;
-            var typeArgs = string.Join(", ",
-                named.TypeArguments.Select(FormatTypeName));
-            return $"{baseName}<{typeArgs}>";
-        }
-
-        return type.SpecialType switch
-        {
-            SpecialType.System_Boolean => "bool",
-            SpecialType.System_Byte => "byte",
-            SpecialType.System_SByte => "sbyte",
-            SpecialType.System_Int16 => "short",
-            SpecialType.System_UInt16 => "ushort",
-            SpecialType.System_Int32 => "int",
-            SpecialType.System_UInt32 => "uint",
-            SpecialType.System_Int64 => "long",
-            SpecialType.System_UInt64 => "ulong",
-            SpecialType.System_Single => "float",
-            SpecialType.System_Double => "double",
-            SpecialType.System_Char => "char",
-            SpecialType.System_String => "string",
-            _ => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                     .Replace("global::", "", StringComparison.Ordinal),
-        };
-    }
-
-    /// <summary>
-    /// Formats a type symbol using fully qualified names — including the
-    /// namespace for generic types. Used for <c>where</c> constraint types
-    /// which must be fully qualified in the generated stub source.
-    /// </summary>
-    private static string FormatTypeNameFull(ITypeSymbol type)
-    {
-        // For generic types like INumber<T>, use the full display string
-        // so constraints resolve without extra using directives.
-        if (type is INamedTypeSymbol named && named.IsGenericType)
-        {
-            // Get the fully-qualified open type name (e.g. System.Numerics.INumber)
-            var baseName = named.OriginalDefinition
-                .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                .Replace("global::", "", StringComparison.Ordinal);
-            // Strip the generic arity suffix (e.g. INumber<T> display includes <T>)
-            var angleIdx = baseName.IndexOf('<', StringComparison.Ordinal);
-            if (angleIdx >= 0)
-                baseName = baseName[..angleIdx];
-            var typeArgs = string.Join(", ",
-                named.TypeArguments.Select(FormatTypeName));
-            return $"{baseName}<{typeArgs}>";
-        }
+        // Keyword aliases read better in generated source than their CLR names.
+        if (TryGetKeywordName(type) is { } keyword)
+            return keyword;
 
         return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                    .Replace("global::", "", StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Returns the C# keyword denoting the given type, or null when the type has
+    /// no keyword form.
+    /// </summary>
+    private static string? TryGetKeywordName(ITypeSymbol type) => type.SpecialType switch
+    {
+        SpecialType.System_Boolean => "bool",
+        SpecialType.System_Byte => "byte",
+        SpecialType.System_SByte => "sbyte",
+        SpecialType.System_Int16 => "short",
+        SpecialType.System_UInt16 => "ushort",
+        SpecialType.System_Int32 => "int",
+        SpecialType.System_UInt32 => "uint",
+        SpecialType.System_Int64 => "long",
+        SpecialType.System_UInt64 => "ulong",
+        SpecialType.System_Single => "float",
+        SpecialType.System_Double => "double",
+        SpecialType.System_Char => "char",
+        SpecialType.System_String => "string",
+        _ => null,
+    };
 }

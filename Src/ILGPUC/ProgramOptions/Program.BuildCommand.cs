@@ -266,10 +266,172 @@ sealed partial class Program
 
             // Collect references
             var refs = new List<MetadataReference>();
+
+            // Recorded in a process-wide map rather than a local one, because the
+            // resolver consuming it is attached once per process (below). Refreshing
+            // an identity in place keeps the newest path winning without disturbing a
+            // build that is still running in another thread.
             foreach (var refPath in references)
             {
-                if (File.Exists(refPath))
-                    refs.Add(MetadataReference.CreateFromFile(refPath));
+                if (!File.Exists(refPath))
+                    continue;
+
+                refs.Add(MetadataReference.CreateFromFile(refPath));
+
+                // Record the deployed identity so the resolver below can find it again.
+                //
+                // GetAssemblyName reads the identity OUT OF THE FILE.
+                // Merely constructing an
+                // AssemblyName from the path would not parse it: the
+                // whole string becomes the
+                // name, keying the map by path and defeating the
+                // lookup. Identity and file
+                // name need not agree, which is exactly why the file is asked.
+                try
+                {
+                    var assemblyIdentity = AssemblyName.GetAssemblyName(refPath);
+                    if (assemblyIdentity is not null)
+                    {
+                        var identity = assemblyIdentity.Name;
+                        var displayName = assemblyIdentity.FullName;
+                        if (!string.IsNullOrEmpty(identity))
+                        {
+                            // Normalize ONCE, AT STORAGE. The resolver hands the
+                            // recorded path back verbatim, so a relative token left
+                            // raw here would be judged against whichever working
+                            // directory held the floor when the probe arrived, not
+                            // when the build ran.
+                            var fullPath = Path.GetFullPath(refPath);
+
+                            // Held for the asynchronous write BELOW the lock: the
+                            // notice is diagnostic only, and suspending inside a
+                            // monitored block would park the monitor across it.
+                            string? conflictNotice = null;
+
+                            lock (ReferenceSync)
+                            {
+                                // Two response-file entries may share an identity
+                                // while naming different files. Surfacing the clash
+                                // still matters — silently preferring one could hand
+                                // a versioned request the wrong ABI and resurface as
+                                // a MissingMethodException somewhere unrelated — but
+                                // refusing the build does not. The display-name map
+                                // populated just below retains every variant WHOSE
+                                // DISPLAY NAME DIFFERS, so a versioned request still
+                                // selects the right file in that case; the
+                                // simple-name map is documented above to keep the
+                                // newest winner. Aborting here would also strand the
+                                // display-name machinery for the very case its
+                                // comment describes.
+                                //
+                                // Folded case-insensitively, which trades a little
+                                // fidelity for tolerance: on a case-INSENSITIVE
+                                // volume, two spellings of one file are not a
+                                // conflict. The cost lands on a case-SENSITIVE
+                                // volume, where /libs/Utility.dll and
+                                // /libs/utility.dll are genuinely two files and
+                                // now go unreported. Deliberate: silencing the
+                                // common duplicate spelling outweighs hiding a
+                                // rare genuine collision. This folds RECORDED
+                                // PATHS, not KEYS — SuppliedReferences is keyed
+                                // ordinally because CLR identities distinguish
+                                // case, and that distinction is untouched here.
+                                // Symlinks are NOT absorbed either: fullPath came
+                                // from Path.GetFullPath, which is purely lexical.
+                                // As with TryGetSuppliedFilePath the fold applies
+                                // to PATHS; here it arbitrates two recordings
+                                // competing for one identity slot.
+                                if (SuppliedReferences.TryGetValue(identity,
+                                                                  out var recorded)
+                                    && !string.Equals(recorded, fullPath,
+                                                      StringComparison.OrdinalIgnoreCase))
+                                    conflictNotice =
+                                        $"Warning: Conflicting supplied references for " +
+                                        $"identity '{identity}': '{recorded}' and " +
+                                        $"'{fullPath}'. Keeping the latter. A request " +
+                                        "carrying a full display name still resolves " +
+                                        "precisely only when the two files differ in " +
+                                        "version, culture or public key token.";
+
+                                SuppliedReferences[identity] = fullPath;
+
+                                // Record the display name too. Two supplied
+                                // references can share a simple name while
+                                // differing in version, and the simple-name map
+                                // remembers only one of them; the display name
+                                // lets a versioned request pick the right file.
+                                // NOTE: keyed by FullName, so two files collapse
+                                // here only when they agree on identity, version,
+                                // culture AND public key token — the same axes the
+                                // notice above enumerates. Differing on any one of
+                                // them keeps separate slots.
+                                if (!string.IsNullOrEmpty(displayName))
+                                    SuppliedReferenceDisplayNames[displayName] = fullPath;
+                            }
+
+                            if (conflictNotice is not null)
+                            {
+                                // Caught locally: the enclosing handlers below exist
+                                // to tolerate unparsable ASSEMBLY files, and a
+                                // console that cannot accept the notice must not be
+                                // mistaken for one — nor abort a build that
+                                // otherwise succeeded. Any failure qualifies, not
+                                // just IO: a closed Error stream raises
+                                // ObjectDisposedException, a restricted handle
+                                // raises UnauthorizedAccessException, and an
+                                // encoder rejecting the text raises
+                                // EncoderFallbackException — none of which the
+                                // BadImageFormatException or IOException handlers
+                                // below would swallow.
+#pragma warning disable CA1031 // Do not catch general exception types
+                                try
+                                {
+                                    await Console.Error.WriteLineAsync(
+                                        conflictNotice);
+                                }
+                                catch (Exception)
+                                {
+                                    // Advisory only; the build carries on.
+                                }
+#pragma warning restore CA1031 // Do not catch general exception types
+                            }
+                        }
+                    }
+                }
+                catch (BadImageFormatException)
+                {
+                    // Not a managed assembly; nothing to resolve.
+                }
+                catch (IOException)
+                {
+                    // Unreadable or malformed; leave it unresolved.
+                }
+            }
+
+            // Teach this process to resolve the references it was handed.
+            //
+            // Binding and reflection are separate acts. Roslyn binds the
+            // source against the
+            // paths above, but the frontend subsequently reflects over the
+            // compiled symbols,
+            // and the runtime's default probing knows nothing of a path handed to it on a
+            // command line. A kernel that touches any type outside the base libraries
+            // therefore died before codegen began, blaming the reader for an assembly the
+            // build had plainly supplied. Seeding the resolver puts the two views on the
+            // same footing.
+            //
+            // Attached once per process. Resolve handlers run in subscription order and
+            // the first non-null answer wins, so subscribing afresh on every invocation
+            // would strand each earlier closure ahead of the current one: a second build
+            // in the same process would resolve a superseded DLL and never reach the map
+            // it had just refreshed.
+            lock (ReferenceSync)
+            {
+                if (!ReferenceResolverAttached)
+                {
+                    ReferenceResolverAttached = true;
+                    AppDomain.CurrentDomain.AssemblyResolve += ResolveSuppliedReference;
+                }
             }
 
             // If no explicit references, use trusted platform assemblies
@@ -432,6 +594,155 @@ sealed partial class Program
             Console.WriteLine(
                 $"ILGPU build: {rewrittenCount} file(s) rewritten, " +
                 $"output -> {outputDir}");
+        }
+
+        /// <summary>
+        /// Guards <see cref="SuppliedReferences"/> and the one-time resolver hookup.
+        /// </summary>
+        private static readonly object ReferenceSync = new();
+
+        /// <summary>
+        /// Maps a supplied assembly's identity to the file the build handed it, so the
+        /// runtime can resolve references that exist only as command-line paths.
+        /// </summary>
+        /// <remarks>
+        /// Keys are compared CASE-SENSITIVELY: CLR assembly identities distinguish case,
+        /// so folding it collapses Utility.dll and utility.dll onto one slot and strands
+        /// whichever lost the race for it.
+        /// </remarks>
+        private static readonly Dictionary<string, string> SuppliedReferences =
+            new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Maps a supplied assembly's DISPLAY name — identity including version,
+        /// culture and public key token — to the file the build handed it.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="SuppliedReferences"/> is keyed by simple name alone, so references
+        /// that differ only in version collapse into a single entry. This map is the
+        /// tiebreaker consulted first by <see cref="ResolveSuppliedReference"/> whenever
+        /// the request itself carries a version. It is purely additive: a request that
+        /// matches nothing here still falls back to the simple-name lookup.
+        /// </remarks>
+        private static readonly Dictionary<string, string> SuppliedReferenceDisplayNames =
+            new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Tracks whether <see cref="ResolveSuppliedReference"/> is already subscribed.
+        /// </summary>
+        private static bool ReferenceResolverAttached;
+
+        /// <summary>
+        /// Answers an <see cref="AppDomain.AssemblyResolve"/> request out of the
+        /// references a preceding <c>build</c> invocation supplied.
+        /// </summary>
+        /// <param name="sender">Unused.</param>
+        /// <param name="args">The resolution request the runtime could not
+        /// satisfy.</param>
+        /// <returns>
+        /// The assembly the build supplied, or <see langword="null"/> to let the runtime
+        /// carry on with its own probing.
+        /// </returns>
+        private static Assembly? ResolveSuppliedReference(
+            object? sender, ResolveEventArgs args)
+        {
+            // A request may arrive as a display name or, oddly, as a bare path.
+            // Take the leading component either way, and only ever hand back a
+            // file the build itself supplied — never an arbitrary location the
+            // request nominated.
+            var requested = args.Name;
+            var comma = requested.IndexOf(',', StringComparison.Ordinal);
+            var token = comma >= 0 ? requested.Substring(0, comma) : requested;
+
+            string? path = null;
+            lock (ReferenceSync)
+            {
+                // Prefer an exact display-name match. Requests that name a version can
+                // thereby reach the file the build actually meant, even when another
+                // supplied reference shares the simple name. Anything unmatched still
+                // falls through to the simple-name and bare-path lookups below, so a
+                // version-less request behaves exactly as it did before.
+                if (SuppliedReferenceDisplayNames.TryGetValue(requested.Trim(),
+                                                              out var exactMatch)
+                    && File.Exists(exactMatch))
+                {
+                    path = exactMatch;
+                }
+                else if (SuppliedReferences.TryGetValue(token, out var mapped)
+                         && File.Exists(mapped))
+                {
+                    path = mapped;
+                }
+                else
+                {
+                    // Hand back the proven path the comparison settled on, not the raw
+                    // token the request happened to spell.
+                    path = TryGetSuppliedFilePath(token);
+                }
+            }
+
+            // LoadFrom, never Load: Load takes a display name, so handing it a path
+            // fails and re-raises this very event, recursing until the stack gives out.
+            if (path is null)
+                return null;
+
+#pragma warning disable CA1031 // Do not catch general exception types
+            try
+            {
+                return Assembly.LoadFrom(path);
+            }
+            catch (Exception)
+            {
+                // A deleted, corrupt or replaced file degrades to ordinary probing;
+                // throwing out of a resolve handler blames whoever tripped the probe.
+                return null;
+            }
+#pragma warning restore CA1031 // Do not catch general exception types
+        }
+
+        /// <summary>
+        /// Reports the reference a preceding <c>build</c> invocation supplied that names
+        /// the same file as <paramref name="candidate"/>.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="SuppliedReferences"/> is keyed by assembly identity, so a request
+        /// arriving as a bare path can only be recognised by comparing against the map's
+        /// values. Matching the raw strings would miss every request spelled differently
+        /// from the recorded path — relative rather than absolute, or a different
+        /// case on a case-insensitive file system — which is exactly the situation
+        /// the bare-path fallback exists for. Normalizing both sides keeps the
+        /// promise that only a file the build itself supplied is ever handed back.
+        /// Scanning every recorded reference is deliberately O(N) under the lock:
+        /// bare-path probes are rare and narrowing the scan buys speed nobody measured.
+        /// Callers must hold <see cref="ReferenceSync"/>.
+        /// </remarks>
+        /// <param name="candidate">The path-named token taken from the
+        /// resolution request.</param>
+        /// <returns>The RECORDED, NORMALIZED path of the matching supplied reference, or
+        /// <see langword="null"/> when none of them names the same file.</returns>
+        private static string? TryGetSuppliedFilePath(string candidate)
+        {
+            if (!File.Exists(candidate))
+                return null;
+
+            try
+            {
+                var normalizedCandidate = Path.GetFullPath(candidate);
+                foreach (var supplied in SuppliedReferences.Values)
+                {
+                    // Case-INSENSITIVE here, unlike the identity maps above: this
+                    // compares FILESYSTEM paths, where spelling differs legitimately.
+                    if (string.Equals(normalizedCandidate, Path.GetFullPath(supplied),
+                                      StringComparison.OrdinalIgnoreCase))
+                        return supplied;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // Neither side names a usable path; let the runtime keep probing.
+            }
+
+            return null;
         }
 
         /// <summary>

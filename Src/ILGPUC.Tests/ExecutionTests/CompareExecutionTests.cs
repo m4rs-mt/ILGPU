@@ -252,4 +252,33 @@ public abstract class CompareExecutionTests : ExecutionTestBase
             ["Kernels.NotEqualKernel"],
             ["0", "1", "0", "1"]);
     }
+
+    // --- CompareULong: comparisons combined under logical operators ---
+    //
+    // Every test above poses a bare comparison directly under a ternary, which lowers
+    // to a plain two-way branch. These two pose comparisons underneath && and ||, the
+    // construction that joins two arms back together at a merge block.
+    //
+    // The program self-verifies: it evaluates the same expression on the host and
+    // reports how many lanes agreed versus disagreed, so a mistranslation surfaces as
+    // a nonzero disagreement count wherever it lands. The assertions below pin the
+    // expected tallies.
+
+    // Both kernels run from one program, so the program reports both tallies
+    // whichever kernel name is requested. Asserting the whole report keeps the
+    // control and the suspect pinned to the same run.
+    [SkippableFact]
+    public async Task CompareULongDiamond_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/CompareULong/LtUDiamond.cs",
+            ["Kernels.DiamondPredicate"],
+            [
+                "pairs=49",
+                "plain_agree=49",
+                "plain_disagree=0",
+                "diamond_agree=49",
+                "diamond_disagree=0",
+            ]);
+    }
 }

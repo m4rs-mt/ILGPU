@@ -214,7 +214,7 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         type switch
         {
             ArithmeticBasicValueType.Int32 => $"atomicMin({ptr}, {value})",
-            ArithmeticBasicValueType.Int64 => $"atomicMin((unsigned long long*){ptr}, {value})",
+            ArithmeticBasicValueType.Int64 => $"atomicMin((long long*){ptr}, {value})",
             _ => throw new NotSupportedException(
                 $"Atomic min not supported for type {type}")
         };
@@ -228,7 +228,7 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         type switch
         {
             ArithmeticBasicValueType.Int32 => $"atomicMax({ptr}, {value})",
-            ArithmeticBasicValueType.Int64 => $"atomicMax((unsigned long long*){ptr}, {value})",
+            ArithmeticBasicValueType.Int64 => $"atomicMax((long long*){ptr}, {value})",
             _ => throw new NotSupportedException(
                 $"Atomic max not supported for type {type}")
         };
@@ -314,6 +314,18 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
 
     /// <inheritdoc/>
     public override string EmitMemoryFence() => "__threadfence()";
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <c>__threadfence_block()</c> orders memory within the threadgroup and, unlike
+    /// <c>__syncthreads()</c>, imposes no arrival requirement on the other lanes, so it
+    /// is safe inside divergent branches. CUDA has no fence wider than the device
+    /// scope, hence SystemLevel degrades to <c>__threadfence()</c>.
+    /// </remarks>
+    public override string EmitMemoryFenceStatement(MemoryBarrierKind kind) =>
+        kind == MemoryBarrierKind.GroupLevel
+            ? "__threadfence_block();"
+            : "__threadfence();";
 
     #endregion
 

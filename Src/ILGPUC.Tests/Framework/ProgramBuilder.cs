@@ -429,7 +429,7 @@ sealed class ProgramBuilder : DisposeBase
             new Generation(),
             ILGPUC.IR.Location.Unknown,
             typeManager);
-        frontend.GenerateCode(moduleBuilder, [method]);
+        frontend.GenerateCode(moduleBuilder, [method], isEntryPoint: true);
 
         var entryPointHandle = moduleBuilder.GetMethod(method).Declaration.Handle;
         var module = moduleBuilder.Seal(entryPointHandle);
@@ -442,12 +442,16 @@ sealed class ProgramBuilder : DisposeBase
         var backend = CompilationHelper.CreateBackend(_backend);
         var compiled = backend.GenerateCode(properties, typeManager, optimizedModule);
 
-        // Debug: dump generated GPU source
+        // Debug: dump generated GPU source. Opt-in via ILGPU_DEBUG_ARTIFACTS=1;
+        // filenames carry the pid and a guid so concurrent tests cannot collide.
+        if (Environment.GetEnvironmentVariable("ILGPU_DEBUG_ARTIFACTS") == "1")
         {
             var dd = "/tmp/ilgpuc_debug";
             Directory.CreateDirectory(dd);
             File.WriteAllText(
-                Path.Combine(dd, $"{kernelName ?? "kernel"}.metal"),
+                Path.Combine(dd,
+                    $"{kernelName ?? "kernel"}_{Environment.ProcessId}_" +
+                    $"{Guid.NewGuid():N}.metal"),
                 compiled.SourceCode);
         }
 
@@ -507,12 +511,18 @@ sealed class ProgramBuilder : DisposeBase
 
         var genResult = kernelGen.Generate();
 
-        // Debug: dump generated wrapper source
-        var debugDir = "/tmp/ilgpuc_debug";
-        Directory.CreateDirectory(debugDir);
-        File.WriteAllText(
-            Path.Combine(debugDir, $"{genResult.ClassName}.cs"),
-            genResult.SourceCode);
+        // Debug: dump generated wrapper source. Opt-in via ILGPU_DEBUG_ARTIFACTS=1;
+        // filenames carry the pid and a guid so concurrent tests cannot collide.
+        if (Environment.GetEnvironmentVariable("ILGPU_DEBUG_ARTIFACTS") == "1")
+        {
+            var debugDir = "/tmp/ilgpuc_debug";
+            Directory.CreateDirectory(debugDir);
+            File.WriteAllText(
+                Path.Combine(debugDir,
+                    $"{genResult.ClassName}_{Environment.ProcessId}_" +
+                    $"{Guid.NewGuid():N}.cs"),
+                genResult.SourceCode);
+        }
 
         return genResult;
     }

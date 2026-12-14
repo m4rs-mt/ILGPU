@@ -104,8 +104,20 @@ public sealed class CompareFloatIRTests : CompilationTestBase
 
     [Theory]
     [MemberData(nameof(TestTypes.FloatTypeAndBackendAndOptLevelAndMode), MemberType = typeof(TestTypes))]
-    public void LessThan_AfterBackendTransforms(Type floatType, BackendType backend, OptimizationLevel opt, CompilationMode mode) =>
+    public void LessThan_AfterBackendTransforms(Type floatType, BackendType backend, OptimizationLevel opt, CompilationMode mode)
+    {
+        // The Metal shading language defines no 64-bit floating-point type, so
+        // the Metal backend rejects double when lowering primitive type names.
+        if (floatType == typeof(double) && backend == BackendType.Metal)
+        {
+            Assert.Throws<NotSupportedException>(() => VerifyAfterBackendTransforms(
+                typeof(CompareFloatKernels).GetMethod("LessThanKernel")!.MakeGenericMethod(floatType),
+                backend, opt, mode));
+            return;
+        }
+
         VerifyAfterBackendTransforms(
             typeof(CompareFloatKernels).GetMethod("LessThanKernel")!.MakeGenericMethod(floatType),
             backend, opt, mode);
+    }
 }

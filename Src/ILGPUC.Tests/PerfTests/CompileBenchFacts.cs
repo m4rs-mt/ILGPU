@@ -226,7 +226,7 @@ public sealed class CompileBenchFacts(ITestOutputHelper output)
             typeManager);
 
         sw.Restart();
-        frontend.GenerateCode(moduleBuilder, [kernel]);
+        frontend.GenerateCode(moduleBuilder, [kernel], isEntryPoint: true);
         sw.Stop();
         Record(recordTo, iteration, backendType,
             Phase.FrontendILToIR, sw.Elapsed.TotalMilliseconds);

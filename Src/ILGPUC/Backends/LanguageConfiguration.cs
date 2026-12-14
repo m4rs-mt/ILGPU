@@ -112,6 +112,56 @@ abstract class LanguageConfiguration
         $"(({typeName}){{}})";  // Zero-initialized struct/value
 
     /// <summary>
+    /// Formats an Int64 constant for emission in target source code.
+    /// Non-negative values use a suffixed decimal literal (<c>NL</c>).
+    /// Negative values carry a bit pattern with the high bit set, which no
+    /// signed decimal literal can denote; they are emitted as a cast of an
+    /// unsigned 64-bit hex literal (<c>(T)0x...ULL</c>): the ULL suffix
+    /// preserves the full 64-bit pattern and the cast converts it back to the
+    /// target's signed 64-bit type. The cast target is taken from
+    /// <see cref="GetPrimitiveTypeName(BasicValueType)"/> rather than hardcoded
+    /// to <c>long</c>,
+    /// because the C-family targets disagree on that spelling: CUDA and HIP name
+    /// Int64 <c>long long</c>, and OpenCL's <c>long</c> narrows to 32 bits on
+    /// Windows. Naming the type the backend itself stores Int64 in guarantees the
+    /// converted expression has the width the declaration promises wherever the
+    /// backend's own spelling is wide enough. Residual limitation: OpenCL's
+    /// configuration also spells Int64 as <c>long</c>, so on Windows (LLP64,
+    /// where <c>long</c> is 32 bits) the hook resolves back to the narrow
+    /// spelling — the hex-<c>ULL</c> literal mitigates parsing of the constant
+    /// itself, but the cast target there remains narrow. No Windows-OpenCL
+    /// target is exercised by this repo. The default
+    /// suits the C-family targets that accept an <c>ULL</c> suffix (CUDA, HIP,
+    /// OpenCL); the CPU backend overrides with C#-specific
+    /// <c>unchecked</c>/<c>UL</c> syntax, and Metal overrides because MSL
+    /// defines no <c>ULL</c> suffix at all.
+    /// </summary>
+    public virtual string FormatInt64Constant(long value)
+    {
+        if (value >= 0)
+            return value.ToString() + "L";
+
+        return "(" + GetPrimitiveTypeName(BasicValueType.Int64) + ")0x" +
+               ((ulong)value).ToString("X16") + "ULL";
+    }
+
+    /// <summary>
+    /// Returns true if the target language has a construct that disables constant
+    /// overflow checking, so a cast of a constant whose value is not representable in
+    /// the target type can be spelled as a wrapping conversion instead of being
+    /// rejected outright. C# offers <c>unchecked(...)</c>; the C-family GPU targets
+    /// have no such keyword and always truncate, so they return false and the wrapper
+    /// is omitted.
+    /// </summary>
+    /// <remarks>
+    /// Exists so that emitters ask the configuration rather than testing for a
+    /// concrete configuration type. A backend identified by duck-typing its config
+    /// class silently loses the wrapper the moment the config gains a subclass or a
+    /// second backend adopts the same trick.
+    /// </remarks>
+    public virtual bool SuppressesConstantOverflowChecking => false;
+
+    /// <summary>
     /// Returns the field name used to access a view's length.
     /// Default: <c>Field1</c> (lowered struct). CPU: <c>Length</c>.
     /// </summary>
