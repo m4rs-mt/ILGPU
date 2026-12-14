@@ -584,7 +584,10 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "implicit 2D 3000 threads 3000 group 256",
                 "explicit 256 threads 2048 group 256",
                 "Invalid group dimensions 512 (exceeds maximum 256 of kernel " +
-                    "'LimitedCountKernel' on this accelerator, whose maximum is 1024)",
+                    "'LimitedCountKernel' on this accelerator, whose maximum is 1024). " +
+                    "Use KernelConfig.ForThreads or KernelConfig.ForGroups to let " +
+                    "the launch choose a group size that fits the kernel, " +
+                    "optionally with a GroupSizeRequest.",
                 "explicit 512 rejected True",
                 "explicit 512 threads 0 group 0",
             ]);
@@ -606,7 +609,11 @@ public abstract class LaunchGeometryExecutionTests : ExecutionTestBase
                 "implicit 5000 threads 5000 group 128",
                 "explicit 128 threads 1024 group 128",
                 "Invalid group dimensions 256 (exceeds maximum 128 of kernel " +
-                    "'SmallGroupCountKernel' on this accelerator, whose maximum is 1024)",
+                    "'SmallGroupCountKernel' on this accelerator, whose maximum is " +
+                    "1024). " +
+                    "Use KernelConfig.ForThreads or KernelConfig.ForGroups to let " +
+                    "the launch choose a group size that fits the kernel, " +
+                    "optionally with a GroupSizeRequest.",
                 "explicit 256 rejected True",
                 "explicit 256 threads 0 group 0",
             ]);

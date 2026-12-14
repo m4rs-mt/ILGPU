@@ -22,8 +22,12 @@ namespace ILGPU;
 /// A single kernel configuration for an explicitly grouped kernel in int32 space.
 /// </summary>
 /// <remarks>
-/// A group size of 0 lets the accelerator choose the group size: the grid size
-/// is then the number of threads to launch, rounded up to whole groups. Negative
+/// A group size of 0 lets the launch choose the group size for the loaded kernel:
+/// the grid size is then the number of threads to launch, rounded up to whole
+/// groups (<see cref="ForThreads(long)"/>), or the number of groups to launch
+/// (<see cref="ForGroups(long)"/>), see <see cref="Grouping"/>. Such a
+/// configuration carries a <see cref="ILGPU.GroupSizeRequest"/> that the launch
+/// fits to the kernel. Negative
 /// group sizes and negative grid sizes are invalid, and launches with them throw
 /// an <see cref="ArgumentOutOfRangeException"/> for the parameter kernelConfig on
 /// every accelerator, whose actual value is the offending size.
@@ -292,6 +296,34 @@ public readonly record struct KernelConfig(
     #region Properties
 
     /// <summary>
+    /// The stored grouping of a configuration with group size 0 (ignored for
+    /// explicit group sizes, see <see cref="Grouping"/>).
+    /// </summary>
+    private KernelGrouping RawGrouping { get; init; }
+
+    /// <summary>
+    /// The stored group-size request of a configuration with group size 0 (ignored
+    /// for explicit group sizes, see <see cref="GroupSizeRequest"/>).
+    /// </summary>
+    private GroupSizeRequest RawGroupSizeRequest { get; init; }
+
+    /// <summary>
+    /// Returns what <see cref="GridSize"/> counts: groups for explicit
+    /// configurations and <see cref="ForGroups(long)"/>, threads for
+    /// <see cref="ForThreads(long)"/> and other configurations with group size 0.
+    /// </summary>
+    public KernelGrouping Grouping =>
+        GroupSize != 0 ? KernelGrouping.Groups : RawGrouping;
+
+    /// <summary>
+    /// Returns the group-size request the launch fits to the kernel while
+    /// <see cref="GroupSize"/> is 0; the default request for explicit
+    /// configurations.
+    /// </summary>
+    public GroupSizeRequest GroupSizeRequest =>
+        GroupSize != 0 ? default : RawGroupSizeRequest;
+
+    /// <summary>
     /// Returns the global grid dimension.
     /// </summary>
     public long GridSize => Dimension.GridSize;
@@ -302,8 +334,8 @@ public readonly record struct KernelConfig(
     public int GroupSize => Dimension.GroupSize;
 
     /// <summary>
-    /// Returns true if the group size is 0, which lets the accelerator choose the
-    /// group size.
+    /// Returns true if the group size is 0, which lets the launch choose the group
+    /// size for the loaded kernel.
     /// </summary>
     public bool NeedsAutomaticGrouping => GroupSize == 0;
 
@@ -347,7 +379,44 @@ public readonly record struct KernelConfig(
         : new(new KernelSize(numDataElements, 0));
 
     /// <summary>
-    /// Specializes grid launch size.
+    /// Creates a configuration that launches <paramref name="numGroups"/> groups
+    /// whose size the launch chooses for the loaded kernel (its automatic group
+    /// size, never above its maximum). Kernels read <see cref="Group.Dimension"/>
+    /// and <see cref="Grid.Dimension"/>. Grouped launches have no implicit bounds
+    /// check, so kernels loop over their elements with a bounded grid-stride loop
+    /// (<see cref="Grid.ForEachIndex(long, Action{long})"/>).
+    /// </summary>
+    /// <param name="numGroups">The number of groups to launch.</param>
+    /// <returns>The kernel configuration with an automatic group size.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case <paramref name="numGroups"/> is less than 1.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static KernelConfig ForGroups(long numGroups) =>
+        numGroups < 1
+        ? throw new ArgumentOutOfRangeException(nameof(numGroups), numGroups, null)
+        : new(new KernelSize(numGroups, 0)) { RawGrouping = KernelGrouping.Groups };
+
+    /// <summary>
+    /// Returns this configuration with the given group-size request, which the
+    /// launch fits to the loaded kernel.
+    /// </summary>
+    /// <param name="request">The group-size request.</param>
+    /// <returns>The kernel configuration with the request.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The configuration has an explicit group size.
+    /// </exception>
+    public KernelConfig WithGroupSizeRequest(in GroupSizeRequest request) =>
+        GroupSize != 0
+        ? throw new InvalidOperationException(string.Format(
+            CultureInfo.CurrentCulture,
+            RuntimeErrorMessages.GroupSizeRequestOnExplicitConfiguration,
+            GroupSize))
+        : this with { RawGroupSizeRequest = request };
+
+    /// <summary>
+    /// Specializes grid launch size. The grouping and the group-size request are
+    /// kept.
     /// </summary>
     /// <param name="gridSize">Updated grid size information.</param>
     /// <returns>Specialized launch dimensions for actual kernel dispatch.</returns>
@@ -356,32 +425,81 @@ public readonly record struct KernelConfig(
         this with { Dimension = Dimension with { GridSize = gridSize } };
 
     /// <summary>
-    /// Specializes group launch size.
+    /// Specializes group launch size. A positive group size returns an explicit
+    /// configuration, whose grid size counts groups. A group size of 0 returns a
+    /// configuration with group size 0 unchanged (<see cref="ForGroups(long)"/>
+    /// stays grouped in groups and keeps its request), and turns an explicit
+    /// configuration into one whose grid size counts threads, with the default
+    /// request.
     /// </summary>
     /// <param name="groupSize">Updated group size information.</param>
     /// <returns>Specialized launch dimensions for actual kernel dispatch.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public KernelConfig WithGroupSize(int groupSize) =>
-        this with { Dimension = Dimension with { GroupSize = groupSize } };
+        groupSize == 0 && GroupSize == 0
+        ? this
+        : this with
+        {
+            Dimension = Dimension with { GroupSize = groupSize },
+            RawGrouping = KernelGrouping.Threads,
+            RawGroupSizeRequest = default,
+        };
 
     /// <summary>
     /// Specializes launch dimensions: a configuration with group size 0 gets the
-    /// given group size, with its grid size rounded up to whole groups; other
-    /// configurations are returned unchanged.
+    /// given group size, with its grid size rounded up to whole groups if it counts
+    /// threads, or kept if it counts groups; other configurations are returned
+    /// unchanged. The group-size request is ignored: launches apply it.
     /// </summary>
+    /// <remarks>
+    /// Device-wide: a loaded kernel can allow fewer threads per group
+    /// (<see cref="Runtime.Kernel.MaxNumThreadsPerGroup"/>), and a launch with a
+    /// group size computed from a device-wide value then throws. Use
+    /// <see cref="ForThreads(long)"/> or <see cref="ForGroups(long)"/> to let the
+    /// launch choose a group size that fits the kernel.
+    /// </remarks>
     /// <param name="autoGroupSize">Automatic group size information.</param>
     /// <returns>Specialized launch dimensions for actual kernel dispatch.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public KernelConfig WithAutoGroupSize(int autoGroupSize)
-    {
-        var dimension = NeedsAutomaticGrouping
-            ? new(XMath.DivRoundUp(GridSize, autoGroupSize), autoGroupSize)
-            : Dimension;
-        return new(dimension, SharedMemoryBytes);
-    }
+    public KernelConfig WithAutoGroupSize(int autoGroupSize) =>
+        NeedsAutomaticGrouping
+        ? ResolveForKernel(autoGroupSize)
+        : new(Dimension, SharedMemoryBytes);
+
+    /// <summary>
+    /// Resolves a configuration with group size 0 for the given group size: a grid
+    /// that counts threads is rounded up to whole groups, a grid that counts groups
+    /// is kept. The result is an explicit configuration.
+    /// </summary>
+    /// <param name="groupSize">The group size to launch.</param>
+    /// <returns>The explicit kernel configuration.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal KernelConfig ResolveForKernel(int groupSize) =>
+        new(
+            RawGrouping == KernelGrouping.Groups
+                ? new KernelSize(GridSize, groupSize)
+                : new KernelSize(XMath.DivRoundUp(GridSize, groupSize), groupSize),
+            SharedMemoryBytes);
+
+    /// <summary>
+    /// Fits the group-size request of a configuration with group size 0 to the
+    /// limits of a loaded kernel (see <see cref="ILGPU.GroupSizeRequest"/>).
+    /// </summary>
+    /// <param name="request">The group-size request.</param>
+    /// <param name="maxGroupSize">The maximum group size of the kernel.</param>
+    /// <param name="autoGroupSize">The automatic group size of the kernel.</param>
+    /// <param name="warpSize">The warp size of the accelerator.</param>
+    /// <returns>The group size to launch, or 0 if the request is unsatisfiable.</returns>
+    internal static int FitGroupSize(
+        in GroupSizeRequest request,
+        int maxGroupSize,
+        int autoGroupSize,
+        int warpSize) =>
+        request.Fit(maxGroupSize, autoGroupSize, warpSize);
 
     /// <summary>
     /// Specifies shared memory to be used on top of statically allocated shared memory.
+    /// The grouping and the group-size request are kept.
     /// </summary>
     /// <param name="bytesInSharedMemory">The number of bytes to allocate.</param>
     /// <returns>The updated kernel configuration.</returns>
@@ -393,7 +511,7 @@ public readonly record struct KernelConfig(
     public KernelConfig WithSharedMemory(int bytesInSharedMemory)
     {
         bytesInSharedMemory = Math.Max(bytesInSharedMemory, 0);
-        return new(Dimension, SharedMemoryBytes + bytesInSharedMemory);
+        return this with { SharedMemoryBytes = SharedMemoryBytes + bytesInSharedMemory };
     }
 
     /// <summary>
@@ -407,11 +525,30 @@ public readonly record struct KernelConfig(
         WithSharedMemory(Interop.SizeOf<T>() * length);
 
     /// <summary>
-    /// Implements a specialized hash code version for kernel configs.
+    /// Returns true if the given configuration equals this one. The grouping and the
+    /// group-size request are compared by their normalised values
+    /// (<see cref="Grouping"/>, <see cref="GroupSizeRequest"/>), so an explicit
+    /// configuration equals itself rebuilt by a constructor.
+    /// </summary>
+    /// <param name="other">The other configuration.</param>
+    /// <returns>True if both configurations are equal.</returns>
+    public bool Equals(KernelConfig other) =>
+        Dimension == other.Dimension &&
+        SharedMemoryBytes == other.SharedMemoryBytes &&
+        Grouping == other.Grouping &&
+        GroupSizeRequest == other.GroupSizeRequest;
+
+    /// <summary>
+    /// Implements a specialized hash code version for kernel configs, which combines
+    /// the normalised grouping and group-size request.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public override int GetHashCode() =>
-        HashCode.Combine(Dimension.GetHashCode(), SharedMemoryBytes);
+        HashCode.Combine(
+            Dimension.GetHashCode(),
+            SharedMemoryBytes,
+            Grouping,
+            GroupSizeRequest);
 
     /// <summary>
     /// Converts the current instance into a dimension tuple.

@@ -10,10 +10,9 @@
 // ---------------------------------------------------------------------------------------
 
 // LibraryAlgorithms: a console app that launches its own kernel and calls an
-// ILGPU library algorithm (stream.Initialize), which launches its kernel from
-// inside ILGPU.dll. The app kernel runs; the library launch reports that its
-// kernel was not compiled.
-// Expected output: 0 2 4 6, then the exception type and message
+// ILGPU library algorithm (stream.Initialize). ILGPUC compiles the call of the
+// algorithm as the call site of its kernel, so both run.
+// Expected output: 0 2 4 6, then 23 23 23 23
 
 using System;
 using ILGPU;
@@ -47,16 +46,9 @@ static class Program
         stream.Synchronize();
         Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
 
-        try
-        {
-            stream.Initialize(buffer.View, 23);
-            stream.Synchronize();
-            Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
-        }
-        catch (KernelNotCompiledException exception)
-        {
-            Console.WriteLine(exception.GetType().Name);
-            Console.WriteLine(exception.Message);
-        }
+        // ALGORITHM CALL
+        stream.Initialize(buffer.View, 23);
+        stream.Synchronize();
+        Console.WriteLine(string.Join(" ", buffer.GetAsArray1D()));
     }
 }

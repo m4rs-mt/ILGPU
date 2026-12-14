@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.CodeGeneration;
+using ILGPU.CodeGeneration.Algorithms;
 using ILGPU.Runtime;
 using System;
 using System.Runtime.CompilerServices;
@@ -19,7 +20,7 @@ namespace ILGPU.Initialization;
 /// <summary>
 /// Represents initialization helpers for views.
 /// </summary>
-public static partial class Initializer
+public static class Initializer
 {
     /// <summary>
     /// Initializes all values in the given view.
@@ -29,13 +30,16 @@ public static partial class Initializer
     /// <param name="target">The target view to initialize.</param>
     /// <param name="value">The value to write into the view.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Initialize<T>(
         this AcceleratorStream stream,
         ArrayView<T> target,
         T value)
-        where T : unmanaged =>
+        where T : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Initializer.Initialize");
         stream.Launch(target.Extent, index => target[index] = value);
+    }
 
     /// <summary>
     /// Initializes all values in the given view.
@@ -46,14 +50,17 @@ public static partial class Initializer
     /// <param name="target">The target view to initialize.</param>
     /// <param name="value">The value to write into the view.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Initialize<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> target,
         T value)
         where T : unmanaged
-        where TStride : struct, IStride1D =>
+        where TStride : struct, IStride1D
+    {
+        AlgorithmSupport.ThrowNotCompiled("Initializer.Initialize");
         stream.Launch(target.Extent, index => target[index] = value);
+    }
 
     /// <summary>
     /// Initializes all values in the given view.
@@ -65,13 +72,16 @@ public static partial class Initializer
     /// A function to get an initialization value for each element.
     /// </param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Initialize<T>(
         this AcceleratorStream stream,
         ArrayView<T> target,
         Func<long, T> initializer)
-        where T : unmanaged =>
+        where T : unmanaged
+    {
+        AlgorithmSupport.ThrowNotCompiled("Initializer.Initialize");
         stream.Launch(target.Extent, index => target[index] = initializer(index));
+    }
 
     /// <summary>
     /// Initializes all values in the given view.
@@ -84,12 +94,15 @@ public static partial class Initializer
     /// A function to get an initialization value for each element.
     /// </param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    [NotInsideKernel, DelayCodeGeneration, ReplaceWithLauncher]
+    [NotInsideKernel, CompiledAtCallSite]
     public static void Initialize<T, TStride>(
         this AcceleratorStream stream,
         ArrayView1D<T, TStride> target,
         Func<long, T> initializer)
         where T : unmanaged
-        where TStride : struct, IStride1D =>
+        where TStride : struct, IStride1D
+    {
+        AlgorithmSupport.ThrowNotCompiled("Initializer.Initialize");
         stream.Launch(target.Extent, index => target[index] = initializer(index));
+    }
 }

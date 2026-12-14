@@ -79,6 +79,18 @@ public sealed class KernelNotCompiledException : NotSupportedException
     }
 
     /// <summary>
+    /// Initializes a new instance of the KernelNotCompiledException class for a call
+    /// of an ILGPU algorithm that ILGPUC did not compile.
+    /// </summary>
+    /// <param name="algorithm">The name of the algorithm.</param>
+    /// <param name="message">The message that describes the error.</param>
+    internal KernelNotCompiledException(string algorithm, string message)
+        : base(message)
+    {
+        KernelName = algorithm;
+    }
+
+    /// <summary>
     /// Returns the name of the kernel that was launched, if known.
     /// </summary>
     public string? KernelName { get; }

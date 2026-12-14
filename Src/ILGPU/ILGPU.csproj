@@ -517,5 +517,26 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!--
+    The sources of the ILGPU algorithms, which ILGPUC compiles at each call of an
+    algorithm in the projects it builds. They are compiled into ILGPU as well, which
+    type-checks every template, and embedded so that ILGPUC reads them from its own
+    ILGPU assembly (reference assemblies carry no resources).
+  -->
+  <ItemGroup>
+    <AlgorithmTemplate Include="Initialization\Initializer.cs" Family="Initialization" />
+    <AlgorithmTemplate Include="Initialization\Sequencer.cs" Family="Initialization" />
+    <AlgorithmTemplate Include="Initialization\Transformer.cs" Family="Initialization" />
+    <AlgorithmTemplate Include="Initialization\Reorderer.cs" Family="Initialization" />
+    <AlgorithmTemplate Include="ScanReduce\Reduction.cs" Family="ScanReduce" />
+    <AlgorithmTemplate Include="ScanReduce\Scanner.cs" Family="ScanReduce" />
+    <AlgorithmTemplate Include="RadixSort\RadixSort.cs" Family="RadixSort" />
+    <AlgorithmTemplate Include="Permutation\Permutor.cs" Family="Permutation" />
+    <AlgorithmTemplate Include="Random\RandomExtensions.Fill.cs" Family="Random" />
+    <EmbeddedResource Include="@(AlgorithmTemplate)">
+      <LogicalName>ILGPU.AlgorithmTemplates/%(Family)/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <Import Project="Properties\ILGPU.nuspec.targets" />
 </Project>

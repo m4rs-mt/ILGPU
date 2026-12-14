@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using ILGPU.Resources;
 using ILGPU.Util;
@@ -36,12 +37,20 @@ public class AllocationManager : AcceleratorObject
     {
         private readonly BufferEntry _entry;
 
+        /// <summary>
+        /// The stream to synchronize before the owned memory of this scope is freed,
+        /// or null if this scope does not own its memory.
+        /// </summary>
+        private readonly AcceleratorStream? _owningStream;
+
         internal AllocationScope(
             AllocationManager allocationManager,
             ArrayView<T> view,
-            BufferEntry entry)
+            BufferEntry entry,
+            AcceleratorStream? owningStream = null)
         {
             _entry = entry;
+            _owningStream = owningStream;
             AllocationManager = allocationManager;
             View = view;
         }
@@ -57,9 +66,29 @@ public class AllocationManager : AcceleratorObject
         public ArrayView<T> View { get; }
 
         /// <summary>
-        /// Frees the temporarily allocated chunk of memory.
+        /// Returns true if this scope owns its memory (no temporary buffers were
+        /// configured). <see cref="Dispose"/> then synchronizes the stream before it
+        /// frees the memory, so an operation that uses such a scope completes
+        /// synchronously.
         /// </summary>
-        public void Dispose() => AllocationManager.Free(_entry);
+        public bool OwnsMemory => _owningStream is not null;
+
+        /// <summary>
+        /// Frees the temporarily allocated chunk of memory. A scope that owns its
+        /// memory synchronizes its stream first, so that no kernel still uses it.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_owningStream is { } stream)
+            {
+                stream.Synchronize();
+                AllocationManager.Dispose();
+            }
+            else
+            {
+                AllocationManager.Free(_entry);
+            }
+        }
     }
 
     /// <summary>
@@ -96,7 +125,15 @@ public class AllocationManager : AcceleratorObject
     }
 
     private readonly object _lock = new();
-    private readonly MemoryBuffer _buffer;
+    private readonly MemoryBuffer1D<byte, Stride1D.Dense> _buffer;
+
+    /// <summary>
+    /// The memory of <see cref="_buffer"/>, from which the views of all allocations
+    /// are created: its buffer is the buffer of the accelerator, which launchers
+    /// resolve to the native buffer (a view of the wrapper <see cref="_buffer"/>
+    /// itself cannot be resolved by every accelerator, such as Metal).
+    /// </summary>
+    private readonly ArrayView<byte> _memory;
     private InlineList<BufferEntry> _entries = InlineList<BufferEntry>.Create(16);
 
     /// <summary>
@@ -108,7 +145,52 @@ public class AllocationManager : AcceleratorObject
         : base(stream.Accelerator)
     {
         _buffer = stream.Allocate1D<byte>(lengthInBytes);
+        _memory = _buffer.View.BaseView;
         _entries.Add(new BufferEntry(0, lengthInBytes));
+        LengthInBytes = lengthInBytes;
+    }
+
+    /// <summary>
+    /// Returns the number of bytes this manager allocates from.
+    /// </summary>
+    internal long LengthInBytes { get; }
+
+    /// <summary>
+    /// Returns the number of bytes an allocation of the given number of elements
+    /// takes, including the slack of one element that aligns the view.
+    /// </summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="length">The number of elements.</param>
+    internal static long GetAllocationSize<T>(long length) where T : unmanaged =>
+        length < 1L ? 0L : (length + 1) * Interop.SizeOf<T>();
+
+    /// <summary>
+    /// Allocates the given number of elements in memory that the returned scope
+    /// owns: disposing the scope synchronizes the stream and frees the memory.
+    /// </summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="stream">The stream to allocate on.</param>
+    /// <param name="length">The number of elements.</param>
+    /// <returns>The allocation scope owning its memory.</returns>
+    internal static AllocationScope<T> AllocateOwned<T>(
+        AcceleratorStream stream,
+        long length)
+        where T : unmanaged
+    {
+        var manager = new AllocationManager(
+            stream,
+            Math.Max(GetAllocationSize<T>(length), Interop.SizeOf<T>()));
+        try
+        {
+            var scope = manager.Allocate<T>(length)
+                ?? throw new InvalidOperationException();
+            return new(manager, scope.View, default, stream);
+        }
+        catch
+        {
+            manager.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -121,7 +203,7 @@ public class AllocationManager : AcceleratorObject
     public AllocationScope<T>? Allocate<T>(long length) where T : unmanaged
     {
         // Check for empty allocations
-        if (length < 1L) return new(this, new(_buffer, 0L, 0L), default);
+        if (length < 1L) return new(this, new(_memory.Buffer, 0L, 0L), default);
 
         // Compute total size
         int elementSize = Interop.SizeOf<T>();
@@ -160,8 +242,8 @@ public class AllocationManager : AcceleratorObject
             // the requested length so that it never exposes this extra element.
             var entry = new BufferEntry(matchedEntry.Offset, totalSize);
             long viewOffset = Interop.Align(entry.Offset, elementSize);
-            var view = _buffer
-                .AsArrayView<byte>(viewOffset, entry.EndOffset - viewOffset)
+            var view = _memory
+                .SubView(viewOffset, entry.EndOffset - viewOffset)
                 .Cast<T>()
                 .SubView(0L, length);
             return new(this, view, entry);
@@ -261,41 +343,44 @@ partial class AcceleratorStream
         _defaultManager = builder.ToManager();
 
     /// <summary>
-    /// Tries to allocate the given number of elements of the specified type.
+    /// Tries to allocate the given number of elements of the specified type. With
+    /// configured temporary buffers (<see cref="ConfigureTemporaryBuffers"/>), the
+    /// allocation comes from them and fails if they are exhausted. Without
+    /// configured temporary buffers, the returned scope owns its memory: disposing
+    /// it synchronizes this stream and frees the memory.
     /// </summary>
     /// <typeparam name="T">The element type to allocate in memory.</typeparam>
     /// <param name="length">The number of elements to allocate.</param>
-    /// <returns>The allocation scope in case of a successful allocation.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Will be thrown if temporary buffers are not configured.
-    /// </exception>
+    /// <returns>
+    /// The allocation scope in case of a successful allocation; null if the
+    /// configured temporary buffers are exhausted.
+    /// </returns>
     public AllocationManager.AllocationScope<T>? TryAllocateTemporary<T>(long length)
-        where T : unmanaged
-    {
-        if (_defaultManager is null)
-        {
-            throw new InvalidOperationException(
-                RuntimeErrorMessages.NotSupportedTemporaryAllocation);
-        }
-
-        return _defaultManager.Allocate<T>(length);
-    }
+        where T : unmanaged =>
+        _defaultManager is { } manager
+        ? manager.Allocate<T>(length)
+        : AllocationManager.AllocateOwned<T>(this, length);
 
     /// <summary>
-    /// Allocate the given number of elements of the specified type.
+    /// Allocate the given number of elements of the specified type. With configured
+    /// temporary buffers (<see cref="ConfigureTemporaryBuffers"/>), the allocation
+    /// comes from them. Without configured temporary buffers, the returned scope
+    /// owns its memory: disposing it synchronizes this stream and frees the memory.
     /// </summary>
     /// <typeparam name="T">The element type to allocate in memory.</typeparam>
     /// <param name="length">The number of elements to allocate.</param>
-    /// <returns>The allocation scope in case of a successful allocation.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Will be thrown if temporary buffers are not configured.
-    /// </exception>
+    /// <returns>The allocation scope.</returns>
     /// <exception cref="OutOfMemoryException">
-    /// Will be thrown if memory could not be allocated.
+    /// Will be thrown if the configured temporary buffers cannot provide the memory.
     /// </exception>
     public AllocationManager.AllocationScope<T> AllocateTemporary<T>(long length)
         where T : unmanaged =>
-        TryAllocateTemporary<T>(length) ?? throw new OutOfMemoryException();
+        TryAllocateTemporary<T>(length) ??
+        throw new OutOfMemoryException(string.Format(
+            CultureInfo.CurrentCulture,
+            RuntimeErrorMessages.TemporaryBuffersExhausted,
+            AllocationManager.GetAllocationSize<T>(length),
+            _defaultManager?.LengthInBytes ?? 0L));
 }
 
 #pragma warning restore CA2213 // Disposable fields should be disposed

@@ -49,11 +49,16 @@ record DelegateRegistration(ITypeSymbol DelegateType, List<string> Keys);
 /// True if the compilation builds a library, whose methods other assemblies can
 /// call; false for an executable.
 /// </param>
+/// <param name="hiddenTrees">
+/// Syntax trees whose methods other assemblies never call (the copies of ILGPU
+/// algorithms generated for each call), or null.
+/// </param>
 sealed class DelegateTargetDiscoverer(
     Compilation compilation,
     IReadOnlySet<SyntaxTree>? generatedTrees = null,
     string? assemblyName = null,
-    bool isLibrary = true)
+    bool isLibrary = true,
+    IReadOnlySet<SyntaxTree>? hiddenTrees = null)
 {
     /// <summary>
     /// The keys of the targets of each traced parameter (null if the targets
@@ -276,7 +281,8 @@ sealed class DelegateTargetDiscoverer(
         else if (AssemblyVisibility.IsVisibleOutsideAssembly(
             method,
             compilation,
-            isLibrary))
+            isLibrary,
+            hiddenTrees))
         {
             Diagnostics.Add(new KernelDiagnostic(
                 KernelDiagnostic.VisibleLaunchingMethodId,

@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using Microsoft.CodeAnalysis;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace ILGPUC.Roslyn.Analysis;
@@ -33,13 +34,28 @@ static class AssemblyVisibility
     /// <param name="isLibrary">
     /// True if the compilation builds a library; false for an executable.
     /// </param>
+    /// <param name="hiddenTrees">
+    /// Syntax trees whose methods other assemblies never call, such as the copies
+    /// of ILGPU algorithms that ILGPUC generates for each call of an algorithm: they
+    /// have mangled names in internal classes and are called only from the call they
+    /// were generated for, also in libraries whose internals are visible to friend
+    /// assemblies.
+    /// </param>
     public static bool IsVisibleOutsideAssembly(
         IMethodSymbol method,
         Compilation compilation,
-        bool isLibrary)
+        bool isLibrary,
+        IReadOnlySet<SyntaxTree>? hiddenTrees = null)
     {
         if (!isLibrary || method.MethodKind == MethodKind.LocalFunction)
             return false;
+        if (hiddenTrees is { Count: > 0 } &&
+            method.DeclaringSyntaxReferences.Length > 0 &&
+            method.DeclaringSyntaxReferences.All(
+                reference => hiddenTrees.Contains(reference.SyntaxTree)))
+        {
+            return false;
+        }
 
         bool isPublic = true;
         for (ISymbol? symbol = method;

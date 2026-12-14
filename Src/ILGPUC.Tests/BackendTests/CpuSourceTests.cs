@@ -270,7 +270,8 @@ public sealed class CpuSourceTests
     /// <summary>
     /// A group runs in one call of the SIMD lanes. The launcher limits the groups
     /// of explicit launches to the SIMD width of the kernel, for every kernel and
-    /// also if the stream has no accelerator, and runs every group in one call.
+    /// also if the stream has no accelerator (the stream resolves and validates the
+    /// configuration against this limit), and runs every group in one call.
     /// </summary>
     [Theory]
     [InlineData(nameof(GroupedKernels.BarrierKernel), true)]
@@ -292,7 +293,7 @@ public sealed class CpuSourceTests
             $"SynchronizesGroups = {(synchronizes ? "true" : "false")};",
             compiled.SourceCode);
         Assert.Contains(
-            "if (groupSize < 1 || groupSize > maxGroupSize)",
+            "config = stream.PrepareCPUKernelLaunch(config, maxGroupSize, ",
             launcher);
         Assert.Contains(
             "int maxGroupSize = Math.Min(simdWidth, " +

@@ -302,6 +302,56 @@ static class CollectiveOperationKernels
     {
         public int* Pointer = pointer;
     }
+
+    /// <summary>
+    /// Forwards the operation of a kernel through a helper with a delegate
+    /// parameter to a group reduction, as the device code of the ILGPU algorithms
+    /// passes the user's operation.
+    /// </summary>
+    private static int ForwardReduce(int value, Func<int, int, int> operation) =>
+        Group.Reduce(value, 0, operation);
+
+    /// <summary>
+    /// Forwards the operation of a kernel to a group scan.
+    /// </summary>
+    private static int ForwardScan(int value, Func<int, int, int> operation) =>
+        Group.InclusiveScan(value, 0, operation);
+
+    public static void ForwardedAddKernel(
+        Index1D i,
+        ArrayView1D<int, Stride1D.Dense> d) =>
+        d[i] = ForwardReduce(d[i], (x, y) => x + y) + ForwardScan(d[i], (x, y) => x + y);
+
+    public static void ForwardedSubKernel(
+        Index1D i,
+        ArrayView1D<int, Stride1D.Dense> d) =>
+        d[i] = ForwardReduce(d[i], (x, y) => x - y); // ForwardedSubKernel
+
+    public static void ForwardedScanSubKernel(
+        Index1D i,
+        ArrayView1D<int, Stride1D.Dense> d) =>
+        d[i] = ForwardScan(d[i], (x, y) => x - y); // ForwardedScanSubKernel
+
+    /// <summary>
+    /// Library operations in non-generic helpers (rule T9 of the algorithm
+    /// templates), which generic device methods call.
+    /// </summary>
+    private static uint GroupSum(uint value) => Group.Reduce(value, 0u, (a, b) => a + b);
+
+    private static uint GroupExclusiveSum(uint value) =>
+        Group.ExclusiveScan(value, 0u, (a, b) => a + b);
+
+    private static uint GroupAllSum(uint value) =>
+        Group.AllReduce(value, 0u, (a, b) => a + b);
+
+    private static uint Count<T>(uint value) where T : unmanaged =>
+        GroupSum(value) + GroupExclusiveSum(value) + GroupAllSum(value) +
+        (uint)Interop.SizeOf<T>();
+
+    public static void GenericLibraryOperationKernel(
+        Index1D i,
+        ArrayView1D<uint, Stride1D.Dense> d) =>
+        d[i] = Count<long>(d[i]);
 }
 
 /// <summary>
@@ -538,6 +588,86 @@ public sealed class CollectiveOperationIRTests
             exception.Message,
             StringComparison.Ordinal);
         AssertLocation(exception, kernelName);
+
+        // The error carries the collective and its operation, the kernel's lambda,
+        // with which ilgpuc builds find the user's argument of an algorithm call
+        var operation = Assert.IsType<CollectiveOperation>(
+            exception.UnsupportedOperation);
+        Assert.Equal(collective, operation.Collective);
+        Assert.NotNull(operation.Operation);
+        Assert.Contains(kernelName, operation.Operation.Name, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An operation forwarded through a helper with a delegate parameter is the
+    /// operation of the collective: a supported one compiles on every backend.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void ForwardedOperation_Compiles(BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var source = helper.GenerateBackendCode(
+            GetKernel(nameof(CollectiveOperationKernels.ForwardedAddKernel)),
+            backend).SourceCode;
+        Assert.NotEmpty(source);
+    }
+
+    /// <summary>
+    /// An unsupported operation forwarded through a helper is rejected with the
+    /// collective and the forwarded lambda as its operation.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ForwardedSubKernel),
+        BackendType.CPU,
+        "Group.Reduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ForwardedSubKernel),
+        BackendType.Metal,
+        "Group.Reduce")]
+    [InlineData(
+        nameof(CollectiveOperationKernels.ForwardedScanSubKernel),
+        BackendType.Cuda,
+        "Group.InclusiveScan")]
+    public void ForwardedOperation_IsRejected(
+        string kernelName,
+        BackendType backend,
+        string collective)
+    {
+        var exception = Compile(kernelName, backend);
+        var operation = Assert.IsType<CollectiveOperation>(
+            exception.UnsupportedOperation);
+        Assert.Equal(collective, operation.Collective);
+        Assert.NotNull(operation.Operation);
+        Assert.Contains(kernelName, operation.Operation.Name, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A generic device method that calls non-generic helpers with library lambdas
+    /// in group reductions and scans (the shape of rule T9 that the device code of
+    /// the algorithms uses) compiles the operations as intrinsic additions on every
+    /// backend.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.CPU)]
+    [InlineData(BackendType.Cuda)]
+    [InlineData(BackendType.ROCm)]
+    [InlineData(BackendType.OpenCL)]
+    [InlineData(BackendType.Metal)]
+    public void LibraryOperationInNonGenericHelper_Compiles(BackendType backend)
+    {
+        using var helper = new CompilationHelper(backend);
+        var kernel = GetKernel(
+            nameof(CollectiveOperationKernels.GenericLibraryOperationKernel));
+        var module = helper.CompileToModule(kernel, new CompilationProperties(), backend);
+        Assert.NotNull(module);
+        var source = helper.GenerateBackendCode(kernel, backend).SourceCode;
+        Assert.NotEmpty(source);
     }
 
     [Fact]

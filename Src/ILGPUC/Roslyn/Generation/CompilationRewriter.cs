@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPU.Runtime;
+using ILGPUC.Roslyn.Algorithms;
 using ILGPUC.Roslyn.Analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -117,6 +118,28 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
         AnalysisOptions? options = null)
     {
         options ??= AnalysisOptions.Default;
+        var result = AnalyzeCore(compilation, options);
+
+        // Report every diagnostic at the user's original code: diagnostics in the
+        // copies of an algorithm call at the call, and diagnostics in redirected
+        // consumer trees at their original line and column
+        if (options.Algorithms is not { } algorithms)
+            return result;
+        return result with
+        {
+            Diagnostics = [.. result.Diagnostics.Select(algorithms.Map)],
+            Algorithms = algorithms,
+        };
+    }
+
+    /// <summary>
+    /// Analyzes the compilation (see <see cref="Analyze"/>).
+    /// </summary>
+    private static AnalysisResult AnalyzeCore(
+        CSharpCompilation compilation,
+        AnalysisOptions options)
+    {
+        var algorithmTrees = options.Algorithms?.AlgorithmTrees;
         var models = new SemanticModelCache(compilation);
         var analyzer = new LaunchSiteAnalyzer(compilation, models);
         var launchSites = analyzer.FindAllLaunchSites();
@@ -141,7 +164,7 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
                 s => !generatedTrees.Contains(s.Invocation.SyntaxTree))];
         }
 
-        var extractor = new KernelExtractor(compilation, models);
+        var extractor = new KernelExtractor(compilation, models, algorithmTrees);
         var kernels = MakeInlineKernelNamesUnique(
             launchSites
                 .Select(extractor.Extract)
@@ -154,7 +177,8 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             compilation,
             options.GeneratedTrees,
             options.AssemblyName,
-            options.IsLibrary);
+            options.IsLibrary,
+            algorithmTrees);
         var delegateKeys = DiscoverDelegateTargets(kernels, delegateDiscoverer);
 
         // Launches that cannot be rewritten, inline kernels and local functions
@@ -188,7 +212,8 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             options.Limits ?? GenericInstantiationLimits.Default,
             options.WarnOnOpenPublicEntryPoints,
             computeSummaries: exportedName is not null,
-            isLibrary: options.IsLibrary);
+            isLibrary: options.IsLibrary,
+            hiddenTrees: algorithmTrees);
         diagnostics.AddRange(closure.Diagnostics);
 
         // Assign names: one per distinct closed kernel and one per dispatch stub
@@ -1200,12 +1225,26 @@ sealed class CompilationRewriter(ICompiledKernelProvider? kernelProvider = null)
             analysis,
             emitLineDirectives: true);
         var rewrittenFiles = new Dictionary<string, SyntaxTree>();
+        var algorithms = analysis.Algorithms;
 
         foreach (var tree in compilation.SyntaxTrees)
         {
             var root = tree.GetRoot();
             var newRoot = rewriter.Visit(root);
-            if (newRoot != root)
+
+            // The copies of algorithm calls are generated sources, which are written
+            // by the manifest writer (it cleans the output directory first)
+            if (algorithms?.AlgorithmTrees.Contains(tree) == true)
+            {
+                generatedSources.Add((
+                    $"Algorithms/{Path.GetFileName(tree.FilePath)}",
+                    newRoot.ToFullString()));
+                continue;
+            }
+
+            // Redirected consumer trees replace their originals even if no launch
+            // site of their own was rewritten
+            if (newRoot != root || algorithms?.RedirectedTrees.Contains(tree) == true)
             {
                 var newTree = tree.WithRootAndOptions(newRoot, tree.Options);
 
@@ -1290,6 +1329,12 @@ record AnalysisResult(
         get;
         init;
     } = [];
+
+    /// <summary>
+    /// Returns the instantiation of the ILGPU algorithm calls of the analyzed
+    /// compilation, or null if it was not instantiated.
+    /// </summary>
+    public AlgorithmInstantiation? Algorithms { get; init; }
 
     /// <summary>
     /// Returns <see langword="true"/> if the analysis found an error.

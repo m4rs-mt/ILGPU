@@ -29,9 +29,18 @@ namespace ILGPUC.Roslyn.Analysis;
 /// Extracts kernel descriptors from launch sites by analyzing
 /// lambdas, method groups, and captured parameters.
 /// </summary>
+/// <param name="compilation">The compilation to analyze.</param>
+/// <param name="models">The semantic models of the compilation, or null.</param>
+/// <param name="inlineOnlyTrees">
+/// Syntax trees whose lambda kernels are always extracted as inline kernels, also
+/// when their body is a single call of a method without delegate parameters (the
+/// copies of ILGPU algorithms generated for each call, whose kernels belong to the
+/// call they were generated for and are never shared), or null.
+/// </param>
 sealed class KernelExtractor(
     CSharpCompilation compilation,
-    SemanticModelCache? models = null)
+    SemanticModelCache? models = null,
+    IReadOnlySet<SyntaxTree>? inlineOnlyTrees = null)
 {
     /// <summary>
     /// Returns all diagnostics reported while extracting kernels.
@@ -60,12 +69,18 @@ sealed class KernelExtractor(
                 launchInfo.Invocation.GetLocation()));
         }
 
+        bool inlineOnly = inlineOnlyTrees?.Contains(tree) == true;
         return launchInfo.KernelArgument switch
         {
             ParenthesizedLambdaExpressionSyntax lambda =>
-                ExtractFromLambda(model, lambda, launchInfo, Diagnostics),
+                ExtractFromLambda(model, lambda, launchInfo, Diagnostics, inlineOnly),
             SimpleLambdaExpressionSyntax lambda =>
-                ExtractFromSimpleLambda(model, lambda, launchInfo, Diagnostics),
+                ExtractFromSimpleLambda(
+                    model,
+                    lambda,
+                    launchInfo,
+                    Diagnostics,
+                    inlineOnly),
             IdentifierNameSyntax or MemberAccessExpressionSyntax
                 when model.GetSymbolInfo(launchInfo.KernelArgument).Symbol
                     is IMethodSymbol =>
@@ -120,21 +135,23 @@ sealed class KernelExtractor(
     /// <summary>
     /// Handles a simple lambda (e.g., <c>_ =&gt; MainKernel(...)</c>):
     /// delegates to <see cref="CreateFromMethodCall"/> if the body is a direct
-    /// call of a method without delegate parameters, otherwise falls back to
-    /// <see cref="CreateFromInlineBody"/>.
+    /// call of a method without delegate parameters, otherwise (and always for
+    /// inline-only launch sites) falls back to <see cref="CreateFromInlineBody"/>.
     /// </summary>
     private static KernelDescriptor? ExtractFromSimpleLambda(
         SemanticModel model,
         SimpleLambdaExpressionSyntax lambda,
         KernelLaunchInfo launchInfo,
-        List<KernelDiagnostic> diagnostics)
+        List<KernelDiagnostic> diagnostics,
+        bool inlineOnly)
     {
         // Simple lambda: _ => MainKernel(a.View, b.View, c.View)
         // or: index => { output[index] = input[index] * scalar; }
         var body = lambda.Body;
 
         // Check if body is a single method invocation
-        if (TryExtractMethodCall(model, body, out var methodSymbol,
+        if (!inlineOnly
+            && TryExtractMethodCall(model, body, out var methodSymbol,
                 out var invocation)
             && !HasDelegateParameters(methodSymbol!)
             && !UsesLambdaParameter(
@@ -153,18 +170,20 @@ sealed class KernelExtractor(
     /// <summary>
     /// Handles a parenthesized lambda (e.g., <c>(index, x) =&gt; ...</c>):
     /// delegates to <see cref="CreateFromMethodCall"/> if the body is a direct
-    /// call of a method without delegate parameters, otherwise falls back to
-    /// <see cref="CreateFromInlineBody"/>.
+    /// call of a method without delegate parameters, otherwise (and always for
+    /// inline-only launch sites) falls back to <see cref="CreateFromInlineBody"/>.
     /// </summary>
     private static KernelDescriptor? ExtractFromLambda(
         SemanticModel model,
         ParenthesizedLambdaExpressionSyntax lambda,
         KernelLaunchInfo launchInfo,
-        List<KernelDiagnostic> diagnostics)
+        List<KernelDiagnostic> diagnostics,
+        bool inlineOnly)
     {
         var body = lambda.Body;
 
-        if (TryExtractMethodCall(model, body, out var methodSymbol,
+        if (!inlineOnly
+            && TryExtractMethodCall(model, body, out var methodSymbol,
                 out var invocation)
             && !HasDelegateParameters(methodSymbol!)
             && !UsesLambdaParameter(

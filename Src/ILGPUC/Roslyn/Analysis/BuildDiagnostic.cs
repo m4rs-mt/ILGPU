@@ -101,6 +101,37 @@ static class BuildDiagnosticCodes
     /// The kernel launch summary of a referenced assembly cannot be read.
     /// </summary>
     public const string UnreadableDispatchSummary = "ILGPU1015";
+
+    /// <summary>
+    /// An ILGPU algorithm is called with open type arguments, so its kernels cannot
+    /// be compiled at the call.
+    /// </summary>
+    public const string OpenAlgorithmCall = "ILGPU1016";
+
+    /// <summary>
+    /// An ILGPU algorithm is used other than by a direct call (a method group, a
+    /// delegate creation, an expression tree, a conditional access or a late-bound
+    /// call), which ILGPUC cannot compile as the call site of its kernels.
+    /// </summary>
+    public const string AlgorithmCallNotRewritable = "ILGPU1017";
+
+    /// <summary>
+    /// The code that ILGPUC generates for a call of an ILGPU algorithm, or one of its
+    /// kernels, cannot be compiled.
+    /// </summary>
+    public const string AlgorithmNotCompilable = "ILGPU1018";
+
+    /// <summary>
+    /// An ILGPU algorithm is called in source-generated code, which cannot be
+    /// rewritten, so the call throws at run time.
+    /// </summary>
+    public const string AlgorithmCallInGeneratedCode = "ILGPU1020";
+
+    /// <summary>
+    /// The project references another version of ILGPU than the one whose algorithm
+    /// sources ILGPUC compiles.
+    /// </summary>
+    public const string AlgorithmSourceVersion = "ILGPU1021";
 }
 
 /// <summary>

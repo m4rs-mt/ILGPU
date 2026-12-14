@@ -127,6 +127,10 @@
     <_ILGPUWarningsAsErrors
       Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1015;'))">$(_ILGPUWarningsAsErrors);ILGPU1015</_ILGPUWarningsAsErrors>
     <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1020;'))">$(_ILGPUWarningsAsErrors);ILGPU1020</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
+      Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1021;'))">$(_ILGPUWarningsAsErrors);ILGPU1021</_ILGPUWarningsAsErrors>
+    <_ILGPUWarningsAsErrors
       Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1210;'))">$(_ILGPUWarningsAsErrors);ILGPU1210</_ILGPUWarningsAsErrors>
     <_ILGPUWarningsAsErrors
       Condition="!$(_ILGPUWarningsNotAsErrors.Contains(';ILGPU1219;'))">$(_ILGPUWarningsAsErrors);ILGPU1219</_ILGPUWarningsAsErrors>
@@ -332,12 +336,20 @@
       Overwrite="true"
       WriteOnlyWhenDifferent="true" />
 
-    <!-- The tool itself, when it was resolved from the package layout -->
+    <!-- The tool itself, when it was resolved from the package layout, with the
+         ILGPU assembly next to it, which holds the sources of the ILGPU algorithms
+         that ILGPUC compiles at their calls. Projects that set ILGPUCompilerTool
+         can list the files of the tool in ILGPUCompilerToolFiles (separated by
+         semicolons), so that a rebuilt tool runs again. -->
     <ItemGroup>
       <_ILGPUToolFile Include="$(_ILGPUNativeExe)"
                       Condition="'$(_ILGPUNativeExe)' != '' And Exists('$(_ILGPUNativeExe)')" />
       <_ILGPUToolFile Include="$(_ILGPUJitDll)"
                       Condition="'$(_ILGPUJitDll)' != '' And Exists('$(_ILGPUJitDll)')" />
+      <_ILGPUToolFile Include="$(_ILGPUToolsRoot)ILGPU.dll"
+                      Condition="'$(_ILGPUToolsRoot)' != '' And Exists('$(_ILGPUToolsRoot)ILGPU.dll')" />
+      <_ILGPUToolFile Include="$(ILGPUCompilerToolFiles)"
+                      Condition="'$(ILGPUCompilerToolFiles)' != ''" />
     </ItemGroup>
   </Target>
 

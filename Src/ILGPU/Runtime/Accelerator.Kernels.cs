@@ -693,23 +693,72 @@ partial class Accelerator
         MaxNumThreadsPerGroup;
 
     /// <summary>
-    /// Launches the specified kernel by id using the stream and configuration provided.
+    /// Prepares the launch of the given loaded kernel with the given configuration:
+    /// a configuration with group size 0 gets the group size that its
+    /// <see cref="KernelConfig.GroupSizeRequest"/> fits to the kernel (by default the
+    /// kernel's automatic group size), and its grid is resolved to whole groups; an
+    /// explicit group size is validated against the kernel's maximum.
     /// </summary>
     /// <param name="kernel">The kernel to prepare for launch.</param>
     /// <param name="kernelConfig">The kernel configuration.</param>
+    /// <returns>The explicit configuration to launch.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// In case the specified group size or grid size is negative. The actual value of
     /// the exception is the offending size.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// In case the specified group launch dimension is incompatible with the current
-    /// accelerator or the kernel.
+    /// accelerator or the kernel, or no group size of the kernel satisfies the
+    /// group-size request of the configuration.
     /// </exception>
     [MethodImpl(
         MethodImplOptions.AggressiveInlining |
         MethodImplOptions.AggressiveOptimization)]
     [NotInsideKernel, MustNotBeCalledByClient]
     public KernelConfig PrepareKernelLaunch(Kernel kernel, in KernelConfig kernelConfig)
+    {
+        int maxGroupSize = kernel.MaxNumThreadsPerGroup ?? MaxNumThreadsPerGroup;
+        var launchConfig = ResolveKernelLaunch(
+            kernelConfig,
+            maxGroupSize,
+            kernel.AutoGroupSize,
+            WarpSize,
+            MaxNumThreadsPerGroup,
+            kernel.CompiledKernel.DisplayName);
+
+        // Bind accelerator to make sure we have a valid execution context
+        Bind();
+
+        return launchConfig;
+    }
+
+    /// <summary>
+    /// Resolves and validates the configuration of a launch of a loaded kernel: the
+    /// shared routine of <see cref="PrepareKernelLaunch(Kernel, in KernelConfig)"/>
+    /// and <see cref="AcceleratorStream.PrepareCPUKernelLaunch"/>, so that every
+    /// backend chooses and checks group sizes alike.
+    /// </summary>
+    /// <param name="kernelConfig">The kernel configuration.</param>
+    /// <param name="maxGroupSize">The maximum group size of the kernel.</param>
+    /// <param name="autoGroupSize">The automatic group size of the kernel.</param>
+    /// <param name="warpSize">The warp size of the accelerator.</param>
+    /// <param name="deviceMaxGroupSize">The maximum group size of the device.</param>
+    /// <param name="kernelName">The name of the kernel.</param>
+    /// <returns>The explicit configuration to launch.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// In case the specified group size or grid size is negative.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// In case the group size exceeds the kernel's maximum, or no group size of the
+    /// kernel satisfies the group-size request.
+    /// </exception>
+    internal static KernelConfig ResolveKernelLaunch(
+        in KernelConfig kernelConfig,
+        int maxGroupSize,
+        int autoGroupSize,
+        int warpSize,
+        int deviceMaxGroupSize,
+        string kernelName)
     {
         // Reject negative group sizes; only 0 selects the automatic group size
         if (kernelConfig.GroupSize < 0)
@@ -736,48 +785,97 @@ partial class Accelerator
                     kernelConfig.GridSize));
         }
 
-        // Adjust kernel launch dimensions and shared memory information
-        var launchConfig = kernelConfig.WithAutoGroupSize(kernel.AutoGroupSize);
-
-        // Check for compatibility to launch this kernel on the current accelerator
-        int maxGroupSize = kernel.MaxNumThreadsPerGroup ?? MaxNumThreadsPerGroup;
-        if (launchConfig.Dimension.GroupSize > maxGroupSize)
+        // Fit the group-size request to the kernel, which never exceeds its maximum
+        if (kernelConfig.NeedsAutomaticGrouping)
         {
-            throw CreateInvalidGroupSizeException(
-                kernel,
-                launchConfig.Dimension.GroupSize,
-                maxGroupSize);
+            var request = kernelConfig.GroupSizeRequest;
+            int groupSize = KernelConfig.FitGroupSize(
+                request,
+                maxGroupSize,
+                autoGroupSize,
+                warpSize);
+            if (groupSize < 1)
+            {
+                throw CreateRequestNotSatisfiableException(
+                    request,
+                    maxGroupSize,
+                    warpSize,
+                    deviceMaxGroupSize,
+                    kernelName);
+            }
+            return kernelConfig.ResolveForKernel(groupSize);
         }
 
-        // Bind accelerator to make sure we have a valid execution context
-        Bind();
-
-        return launchConfig;
+        // Check for compatibility to launch this kernel on the current accelerator
+        if (kernelConfig.GroupSize > maxGroupSize)
+        {
+            throw CreateInvalidGroupSizeException(
+                kernelName,
+                kernelConfig.GroupSize,
+                maxGroupSize,
+                deviceMaxGroupSize);
+        }
+        return kernelConfig;
     }
 
     /// <summary>
     /// Creates the exception reporting a group size above the maximum of a kernel.
     /// </summary>
-    /// <param name="kernel">The kernel to launch.</param>
+    /// <param name="kernelName">The name of the kernel to launch.</param>
     /// <param name="groupSize">The group size of the launch.</param>
     /// <param name="maxGroupSize">The maximum group size of the kernel.</param>
-    private InvalidOperationException CreateInvalidGroupSizeException(
-        Kernel kernel,
+    /// <param name="deviceMaxGroupSize">The maximum group size of the device.</param>
+    private static InvalidOperationException CreateInvalidGroupSizeException(
+        string kernelName,
         int groupSize,
-        int maxGroupSize) =>
-        new(maxGroupSize < MaxNumThreadsPerGroup
+        int maxGroupSize,
+        int deviceMaxGroupSize) =>
+        new(maxGroupSize < deviceMaxGroupSize
             ? string.Format(
                 CultureInfo.CurrentCulture,
                 RuntimeErrorMessages.InvalidKernelLaunchKernelGroupDimension,
                 groupSize,
                 maxGroupSize,
-                kernel.CompiledKernel.KernelName,
-                MaxNumThreadsPerGroup)
+                kernelName,
+                deviceMaxGroupSize)
             : string.Format(
                 CultureInfo.CurrentCulture,
                 RuntimeErrorMessages.InvalidKernelLaunchGroupDimension,
                 groupSize,
-                MaxNumThreadsPerGroup));
+                deviceMaxGroupSize));
+
+    /// <summary>
+    /// Creates the exception reporting a group-size request that no group size of a
+    /// kernel satisfies.
+    /// </summary>
+    /// <param name="request">The group-size request.</param>
+    /// <param name="maxGroupSize">The maximum group size of the kernel.</param>
+    /// <param name="warpSize">The warp size of the accelerator.</param>
+    /// <param name="deviceMaxGroupSize">The maximum group size of the device.</param>
+    /// <param name="kernelName">The name of the kernel to launch.</param>
+    private static InvalidOperationException CreateRequestNotSatisfiableException(
+        in GroupSizeRequest request,
+        int maxGroupSize,
+        int warpSize,
+        int deviceMaxGroupSize,
+        string kernelName) =>
+        new(string.Format(
+            CultureInfo.CurrentCulture,
+            RuntimeErrorMessages.KernelGroupSizeRequestNotSatisfiable,
+            kernelName,
+            request.Minimum,
+            request.Multiple switch
+            {
+                GroupSizeMultiple.Warp => string.Format(
+                    CultureInfo.CurrentCulture,
+                    RuntimeErrorMessages.KernelGroupSizeRequestWarpMultiple,
+                    warpSize),
+                GroupSizeMultiple.PowerOfTwo =>
+                    RuntimeErrorMessages.KernelGroupSizeRequestPowerOfTwo,
+                _ => string.Empty,
+            },
+            maxGroupSize,
+            deviceMaxGroupSize));
 
     /// <summary>
     /// Disposes all kernels (called with <see cref="_kernelLock"/> and

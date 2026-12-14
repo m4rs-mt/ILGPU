@@ -1,0 +1,29 @@
+// ---------------------------------------------------------------------------------------
+//                                        ILGPU
+//                           Copyright (c) 2026 ILGPU Project
+//                                    www.ilgpu.net
+//
+// File: GenericCalls.cs
+//
+// This file is part of ILGPU and is distributed under the University of Illinois Open
+// Source License. See LICENSE.txt for details.
+// ---------------------------------------------------------------------------------------
+
+// AlgorithmsOpenGeneric: a library with a public generic wrapper of an ILGPU
+// algorithm. The call has the open type argument T, so ILGPUC cannot compile it as
+// the call site of the algorithm's kernels: the build must fail with exactly one
+// error ILGPU1016, at the call in this file.
+
+using System.Numerics;
+using ILGPU;
+using ILGPU.Runtime;
+using ILGPU.ScanReduce;
+
+namespace AlgorithmsOpenGeneric;
+
+public static class GenericCalls
+{
+    public static T Sum<T>(AcceleratorStream stream, ArrayView<T> view)
+        where T : unmanaged, INumber<T> =>
+        stream.Reduce(view, T.Zero, (a, b) => a + b, (ref T t, T v) => t += v);
+}

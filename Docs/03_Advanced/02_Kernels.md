@@ -880,9 +880,8 @@ class ...
         // Launch MyKernel with an automatically determined group size
         stream.Launch(buffer.IntExtent, index => MyKernel(index, buffer.View, 1));
 
-        // Launch MyGroupedKernel with explicit grid and group dimensions
-        int groupSize = accelerator.MaxNumThreadsPerGroup;
-        var config = new KernelConfig(gridDim: (1024 + groupSize - 1) / groupSize, groupDim: groupSize);
+        // Launch MyGroupedKernel with at least 1024 threads in groups whose size the launch chooses
+        var config = KernelConfig.ForThreads(1024);
         stream.Launch(in config, index => MyGroupedKernel(buffer.View, 1));
 
         stream.Synchronize();
@@ -890,6 +889,130 @@ class ...
     }
 }
 ```
+
+## Choosing Group Sizes: ForThreads, ForGroups and GroupSizeRequest
+
+The group size of a launch is chosen inside `stream.Launch`, for the kernel that the accelerator loaded: a kernel can
+allow fewer threads per group than the device (`Kernel.MaxNumThreadsPerGroup`, for example because of its registers or
+shared memory, or the SIMD width of the CPU accelerator), and only the launch knows the loaded kernel.
+A `KernelConfig` with group size 0 therefore carries a request instead of a size, and the launch fits it to the kernel:
+
+* `KernelConfig.ForThreads(n)` launches at least `n` threads: the launch chooses the group size and rounds `n` up to
+  whole groups of it. Grouped launches have no implicit bounds check, so the kernel guards the threads past `n` of the
+  last group (`if (Grid.GlobalThreadIndex < n)`).
+* `KernelConfig.ForGroups(p)` launches `p` groups whose size the launch chooses. The kernel reads `Group.Dimension` and
+  `Grid.Dimension` and loops over its elements, for example with the bounded grid-stride loop
+  `Grid.ForEachIndex(n, i => ...)` (or a `for` loop over `Grid.GlobalThreadIndex` with the step
+  `Grid.GridStrideLoopStride` when the body invokes a delegate parameter of the enclosing method).
+* `config.WithGroupSizeRequest(request)` adds a `GroupSizeRequest` to either of them:
+  `GroupSizeRequest.PowerOfTwo(preferred, minimum)`, `GroupSizeRequest.WarpMultiple(preferred, minimum)`,
+  `GroupSizeRequest.Exactly(size)` or `new GroupSizeRequest(preferred, minimum, multiple)`.
+  The launch takes the largest valid size (a power of two, a multiple of the warp size, or any size) up to the
+  preferred size (0: the automatic group size of the kernel) and the maximum of the kernel, and never less than the
+  minimum. If no valid size lies between the minimum and the maximum of the kernel, the launch throws an
+  `InvalidOperationException` before the kernel runs. The default request is the automatic group size of the kernel,
+  which implicitly grouped launches use as well.
+* `new KernelConfig(grid, group)` keeps an explicit group size: the launch checks it against the maximum of the
+  kernel and throws an `InvalidOperationException` that names the limit if the kernel cannot run with it.
+
+```c#
+static void Scale(ArrayView<float> view, float factor)
+{
+    long i = Grid.GlobalThreadIndex;
+    if (i < view.Length)
+        view[i] *= factor;
+}
+
+static void Sum(ArrayView<float> view, ArrayView<float> sums)
+{
+    float sum = 0;
+    for (long i = Grid.GlobalThreadIndex; i < view.Length; i += Grid.GridStrideLoopStride)
+        sum += view[i];
+    sum = Group.Reduce(sum, 0f, (a, b) => a + b);
+    if (Group.IsFirstThread)
+        sums[Grid.Index] = sum;
+}
+
+// One thread per element, in groups that fit the kernel
+stream.Launch(KernelConfig.ForThreads(view.Length), index => Scale(view, 2f));
+
+// 64 groups (sums has 64 elements) of whatever size fits the kernel
+stream.Launch(KernelConfig.ForGroups(64), index => Sum(view, sums));
+
+// 64 groups of a power of two of at least 64 threads, preferably 256
+var config = KernelConfig.ForGroups(64).WithGroupSizeRequest(GroupSizeRequest.PowerOfTwo(256, minimum: 64));
+stream.Launch(in config, index => Sum(view, sums));
+```
+
+Size host state from group counts, never from group sizes: the host knows the group size only after the launch has
+chosen it, but buffers such as `sums` above are allocated before.
+Kernels that cooperate, such as the passes of a scan, agree on the number of groups and on tiles of a fixed number of
+elements, and each kernel reads its own `Group.Dimension`.
+Several kernels that must run with the same group size are not supported yet: each launch fits the request to its own
+kernel, so two kernels with different limits can get different group sizes.
+
+The device-wide values `Accelerator.OptimalKernelSize`, `AcceleratorStream.OptimalKernelSize`,
+`Device.OptimalKernelSize`, `ComputeKernelConfig`, `ComputeGridStrideKernelConfig` and
+`KernelConfig.WithAutoGroupSize` stay available, but a loaded kernel can allow fewer threads per group than the device:
+a launch with a group size taken from them can throw. Prefer `ForThreads` and `ForGroups`.
+
+## Built-in Algorithms
+
+The algorithms of ILGPU are extension methods of `AcceleratorStream`: `Initialize`, `Sequence`, `Transform` and
+`Reorder` (`ILGPU.Initialization`), `FillUniform` (`ILGPU.Random`), `Reduce`, `InclusiveScan` and `ExclusiveScan`
+(`ILGPU.ScanReduce`), `RadixSort` and `RadixSortPairs` (`ILGPU.RadixSort`) and `Permute` (`ILGPU.Permutation`).
+
+```c#
+stream.Sequence(view, i => (int)i);
+int sum = stream.Reduce(view, 0, (a, b) => a + b, (ref int t, int v) => Atomic.Add(ref t, v));
+stream.InclusiveScan(view, target, 0, (a, b) => a + b);
+stream.RadixSort<int, AscendingInt32>(view);
+stream.Permute<int, XorShift64Star>(view);
+```
+
+**Compiled at your call.** An algorithm is incomplete until your call supplies its missing code, such as the lambda
+of `Transform` or the operation of `Reduce`. ILGPUC compiles each call as the call site of the algorithm's kernels,
+completed with that code, like a `Launch` of your own: two calls are two call sites with their own kernels, also with
+the same types and lambdas, and an algorithm that calls another one (`Permute` sorts with `RadixSortPairs`) compiles
+the kernels of both at your call. The launches inside an algorithm choose their group sizes as described above; no
+algorithm depends on a group size, so every algorithm runs with any kernel limit.
+Calls must be direct calls with closed type arguments in hand-written code; see
+[Kernel Build Integration](../../Src/ILGPUC/build/README.md) for the diagnostics of other uses: `ILGPU1016` for a call
+with open type arguments (from a generic method, an error), `ILGPU1017` for a use that is not a direct call (a method
+group, a delegate, an expression tree, a conditional access or `dynamic` arguments), `ILGPU1018` when the code
+generated for a call does not compile, `ILGPU1020` for a call in source-generated code, which throws at run time, and
+`ILGPU1021` when the project references another ILGPU version than ILGPUC's. A call that ILGPUC did not compile
+throws a `KernelNotCompiledException`. Lambdas passed to an algorithm follow the rules of kernel lambdas: they must
+not capture variables, and `Func` variables cannot be passed.
+
+**Supported operations.** `Reduce` and the scans combine values with group and warp collectives, which support one
+operation of the two operands: `+`, `*`, `&`, `|`, `^`, `Math.Min` or `Math.Max`, as in `(a, b) => a + b` or
+`(a, b) => Math.Max(a, b)`. Other operations, including operations on structures, are error `ILGPU1223` at the
+operation of your call; write a kernel of your own for them.
+
+**Limits.** Views hold at most `uint.MaxValue` elements for `RadixSort`, `RadixSortPairs` and `Permute`, and the
+number of bits of a radix sort operation must be a positive multiple of twice the bits of one pass (4 for
+`Specialization4`). `RadixSortPairs` needs keys and values of the same length.
+
+**Temporary memory and planning.** `Reduce`, the scans, the radix sorts and `Permute` need temporary memory on the
+device. Without a plan, each call allocates its own memory and frees it at its end, which synchronizes the stream: the
+call completes synchronously. For asynchronous pipelines, plan the temporary buffers of the stream once with the
+planners of the algorithms; every later call takes its memory from them and returns it at its end, without
+synchronizing:
+
+```c#
+using (var builder = stream.ConfigureTemporaryBuffers())
+{
+    builder.AddRadixSortBuffer<int, RadixSortSpecializations.Specialization4>(view.Length);
+    builder.AddScanBuffer<int>(view.Length);
+}
+```
+
+The planners are `AddReduceBuffer<T>()`, `AddScanBuffer<T>(length)`, `AddRadixSortBuffer<T, TSpecialization>(length)`,
+`AddRadixSortPairsBuffer<TKey, TValue, TSpecialization>(length)` and `AddPermutationBuffer<T>(length)`, which plan
+exactly what one call allocates (`AddPermutationBuffer(elementSize, length)`, which does not know the alignment of the
+element type, plans an upper bound). Plan the buffers of the calls that can be in use at the same time, which within
+one stream is one call. A call that needs more memory than the planned buffers hold throws an `OutOfMemoryException`.
 
 ## Generic Kernels
 

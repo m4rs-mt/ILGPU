@@ -331,7 +331,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1}).
+        ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1}). Use KernelConfig.ForThreads or KernelConfig.ForGroups to let the launch choose a group size that fits the kernel, optionally with a GroupSizeRequest..
         /// </summary>
         internal static string InvalidKernelLaunchGroupDimension
         {
@@ -441,7 +441,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to ILGPUC did not compile its launch site. ILGPUC compiles the stream.Launch calls in the sources of the project it builds, so kernels launched inside ILGPU algorithms (such as Initialize, Sequence, Transform, Reorder, Reduce, Scan, RadixSort, Permute or FillUniform) or inside other assemblies have no compiled kernel. Launch the kernel, or a kernel of your own in place of the ILGPU algorithm, with stream.Launch from the sources of a project built with ILGPUC..
+        ///   Looks up a localized string similar to ILGPUC did not compile its launch site. ILGPUC compiles the stream.Launch calls in the sources of the project it builds, so kernels launched inside other assemblies have no compiled kernel. Launch the kernel with stream.Launch from the sources of a project built with ILGPUC..
         /// </summary>
         internal static string KernelNotCompiledLaunchSite
         {
@@ -947,7 +947,7 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3}).
+        ///   Looks up a localized string similar to Invalid group dimensions {0} (exceeds maximum {1} of kernel '{2}' on this accelerator, whose maximum is {3}). Use KernelConfig.ForThreads or KernelConfig.ForGroups to let the launch choose a group size that fits the kernel, optionally with a GroupSizeRequest..
         /// </summary>
         internal static string InvalidKernelLaunchKernelGroupDimension
         {
@@ -1020,6 +1020,127 @@ namespace ILGPU.Resources
             get
             {
                 return ResourceManager.GetString("NotSupportedHostLayoutField", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The ILGPU algorithm '{0}' was not compiled for this call. ILGPUC compiles each direct call of an ILGPU algorithm in the sources of the projects it builds, as the call site of the algorithm's kernels. This call was made from an assembly that ILGPUC did not build, through reflection, or from source-generated code (warning ILGPU1020)..
+        /// </summary>
+        internal static string KernelNotCompiledAlgorithm
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelNotCompiledAlgorithm", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Kernel '{0}' cannot be launched with its group-size request: it needs at least {1} threads per group{2}, but the kernel allows at most {3} on this accelerator (device maximum {4}). Lower the minimum of the request, or write the kernel for any group size (read Group.Dimension)..
+        /// </summary>
+        internal static string KernelGroupSizeRequestNotSatisfiable
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelGroupSizeRequestNotSatisfiable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to  that are a multiple of the warp size {0}.
+        /// </summary>
+        internal static string KernelGroupSizeRequestWarpMultiple
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelGroupSizeRequestWarpMultiple", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to  that are a power of two.
+        /// </summary>
+        internal static string KernelGroupSizeRequestPowerOfTwo
+        {
+            get
+            {
+                return ResourceManager.GetString("KernelGroupSizeRequestPowerOfTwo", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to A group-size request applies only to configurations whose group size the launch chooses (KernelConfig.ForThreads or KernelConfig.ForGroups); this configuration has the explicit group size {0}..
+        /// </summary>
+        internal static string GroupSizeRequestOnExplicitConfiguration
+        {
+            get
+            {
+                return ResourceManager.GetString("GroupSizeRequestOnExplicitConfiguration", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The configured temporary buffers cannot provide {0} bytes (configured: {1} bytes). Plan each algorithm with its AllocationBuilder method (AddReduceBuffer, AddScanBuffer, AddRadixSortBuffer, AddRadixSortPairsBuffer or AddPermutationBuffer), or do not configure temporary buffers so that each call allocates its own memory (and completes synchronously)..
+        /// </summary>
+        internal static string TemporaryBuffersExhausted
+        {
+            get
+            {
+                return ResourceManager.GetString("TemporaryBuffersExhausted", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The ILGPU algorithm needs a stream of an accelerator; this stream has none..
+        /// </summary>
+        internal static string AlgorithmStreamWithoutAccelerator
+        {
+            get
+            {
+                return ResourceManager.GetString("AlgorithmStreamWithoutAccelerator", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The view must contain at least one element..
+        /// </summary>
+        internal static string AlgorithmEmptyView
+        {
+            get
+            {
+                return ResourceManager.GetString("AlgorithmEmptyView", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The target view ({1} elements) is longer than the source view ({0} elements)..
+        /// </summary>
+        internal static string AlgorithmTargetLongerThanSource
+        {
+            get
+            {
+                return ResourceManager.GetString("AlgorithmTargetLongerThanSource", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The view has {0} elements, more than the {1} elements that {2} supports..
+        /// </summary>
+        internal static string AlgorithmLengthTooLarge
+        {
+            get
+            {
+                return ResourceManager.GetString("AlgorithmLengthTooLarge", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The view has {1} elements, but {0} were expected..
+        /// </summary>
+        internal static string AlgorithmLengthsDiffer
+        {
+            get
+            {
+                return ResourceManager.GetString("AlgorithmLengthsDiffer", resourceCulture);
             }
         }
     }

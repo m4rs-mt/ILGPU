@@ -18,6 +18,7 @@ using ILGPUC.Frontend.Intrinsic;
 using ILGPUC.IR;
 using ILGPUC.IR.ModuleValues.Construction;
 using ILGPUC.IR.Transformations;
+using ILGPUC.Roslyn.Algorithms;
 using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Roslyn.Generation;
 using Microsoft.CodeAnalysis;
@@ -161,8 +162,28 @@ sealed class ProgramBuilder : DisposeBase
             "program",
             optimizationLevel: programOptimization);
 
+        // Step 1b: Compile the calls of ILGPU algorithms at their call sites, as
+        // the build command does
+        var algorithms = AlgorithmInstantiator.Instantiate(
+            compilation,
+            "program",
+            RoslynCompiler.ParseOptions,
+            null,
+            CancellationToken.None);
+        foreach (var diagnostic in algorithms.Diagnostics)
+            _output?.WriteLine(diagnostic.ToString());
+        if (algorithms.HasErrors)
+        {
+            throw new InvalidOperationException(
+                "Algorithm instantiation failed:\n" +
+                string.Join("\n", algorithms.Diagnostics.Where(d => d.IsError)));
+        }
+        compilation = algorithms.Compilation;
+
         // Step 2: Analyze launch sites and extract kernel descriptors
-        var analysis = CompilationRewriter.Analyze(compilation);
+        var analysis = CompilationRewriter.Analyze(
+            compilation,
+            AnalysisOptions.Default with { Algorithms = algorithms });
         _output?.WriteLine(
             $"Found {analysis.AllKernels.Count} launch site(s), " +
             $"{analysis.UniqueKernels.Count} unique kernel(s)");

@@ -12,6 +12,7 @@
 using ILGPUC.IR;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace ILGPUC;
 
@@ -64,8 +65,27 @@ sealed class KernelCompilationException : Exception
     public bool IsDeferred { get; init; }
 
     /// <summary>
+    /// Returns the collective and its operation method if this error rejects the
+    /// operation of a group or warp collective, or null otherwise. ilgpuc builds
+    /// use it to report an unsupported operation that a call of an ILGPU algorithm
+    /// passes at the user's argument.
+    /// </summary>
+    public CollectiveOperation? UnsupportedOperation { get; init; }
+
+    /// <summary>
     /// Returns the identifier, the message and the location of this error.
     /// </summary>
     public override string ToString() =>
         $"{Id}: {Location.FormatErrorMessage(Message)}";
 }
+
+/// <summary>
+/// A collective whose operation is not supported, and its operation method.
+/// </summary>
+/// <param name="Collective">
+/// The name of the collective, such as <c>Group.Reduce</c>.
+/// </param>
+/// <param name="Operation">
+/// The method of the operation, or null if it is not known.
+/// </param>
+sealed record CollectiveOperation(string Collective, MethodBase? Operation);

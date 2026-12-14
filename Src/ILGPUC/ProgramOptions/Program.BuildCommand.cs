@@ -13,6 +13,7 @@ using ILGPU.Runtime;
 using ILGPUC.Backends;
 using ILGPUC.Compilers;
 using ILGPUC.IR;
+using ILGPUC.Roslyn.Algorithms;
 using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Roslyn.Generation;
 using Microsoft.CodeAnalysis;
@@ -517,9 +518,13 @@ sealed partial class Program
                 }
             }
 
+            // The compilation has the name of the assembly being built, so that the
+            // internals that referenced libraries make visible to it are accessible
             var compilation =
                 CSharpCompilation.Create(
-                    "ILGPUKernelCompilation",
+                    parseResult.GetValue(_assemblyNameOption) is { Length: > 0 } name
+                        ? name
+                        : "ILGPUKernelCompilation",
                     syntaxTrees: syntaxTrees,
                     references: refs,
                     options: CreateCompilationOptions(parseResult));
@@ -536,6 +541,22 @@ sealed partial class Program
             compilation = generatorResult.Compilation;
             foreach (var diagnostic in generatorResult.Diagnostics)
                 await Console.Out.WriteLineAsync(diagnostic.ToString());
+
+            // Compile every call of an ILGPU algorithm as the call site of its
+            // kernels: generate the copies of each call and redirect the call
+            var algorithms = AlgorithmInstantiator.Instantiate(
+                compilation,
+                parseResult.GetValue(_assemblyNameOption) ??
+                    compilation.AssemblyName ?? "assembly",
+                parseOptions,
+                generatorResult.GeneratedTrees,
+                ct,
+                Path.Combine(outputDir, "generated"));
+            foreach (var diagnostic in algorithms.Diagnostics)
+                await Console.Out.WriteLineAsync(diagnostic.ToString());
+            if (algorithms.HasErrors)
+                return 1;
+            compilation = algorithms.Compilation;
 
             // Resolve compilation properties and backends
             var properties =
@@ -591,7 +612,8 @@ sealed partial class Program
                     parseResult.GetValue(_warnOpenPublicEntryPointsOption),
                     generatorResult.GeneratedTrees,
                     parseResult.GetValue(_assemblyNameOption),
-                    IsLibrary(parseResult.GetValue(_outputTypeOption))));
+                    IsLibrary(parseResult.GetValue(_outputTypeOption)),
+                    algorithms));
 
             // Report diagnostics in the canonical format, which MSBuild's Exec
             // task turns into build warnings and errors
@@ -656,7 +678,7 @@ sealed partial class Program
             }
             catch (StubCompilationException e)
             {
-                foreach (var diagnostic in e.ToBuildDiagnostics())
+                foreach (var diagnostic in e.ToBuildDiagnostics(algorithms.MapToOriginal))
                     await Console.Out.WriteLineAsync(diagnostic.ToString());
                 return 1;
             }

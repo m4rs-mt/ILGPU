@@ -43,8 +43,24 @@ Set in any `<PropertyGroup>` in the consumer's csproj. All optional.
 | `ILGPUEmbedSource`        | `false` | When `true`, kernels compiled to binaries also embed their source                           |
 | `ILGPUCompilerServices`   | *(empty)* | Semicolon-delimited list of remote `ILGPUC.CompilerService` URLs                           |
 | `ILGPUCompilerTool`       | *(auto)* | Override the resolved tool path. Auto-resolves to a per-RID R2R native exe or a JIT fallback |
+| `ILGPUCompilerToolFiles`  | *(empty)* | Files of an overridden tool (such as its `ILGPUC.dll` and `ILGPU.dll`) that rerun it when they change |
 
 See the kernel build integration (`build/README.md`) for all properties, such as the limits of generic instantiations.
+
+## ILGPU Algorithms
+
+The algorithms of ILGPU (`Initialize`, `Sequence`, `Transform`, `Reorder`, `FillUniform`, `Reduce`, `InclusiveScan`,
+`ExclusiveScan`, `RadixSort`, `RadixSortPairs` and `Permute`) are compiled at each of your calls: the call is the call
+site of the algorithm's kernels, completed with the code it supplies, such as a lambda.
+
+| Diagnostic | Severity | Meaning |
+|---|---|---|
+| `ILGPU1016` | error | An algorithm is called with open type arguments (from a generic method); call it from non-generic code |
+| `ILGPU1017` | error | An algorithm is used other than by a direct call (method group, delegate, expression tree, conditional access, `dynamic` arguments) |
+| `ILGPU1018` | error | The code generated for a call, or one of its kernels, does not compile |
+| `ILGPU1020` | warning | An algorithm is called in source-generated code, which is not rewritten: the call throws at run time |
+| `ILGPU1021` | warning | The project references another ILGPU version than the one whose algorithm sources ILGPUC compiles |
+| `ILGPU1223` | error | The operation of `Reduce` or a scan is not one of `+`, `*`, `&`, `|`, `^`, `Math.Min` or `Math.Max` of its two operands |
 
 ## OpenCL Targets
 
