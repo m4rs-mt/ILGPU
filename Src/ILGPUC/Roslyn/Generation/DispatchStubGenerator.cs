@@ -222,25 +222,15 @@ static class DispatchStubGenerator
     /// <summary>
     /// Formats a constraint type using fully-qualified names.
     /// </summary>
-    private static string FormatConstraintType(ITypeSymbol type)
-    {
-        if (type is INamedTypeSymbol named && named.IsGenericType)
-        {
-            var baseName = named.OriginalDefinition
-                .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                .Replace("global::", "", StringComparison.Ordinal);
-            var angleIdx = baseName.IndexOf('<', StringComparison.Ordinal);
-            if (angleIdx >= 0)
-                baseName = baseName[..angleIdx];
-            var typeArgs = string.Join(", ",
-                named.TypeArguments.Select(
-                    LauncherStubGenerator.FormatTypeNamePublic));
-            return $"{baseName}<{typeArgs}>";
-        }
-
-        return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                   .Replace("global::", "", StringComparison.Ordinal);
-    }
+    /// <remarks>
+    /// Delegates to the shared renderer, which leaves generic types to Roslyn's
+    /// display string. That string already places each type argument on the
+    /// segment that declares it, so a nested
+    /// <c>Ns.Outer&lt;int&gt;.Mid&lt;float, string&gt;</c> keeps both
+    /// argument lists instead of losing the outer one.
+    /// </remarks>
+    private static string FormatConstraintType(ITypeSymbol type) =>
+        LauncherStubGenerator.FormatTypeNamePublic(type);
 
     /// <summary>
     /// Returns <see langword="true"/> if the given type transitively contains

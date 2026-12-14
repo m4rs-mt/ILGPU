@@ -60,6 +60,9 @@ var testClasses = new[]
     "AtomicsFloat64ExecutionTests",
     "ArrayView2DExecutionTests",
     "ArrayView3DExecutionTests",
+    "SimpleIntAddTests",
+    "SimpleWideArithTests",
+    "WideArithExecutionTests",
 };
 
 var backends = new[] { "CPU", "Metal", "Cuda", "ROCm", "OpenCL" };
