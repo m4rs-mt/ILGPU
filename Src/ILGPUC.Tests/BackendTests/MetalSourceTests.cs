@@ -169,32 +169,8 @@ public sealed class MetalSourceTests
         Assert.Equal(fastMath, wrapper.Contains("fastMath: true"));
     }
 
-    /// <summary>
-    /// Holds four integers in thread memory.
-    /// </summary>
-    internal unsafe struct LocalBuffer
-    {
-        public fixed int Data[4];
-    }
-
-    /// <summary>
-    /// Stores into a local array and into a fixed buffer of a local.
-    /// </summary>
-    internal static unsafe void LocalStorageKernel(
-        Index1D index,
-        ArrayView1D<int, Stride1D.Dense> data)
-    {
-        var values = new int[4];
-        values[index & 3] = data[index];
-        LocalBuffer buffer;
-        buffer.Data[index & 3] = values[(index + 1) & 3];
-        data[index] = buffer.Data[(index + 2) & 3];
-    }
-
-    private static readonly MethodInfo LocalStorage = typeof(MetalSourceTests)
-        .GetMethod(
-            nameof(LocalStorageKernel),
-            BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo LocalStorage =
+        LocalStorageKernels.Get(nameof(LocalStorageKernels.LocalStorageKernel));
 
     /// <summary>
     /// Some Metal devices place the first thread-private object of a kernel at

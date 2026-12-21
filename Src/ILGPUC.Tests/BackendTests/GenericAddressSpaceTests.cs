@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------
 
 using ILGPUC.Backends;
+using ILGPUC.Roslyn.Analysis;
 using ILGPUC.Tests.Framework;
 using ILGPUC.Tests.Kernels;
 using System;
@@ -28,38 +29,57 @@ public sealed class GenericAddressSpaceTests
     /// A reference selected from shared and global memory, and a reference
     /// into shared memory returned by a helper method.
     /// </summary>
+    public static TheoryData<BackendType, string, string, OptimizationLevel>
+        GenericReferences()
+    {
+        var data = new TheoryData<BackendType, string, string, OptimizationLevel>();
+        foreach (var backend in new[] { BackendType.Metal, BackendType.OpenCL })
+        {
+            foreach (var level in new[]
+            {
+                OptimizationLevel.O0,
+                OptimizationLevel.O1,
+                OptimizationLevel.O2,
+            })
+            {
+                data.Add(
+                    backend,
+                    nameof(AddressSpaceKernels.MixedSpaceRefKernel),
+                    "can point to global and shared memory",
+                    level);
+                data.Add(
+                    backend,
+                    nameof(AddressSpaceKernels.SharedRefReturnKernel),
+                    "returned from a helper method as a generic pointer",
+                    level);
+            }
+        }
+        return data;
+    }
+
     [Theory]
-    [InlineData(
-        BackendType.Metal,
-        nameof(AddressSpaceKernels.MixedSpaceRefKernel),
-        "can point to global and shared memory")]
-    [InlineData(
-        BackendType.Metal,
-        nameof(AddressSpaceKernels.SharedRefReturnKernel),
-        "returned from a helper method as a generic pointer")]
-    [InlineData(
-        BackendType.OpenCL,
-        nameof(AddressSpaceKernels.MixedSpaceRefKernel),
-        "can point to global and shared memory")]
-    [InlineData(
-        BackendType.OpenCL,
-        nameof(AddressSpaceKernels.SharedRefReturnKernel),
-        "returned from a helper method as a generic pointer")]
+    [MemberData(nameof(GenericReferences))]
     public void GenericReference_ReportsError(
         BackendType backend,
         string kernelName,
-        string reason)
+        string reason,
+        OptimizationLevel opt)
     {
         var kernel = typeof(AddressSpaceKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
 
-        var exception = Assert.Throws<NotSupportedException>(
-            () => helper.GenerateBackendCode(kernel, backend));
-        Assert.Contains($"Kernel 'AddressSpaceKernels.{kernelName}'", exception.Message);
-        Assert.Contains(reason, exception.Message);
+        var exception = Assert.Throws<KernelCompilationException>(
+            () => helper.GenerateBackendCode(
+                kernel,
+                backend,
+                new CompilationProperties { OptimizationLevel = opt }));
+        var text = exception.ToString();
+        Assert.Equal(KernelDiagnostic.GenericPointerId, exception.Id);
+        Assert.Contains($"Kernel 'AddressSpaceKernels.{kernelName}'", text);
+        Assert.Contains(reason, text);
         Assert.Contains(
             $"{backend} does not support generic pointers",
-            exception.Message);
+            text);
     }
 
     /// <summary>
@@ -93,16 +113,18 @@ public sealed class GenericAddressSpaceTests
         var kernel = typeof(AddressSpaceKernels).GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
 
-        var exception = Assert.Throws<NotSupportedException>(
+        var exception = Assert.Throws<KernelCompilationException>(
             () => helper.GenerateBackendCode(kernel, backend));
-        Assert.Contains($"Kernel 'AddressSpaceKernels.{kernelName}'", exception.Message);
+        var text = exception.ToString();
+        Assert.Equal(KernelDiagnostic.GenericPointerId, exception.Id);
+        Assert.Contains($"Kernel 'AddressSpaceKernels.{kernelName}'", text);
         Assert.Contains(
             $"points to {space} memory but is stored to memory as a generic pointer",
-            exception.Message);
-        Assert.Contains("AddressSpaceKernels.cs', line ", exception.Message);
+            text);
+        Assert.Contains("AddressSpaceKernels.cs', line ", text);
         Assert.Contains(
             $"{backend} does not support generic pointers",
-            exception.Message);
+            text);
     }
 
     /// <summary>
@@ -121,19 +143,21 @@ public sealed class GenericAddressSpaceTests
             nameof(PointerFieldKernels.HolderArrayKernel))!;
         using var helper = new CompilationHelper(backend);
 
-        var exception = Assert.Throws<NotSupportedException>(
+        var exception = Assert.Throws<KernelCompilationException>(
             () => helper.GenerateBackendCode(
                 kernel,
                 backend,
                 new CompilationProperties { OptimizationLevel = opt }));
+        var text = exception.ToString();
+        Assert.Equal(KernelDiagnostic.GenericPointerId, exception.Id);
         Assert.Contains(
             "Kernel 'PointerFieldKernels.HolderArrayKernel': a pointer or " +
             "reference points to local memory but is stored to memory as a " +
             "generic pointer",
-            exception.Message);
+            text);
         Assert.Contains(
             $"{backend} does not support generic pointers",
-            exception.Message);
+            text);
     }
 
     private const string StoredLocal =
@@ -273,19 +297,21 @@ public sealed class GenericAddressSpaceTests
         var kernel = kernels.GetMethod(kernelName)!;
         using var helper = new CompilationHelper(backend);
 
-        var exception = Assert.Throws<NotSupportedException>(
+        var exception = Assert.Throws<KernelCompilationException>(
             () => helper.GenerateBackendCode(
                 kernel,
                 backend,
                 new CompilationProperties { OptimizationLevel = opt }));
+        var text = exception.ToString();
+        Assert.Equal(KernelDiagnostic.GenericPointerId, exception.Id);
         Assert.Contains(
             $"Kernel '{kernels.Name}.{kernelName}': a pointer or reference " +
             reason,
-            exception.Message);
-        Assert.Contains($"{kernels.Name}.cs', line ", exception.Message);
+            text);
+        Assert.Contains($"{kernels.Name}.cs', line ", text);
         Assert.Contains(
             $"{backend} does not support generic pointers",
-            exception.Message);
+            text);
     }
 
     /// <summary>

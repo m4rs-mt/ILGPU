@@ -256,9 +256,9 @@ sealed class LauncherEmissionContext
     public EntryPointLaunch Launch { get; set; }
 
     /// <summary>
-    /// The generated device source code of the kernel.
+    /// The optional device features the generated device code of the kernel uses.
     /// </summary>
-    public string? KernelSourceCode { get; init; }
+    public KernelFeatures RequiredFeatures { get; init; }
 }
 
 /// <summary>

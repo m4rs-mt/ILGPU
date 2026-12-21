@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace ILGPUC.Frontend;
 
@@ -250,11 +251,13 @@ partial class CodeGenerator
             }
             return CreateStaticArrayValue(field, fieldValue as Array);
         }
-        if (field.FieldType.IsImmutableArray(out _))
+        if (field.FieldType.IsImmutableArray(out var immutableElementType))
         {
-            var contents = field.FieldType
-                .GetField("array", BindingFlags.Instance | BindingFlags.NonPublic)
-                ?.GetValue(fieldValue) as Array;
+            // The marshal method returns null for a default ImmutableArray
+            var contents = typeof(ImmutableCollectionsMarshal)
+                .GetMethod(nameof(ImmutableCollectionsMarshal.AsArray))!
+                .MakeGenericMethod(immutableElementType)
+                .Invoke(null, [fieldValue]) as Array;
             return CreateStaticArrayValue(field, contents);
         }
 

@@ -214,12 +214,17 @@ public enum ArrayMode
 /// that need more are compiled as calls.
 /// </param>
 /// <param name="EnableMetalNullSafeLocals">
-/// True if Metal kernels keep local arrays and the locals they take the address
-/// of away from address 0, which some devices give to the first thread-private
-/// object of a kernel and which compares equal to null. This is the default
-/// setting (<c>--metal-null-safe-locals</c>); turning it off saves one element
-/// per local array, and the Metal runtime warns when such a kernel is loaded on
-/// a device known to place locals at address 0.
+/// True if kernels keep local arrays and the locals they take the address of away
+/// from address 0, which some devices give to the first thread-private object of
+/// a kernel and which compares equal to null. This applies to the Cuda, ROCm,
+/// OpenCL and Metal backends despite the name (<c>--metal-null-safe-locals</c>),
+/// which is kept for compatibility, and is the default. Turning it off saves one
+/// element per local array, but a comparison of such an array or local with null
+/// can then be true on Cuda (where nvcc infers the local address space of a
+/// pointer to the first thread-local object), ROCm, OpenCL and Metal devices that
+/// place locals at address 0. The Metal runtime warns when such a kernel is
+/// loaded on a device known to place locals at address 0; the other backends do
+/// not warn.
 /// </param>
 public sealed record class CompilationProperties(
     DebugSymbolsMode DebugSymbolsMode = DebugSymbolsMode.Default,

@@ -177,6 +177,13 @@ record KernelDiagnostic(string Id, string Message, Location Location)
     public const string PointerComparisonId = "ILGPU1216";
 
     /// <summary>
+    /// On a backend without generic pointers, a pointer or reference can point
+    /// into several address spaces, or into shared or local memory while it is
+    /// passed to a helper method or stored to memory.
+    /// </summary>
+    public const string GenericPointerId = "ILGPU1222";
+
+    /// <summary>
     /// A launching method whose delegate parameter is captured by an inline
     /// kernel is virtual or implements an interface member.
     /// </summary>

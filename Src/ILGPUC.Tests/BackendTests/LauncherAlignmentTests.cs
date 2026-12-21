@@ -18,6 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
@@ -67,6 +69,59 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
             int value)
         {
             data[index.GridIndex * ILGPU.Group.Dimension + index.GroupIndex] = value;
+        }
+    }
+
+    /// <summary>
+    /// A structure with padding between and after its fields.
+    /// </summary>
+    public struct MixedArgument
+    {
+        public byte Tag;
+        public long Value;
+        public Half Weight;
+    }
+
+    /// <summary>
+    /// Kernels whose parameters of different sizes and alignments are laid out by
+    /// <c>CompiledKernelGenerator.ComputeKernelArgsSize</c> and by the generated
+    /// <c>KernelArgs</c> structure.
+    /// </summary>
+    private static class ArgsSizeKernels
+    {
+        /// <summary>
+        /// Scalars, views, a structure and a Half, launched with a trailing extent.
+        /// </summary>
+        public static void ImplicitMixedKernel(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data,
+            byte small,
+            Half half,
+            long wide,
+            MixedArgument mixed,
+            ArrayView1D<Half, Stride1D.Dense> halves,
+            short last)
+        {
+            data[index] = small + (int)wide + mixed.Tag + last + (int)half
+                + (int)halves[index];
+        }
+
+        /// <summary>
+        /// The same parameters, launched without a trailing extent, so that the
+        /// last field is narrower than the alignment of the structure.
+        /// </summary>
+        public static void GroupedMixedKernel(
+            ArrayView1D<int, Stride1D.Dense> data,
+            byte small,
+            Half half,
+            long wide,
+            MixedArgument mixed,
+            ArrayView1D<Half, Stride1D.Dense> halves,
+            short last)
+        {
+            long idx = Grid.GlobalThreadIndex;
+            data[idx] = small + (int)wide + mixed.Tag + last + (int)half
+                + (int)halves[idx];
         }
     }
 
@@ -211,6 +266,96 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
 
         AssertNoIndexParameter(signature);
         AssertNoExtents(signature);
+    }
+
+    /// <summary>
+    /// The <c>KernelArgsSize</c> constant of the launcher is the size of the
+    /// generated <c>KernelArgs</c> structure without the padding after its last
+    /// field, measured on the structure itself instead of replayed by hand.
+    /// </summary>
+    [Theory]
+    [InlineData(BackendType.Cuda, nameof(ArgsSizeKernels.ImplicitMixedKernel), true)]
+    [InlineData(BackendType.Cuda, nameof(ArgsSizeKernels.GroupedMixedKernel), false)]
+    [InlineData(BackendType.ROCm, nameof(ArgsSizeKernels.ImplicitMixedKernel), true)]
+    [InlineData(BackendType.ROCm, nameof(ArgsSizeKernels.GroupedMixedKernel), false)]
+    public void KernelArgsSize_MatchesTheKernelArgsStructure(
+        BackendType backend,
+        string kernelName,
+        bool implicitLaunch)
+    {
+        using var helper = new CompilationHelper();
+        var (_, wrapper) = helper.GenerateLauncher(
+            GetKernel(typeof(ArgsSizeKernels), kernelName),
+            backend,
+            implicitLaunch
+                ? new EntryPointLaunch(1, IsGrouped: false)
+                : EntryPointLaunch.Grouped(hasKernelIndex: false));
+
+        var match = Regex.Match(wrapper, @"KernelArgsSize = (\d+);");
+        Assert.True(match.Success, "KernelArgsSize not found in the launcher.");
+        int declaredSize = int.Parse(match.Groups[1].Value);
+
+        // Every field has an alignment of at most 8 and the views and the long
+        // make the structure 8-aligned: its size is the declared size rounded up
+        int structureSize = MeasureKernelArgs(wrapper);
+        Assert.Equal((declaredSize + 7) & ~7, structureSize);
+        if (!implicitLaunch)
+            Assert.NotEqual(declaredSize, structureSize);
+    }
+
+    /// <summary>
+    /// Compiles the marshaling structures of the launcher wrapper and returns the
+    /// size of its <c>KernelArgs</c> structure. The plain structure parameter of
+    /// the test kernels is declared by the tests, not by the wrapper.
+    /// </summary>
+    private static int MeasureKernelArgs(string wrapper)
+    {
+        var structures = Regex.Matches(
+            wrapper,
+            @"\[StructLayout\(LayoutKind\.Sequential\)\]\s+" +
+            @"private unsafe struct \w+\s+\{[^}]*\}");
+        var source = """
+            using System;
+            using System.Runtime.InteropServices;
+            using ILGPU;
+            using ILGPU.Runtime;
+
+            public static unsafe class Probe
+            {
+            """ + string.Join('\n', structures.Select(m => m.Value)) + "\n}";
+        source = Regex.Replace(
+            source,
+            @"\bStruct_\d+\b",
+            typeof(MixedArgument).FullName!.Replace('+', '.'));
+
+        var compilation = RoslynCompiler.CreateCompilation(
+            [source],
+            "KernelArgsSizeProbe",
+            Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary,
+            [Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(
+                typeof(LauncherAlignmentTests).Assembly.Location)]);
+        using var stream = new System.IO.MemoryStream();
+        var result = compilation.Emit(stream);
+        Assert.True(
+            result.Success,
+            string.Join('\n', result.Diagnostics.Select(d => d.ToString())));
+        stream.Position = 0;
+
+        var context = new AssemblyLoadContext("KernelArgsSizeProbe", true);
+        try
+        {
+            var kernelArgs = context.LoadFromStream(stream)
+                .GetType("Probe")!
+                .GetNestedType("KernelArgs", BindingFlags.NonPublic)!;
+            return (int)typeof(Unsafe)
+                .GetMethod(nameof(Unsafe.SizeOf))!
+                .MakeGenericMethod(kernelArgs)
+                .Invoke(null, null)!;
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     #region Alignment

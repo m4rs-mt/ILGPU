@@ -183,4 +183,58 @@ static class AtomicKernels
         Atomic.Exchange(ref d[2], value);
         d[3] = Atomic.CompareExchange(ref d[4], 0.0, value);
     }
+
+    /// <summary>
+    /// Atomics on the elements of a thread-local array.
+    /// </summary>
+    public static void AtomicLocalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> output)
+    {
+        int[] local = new int[3];
+        local[0] = 5;
+        local[1] = 2;
+        local[2] = 9;
+        int add = Atomic.Add(ref local[0], 3);
+        int exchange = Atomic.Exchange(ref local[1], 7);
+        int min = Atomic.Min(ref local[0], 1);
+        int max = Atomic.Max(ref local[2], 4);
+        int cas = Atomic.CompareExchange(ref local[1], 7, 6);
+        int failedCas = Atomic.CompareExchange(ref local[1], 7, 100);
+        int offset = index * 9;
+        output[offset + 0] = add;
+        output[offset + 1] = exchange;
+        output[offset + 2] = min;
+        output[offset + 3] = max;
+        output[offset + 4] = cas;
+        output[offset + 5] = failedCas;
+        output[offset + 6] = local[0];
+        output[offset + 7] = local[1];
+        output[offset + 8] = local[2];
+    }
+
+    /// <summary>
+    /// An atomic on a thread-local array next to one on global memory.
+    /// </summary>
+    public static void AtomicLocalAndGlobalKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        int[] local = new int[2];
+        local[0] = data[index];
+        local[1] = Atomic.Add(ref local[0], 1);
+        data[index] = local[0] + local[1];
+        Atomic.Add(ref data[0], 1);
+    }
+
+    /// <summary>
+    /// A kernel without atomics, whose source holds only the fixed atomic helpers of
+    /// a backend.
+    /// </summary>
+    public static void NoAtomicKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        data[index] += 1;
+    }
 }

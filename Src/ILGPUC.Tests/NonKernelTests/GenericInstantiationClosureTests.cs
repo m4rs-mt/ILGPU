@@ -1180,6 +1180,60 @@ public sealed class GenericInstantiationClosureTests
         },
         {
             """
+            public ref struct Scope<T> where T : unmanaged
+            {
+                public void Dispose() => Launcher.Run<T>(Program.Stream);
+            }
+            public static partial class Program
+            {
+                public static void Entry()
+                {
+                    using (var scope = new Scope<nint>())
+                    {
+                    }
+                }
+            }
+            """,
+            "nint"
+        },
+        {
+            """
+            public ref struct Scope<T> where T : unmanaged
+            {
+                public System.Threading.Tasks.ValueTask DisposeAsync()
+                {
+                    Launcher.Run<T>(Program.Stream);
+                    return default;
+                }
+            }
+            public static partial class Program
+            {
+                public static async System.Threading.Tasks.Task Entry()
+                {
+                    await using var scope = new Scope<nuint>();
+                }
+            }
+            """,
+            "nuint"
+        },
+        {
+            """
+            public struct Wrapped<T> where T : unmanaged { public T Value; }
+            public ref struct Scope<T> where T : unmanaged
+            {
+                private void Dispose(int unused = 0) =>
+                    Launcher.Run<Wrapped<T>>(Program.Stream);
+                public void Dispose() => Launcher.Run<T>(Program.Stream);
+            }
+            public static partial class Program
+            {
+                public static void Entry() { using var scope = new Scope<ulong>(); }
+            }
+            """,
+            "ulong"
+        },
+        {
+            """
             public sealed class Resource<T> : IDisposable where T : unmanaged
             {
                 public void Dispose() => Launcher.Run<T>(Program.Stream);

@@ -98,6 +98,18 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Nested float min and max calls keep propagating NaN operands.
+    /// </summary>
+    [SkippableFact]
+    public async Task NestedMinMax_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/NestedMinMax.cs",
+            ["Kernels.NestedMinMaxKernel"],
+            ["2", "NaN"]);
+    }
+
+    /// <summary>
     /// MathF.Pow and MathF.CopySign follow .NET on negative bases, signed
     /// zeros, infinities and NaNs, for per-lane, uniform and mixed operands.
     /// </summary>
@@ -182,7 +194,8 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
-    /// The 32-bit-only fast math mode compiles double arithmetic as float.
+    /// The 32-bit-only fast math mode compiles double arithmetic as float: the
+    /// sum of 2^24, 1 and 1 loses both ones, while a double sum keeps them.
     /// </summary>
     [SkippableFact]
     public async Task Fast32BitOnly_ProducesCorrectOutput()
@@ -190,8 +203,22 @@ public abstract class FloatSemanticsExecutionTests : ExecutionTestBase
         await VerifyProgramOutputAsync(
             "TestPrograms/FloatSemantics/Fast32BitOnly.cs",
             ["Kernels.Fast32BitOnlyKernel"],
-            ["2", "3", "4", "5"],
+            ["16777216", "16777216", "16777216", "16777216"],
             new CompilationProperties(MathMode: MathMode.Fast32BitOnly));
+    }
+
+    /// <summary>
+    /// Without the 32-bit-only mode the same kernel sums in double and keeps both
+    /// ones, which shows that the test of the mode distinguishes the arithmetic.
+    /// </summary>
+    [SkippableFact]
+    public async Task Fast32BitOnly_DoubleSumKeepsOnes_WithoutTheMode()
+    {
+        RequireCapability(Backend, BackendCapability.Float64);
+        await VerifyProgramOutputAsync(
+            "TestPrograms/FloatSemantics/Fast32BitOnly.cs",
+            ["Kernels.Fast32BitOnlyKernel"],
+            ["16777218", "16777218", "16777218", "16777218"]);
     }
 
     /// <summary>
