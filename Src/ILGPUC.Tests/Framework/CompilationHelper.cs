@@ -301,7 +301,9 @@ sealed class CompilationHelper : DisposeBase
                 sw,
                 IRPrinterFormat.LLVM);
         }
-        catch (NotSupportedException) when (sw.GetStringBuilder().Length > 0)
+        catch (Exception e) when (
+            e is NotSupportedException or KernelCompilationException &&
+            sw.GetStringBuilder().Length > 0)
         {
             // The IR is dumped before source generation, which may reject
             // the module for the target (e.g. double on Metal).

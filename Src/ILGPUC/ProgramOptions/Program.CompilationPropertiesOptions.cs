@@ -73,10 +73,10 @@ sealed partial class Program
             DefaultValueFactory = static _ => FusedMultiplyAddMode.Fast
         };
 
-        /// <summary>Keeps the thread storage of Metal kernels away from address 0.</summary>
+        /// <summary>Keeps the thread storage of kernels away from address 0.</summary>
         readonly Option<bool> _metalNullSafeLocalsOption = new("--metal-null-safe-locals")
         {
-            Description = "Keeps local arrays and the locals whose address is taken away from address 0 on Metal, where some devices place the first of them (true, the default) or not (false)",
+            Description = "Keeps local arrays and the locals whose address is taken away from address 0 on Cuda, ROCm, OpenCL and Metal, where the first of them can be placed there and compare equal to null (true, the default) or not (false, which saves one element per array but can make such comparisons true; despite the name, this applies to all of these backends)",
             DefaultValueFactory = static _ => true
         };
 

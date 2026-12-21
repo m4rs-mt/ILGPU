@@ -51,6 +51,43 @@ public abstract class ArrayExecutionTests : ExecutionTestBase
             new CompilationProperties(ArrayMode: ArrayMode.InlineMutableStaticArrays));
     }
 
+    /// <summary>
+    /// An ImmutableArray lookup table is inlined with the default compilation
+    /// properties, without InlineMutableStaticArrays.
+    /// </summary>
+    [SkippableFact]
+    public async Task ImmutableStaticArray_IsInlinedByDefault()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/ImmutableStaticArray.cs",
+            ["Kernels.PrimesKernel"],
+            ["8", "12", "20", "28"]);
+    }
+
+    /// <summary>
+    /// Local multidimensional arrays created with new T[,] and new T[,,], and
+    /// their lengths.
+    /// </summary>
+    [SkippableFact]
+    public async Task MultiDimArrays_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Array/MultiDimArrays.cs",
+            [
+                "Kernels.GridKernel", "Kernels.CubeKernel",
+                "Kernels.DynamicLengthKernel", "Kernels.StructKernel",
+                "Kernels.LoopKernel", "Kernels.BoundsKernel",
+            ],
+            [
+                "1209", "1309", "1409", "1509",
+                "7", "8", "9", "10",
+                "23", "32", "23", "32",
+                "0", "3", "6", "9",
+                "6", "12", "18", "24",
+                "1", "2", "1", "2",
+            ]);
+    }
+
     [SkippableFact]
     public async Task ArrayBounds_ProducesCorrectOutput()
     {

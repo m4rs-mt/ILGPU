@@ -1328,9 +1328,12 @@ sealed class GenericInstantiationClosure
             return null;
         return type.GetMembers(name)
             .OfType<IMethodSymbol>()
-            .FirstOrDefault(m =>
+            .Where(m =>
                 !m.IsStatic &&
-                m.Parameters.All(p => p.IsOptional || p.IsParams));
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.All(p => p.IsOptional || p.IsParams))
+            .OrderBy(m => m.Parameters.Length)
+            .FirstOrDefault();
     }
 
     /// <summary>

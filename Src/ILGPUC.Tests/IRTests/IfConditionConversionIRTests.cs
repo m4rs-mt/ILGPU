@@ -92,9 +92,88 @@ public sealed class IfConditionConversionIRTests : DisposeBase
             return 2;
         }
 
-        public static int NestedTautology(int a, int b)
+        public static int NestedLadder(int a, int b)
         {
             if (a > 0 && b > 0 || a <= 0)
+                return 1;
+            return 2;
+        }
+
+        public static int NestedTautology(int a, int b)
+        {
+            bool x = a > 0;
+            bool y = b > 0;
+            if ((x & y) | !x | !y)
+                return 1;
+            return 2;
+        }
+
+        public static int NestedContradiction(int a, int b)
+        {
+            bool x = a > 0;
+            bool y = b > 0;
+            if ((x | y) & !x & !y)
+                return 1;
+            return 2;
+        }
+
+        public static int InverseTautology(int a, int b)
+        {
+            if (a < b || a >= b)
+                return 1;
+            return 2;
+        }
+
+        public static int SwappedTautology(int a, int b)
+        {
+            if (a < b || b <= a)
+                return 1;
+            return 2;
+        }
+
+        public static int FloatTautology(float a, float b)
+        {
+            bool p = a < b;
+            if (p || !p)
+                return 1;
+            return 2;
+        }
+
+        public static int FloatContradiction(float a, float b)
+        {
+            bool p = a < b;
+            if (p && !p)
+                return 1;
+            return 2;
+        }
+
+        public static int FloatEqualTautology(float a, float b)
+        {
+            if (a == b || a != b)
+                return 1;
+            return 2;
+        }
+
+        // The following float conditions are NOT tautologies or contradictions:
+        // ordered comparisons are false for NaN operands, so a < b and a >= b
+        // are not complementary and must not be folded.
+        public static int FloatInverseOrdered(float a, float b)
+        {
+            if (a < b || a >= b)
+                return 1;
+            return 2;
+        }
+
+        public static int FloatSwappedOrdered(float a, float b)
+        {
+            if (a < b || b <= a)
+                return 1;
+            return 2;
+        }
+
+        public static int FloatNegatedSwapped(float a, float b)
+        {
+            if (a < b || !(b <= a))
                 return 1;
             return 2;
         }
@@ -267,6 +346,29 @@ public sealed class IfConditionConversionIRTests : DisposeBase
             }
             Check(block.TerminationValue);
         }
+    }
+
+    /// <summary>
+    /// Returns true if the given method returns the same constant on every path
+    /// without any remaining conditional branch.
+    /// </summary>
+    private static bool IsConstantReturn(Method method)
+    {
+        int? result = null;
+        foreach (var block in method.Blocks)
+        {
+            if (block.TerminationKind == BlockTerminationKind.Conditional)
+                return false;
+            if (!ReturnView.TryCreate(block, out var returnView))
+                continue;
+            if (returnView.ReturnValue is not PrimitiveValue constant ||
+                result is not null && result != constant.Int32Value)
+            {
+                return false;
+            }
+            result = constant.Int32Value;
+        }
+        return result.HasValue;
     }
 
     private static MethodInfo GetSnippet(string name) =>
@@ -452,15 +554,37 @@ public sealed class IfConditionConversionIRTests : DisposeBase
     [InlineData(nameof(Snippets.CommutedTautology), 1)]
     [InlineData(nameof(Snippets.Contradiction), 2)]
     [InlineData(nameof(Snippets.CommutedContradiction), 2)]
+    [InlineData(nameof(Snippets.NestedTautology), 1)]
+    [InlineData(nameof(Snippets.NestedContradiction), 2)]
+    [InlineData(nameof(Snippets.InverseTautology), 1)]
+    [InlineData(nameof(Snippets.SwappedTautology), 1)]
+    [InlineData(nameof(Snippets.FloatTautology), 1)]
+    [InlineData(nameof(Snippets.FloatContradiction), 2)]
+    [InlineData(nameof(Snippets.FloatEqualTautology), 1)]
     public void ConstantCondition_FoldsTheBranch(string snippet, int expected)
     {
         // p || !p and p && !p fold to constant conditions, the branch vanishes
+        // (also for float comparisons, whose negation is the unordered inverse)
         var method = OptimizeMethod(GetSnippet(snippet));
         Assert.Equal(expected, GetConstantReturnValue(method));
     }
 
     [Theory]
-    [InlineData(typeof(Snippets), nameof(Snippets.NestedTautology))]
+    [InlineData(nameof(Snippets.FloatInverseOrdered))]
+    [InlineData(nameof(Snippets.FloatSwappedOrdered))]
+    [InlineData(nameof(Snippets.FloatNegatedSwapped))]
+    public void UnorderedFloatCondition_KeepsTheBranch(string snippet)
+    {
+        // With NaN operands both ordered comparisons are false, so these
+        // disjunctions are false for NaN and may not fold to constant true.
+        // The matching conjunction a < b && a >= b is a contradiction for all
+        // inputs, its semantics are covered by the execution truth table
+        var method = OptimizeMethod(GetSnippet(snippet));
+        Assert.False(IsConstantReturn(method));
+    }
+
+    [Theory]
+    [InlineData(typeof(Snippets), nameof(Snippets.NestedLadder))]
     [InlineData(typeof(BasicIfKernels), nameof(BasicIfKernels.IfAndOrKernel))]
     public void FoldedConditions_ContainNoTrivialLogic(System.Type type, string name)
     {

@@ -132,8 +132,14 @@ partial class CodeGenerator
             return;
         }
 
-        // Dispatch class types to specialized handlers
-        if (type.IsClass && !type.IsValueType)
+        // Multidimensional arrays of delegates are not supported
+        if (type.IsArray)
+            VerifyNoDelegateArray(type.GetElementType()!);
+
+        // Dispatch class types to specialized handlers. Multidimensional arrays
+        // are created by their constructor intrinsic, which stores the new array
+        // to the address it receives, like the constructor of a value type.
+        if (type.IsClass && !type.IsValueType && !type.IsArray)
         {
             if (typeof(Delegate).IsAssignableFrom(type))
             {

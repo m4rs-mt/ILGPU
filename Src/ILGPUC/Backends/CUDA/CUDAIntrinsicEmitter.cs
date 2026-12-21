@@ -23,6 +23,32 @@ namespace ILGPUC.Backends.Cuda;
 /// </summary>
 sealed class CudaIntrinsicEmitter : IntrinsicEmitter
 {
+    #region Warp Mask
+
+    /// <summary>
+    /// The name of the device function (defined in the header of the generated
+    /// source) that returns the participation mask of the calling thread's warp.
+    /// </summary>
+    public const string WarpMaskFunction = "ilgpu_warp_mask";
+
+    /// <summary>
+    /// The participation mask of the warp-level <c>_sync</c> intrinsics: all lanes
+    /// of the calling thread's warp that exist in its block.
+    /// </summary>
+    /// <remarks>
+    /// The mask follows from the launched block size, so it is the same for every
+    /// lane of the warp: <c>0xffffffff</c> for full warps and the leading lanes
+    /// for a partial last warp, e.g. blocks smaller than a warp, which
+    /// auto-grouped launches of small extents produce. <c>__activemask()</c>
+    /// is not an alternative: it reports the lanes that happen to be converged
+    /// and does not guarantee reconvergence under independent thread scheduling
+    /// (Volta and newer), so a mask derived from it can silently exclude lanes
+    /// that are supposed to take part.
+    /// </remarks>
+    private const string WarpMask = WarpMaskFunction + "()";
+
+    #endregion
+
     #region Mathematical Operations
 
     /// <inheritdoc/>
@@ -360,10 +386,10 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
             (PredicateBarrierKind.GroupLevel, _) =>
                 $"(__syncthreads_or({predicate}) != 0)",
             (_, PredicateBarrierPredicateKind.PopCount) =>
-                $"__popc(__ballot_sync(__activemask(), {predicate}))",
+                $"__popc(__ballot_sync({WarpMask}, {predicate}))",
             (_, PredicateBarrierPredicateKind.And) =>
-                $"(__all_sync(__activemask(), {predicate}) != 0)",
-            _ => $"(__any_sync(__activemask(), {predicate}) != 0)",
+                $"(__all_sync({WarpMask}, {predicate}) != 0)",
+            _ => $"(__any_sync({WarpMask}, {predicate}) != 0)",
         };
 
     #endregion
@@ -377,7 +403,7 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         ShuffleKind kind,
         ArithmeticBasicValueType type)
     {
-        // CUDA uses __shfl_sync variants with 0xffffffff as the mask (all lanes active)
+        // CUDA uses __shfl_sync variants, whose mask names the participating lanes
         var intrinsic = kind switch
         {
             ShuffleKind.Generic => "__shfl_sync",
@@ -387,11 +413,11 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
             _ => throw new ArgumentException($"Unknown shuffle kind: {kind}")
         };
 
-        // Use __activemask() so partial-warp blocks (block size <
-        // warpSize, common with auto-grouped launches at small extents)
-        // do not get garbage from inactive lanes. __shfl_sync with a
-        // mask containing inactive lanes is undefined behaviour.
-        return $"{intrinsic}(__activemask(), {variable}, {origin})";
+        // The mask holds the lanes of the warp that exist in the block: a mask
+        // with lanes of a partial-warp block (block size < warpSize, common with
+        // auto-grouped launches at small extents) that do not exist is undefined
+        // behaviour (see WarpMask)
+        return $"{intrinsic}({WarpMask}, {variable}, {origin})";
     }
 
     /// <inheritdoc/>
@@ -405,7 +431,7 @@ sealed class CudaIntrinsicEmitter : IntrinsicEmitter
         // For warp-level: use __shfl_sync
         // For group-level: would need shared memory (not commonly supported as intrinsic)
         if (kind == BroadcastKind.WarpLevel)
-            return $"__shfl_sync(__activemask(), {variable}, {origin})";
+            return $"__shfl_sync({WarpMask}, {variable}, {origin})";
 
         // Group-level broadcast not directly supported in CUDA
         throw new NotSupportedException(

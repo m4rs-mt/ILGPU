@@ -379,8 +379,7 @@ abstract class Backend(
         }
 
         bool severalSpaces = (flags & (flags - 1)) != AddressSpaceFlags.None;
-        bool crossesMethod = value is Parameter || value is MethodCall ||
-            IsPassedAcrossMethods(value);
+        bool crossesMethod = value is Parameter || IsPassedAcrossMethods(value);
         string reason;
         if (severalSpaces)
         {
@@ -547,7 +546,7 @@ abstract class Backend(
     /// Returns the exception rejecting a generic pointer or reference of the
     /// given method for the given reason.
     /// </summary>
-    private NotSupportedException GetGenericPointerException(
+    private KernelCompilationException GetGenericPointerException(
         Module module,
         Method method,
         Location location,
@@ -557,12 +556,12 @@ abstract class Backend(
         var where = method == kernel
             ? string.Empty
             : $" in '{GetDisplayName(method)}'";
-        var message = location.FormatErrorMessage(
+        return new KernelCompilationException(
+            KernelDiagnostic.GenericPointerId,
             $"Kernel '{GetDisplayName(kernel)}': a pointer or reference{where} " +
-            reason);
-        return new NotSupportedException(
-            $"{message}. {BackendType} does not support generic pointers; make " +
-            "each pointer or reference point into a single address space.");
+            $"{reason}. {BackendType} does not support generic pointers; make " +
+            "each pointer or reference point into a single address space.",
+            location);
     }
 
     /// <summary>

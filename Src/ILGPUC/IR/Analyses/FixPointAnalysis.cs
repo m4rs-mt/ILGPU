@@ -70,7 +70,9 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
     /// Pure values are not part of any block chain. When enabled, every pure
     /// value that is (transitively) used by a block value or a terminator is
     /// passed to <see cref="Analyze"/>; otherwise, pure values keep their
-    /// initial type-based value.
+    /// initial type-based value. The analysis value of a pure value must only
+    /// depend on the analysis values of its operands: it is recomputed only
+    /// after one of its operands changed.
     /// </remarks>
     protected virtual bool AnalyzesPureValues => false;
 
@@ -197,9 +199,14 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
 
         // Pure values float outside the block chains; they are analyzed on
         // demand, operands first, whenever a block value or a terminator that
-        // uses them is processed. Each pure value is analyzed at most once per
-        // sweep.
+        // uses them is processed. Each pure value is visited at most once per
+        // sweep, and only re-analyzed if one of its operands changed since it
+        // was analyzed last: changes are tracked with a logical clock.
         var visitedPureValues = method.CreateSet<PureValue>();
+        var changeTimes = method.Module.CreateGlobalMap<long>();
+        var analysisTimes = method.Module.CreateGlobalMap<long>();
+        var pureValueStack = new Stack<(PureValue Value, int NextOperand)>();
+        long clock = 0;
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         bool Update(Value value)
@@ -209,19 +216,61 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
                 : CreateInitialValue(value.Type);
             var newValue = Merge(oldValue, Analyze(value, valueData));
             valueData[value] = newValue;
-            return !oldValue.Equals(newValue);
+            if (oldValue.Equals(newValue))
+                return false;
+            changeTimes[value] = ++clock;
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        bool UpdatePureValueOnce(PureValue pureValue)
+        {
+            if (analysisTimes.TryGetValue(pureValue, out var analyzedAt))
+            {
+                bool operandChanged = false;
+                foreach (var operand in pureValue.Values)
+                {
+                    operandChanged |=
+                        changeTimes.TryGetValue(operand, out var changedAt) &&
+                        changedAt > analyzedAt;
+                }
+                if (!operandChanged)
+                    return false;
+            }
+
+            bool changed = Update(pureValue);
+            analysisTimes[pureValue] = clock;
+            return changed;
+        }
+
+        // Walks the operand DAG iteratively (operands first), as chains of
+        // pure values can be arbitrarily deep
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         bool UpdatePureValue(Value value)
         {
-            if (value is not PureValue pureValue || !visitedPureValues.Add(pureValue))
+            if (value is not PureValue root || !visitedPureValues.Add(root))
                 return false;
 
             bool changed = false;
-            foreach (var operand in pureValue.Values)
-                changed |= UpdatePureValue(operand);
-            return Update(pureValue) | changed;
+            pureValueStack.Push((root, 0));
+            while (pureValueStack.Count > 0)
+            {
+                var (pureValue, nextOperand) = pureValueStack.Pop();
+                var operands = pureValue.Values;
+                if (nextOperand >= operands.Length)
+                {
+                    changed |= UpdatePureValueOnce(pureValue);
+                    continue;
+                }
+
+                pureValueStack.Push((pureValue, nextOperand + 1));
+                if (operands[nextOperand] is PureValue operand &&
+                    visitedPureValues.Add(operand))
+                {
+                    pureValueStack.Push((operand, 0));
+                }
+            }
+            return changed;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -270,7 +319,10 @@ abstract class FixPointAnalysis<T, TDirection>(T defaultValue = default)
                     valueData[param] = newParamValue;
 
                     // Track if parameter changed
-                    calleeChanged |= !oldParamValue.Equals(newParamValue);
+                    if (oldParamValue.Equals(newParamValue))
+                        continue;
+                    changeTimes[param] = ++clock;
+                    calleeChanged = true;
                 }
 
                 // Notify that the callee needs re-analysis

@@ -135,6 +135,26 @@ static class UnsupportedNumericTypeKernels
     }
 
     /// <summary>
+    /// Stores and copies Int128 and decimal values through local
+    /// multidimensional arrays, whose constructors and accessors are provided by
+    /// the runtime.
+    /// </summary>
+    public static void LocalMultidimensionalArrayKernel(
+        Index1D index,
+        ArrayView1D<Int128, Stride1D.Dense> values,
+        ArrayView1D<Wide, Stride1D.Dense> wides)
+    {
+        var grid = new Int128[2, 2];
+        grid[1, index % 2] = values[index];
+        values[index] = grid[1, index % 2];
+        var amounts = new decimal[2, 2, 2];
+        amounts[0, 1, index % 2] = wides[index].Amount;
+        var wide = wides[index];
+        wide.Amount = amounts[0, 1, index % 2];
+        wides[index] = wide;
+    }
+
+    /// <summary>
     /// Uses 64-bit integers, generic math and the generic conversions of the
     /// integer types, whose library implementations call Int128 and decimal
     /// members in branches for other type arguments.
@@ -257,6 +277,12 @@ public sealed class UnsupportedNumericTypeTests
     [Theory]
     [InlineData(nameof(UnsupportedNumericTypeKernels.StorageKernel), BackendType.CPU)]
     [InlineData(nameof(UnsupportedNumericTypeKernels.StorageKernel), BackendType.Metal)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
+        BackendType.CPU)]
+    [InlineData(
+        nameof(UnsupportedNumericTypeKernels.LocalMultidimensionalArrayKernel),
+        BackendType.Metal)]
     [InlineData(nameof(UnsupportedNumericTypeKernels.SupportedKernel), BackendType.CPU)]
     [InlineData(
         nameof(UnsupportedNumericTypeKernels.SupportedKernel),

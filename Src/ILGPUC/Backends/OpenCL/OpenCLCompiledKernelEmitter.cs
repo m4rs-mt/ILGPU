@@ -11,7 +11,6 @@
 
 using ILGPU.Runtime;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 
 namespace ILGPUC.Backends.OpenCL;
 
@@ -19,7 +18,7 @@ namespace ILGPUC.Backends.OpenCL;
 /// OpenCL-specific compiled kernel emitter that generates classes deriving from
 /// CLCompiledKernel.
 /// </summary>
-sealed partial class OpenCLCompiledKernelEmitter(
+sealed class OpenCLCompiledKernelEmitter(
     int clcMajor,
     int clcMinor,
     KernelEmbedMode embedMode = KernelEmbedMode.Source) : CompiledKernelEmitter
@@ -52,22 +51,22 @@ sealed partial class OpenCLCompiledKernelEmitter(
     }
 
     /// <remarks>
-    /// The capabilities are derived from the generated OpenCL C source, which
-    /// names exactly the optional features the device driver must provide.
-    /// Without them, the accelerator would try to build a kernel that uses
-    /// e.g. <c>double</c> on a device without fp64 and fail.
+    /// The capabilities are the optional features that the code generator
+    /// recorded for the generated OpenCL C source. Without them, the
+    /// accelerator would try to build a kernel that uses e.g. <c>double</c> on
+    /// a device without fp64 and fail.
     /// </remarks>
     public override void EmitRequiredCapabilitiesProperty(LauncherEmissionContext ctx)
     {
-        var source = ctx.KernelSourceCode ?? string.Empty;
+        var features = ctx.RequiredFeatures;
         var required = new List<string>();
-        if (DoubleRegex().IsMatch(source))
+        if (features.HasFlag(KernelFeatures.Float64))
             required.Add("Float64 = true");
-        if (HalfRegex().IsMatch(source))
+        if (features.HasFlag(KernelFeatures.Float16))
             required.Add("Float16 = true");
-        if (Int64AtomicsRegex().IsMatch(source))
+        if (features.HasFlag(KernelFeatures.Int64Atomics))
             required.Add("Int64Atomics = true");
-        if (SubGroupsRegex().IsMatch(source))
+        if (features.HasFlag(KernelFeatures.SubGroups))
             required.Add("SubGroups = true");
 
         ctx.WriteLine("public override AcceleratorCapabilities RequiredCapabilities =>");
@@ -75,17 +74,4 @@ sealed partial class OpenCLCompiledKernelEmitter(
             ? "    new CLAcceleratorCapabilities();"
             : $"    new CLAcceleratorCapabilities {{ {string.Join(", ", required)} }};");
     }
-
-    [GeneratedRegex(@"\bdouble\d*\b")]
-    private static partial Regex DoubleRegex();
-
-    [GeneratedRegex(@"\bhalf\d*\b")]
-    private static partial Regex HalfRegex();
-
-    // 64-bit atomics are emitted as the cl_khr_int64_*_atomics atom_* functions
-    [GeneratedRegex(@"\batom_\w+\s*\(")]
-    private static partial Regex Int64AtomicsRegex();
-
-    [GeneratedRegex(@"\b(intel_)?sub_group_\w+\s*\(|\bget_(max_)?sub_group_\w+\s*\(")]
-    private static partial Regex SubGroupsRegex();
 }

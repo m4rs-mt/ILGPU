@@ -121,6 +121,18 @@ sealed class MetalLanguageConfiguration : LanguageConfiguration
             yield return "}";
         }
 
+        // Float minimum and maximum with the NaN propagation of .NET: metal::min
+        // and metal::max return the other operand if one is NaN. Each operand is
+        // named once at the call, so nested operations do not repeat each other.
+        yield return "template <typename T> inline T ilgpu_min_nan(T x, T y) {";
+        yield return "    return metal::isunordered(x, y) ? x + y : " +
+            "metal::min(x, y);";
+        yield return "}";
+        yield return "template <typename T> inline T ilgpu_max_nan(T x, T y) {";
+        yield return "    return metal::isunordered(x, y) ? x + y : " +
+            "metal::max(x, y);";
+        yield return "}";
+
         // IEEE 754 remainder, which the Metal standard library lacks. The exact
         // fmod reduces |x| below 2|y| and keeps the parity of the quotient that
         // rounds halfway cases to even; subtracting |y| at most twice from a

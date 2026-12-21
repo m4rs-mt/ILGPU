@@ -814,44 +814,6 @@ unsafe partial class CudaAPI
             kernelArgs);
 
     /// <summary>
-    /// Launches the given kernel function using explicit 3-D grid and
-    /// block dimensions. Forwards directly to <c>cuLaunchKernel</c>.
-    /// </summary>
-    /// <param name="kernelFunction">The function to launch.</param>
-    /// <param name="gridDimX">Grid dimension along X.</param>
-    /// <param name="gridDimY">Grid dimension along Y.</param>
-    /// <param name="gridDimZ">Grid dimension along Z.</param>
-    /// <param name="blockDimX">Block (group) dimension along X.</param>
-    /// <param name="blockDimY">Block (group) dimension along Y.</param>
-    /// <param name="blockDimZ">Block (group) dimension along Z.</param>
-    /// <param name="sharedMemSizeInBytes">Dynamic shared-memory size in bytes.</param>
-    /// <param name="stream">The associated accelerator stream.</param>
-    /// <param name="args">The legacy kernel arguments pointer (unused).</param>
-    /// <param name="kernelArgs">The CU_LAUNCH_PARAM_* config buffer.</param>
-    /// <returns>The error status.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public CudaError LaunchKernel3D(
-        IntPtr kernelFunction,
-        int gridDimX,
-        int gridDimY,
-        int gridDimZ,
-        int blockDimX,
-        int blockDimY,
-        int blockDimZ,
-        int sharedMemSizeInBytes,
-        IntPtr stream,
-        IntPtr args,
-        IntPtr kernelArgs) =>
-        cuLaunchKernel(
-            kernelFunction,
-            gridDimX, gridDimY, gridDimZ,
-            blockDimX, blockDimY, blockDimZ,
-            sharedMemSizeInBytes,
-            stream,
-            args,
-            kernelArgs);
-
-    /// <summary>
     /// Launches a kernel using a flat KernelArgs buffer and explicit 3-D
     /// grid / block dimensions. The auto-grouping path in
     /// <see cref="LaunchKernelWithStruct{T}"/> assumes 1-D dispatch (with

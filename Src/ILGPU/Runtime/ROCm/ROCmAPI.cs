@@ -418,21 +418,85 @@ unsafe partial class ROCmAPI
         hipSetDevice(device);
 
     /// <summary>
+    /// The size of <c>hipDeviceProp_tR0600</c> in bytes.
+    /// </summary>
+    private const int DevicePropertiesSize = 1472;
+
+    /// <summary>
+    /// The offset of the <c>gcnArchName</c> field of <c>hipDeviceProp_tR0600</c>
+    /// in bytes (<c>char[256]</c>).
+    /// </summary>
+    private const int GcnArchNameOffset = 1160;
+
+    /// <summary>
+    /// The size of the <c>gcnArchName</c> field in bytes.
+    /// </summary>
+    private const int GcnArchNameSize = 256;
+
+    /// <summary>
     /// Returns the AMD target ID of the specified device (e.g. "gfx1100" or
     /// "gfx90a:sramecc+:xnack-"), which selects the code object to load.
     /// </summary>
+    /// <remarks>
+    /// The target ID is read from the <c>gcnArchName</c> field of the device
+    /// properties at a fixed offset of the <c>hipDeviceProp_tR0600</c> layout
+    /// (unchanged since ROCm 6.0). HIP offers no attribute-based query, so the
+    /// result is validated instead: if the layout differs, the field holds other
+    /// data and <see cref="ROCmError.InvalidValue"/> is returned with an empty
+    /// architecture, rather than a garbage target ID that rejects every kernel.
+    /// </remarks>
     public ROCmError GetDeviceArchitecture(out string architecture, int device)
     {
-        // hipDeviceProp_tR0600: 1472 bytes, gcnArchName (char[256]) at offset
-        // 1160 on all 64-bit platforms (unchanged since ROCm 6.0).
-        const int propertiesSize = 1472;
-        const int gcnArchNameOffset = 1160;
-        var buffer = stackalloc byte[propertiesSize];
+        var buffer = stackalloc byte[DevicePropertiesSize];
         var error = hipGetDevicePropertiesR0600(buffer, device);
-        architecture = error == ROCmError.Success
-            ? new string((sbyte*)(buffer + gcnArchNameOffset))
-            : string.Empty;
-        return error;
+        if (error != ROCmError.Success)
+        {
+            architecture = string.Empty;
+            return error;
+        }
+
+        return TryParseArchitecture(
+            new ReadOnlySpan<byte>(buffer + GcnArchNameOffset, GcnArchNameSize),
+            out architecture)
+            ? ROCmError.Success
+            : ROCmError.InvalidValue;
+    }
+
+    /// <summary>
+    /// Parses and validates the null-terminated <c>gcnArchName</c> field of the
+    /// device properties: an AMD target ID, which starts with "gfx" followed by the
+    /// processor and consists of letters, digits and the feature separators of
+    /// target IDs (':', '+', '-' and '.').
+    /// </summary>
+    /// <param name="field">The bytes of the <c>gcnArchName</c> field.</param>
+    /// <param name="architecture">
+    /// The target ID, or an empty string if the field does not hold one.
+    /// </param>
+    /// <returns>True, if the field holds a valid target ID.</returns>
+    internal static bool TryParseArchitecture(
+        ReadOnlySpan<byte> field,
+        out string architecture)
+    {
+        architecture = string.Empty;
+        int length = field.IndexOf((byte)0);
+        if (length < 0)
+            return false;
+
+        var name = field[..length];
+        if (name.Length <= 3 || !name.StartsWith("gfx"u8))
+            return false;
+        foreach (byte c in name)
+        {
+            bool valid = c is >= (byte)'a' and <= (byte)'z'
+                or >= (byte)'A' and <= (byte)'Z'
+                or >= (byte)'0' and <= (byte)'9'
+                or (byte)':' or (byte)'+' or (byte)'-' or (byte)'.';
+            if (!valid)
+                return false;
+        }
+
+        architecture = System.Text.Encoding.ASCII.GetString(name);
+        return true;
     }
 
     /// <summary>

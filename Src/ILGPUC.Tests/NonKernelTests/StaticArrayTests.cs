@@ -35,6 +35,7 @@ public sealed class StaticArrayTests
     {
         public static readonly int[] Table = [1, 2, 3];
         public static readonly int[]? Missing = null;
+        public static readonly ImmutableArray<int> DefaultTable = default;
         public static readonly int[] Huge = Enumerable.Range(0, 2000).ToArray();
         public static readonly Holder Nested = new() { Values = [1, 2] };
         public static readonly ImmutableArray<Func<int, int>> DelegateTable =
@@ -50,6 +51,11 @@ public sealed class StaticArrayTests
             Index1D index,
             ArrayView1D<int, Stride1D.Dense> data) =>
             data[index] = Missing![index];
+
+        public static void ReadsDefaultTable(
+            Index1D index,
+            ArrayView1D<int, Stride1D.Dense> data) =>
+            data[index] = DefaultTable[index];
 
         public static void ReadsHuge(
             Index1D index,
@@ -83,6 +89,11 @@ public sealed class StaticArrayTests
             ["Kernels.Table", "ImmutableArray", "InlineMutableStaticArrays"]
         },
         { nameof(Kernels.ReadsMissing), true, ["Kernels.Missing", "is null"] },
+        {
+            nameof(Kernels.ReadsDefaultTable),
+            false,
+            ["Kernels.DefaultTable", "is null"]
+        },
         { nameof(Kernels.ReadsHuge), true, ["Kernels.Huge", "2000 elements"] },
         {
             nameof(Kernels.ReadsNested),
