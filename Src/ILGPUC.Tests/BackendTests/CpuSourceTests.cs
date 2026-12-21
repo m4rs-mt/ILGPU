@@ -27,6 +27,48 @@ namespace ILGPUC.Tests.BackendTests;
 /// </summary>
 public sealed class CpuSourceTests
 {
+    /// <summary>
+    /// A conditional whose condition directly follows a prefix operator, a cast
+    /// or an arithmetic operator, which then applies to the condition alone.
+    /// </summary>
+    private static readonly Regex UnparenthesizedConditional =
+        new(@"(?:[-~!]|\(float\)|[*/+] )\w+ \? ");
+
+    private static readonly Regex ParenthesizedConditional = new(@"\(\w+ \? ");
+
+    /// <summary>
+    /// The fragment that each kernel emits for its operator applied to a
+    /// conditional: the operator, its cast or its call, and the parenthesized
+    /// conditional.
+    /// </summary>
+    private static readonly System.Collections.Generic.Dictionary<string, string>
+        ExpectedConditionals = new()
+        {
+            [nameof(UnaryPrecedenceKernels.AbsSelectIntKernel)] =
+                @"Math\.Abs\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.BinarySelectKernel)] =
+                @"\(int\)\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.ConvertSelectKernel)] =
+                @"\(float\)\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.FusedMultiplyAddSelectHalfKernel)] =
+                @"\(float\)\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.FusedMultiplyAddSelectKernel)] =
+                @"MultiplyAdd\(\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectDoubleKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectFloatKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectHalfKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectIntKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectLongKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NegSelectSByteKernel)] = @"= -\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectBoolKernel)] = @"= !\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectIntKernel)] = @"= ~\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.NotSelectShortKernel)] = @"= ~\(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.RcpSelectFloatKernel)] =
+                @"1\.0f / \(\w+ \? ",
+            [nameof(UnaryPrecedenceKernels.SqrtSelectHalfKernel)] =
+                @"Sqrt\(\(float\)\(\w+ \? ",
+        };
+
     private static readonly Regex ConstantStore =
         new(@"\.ScatterFill\([^,]+, 0L?, activeMask\);");
 
@@ -298,5 +340,144 @@ public sealed class CpuSourceTests
 
         Assert.Matches(@"= \(nint\)\w+\[_si\]\.Field0;", source);
         Assert.Matches(@"Field0 = \(int\*\)[\w.]+\[_si\]", source);
+    }
+
+    /// <summary>
+    /// The kernels applying operators to uniform conditionals.
+    /// </summary>
+    public static TheoryData<string, OptimizationLevel> UnaryOfConditionalCases
+    {
+        get
+        {
+            // Without optimizations, the conditionals remain branches
+            var data = new TheoryData<string, OptimizationLevel>();
+            foreach (var opt in new[] { OptimizationLevel.O1, OptimizationLevel.O2 })
+            {
+                foreach (var kernel in typeof(UnaryPrecedenceKernels).GetMethods(
+                    BindingFlags.Public | BindingFlags.Static))
+                {
+                    data.Add(kernel.Name, opt);
+                }
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Uniform conditionals with a single use are emitted inline: as the
+    /// operand of a unary operator, a cast to float or a multiply-add they are
+    /// parenthesized, as the operator would otherwise apply to the condition
+    /// alone, which C# rejects (CS0023) or, for a logical negation,
+    /// silently evaluates.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(UnaryOfConditionalCases))]
+    public void UnaryOfConditional_IsParenthesized(
+        string kernelName,
+        OptimizationLevel opt)
+    {
+        var kernel = typeof(UnaryPrecedenceKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        var source = helper.GenerateBackendCode(
+            kernel,
+            BackendType.CPU,
+            new CompilationProperties(OptimizationLevel: opt)).SourceCode;
+
+        Assert.DoesNotMatch(UnparenthesizedConditional, source);
+        Assert.Matches(ParenthesizedConditional, source);
+        // The operator of the kernel applies to the parenthesized conditional
+        if (ExpectedConditionals.TryGetValue(kernelName, out var expected))
+            Assert.Matches(expected, source);
+    }
+
+    /// <summary>
+    /// A uniform operand of a per-lane select that is broadcast to all lanes.
+    /// </summary>
+    private static readonly Regex SelectOperand =
+        new(@"CPUVectorIntrinsics\.Broadcast<\w+>\(_sel_\d+_[ctf], (?<operand>[^;]*)\);");
+
+    /// <summary>
+    /// A per-lane select and its four arguments.
+    /// </summary>
+    private static readonly Regex Select =
+        new(@"CPUVectorIntrinsics\.Select<\w+>\((?<arguments>[^;]*)\);");
+
+    private static readonly Regex Name = new(@"^[\w.]+$");
+
+    private static readonly Regex Comments =
+        new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline);
+
+    /// <summary>
+    /// A conditional as the condition of another conditional without
+    /// parentheses, which reads as c ? a : (b ? x : y).
+    /// </summary>
+    private static readonly Regex UnparenthesizedCondition =
+        new(@"\?[^;()?:]*:[^;()?:]*\?");
+
+    /// <summary>
+    /// The kernels whose per-lane selects have a conditional as their uniform
+    /// condition or arm.
+    /// </summary>
+    public static TheoryData<string, OptimizationLevel> PredicateOperandCases
+    {
+        get
+        {
+            var data = new TheoryData<string, OptimizationLevel>();
+            foreach (var opt in new[]
+                { OptimizationLevel.O0, OptimizationLevel.O1, OptimizationLevel.O2 })
+            {
+                data.Add(
+                    nameof(PredicateOperandKernels.UniformSelectConditionKernel),
+                    opt);
+                data.Add(nameof(PredicateOperandKernels.NotSelectConditionKernel), opt);
+                data.Add(nameof(PredicateOperandKernels.BoolSelectKernel), opt);
+                data.Add(nameof(PredicateOperandKernels.ViewSelectKernel), opt);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Conditionals with a uniform condition and uniform arms are emitted by
+    /// the shared expression emitter. A per-lane select passes its uniform
+    /// operands, which may be inlined conditionals, as arguments of a call, and
+    /// selects between names, so no operand of a select is read as part of an
+    /// operator expression around it, and no conditional reads as the false
+    /// arm of the conditional it is the condition of.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PredicateOperandCases))]
+    public void PredicateOperands_AreCallArguments(
+        string kernelName,
+        OptimizationLevel opt)
+    {
+        var kernel = typeof(PredicateOperandKernels).GetMethod(kernelName)!;
+        using var helper = new CompilationHelper(BackendType.CPU);
+        // As in the execution tests, without the bounds checks of the views
+        var props = new CompilationProperties(
+            EnableAssertions: false,
+            OptimizationLevel: opt);
+        var source = AssertionRecorder.Run(
+            () => helper.GenerateBackendCode(kernel, BackendType.CPU, props))
+            .SourceCode;
+
+        Assert.DoesNotMatch(
+            UnparenthesizedCondition,
+            Comments.Replace(source, string.Empty));
+        foreach (Match select in Select.Matches(source))
+        {
+            var arguments = select.Groups["arguments"].Value.Split(", ");
+            Assert.Equal(4, arguments.Length);
+            Assert.All(arguments, argument => Assert.Matches(Name, argument));
+        }
+
+        // Without optimizations, most conditionals remain branches
+        if (opt != OptimizationLevel.O0)
+        {
+            Assert.Matches(Select, source);
+            Assert.Contains(
+                SelectOperand.Matches(source),
+                operand => operand.Groups["operand"].Value.Contains(" ? "));
+        }
     }
 }
