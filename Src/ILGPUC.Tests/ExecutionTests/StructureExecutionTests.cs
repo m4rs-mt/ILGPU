@@ -23,6 +23,42 @@ public abstract class StructureExecutionTests : ExecutionTestBase
     protected StructureExecutionTests(ITestOutputHelper output, BackendType backend)
         : base(output, backend) { }
 
+    /// <summary>
+    /// Struct parameters of 1 KB, 4 KB, 5 KB, 16 KB and 32 KB are passed to the
+    /// kernel unchanged. Metal sets at most 4 KB of data directly in a command
+    /// encoder: the launcher passes larger parameters in temporary buffers
+    /// instead of aborting the process. The other backends have smaller,
+    /// device-dependent limits (CUDA up to 32,764 bytes on newer GPUs), so that
+    /// these parameters are limited to the CPU and Metal; the 1 KB parameter runs
+    /// on every backend in <see cref="SmallParameters_ProducesCorrectOutput"/>.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O2)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O2)]
+    public async Task LargeParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        Skip.IfNot(
+            Backend is BackendType.CPU or BackendType.Metal,
+            $"{Backend} does not take parameters of 32 KB");
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/LargeParameters.cs",
+            [
+                "Kernels.Kernel1K",
+                "Kernels.Kernel4K",
+                "Kernels.Kernel5K",
+                "Kernels.Kernel16K",
+                "Kernels.Kernel32K",
+            ],
+            ["1K ok", "4K ok", "5K ok", "16K ok", "32K ok"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
     [SkippableFact]
     public async Task StructFieldAccess_ProducesCorrectOutput()
     {
@@ -324,6 +360,25 @@ public abstract class StructureExecutionTests : ExecutionTestBase
                 "Kernels.MutualKernel",
             ],
             ["111 112 113 114", "7 8 9 10", "0 2 4 6", "100 101 102 103"],
+            new CompilationProperties { OptimizationLevel = level },
+            programOptimization);
+    }
+
+    /// <summary>
+    /// A struct parameter of 1 KB is passed to the kernel unchanged on every
+    /// backend.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release, OptimizationLevel.O1)]
+    [InlineData(RoslynOptimizationLevel.Debug, OptimizationLevel.O0)]
+    public async Task SmallParameters_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization,
+        OptimizationLevel level)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Structure/SmallParameters.cs",
+            ["Kernels.Kernel1K"],
+            ["1K ok"],
             new CompilationProperties { OptimizationLevel = level },
             programOptimization);
     }

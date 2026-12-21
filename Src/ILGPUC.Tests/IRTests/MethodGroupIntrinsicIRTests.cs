@@ -47,12 +47,13 @@ static class MathMethodGroupKernels
 /// </summary>
 public sealed class MethodGroupIntrinsicIRTests
 {
-    [Fact]
+    [SkippableFact]
     public void MethodGroupIntrinsic_IsGeneratedOnce()
     {
         var kernel = typeof(WarpReduceKernels).GetMethod(
             nameof(WarpReduceKernels.WarpAllReduceMaxMethodGroupKernel))!;
 
+        AssertionRecorder.SkipWithoutCompilerAssertions();
         using var recorder = AssertionRecorder.Start();
         using var helper = new CompilationHelper();
         var module = helper.CompileToModule(kernel, new CompilationProperties());

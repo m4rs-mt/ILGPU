@@ -206,7 +206,7 @@ public sealed class LauncherAlignmentTests(ITestOutputHelper output)
         var signature = GenerateAndAlign(
             backend,
             GetKernel(kernelClass, kernelName),
-            new EntryPointLaunch(dimensions, IsGrouped: false));
+            EntryPointLaunch.Implicit(dimensions));
 
         AssertNoIndexParameter(signature);
 

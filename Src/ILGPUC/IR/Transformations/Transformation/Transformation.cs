@@ -206,6 +206,13 @@ abstract partial class Transformation(TransformationArgs args)
     /// converters produce multi-value side effects (stores, barriers)
     /// that must be ordered correctly relative to surrounding values.
     /// </summary>
+    /// <remarks>
+    /// An eager converter may return a pure value over values it creates in the
+    /// block: the transformation places them where the converted value stood,
+    /// ordered by their data dependencies. A converter that creates a sequence
+    /// of side effects, such as a store, a barrier and a load, must still defer,
+    /// as their data dependencies do not give the order of the memory accesses.
+    /// </remarks>
     internal bool DeferBlockValueMapping { get; set; }
 
     /// <summary>

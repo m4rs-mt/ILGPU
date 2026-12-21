@@ -12,9 +12,9 @@
 
 // disable: max_line_length
 // Test program: GridDimension
-// Kernel stores Grid.Dimension into data.
-// With LoadAutoGroupedStreamKernel(4, ...) on CPU, grid dim depends on runtime.
-// Expected output depends on CPU runtime grouping strategy.
+// Kernel stores Grid.Dimension into data. Four threads fit into one group on every
+// backend.
+// Expected output: 1 1 1 1
 
 using System;
 using ILGPU;

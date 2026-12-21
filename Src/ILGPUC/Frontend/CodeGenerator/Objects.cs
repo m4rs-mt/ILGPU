@@ -469,12 +469,7 @@ partial class CodeGenerator
         // C# has no sequence point for the try keyword: debug builds start the
         // try block with a nop at its opening brace, release builds with its
         // first statement, at which both report it
-        int first = tryStart;
-        while (first + 1 < tryEnd &&
-            DisassembledMethod[first].InstructionType == ILInstructionType.Nop)
-        {
-            ++first;
-        }
+        int first = DisassembledMethod.FindStatement(tryStart, tryEnd - 1);
 
         // A while loop as the first statement starts with a jump to its
         // condition, which has no sequence point of its own

@@ -10,8 +10,9 @@
 // ---------------------------------------------------------------------------------------
 
 // Test program: GridIndex
-// Kernel stores Grid.Index into data.
-// Expected output depends on CPU runtime grouping strategy.
+// Kernel stores Grid.Index into data. Four threads fit into one group on every
+// backend.
+// Expected output: 0 0 0 0
 
 using System;
 using ILGPU;

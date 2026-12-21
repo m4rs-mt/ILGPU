@@ -265,6 +265,7 @@ public static unsafe partial class MetalAPI
         SelRegisterName("computeCommandEncoder");
     private static readonly IntPtr SelSetComputePipelineState =
         SelRegisterName("setComputePipelineState:");
+    private static readonly IntPtr SelDevice = SelRegisterName("device");
     private static readonly IntPtr SelSetBytesLengthAtIndex =
         SelRegisterName("setBytes:length:atIndex:");
     private static readonly IntPtr SelSetBufferOffsetAtIndex =
@@ -720,19 +721,80 @@ public static unsafe partial class MetalAPI
     #region Argument Setting
 
     /// <summary>
-    /// Sets bytes (small value arguments) on the compute command encoder.
+    /// Metal recommends <c>setBytes:length:atIndex:</c> for data of about 4 KB or
+    /// less. Larger data is passed in a buffer.
+    /// </summary>
+    public const int MaxInlineBytes = 4096;
+
+    /// <summary>
+    /// Sets bytes (value arguments) on the compute command encoder. Up to
+    /// <see cref="MaxInlineBytes"/> bytes are set directly in the encoder; larger
+    /// data, for example the data of large struct parameters, is copied into a
+    /// temporary buffer that is bound at the same index, since Metal aborts the
+    /// process for data beyond its limit for inline bytes.
     /// </summary>
     /// <param name="encoder">The compute command encoder handle.</param>
     /// <param name="bytes">Pointer to the bytes to set.</param>
     /// <param name="length">Length in bytes.</param>
     /// <param name="index">The argument index.</param>
+    /// <exception cref="MetalException">
+    /// The temporary buffer could not be allocated.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void SetBytes(
         IntPtr encoder,
         void* bytes,
         ulong length,
-        ulong index) =>
-        ObjcMsgSend(encoder, SelSetBytesLengthAtIndex, bytes, length, index);
+        ulong index)
+    {
+        if (length <= MaxInlineBytes)
+            ObjcMsgSend(encoder, SelSetBytesLengthAtIndex, bytes, length, index);
+        else
+            SetBytesInBuffer(encoder, bytes, length, index);
+    }
+
+    /// <summary>
+    /// Copies the bytes into a new buffer and binds it at the given index. The
+    /// command buffer of the encoder retains the buffer until it has completed, so
+    /// the reference of this method is released before it returns, also when
+    /// binding fails.
+    /// </summary>
+    /// <remarks>
+    /// This relies on the command buffers of ILGPU being created with
+    /// <c>commandBuffer</c>, which retains the resources that its encoders
+    /// reference (<c>retainedReferences</c> is true). Creating them with
+    /// <c>commandBufferWithUnretainedReferences</c> would free the buffer of an
+    /// argument before the kernel ran, so the buffers would then have to stay
+    /// alive until the command buffer completed.
+    /// </remarks>
+    private static void SetBytesInBuffer(
+        IntPtr encoder,
+        void* bytes,
+        ulong length,
+        ulong index)
+    {
+        // The device of the encoder is not owned by the caller
+        var device = ObjcMsgSend(encoder, SelDevice);
+        var buffer = NewBuffer(device, length, MetalResourceOptions.StorageModeShared);
+        MetalException.ThrowIfNull(
+            buffer,
+            IntPtr.Zero,
+            MetalError.BufferAllocationFailed,
+            $"Failed to allocate a Metal buffer of {length} bytes for an argument");
+        try
+        {
+            Buffer.MemoryCopy(
+                bytes,
+                (void*)GetBufferContents(buffer),
+                (long)length,
+                (long)length);
+            SetBuffer(encoder, buffer, 0, (int)index);
+        }
+        finally
+        {
+            Release(buffer);
+        }
+    }
 
     /// <summary>
     /// Sets bytes for a value type argument.

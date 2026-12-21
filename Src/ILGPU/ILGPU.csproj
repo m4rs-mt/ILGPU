@@ -50,6 +50,34 @@
     <PackageReference Include="T4.Build" Version="0.2.5" PrivateAssets="All" />
   </ItemGroup>
 
+  <!-- Data files read by T4 templates (see TextTemplateInputs.targets) -->
+  <ItemGroup>
+    <TextTemplateInput Include="Static\DllImports.xml;Runtime\Cuda\CudaAPI.xml;
+                                Runtime\OpenCL\CLAPI.xml;Runtime\ROCm\ROCmAPI.xml"
+                       Template="Static\DllImports.tt" />
+    <TextTemplateInput Include="Static\CudaVersions.xml"
+                       Template="Runtime\Cuda\CudaArchitecture.Generated.tt" />
+    <TextTemplateInput Include="Static\CudaVersions.xml"
+                       Template="Runtime\Cuda\CudaDriverVersion.Generated.tt" />
+    <TextTemplateInput Include="Static\CudaVersions.xml"
+                       Template="Runtime\Cuda\CudaInstructionSet.Generated.tt" />
+    <TextTemplateInput Include="Static\CudaLibDevice.xml"
+                       Template="Runtime\Cuda\CudaLibDevice.tt" />
+    <TextTemplateInput Include="Static\CudaLibDevice.xml"
+                       Template="Runtime\Cuda\Libraries\NvvmLibDeviceMethods.tt" />
+    <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTAPI.xml"
+                       Template="Runtime\Cuda\Libraries\API\CuFFTNativeMethods.tt" />
+    <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuFFTWAPI.xml"
+                       Template="Runtime\Cuda\Libraries\API\CuFFTWNativeMethods.tt" />
+    <TextTemplateInput Include="Runtime\Cuda\Libraries\API\CuRandAPI.xml"
+                       Template="Runtime\Cuda\Libraries\API\CuRandNativeMethods.tt" />
+    <TextTemplateInput Include="Runtime\Cuda\Libraries\API\NvJpegAPI.xml"
+                       Template="Runtime\Cuda\Libraries\API\NvJpegNativeMethods.tt" />
+    <TextTemplateInput Include="Runtime\Cuda\Libraries\API\NvmlAPI.xml"
+                       Template="Runtime\Cuda\Libraries\API\NvmlNativeMethods.tt" />
+  </ItemGroup>
+  <Import Project="..\TextTemplateInputs.targets" />
+
   <ItemGroup>
     <None Include="AtomicFunctions.cs">
       <DesignTime>True</DesignTime>

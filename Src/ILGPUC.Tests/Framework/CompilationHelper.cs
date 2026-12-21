@@ -41,6 +41,11 @@ namespace ILGPUC.Tests.Framework;
 /// Wraps the ILGPUC compilation pipeline for test use, exposing intermediate results
 /// at each stage instead of writing files.
 /// </summary>
+/// <remarks>
+/// Every stage records the compiler assertions it trips and fails the current test on
+/// any of them (see <see cref="AssertionRecorder"/>), unless the test has started a
+/// recorder itself, which then keeps the failures.
+/// </remarks>
 sealed class CompilationHelper : DisposeBase
 {
     /// <summary>Flag used to ensure intrinsics are only initialized once.</summary>
@@ -129,6 +134,27 @@ sealed class CompilationHelper : DisposeBase
         ILFrontendCache? frontendCache,
         out ILFrontend frontend)
     {
+        ILFrontend? generator = null;
+        var module = AssertionRecorder.Record(() => GenerateModule(
+            method,
+            props,
+            backendType,
+            frontendCache,
+            out generator));
+        frontend = generator!;
+        return module;
+    }
+
+    /// <summary>
+    /// Generates the sealed module of <paramref name="method"/> without recording.
+    /// </summary>
+    private IRModule GenerateModule(
+        MethodInfo method,
+        CompilationProperties? props,
+        BackendType? backendType,
+        ILFrontendCache? frontendCache,
+        out ILFrontend frontend)
+    {
         var properties = props ?? new CompilationProperties();
         var bt = backendType ?? _defaultBackendType;
 
@@ -156,7 +182,18 @@ sealed class CompilationHelper : DisposeBase
         MethodInfo method,
         IRDumpPoint point,
         CompilationProperties? props = null,
-        BackendType? backend = null)
+        BackendType? backend = null) =>
+        AssertionRecorder.Record(
+            () => GetNormalizedIRCore(method, point, props, backend));
+
+    /// <summary>
+    /// Implements <see cref="GetNormalizedIR"/> without recording.
+    /// </summary>
+    private string GetNormalizedIRCore(
+        MethodInfo method,
+        IRDumpPoint point,
+        CompilationProperties? props,
+        BackendType? backend)
     {
         var properties = props ?? new CompilationProperties();
         var bt = backend ?? _defaultBackendType;
@@ -191,19 +228,44 @@ sealed class CompilationHelper : DisposeBase
         MethodInfo method,
         BackendType backend,
         Backend backendInstance,
-        CompilationProperties? props = null)
+        CompilationProperties? props = null) =>
+        AssertionRecorder.Record(
+            () => GenerateBackendCodeCore(method, backend, backendInstance, props));
+
+    /// <summary>
+    /// Implements <c>GenerateBackendCode</c> with a backend instance without
+    /// recording.
+    /// </summary>
+    private CodeGenerationResult GenerateBackendCodeCore(
+        MethodInfo method,
+        BackendType backend,
+        Backend backendInstance,
+        CompilationProperties? props)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        // Apply global optimizations
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         // Generate code
         return backendInstance.GenerateCode(properties, _typeManager, optimizedModule);
+    }
+
+    /// <summary>
+    /// Compiles the given method to a module, applies the global optimizations
+    /// and verifies that no call of a helper whose code generation failed remains.
+    /// This is the pipeline that all code generating stages share.
+    /// </summary>
+    private IRModule CompileAndOptimize(
+        MethodInfo method,
+        CompilationProperties properties,
+        BackendType backend)
+    {
+        var rawModule = CompileToModule(
+            method, properties, backend, null, out var failedMethods);
+
+        var optTransformer = properties.OptimizationLevel.CreateTransformer();
+        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        return optimizedModule;
     }
 
     /// <summary>
@@ -214,13 +276,21 @@ sealed class CompilationHelper : DisposeBase
         MethodInfo method,
         BackendType backend,
         EntryPointLaunch? launch = null,
-        CompilationProperties? props = null)
+        CompilationProperties? props = null) =>
+        AssertionRecorder.Record(
+            () => GenerateLauncherCore(method, backend, launch, props));
+
+    /// <summary>
+    /// Implements <see cref="GenerateLauncher"/> without recording.
+    /// </summary>
+    private (CodeGenerationResult Compiled, string Wrapper) GenerateLauncherCore(
+        MethodInfo method,
+        BackendType backend,
+        EntryPointLaunch? launch,
+        CompilationProperties? props)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(method, properties, backend);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var compiled = backendInstance.GenerateCode(
@@ -240,19 +310,25 @@ sealed class CompilationHelper : DisposeBase
     /// <summary>
     /// Stage 2b: compile via native compiler.
     /// </summary>
-    public async Task<CompilationResult?> CompileToNativeAsync(
+    public Task<CompilationResult?> CompileToNativeAsync(
         MethodInfo method,
         BackendType backend,
         CompilationProperties? props = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        AssertionRecorder.RecordAsync(
+            () => CompileToNativeCoreAsync(method, backend, props, ct));
+
+    /// <summary>
+    /// Implements <see cref="CompileToNativeAsync"/> without recording.
+    /// </summary>
+    private async Task<CompilationResult?> CompileToNativeCoreAsync(
+        MethodInfo method,
+        BackendType backend,
+        CompilationProperties? props,
+        CancellationToken ct)
     {
         var properties = props ?? new CompilationProperties();
-        var rawModule = CompileToModule(
-            method, properties, backend, null, out var failedMethods);
-
-        var optTransformer = properties.OptimizationLevel.CreateTransformer();
-        var optimizedModule = optTransformer.Apply(properties, _typeManager, rawModule);
-        FailedMethodVerifier.Verify(optimizedModule, failedMethods);
+        var optimizedModule = CompileAndOptimize(method, properties, backend);
 
         var backendInstance = CreateBackend(backend);
         var codeGenResult = backendInstance.GenerateCode(

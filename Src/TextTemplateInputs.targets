@@ -1,0 +1,58 @@
+<Project>
+
+  <!-- ===================================================================
+       Data-file dependencies of T4 templates.
+
+       T4.Build transforms with skip-up-to-date: a template runs again only
+       when its .cs output is older than the .tt file or one of its
+       <#@ include #> files. Files a template reads at transform time (the
+       XML files behind most generated code) are not tracked, so editing,
+       adding or deleting them left stale generated code behind.
+
+       Declare such files in the project:
+
+         <TextTemplateInput Include="Static\Values.xml"
+                            Template="Static\ValueKinds.tt" />
+
+       Before the transform, the output of each declared template is
+       deleted if one of its inputs is newer, or if the set of inputs
+       changed (a file matched by a wildcard was added or deleted). T4.Build
+       then regenerates exactly these outputs. All outputs are .cs files.
+       Src/scripts/check-t4-inputs.sh (a CI job) fails when a template
+       loads an XML file that it does not declare, or when an XML file of
+       the project is not declared.
+       =================================================================== -->
+
+  <PropertyGroup>
+    <_TextTemplateInputsDir>$(BaseIntermediateOutputPath)T4\</_TextTemplateInputsDir>
+  </PropertyGroup>
+
+  <Target Name="_CollectTextTemplateInputs" Condition="'@(TextTemplateInput)' != ''">
+    <ItemGroup>
+      <_TextTemplateWithInputs Include="%(TextTemplateInput.Template)"
+                               Inputs="@(TextTemplateInput)" />
+      <_TextTemplateWithInputs>
+        <GeneratedFile>%(RootDir)%(Directory)%(Filename).cs</GeneratedFile>
+        <Stamp>$(_TextTemplateInputsDir)%(Filename).inputs</Stamp>
+      </_TextTemplateWithInputs>
+    </ItemGroup>
+
+    <!-- The stamp changes only when the list of inputs changes. -->
+    <WriteLinesToFile File="%(_TextTemplateWithInputs.Stamp)"
+                      Lines="%(_TextTemplateWithInputs.Inputs)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <Target Name="TextTemplateDeleteStaleOutputs"
+          BeforeTargets="TextTemplateTransform"
+          DependsOnTargets="_CollectTextTemplateInputs"
+          Condition="'@(TextTemplateInput)' != ''"
+          Inputs="%(_TextTemplateWithInputs.Inputs);%(_TextTemplateWithInputs.Stamp)"
+          Outputs="%(_TextTemplateWithInputs.GeneratedFile)">
+    <Message Importance="high"
+             Text="Inputs of %(_TextTemplateWithInputs.Identity) changed: regenerating" />
+    <Delete Files="%(_TextTemplateWithInputs.GeneratedFile)" />
+  </Target>
+
+</Project>
