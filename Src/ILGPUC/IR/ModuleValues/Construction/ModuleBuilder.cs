@@ -537,10 +537,7 @@ partial class ModuleBuilder : IGenerationObject
             }
             else
             {
-                throw new NotSupportedException(
-                    string.Format(
-                        ErrorMessages.NotSupportedClassType,
-                        type));
+                throw new ClassTypeException(type);
             }
         }
         else

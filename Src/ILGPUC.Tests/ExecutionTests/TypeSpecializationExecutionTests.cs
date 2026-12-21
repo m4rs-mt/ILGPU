@@ -104,4 +104,67 @@ public abstract class TypeSpecializationExecutionTests : ExecutionTestBase
             ["1", "1", "2", "1", "2", "2", "4.5", "1.5"],
             programOptimization: programOptimization);
     }
+
+    /// <summary>
+    /// Generic helpers instantiated with Nullable types box their values as .NET
+    /// does: a value without a value boxes to null, so <c>value is null</c> and
+    /// the other null tests hold exactly for those, and unboxing reads the
+    /// underlying value.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task NullableBoxes_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/NullableBoxes.cs",
+            ["Kernels.NullableBoxKernel"],
+            [
+                "138 138 138 138 5 15 6 20 0 0 1",
+                "117 117 117 138 -1 -1 -1 10 1 1 1",
+            ],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// <c>GetType()</c> on a Nullable value in a generic helper returns the
+    /// underlying type, as in .NET, both on the value and on its box. .NET throws
+    /// for a value without a value (the last column); kernels return the
+    /// underlying type.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task NullableGetType_ProducesCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/NullableGetType.cs",
+            ["Kernels.NullableGetTypeKernel"],
+            ["33 4 8 113 84 33", "33 4 8 113 84 33"],
+            programOptimization: programOptimization);
+    }
+
+    /// <summary>
+    /// Boxes stored in object locals (<c>object o = x</c>), which the C# compiler
+    /// keeps in Debug builds and for locals that are used several times, behave as
+    /// boxes on the IL stack: null tests, unboxing, type tests and
+    /// <c>GetType()</c>.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    public async Task ObjectLocals_ProduceCorrectOutput(
+        RoslynOptimizationLevel programOptimization)
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/TypeSpecialization/ObjectLocals.cs",
+            ["Kernels.ObjectLocalKernel"],
+            [
+                "2 2 2 6 7 1 3 8 -3 15 5 2 6 105 5 5 315 300",
+                "2 5 5 1 -2 1 3 3 -3 0 -1 2 1 0 0 -1 300 300",
+            ],
+            programOptimization: programOptimization);
+    }
 }

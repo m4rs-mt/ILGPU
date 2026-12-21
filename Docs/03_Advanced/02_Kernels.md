@@ -84,6 +84,14 @@ Nullable value types such as `int?`, structs with nullable fields and parameters
 launch lambda and as variables captured by an inline kernel, also when only the type arguments of a generic method
 that launches the kernel make them nullable (`Run<int?>(...)` launching a kernel with a `T` parameter); pass the value
 and a separate `bool` flag instead of a nullable value.
+Delegates and structs with delegate fields (see below), and classes, strings, arrays and buffers captured by an inline
+kernel, are reported in the same way when only the type arguments of a generic launching method make them kernel
+arguments, for example `Run<Func<int, int>>(...)`; the error names the type arguments.
+Classes (also sealed classes), strings, arrays and interfaces passed to a kernel method by a launch lambda, and structs
+with fields of such types (also in nested structs) passed to a kernel method or captured by an inline kernel, are
+reported at the argument or the capture (`ILGPU1103`), also through the type arguments of a generic launching method;
+pass a view or the value fields instead. Kernel code that creates, boxes or declares objects of class types the
+compiler does not support is reported with `ILGPU1200` at its location, naming the method.
 
 Structures are laid out like the .NET runtime lays out sequential structures, with every field at its natural
 alignment and the size of every structure rounded up to its alignment.
@@ -444,6 +452,17 @@ The following are evaluated at compile time:
   types such as `Ops<T>.IsFloat()`, `static readonly` fields of generic types, static abstract interface members, and
   struct members called through a type parameter such as `default(TOp).IsFloat()`. A helper is evaluated when all its
   arguments are constants and it only computes with them.
+
+A `Nullable<T>` value such as an `int?` boxes as in .NET: to null if it has no value, and to a box of its value
+otherwise. So `value is null`, `value == null` and `ReferenceEquals(value, null)` in generic code instantiated with
+`int?` test at run time whether the value has a value. Type tests on boxed `Nullable<T>` values are not supported.
+`value.GetType()` returns the underlying type, such as `typeof(int)`, as in .NET. .NET throws a
+`NullReferenceException` for a value without a value; kernels return the underlying type in that case as well.
+
+Boxes can be stored in `object` locals, such as `object o = x;`, which hold boxes and `null` only: storing an array or a
+delegate in one is reported with `ILGPU1200`. Inside a loop, a local can only be assigned a box that comes directly from
+a boxing operation or from `null`: a box that control flow merges with other values, such as `object o = flag ? i :
+null;`, is rejected with `ILGPU1200`, also if the box is not used after the iteration that creates it.
 
 `Unsafe.BitCast<TFrom, TTo>` reinterprets a value as another value type of the same size, which is how a branch
 converts between `T` and the type it tested for.

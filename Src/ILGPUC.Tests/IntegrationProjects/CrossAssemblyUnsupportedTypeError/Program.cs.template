@@ -1,0 +1,31 @@
+// CrossAssemblyUnsupportedTypeError: calls a library's public generic method
+// that launches a kernel with its T value, with a delegate type and with a
+// struct holding a delegate. Delegates cannot be kernel arguments, so the
+// application's build, which compiles those instantiations, must reject both
+// calls with ILGPU1103 errors, and the build must fail.
+
+using System;
+using ILGPU;
+using ILGPU.Runtime;
+using UnsupportedLibrary;
+
+namespace CrossAssemblyUnsupportedTypeError;
+
+struct WithOp
+{
+    public Func<int, int> Op;
+}
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        using var output = stream.Allocate1D<int>(1);
+        Runner.Run<Func<int, int>>(stream, output.View, x => x + 1);
+        Runner.Run(stream, output.View, new WithOp { Op = x => x + 1 });
+    }
+}

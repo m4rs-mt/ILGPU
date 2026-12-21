@@ -1,0 +1,45 @@
+// KernelReferenceArgumentError: passes a string to a kernel method and
+// captures a struct holding a class in an inline kernel. Kernels cannot
+// receive references to host objects, so the build must reject both with
+// ILGPU1103 errors at the argument and at the capture instead of failing in
+// the kernel code, and the build must fail.
+
+using ILGPU;
+using ILGPU.Runtime;
+
+namespace KernelReferenceArgumentError;
+
+class Box
+{
+    public int X;
+}
+
+struct Holder
+{
+    public Box Box;
+    public int B;
+}
+
+static class Kernels
+{
+    public static void Length(
+        Index1D index, ArrayView1D<int, Stride1D.Dense> output, string text) =>
+        output[index] = text.Length;
+}
+
+static class Program
+{
+    static void Main()
+    {
+        using var context = Context.Create(b => b.Default());
+        using var accelerator = context.GetPreferredDevice(preferCPU: $(PREFER_CPU))
+            .CreateAccelerator(context);
+        var stream = accelerator.DefaultStream;
+        using var output = stream.Allocate1D<int>(1);
+        var view = output.View;
+        string text = "abc";
+        Holder holder = new Holder { Box = new Box(), B = 1 };
+        stream.Launch((Index1D)1, i => Kernels.Length(i, view, text));
+        stream.Launch((Index1D)1, i => view[i] = holder.B);
+    }
+}

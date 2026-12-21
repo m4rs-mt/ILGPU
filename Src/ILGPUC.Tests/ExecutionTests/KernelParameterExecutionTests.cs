@@ -24,8 +24,12 @@ namespace ILGPUC.Tests.ExecutionTests;
 /// <summary>
 /// Kernel parameters that launchers cannot pass, nullable value types, also
 /// through type arguments, structs with nullable fields and parameters passed
-/// by reference, fail the build of a program with ILGPU1103 instead of
-/// producing a launcher that does not compile or that passes a wrong value.
+/// by reference, and delegates, classes and structs with delegate fields that
+/// only type arguments make kernel arguments, and classes, strings, arrays and
+/// structs with such fields, fail the build of a program with ILGPU1103 instead
+/// of producing a launcher that does not compile, that passes a wrong value, or
+/// an internal compiler error. Kernel code that creates objects fails with
+/// ILGPU1200.
 /// </summary>
 public abstract class KernelParameterExecutionTests : ExecutionTestBase
 {
@@ -137,4 +141,60 @@ public abstract class KernelParameterExecutionTests : ExecutionTestBase
             3,
             "whose field 'Value' has the nullable type 'int?'",
             optimization);
+
+    /// <summary>
+    /// Generic methods launching a kernel method, an inline kernel and a kernel
+    /// method with a generic struct with their T value, called with a delegate
+    /// type, a class and a struct with a delegate field, which failed with an
+    /// internal compiler error or an error in the kernel code instead.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task GenericUnsupportedWrapper_FailsBuild(
+        RoslynOptimizationLevel optimization) =>
+        AssertRejectedAsync(
+            "TestPrograms/KernelParameters/GenericUnsupportedWrapper.cs",
+            5,
+            " with type arguments <",
+            optimization);
+
+    /// <summary>
+    /// A class, a string and an array passed to kernel methods, and a struct
+    /// with a string field passed to a kernel method and captured by an inline
+    /// kernel.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public Task ReferenceParameters_FailBuild(RoslynOptimizationLevel optimization) =>
+        AssertRejectedAsync(
+            "TestPrograms/KernelParameters/ReferenceParameters.cs",
+            5,
+            "reference type '",
+            optimization);
+
+    /// <summary>
+    /// A kernel that creates an object of a class fails the build with
+    /// ILGPU1200, naming the kernel, instead of an internal compiler error.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(RoslynOptimizationLevel.Debug)]
+    [InlineData(RoslynOptimizationLevel.Release)]
+    public async Task ClassObjectKernel_FailsBuild(RoslynOptimizationLevel optimization)
+    {
+        var exception = await Record.ExceptionAsync(() => RunProgramAsync(
+            "TestPrograms/KernelParameters/ClassObjectKernel.cs",
+            [],
+            programOptimization: optimization));
+        if (exception is SkipException)
+            ExceptionDispatchInfo.Capture(exception).Throw();
+
+        var failure = Assert.IsType<KernelCompilationException>(exception);
+        Assert.Equal("ILGPU1200", failure.Id);
+        Assert.Equal(
+            "Method 'BoxKernel' uses an unsupported construct: Class type 'Box' is " +
+            "not supported",
+            failure.Message);
+    }
 }
