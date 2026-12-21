@@ -34,7 +34,8 @@ namespace ILGPUC.Tests.IRTests;
 /// deletes the value — the pass must return the same reference instead.
 /// A structure collective is split into one collective per field, each with
 /// the identity of its field, and a collective on a pointer is rejected with
-/// ILGPU1200.
+/// ILGPU1200. Every collective that the pass creates is in the value chain of
+/// its block.
 /// </summary>
 public sealed class LowerThreadIntrinsicsIRTests
 {
@@ -99,6 +100,77 @@ public sealed class LowerThreadIntrinsicsIRTests
         {
             data[index] = Group.ExclusiveScan(data[index], 0, (x, y) => x + y);
         }
+
+        public static void ShortWarpBroadcastKernel(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data)
+        {
+            data[index] = Warp.Broadcast(data[index]);
+        }
+
+        public static void ByteWarpShuffleKernel(
+            Index1D index, ArrayView1D<byte, Stride1D.Dense> data)
+        {
+            data[index] = Warp.Shuffle(data[index], 1);
+        }
+
+        public static void ShortGroupBroadcastKernel(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data)
+        {
+            data[index] = Group.Broadcast(data[index], 0);
+        }
+
+        public static void ShortWarpReduceKernel(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data)
+        {
+            data[index] = Warp.Reduce(data[index], (x, y) => Math.Max(x, y));
+        }
+
+        public static void SByteWarpInclusiveScanKernel(
+            Index1D index, ArrayView1D<sbyte, Stride1D.Dense> data)
+        {
+            data[index] = Warp.InclusiveScan(data[index], (x, y) => Math.Min(x, y));
+        }
+
+        public static void ShortGroupReduceKernel(
+            Index1D index, ArrayView1D<short, Stride1D.Dense> data)
+        {
+            data[index] = Group.Reduce(
+                data[index],
+                short.MinValue,
+                (x, y) => Math.Max(x, y));
+        }
+
+        public static void UShortGroupExclusiveScanKernel(
+            Index1D index, ArrayView1D<ushort, Stride1D.Dense> data)
+        {
+            data[index] = Group.ExclusiveScan(
+                data[index],
+                ushort.MaxValue,
+                (x, y) => Math.Min(x, y));
+        }
+
+        public static void StructureWarpShuffleKernel(
+            Index1D index, ArrayView1D<Triple, Stride1D.Dense> data)
+        {
+            data[index] = Warp.Shuffle(data[index], 1);
+        }
+
+        public static void StructureGroupBroadcastKernel(
+            Index1D index, ArrayView1D<Triple, Stride1D.Dense> data)
+        {
+            data[index] = Group.Broadcast(data[index], 0);
+        }
+    }
+
+    /// <summary>
+    /// A structure with a field of each width class: one the collectives
+    /// exchange as it is, one of 64 bits and one they widen to 32 bits.
+    /// </summary>
+    public struct Triple
+    {
+        public int X;
+        public long Y;
+        public short Z;
     }
 
     /// <summary>
@@ -376,6 +448,130 @@ public sealed class LowerThreadIntrinsicsIRTests
                 worklist.Push(operand);
         }
         return collectives;
+    }
+
+    /// <summary>
+    /// Returns the thread values of the kernel of the given module that are in
+    /// the value chains of its blocks, and those that its values use, directly
+    /// or through pure values, without being in any value chain.
+    /// </summary>
+    private static (int Linked, List<Value> Unlinked) GetThreadValueLinks(
+        IRModule module,
+        string kernelName)
+    {
+        var linked = new HashSet<Value>();
+        var worklist = new Stack<Value>();
+        foreach (var method in module.Methods)
+        {
+            if (!method.HasImplementation || method.Source?.Name != kernelName)
+                continue;
+            foreach (var block in method.Blocks)
+            {
+                foreach (var (value, _) in block.BasicBlockValues)
+                {
+                    linked.Add(value);
+                    worklist.Push(value);
+                }
+                if (block.TerminationValue is { } terminationValue)
+                    worklist.Push(terminationValue);
+            }
+        }
+
+        int numLinked = 0;
+        foreach (var value in linked)
+        {
+            if (value is ThreadValue)
+                ++numLinked;
+        }
+
+        var unlinked = new List<Value>();
+        var visited = new HashSet<Value>();
+        while (worklist.TryPop(out var value))
+        {
+            if (!visited.Add(value))
+                continue;
+            if (value is ThreadValue && !linked.Contains(value))
+                unlinked.Add(value);
+            foreach (var operand in value.Values)
+                worklist.Push(operand);
+        }
+        return (numLinked, unlinked);
+    }
+
+    /// <summary>
+    /// Asserts that every thread value of the kernel of the given module is in
+    /// the value chain of a block, and that there are the given number of them.
+    /// </summary>
+    private static void AssertThreadValuesLinked(
+        IRModule module,
+        string kernelName,
+        int expectedCount)
+    {
+        var (linked, unlinked) = GetThreadValueLinks(module, kernelName);
+        Assert.True(
+            unlinked.Count == 0,
+            "Thread values outside the value chains: " + string.Join(", ", unlinked));
+        Assert.Equal(expectedCount, linked);
+    }
+
+    /// <summary>
+    /// A collective of a value below 32 bits is lowered to a collective of the
+    /// widened value, of which the pass returns the narrowing; a collective of a
+    /// structure is lowered to one collective per field, of which the pass
+    /// returns the structure. Either result is a pure value that uses the new
+    /// collectives, which must still be placed in the block of the collective.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(RegressionKernels.ShortWarpBroadcastKernel), 1)]
+    [InlineData(nameof(RegressionKernels.ByteWarpShuffleKernel), 1)]
+    [InlineData(nameof(RegressionKernels.ShortGroupBroadcastKernel), 1)]
+    [InlineData(nameof(RegressionKernels.ShortWarpReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.SByteWarpInclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.ShortGroupReduceKernel), 1)]
+    [InlineData(nameof(RegressionKernels.UShortGroupExclusiveScanKernel), 1)]
+    [InlineData(nameof(RegressionKernels.StructureWarpShuffleKernel), 3)]
+    [InlineData(nameof(RegressionKernels.StructureGroupBroadcastKernel), 3)]
+    public void LoweredCollective_IsInValueChain(string kernelName, int numCollectives)
+    {
+        using var helper = new CompilationHelper();
+        var kernel = typeof(RegressionKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+
+        var properties = new CompilationProperties();
+        var module = helper.CompileToModule(kernel, properties);
+        AssertThreadValuesLinked(module, kernelName, 1);
+
+        var transformer = Transformer.Create(
+            static args => new LowerThreadIntrinsics(args));
+        var transformed = transformer.Apply(
+            properties, helper.TypeManager, module);
+        AssertThreadValuesLinked(transformed, kernelName, numCollectives);
+    }
+
+    [Theory]
+    [InlineData(nameof(RegressionKernels.WarpExclusiveScanKernel))]
+    [InlineData(nameof(RegressionKernels.GroupReduceKernel))]
+    [InlineData(nameof(RegressionKernels.GroupAllReduceKernel))]
+    [InlineData(nameof(RegressionKernels.GroupInclusiveScanKernel))]
+    [InlineData(nameof(RegressionKernels.GroupExclusiveScanKernel))]
+    public void StructureCollective_IsInValueChain(string kernelName)
+    {
+        using var helper = new CompilationHelper();
+        var kernel = typeof(RegressionKernels).GetMethod(
+            kernelName,
+            BindingFlags.Public | BindingFlags.Static)!;
+
+        // A structure { int, long, short } is lowered to one collective per
+        // field, the one of the short field widened to 32 bits
+        var properties = new CompilationProperties();
+        var module = helper.CompileToModule(kernel, properties);
+        var transformer = Transformer.Create(
+            static args => new StructureCollectives(args),
+            static args => new LowerThreadIntrinsics(args));
+        var transformed = transformer.Apply(
+            properties, helper.TypeManager, module);
+        AssertThreadValuesLinked(transformed, kernelName, FieldIdentities.Length);
     }
 
     [Theory]

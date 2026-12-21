@@ -270,14 +270,17 @@ sealed class BasicBlockTransform :
             }
             else if (result is PureValue resultPV)
             {
-                // When a chain member rewrites to a PureValue (e.g., an
-                // inlined method call replaced by its return value), the
-                // PureValue's BasicBlockValue operands need to be in this
-                // block's chain. Collect them recursively.
+                // When a chain member rewrites to a pure value, such as the
+                // structure of the per-field collectives an eager converter
+                // created, the values of this block that it reads and that
+                // are in no chain yet go here. Most pure results, such as an
+                // inlined return value, read only values that are already in a
+                // chain: those of the inlined blocks, phis and values the walk
+                // has placed. They stay where they are.
                 visitedPureValues ??= BasicBlock.Method.CreateSet<PureValue>();
                 CollectBBVDependencies(
                     resultPV,
-                    finalValues,
+                    ref finalValues,
                     visited,
                     visitedPureValues.Value);
             }
@@ -299,16 +302,23 @@ sealed class BasicBlockTransform :
     }
 
     /// <summary>
-    /// Recursively collects BasicBlockValue operands from a PureValue tree
-    /// that belong to this block's method. Used when a chain member rewrites
-    /// to a PureValue (e.g., inlined method return value) whose dependencies
-    /// (MethodCalls, etc.) need to be in this block's chain. Pure values
-    /// share operands, so each of them is traversed once per block
-    /// (<paramref name="visitedPureValues"/>) instead of once per path.
+    /// Places the values of this block that the given pure value reads, directly
+    /// or through other values, and that are in no chain yet, at the end of
+    /// <paramref name="finalValues"/>, each after the values of this block that it
+    /// reads. Used when a chain member rewrites to a pure value over values that
+    /// an eager converter created in this block. Values of other blocks and phis
+    /// are in their own chains already and stay there, as do the values the walk
+    /// has placed. Pure values share operands, so each of them is traversed once
+    /// per block (<paramref name="visitedPureValues"/>) instead of once per path.
     /// </summary>
+    /// <remarks>
+    /// The values are ordered by their data dependencies only. A converter that
+    /// creates values with an order of their own, such as a store, a barrier and a
+    /// load, must defer (see <see cref="Transformation.DeferBlockValueMapping"/>).
+    /// </remarks>
     internal void CollectBBVDependencies<TSet>(
         PureValue pv,
-        InlineList<BasicBlockValue> finalValues,
+        ref InlineList<BasicBlockValue> finalValues,
         TSet visited,
         ValueSet<Method, PureValue> visitedPureValues)
         where TSet : ISet<BasicBlockValue>
@@ -317,21 +327,58 @@ sealed class BasicBlockTransform :
             return;
         StackGuard.EnsureSufficientStack(pv, BasicBlock.Method);
         foreach (var operand in pv.Values)
+            CollectBBVDependency(operand, ref finalValues, visited, visitedPureValues);
+    }
+
+    /// <summary>
+    /// Places the given operand of a value collected by
+    /// <see cref="CollectBBVDependencies{TSet}"/> if it is a value of this block
+    /// that is in no chain yet, after the values of this block that it reads.
+    /// </summary>
+    private void CollectBBVDependency<TSet>(
+        Value operand,
+        ref InlineList<BasicBlockValue> finalValues,
+        TSet visited,
+        ValueSet<Method, PureValue> visitedPureValues)
+        where TSet : ISet<BasicBlockValue>
+    {
+        switch (operand)
         {
-            if (operand is BasicBlockValue bbOp
-                && bbOp.BasicBlock.Method == BasicBlock.Method
-                && visited.Add(bbOp))
-            {
-                finalValues.Add(bbOp);
-            }
-            if (operand is PureValue childPV)
-            {
+            case PureValue pure:
                 CollectBBVDependencies(
-                    childPV,
-                    finalValues,
+                    pure,
+                    ref finalValues,
                     visited,
                     visitedPureValues);
-            }
+                break;
+            case PhiValue:
+                // Phis are in the phi list of their block
+                break;
+            case BasicBlockValue value:
+                // Rewrite gives the values a converter created eagerly the new
+                // block before the converter's result can reach this point
+                value.Assert(
+                    value.BasicBlock != OldBasicBlock || OldBasicBlock == BasicBlock);
+                if (value.BasicBlock != BasicBlock
+                    || value.Generation != Generation
+                    || visited.Contains(value))
+                {
+                    break;
+                }
+
+                // Place the values it reads first, so that it follows them
+                StackGuard.EnsureSufficientStack(value, BasicBlock.Method);
+                foreach (var dependency in value.Values)
+                {
+                    CollectBBVDependency(
+                        dependency,
+                        ref finalValues,
+                        visited,
+                        visitedPureValues);
+                }
+                if (visited.Add(value))
+                    finalValues.Add(value);
+                break;
         }
     }
 
