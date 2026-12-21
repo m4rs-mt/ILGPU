@@ -1601,6 +1601,13 @@ jobs:
       - check-version
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # contents: write creates the draft GitHub release; id-token: write lets
+    # NuGet/login exchange GitHub's OIDC token for a short-lived nuget.org
+    # API key (Trusted Publishing, no stored API key secret). Listing any
+    # permission here drops the repository defaults, so both are explicit.
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
@@ -1631,5 +1638,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Trusted Publishing: requires a policy on nuget.org (account m4rs-mt,
+      # which owns the ILGPU packages) for repository m4rs-mt/ILGPU and
+      # workflow file ci.yml. The temporary key is valid for one hour and is
+      # requested right before the push.
+      - name: NuGet login (OIDC → temporary API key)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: m4rs-mt
+
       - name: Publish to NuGet
-        run: dotnet nuget push "*.nupkg" --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push "*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
