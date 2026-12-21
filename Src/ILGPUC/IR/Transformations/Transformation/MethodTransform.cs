@@ -400,7 +400,11 @@ sealed class MethodTransform :
 
         if (oldValue is PureValue pv)
         {
-            newValue = pv.Rewrite(this);
+            if (pv.Generation == Generation ||
+                !ModuleTransform.TryRewritePureValue(this, pv, out newValue))
+            {
+                newValue = pv.Rewrite(this);
+            }
             Replace(oldValue, newValue);
             if (newValue is not null)
                 _resolvedIdentity.Add(newValue);
