@@ -102,7 +102,7 @@ partial class Block
             BuildBasicBlocks();
 
             var visited = new HashSet<Block>();
-            SetupBasicBlocks(visited, internalEntryBlock, 0);
+            SetupBasicBlocks(visited, internalEntryBlock);
             WireBlocks();
 
             // Wire the main entry block with the actual entry block
@@ -201,35 +201,65 @@ partial class Block
         }
 
         /// <summary>
-        /// Setups a single basic block.
+        /// An edge to a block that is set up when it is taken: the block
+        /// continues at the given instruction with the given stack counter.
+        /// </summary>
+        private readonly record struct PendingEdge(
+            Block Source,
+            Block Target,
+            int StackCounter,
+            int InstructionIndex);
+
+        /// <summary>
+        /// Setups all basic blocks reachable from the given entry block.
         /// </summary>
         /// <param name="visited">The set of visited blocks.</param>
-        /// <param name="current">The current block.</param>
-        /// <param name="stackCounter">The current stack counter.</param>
-        /// <param name="target">The target block.</param>
+        /// <param name="entry">The entry block.</param>
+        /// <remarks>
+        /// The depth-first search keeps the edges still to take on an explicit
+        /// stack instead of the call stack, as its depth grows with the number
+        /// of blocks. The edges of a block are taken in order, each after all
+        /// blocks reached through the previous one have been set up.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-        private void SetupBasicBlock(
-            HashSet<Block> visited,
-            Block current,
-            int stackCounter,
-            int target)
+        private void SetupBasicBlocks(HashSet<Block> visited, Block entry)
         {
-            var targetBlock = _blockMapping[target];
-            AddSuccessor(current, targetBlock);
-            targetBlock.StackCounter = stackCounter;
-            var targetIdx = _offsetMapping[target];
-            SetupBasicBlocks(visited, targetBlock, targetIdx);
+            var edges = new Stack<PendingEdge>();
+            SetupBasicBlock(visited, edges, entry, 0);
+            while (edges.TryPop(out var edge))
+            {
+                AddSuccessor(edge.Source, edge.Target);
+                edge.Target.StackCounter = edge.StackCounter;
+                SetupBasicBlock(
+                    visited,
+                    edges,
+                    edge.Target,
+                    edge.InstructionIndex);
+            }
         }
 
         /// <summary>
-        /// Setups all basic blocks (fills in the required information).
+        /// Creates the edge from the current block to the block at the given
+        /// target offset.
+        /// </summary>
+        /// <param name="current">The current block.</param>
+        /// <param name="stackCounter">The current stack counter.</param>
+        /// <param name="target">The target offset.</param>
+        private PendingEdge CreateEdge(Block current, int stackCounter, int target) =>
+            new(current, _blockMapping[target], stackCounter, _offsetMapping[target]);
+
+        /// <summary>
+        /// Setups a single basic block (fills in the required information) and
+        /// schedules the edges to its successors.
         /// </summary>
         /// <param name="visited">The set of visited blocks.</param>
+        /// <param name="edges">The edges still to take, the next one on top.</param>
         /// <param name="current">The current block.</param>
         /// <param name="instructionIdx">The starting instruction index.</param>
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-        private void SetupBasicBlocks(
+        private void SetupBasicBlock(
             HashSet<Block> visited,
+            Stack<PendingEdge> edges,
             Block current,
             int instructionIdx)
         {
@@ -256,9 +286,7 @@ partial class Block
                     current != other)
                 {
                     // Wire current and new block
-                    AddSuccessor(current, other);
-                    other.StackCounter = stackCounter;
-                    SetupBasicBlocks(visited, other, instructionIdx);
+                    edges.Push(new(current, other, stackCounter, instructionIdx));
                     break;
                 }
                 else
@@ -276,7 +304,7 @@ partial class Block
                         CodeGenerator.IsTailCallCandidate(instructionIdx))
                     {
                         _tailCalls.Add(instructionIdx);
-                        SetupBasicBlock(visited, current, 0, 0);
+                        edges.Push(CreateEdge(current, 0, 0));
                         break;
                     }
 
@@ -285,26 +313,14 @@ partial class Block
                         if (instruction.Argument is
                             ILInstructionBranchTargets targets)
                         {
-                            // Create appropriate temp targets
+                            // Take the edges to the targets in order
                             var targetOffsets = targets.GetTargetOffsets();
-                            if (targetOffsets.Length > 1)
+                            for (int i = targetOffsets.Length - 1; i >= 0; --i)
                             {
-                                foreach (var target in targetOffsets)
-                                {
-                                    SetupBasicBlock(
-                                        visited,
-                                        current,
-                                        stackCounter,
-                                        target);
-                                }
-                            }
-                            else
-                            {
-                                SetupBasicBlock(
-                                    visited,
+                                edges.Push(CreateEdge(
                                     current,
                                     stackCounter,
-                                    targetOffsets[0]);
+                                    targetOffsets[i]));
                             }
                         }
                         break;

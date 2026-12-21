@@ -18,6 +18,7 @@ using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using static ILGPUC.Backends.StructuredControlFlow;
 
 namespace ILGPUC.Backends;
@@ -438,37 +439,39 @@ partial class MethodEmitter
     /// </summary>
     private static Dictionary<BasicBlock, int> CountBlocks(Node tree)
     {
+        // Visits the statements in order, the next one on top of the stack
         var counts = new Dictionary<BasicBlock, int>();
-        void Count(Node node)
+        var pending = new Stack<Node>();
+        pending.Push(tree);
+        while (pending.TryPop(out var node))
         {
             switch (node)
             {
                 case SequenceNode sequence:
-                    foreach (var child in sequence.Nodes)
-                        Count(child);
+                    for (int i = sequence.Nodes.Count - 1; i >= 0; --i)
+                        pending.Push(sequence.Nodes[i]);
                     break;
                 case BlockNode block:
                     counts.TryGetValue(block.Block, out int count);
                     counts[block.Block] = count + 1;
                     break;
                 case IfNode ifNode:
-                    Count(ifNode.TrueNode);
-                    Count(ifNode.FalseNode);
+                    pending.Push(ifNode.FalseNode);
+                    pending.Push(ifNode.TrueNode);
                     break;
                 case SwitchNode switchNode:
-                    foreach (var (_, body) in switchNode.Cases)
-                        Count(body);
-                    Count(switchNode.DefaultNode);
+                    pending.Push(switchNode.DefaultNode);
+                    for (int i = switchNode.Cases.Count - 1; i >= 0; --i)
+                        pending.Push(switchNode.Cases[i].Body);
                     break;
                 case LoopNode loop:
-                    Count(loop.Body);
+                    pending.Push(loop.Body);
                     break;
                 case LabeledNode labeled:
-                    Count(labeled.Body);
+                    pending.Push(labeled.Body);
                     break;
             }
         }
-        Count(tree);
         return counts;
     }
 
@@ -562,26 +565,80 @@ partial class MethodEmitter
     {
         _constructs.Clear();
         _labeledNodes.Clear();
+        _walkSteps.Clear();
         Walk(tree, null);
+        while (_walkSteps.TryPop(out var step))
+        {
+            if (step.Action is { } action)
+                action();
+            else
+                Visit(step.Node.AsNotNull(), step.Fallthrough);
+        }
         if (_constructs.Count > 0 || _labeledNodes.Count > 0)
             throw new InvalidOperationException("Unbalanced control-flow constructs");
     }
 
     /// <summary>
-    /// Walks a statement whose end continues at the given jump target.
+    /// A step of a walk: a statement with its fallthrough target, or an action
+    /// to run once the steps before it are done.
+    /// </summary>
+    private readonly record struct WalkStep(
+        Node? Node,
+        JumpTarget? Fallthrough,
+        Action? Action)
+    {
+        public WalkStep(Node node, JumpTarget? fallthrough)
+            : this(node, fallthrough, null)
+        { }
+
+        public WalkStep(Action action)
+            : this(null, null, action)
+        { }
+    }
+
+    /// <summary>
+    /// The pending steps of the current walk, the next step on top.
+    /// </summary>
+    /// <remarks>
+    /// The statement tree is as deep as the chain of blocks inlined into each
+    /// other, so it is walked with an explicit stack instead of one stack
+    /// frame per statement. Visiting a statement runs the code in front of its
+    /// first part right away and schedules its parts and the code between and
+    /// after them, which run before all steps scheduled earlier.
+    /// </remarks>
+    private readonly Stack<WalkStep> _walkSteps = new();
+
+    /// <summary>
+    /// Schedules the given steps to run next, in order.
+    /// </summary>
+    private void Schedule(params ReadOnlySpan<WalkStep> steps)
+    {
+        for (int i = steps.Length - 1; i >= 0; --i)
+            _walkSteps.Push(steps[i]);
+    }
+
+    /// <summary>
+    /// Schedules walking a statement whose end continues at the given jump
+    /// target.
     /// </summary>
     /// <param name="node">The statement.</param>
     /// <param name="fallthrough">
     /// The jump target reached by falling off the end of the statement, or
     /// null if the end of the statement is unreachable.
     /// </param>
-    private void Walk(Node node, JumpTarget? fallthrough)
+    private void Walk(Node node, JumpTarget? fallthrough) =>
+        _walkSteps.Push(new WalkStep(node, fallthrough));
+
+    /// <summary>
+    /// Walks a statement whose end continues at the given jump target.
+    /// </summary>
+    private void Visit(Node node, JumpTarget? fallthrough)
     {
         switch (node)
         {
             case SequenceNode sequence:
-                for (int i = 0, e = sequence.Nodes.Count; i < e; ++i)
-                    Walk(sequence.Nodes[i], i + 1 == e ? fallthrough : null);
+                for (int i = sequence.Nodes.Count - 1, e = i; i >= 0; --i)
+                    Walk(sequence.Nodes[i], i == e ? fallthrough : null);
                 break;
             case BlockNode block:
                 if (_printing)
@@ -620,8 +677,9 @@ partial class MethodEmitter
     {
         if (!_printing)
         {
-            Walk(ifNode.TrueNode, fallthrough);
-            Walk(ifNode.FalseNode, fallthrough);
+            Schedule(
+                new(ifNode.TrueNode, fallthrough),
+                new(ifNode.FalseNode, fallthrough));
             return;
         }
 
@@ -635,27 +693,32 @@ partial class MethodEmitter
         if (trueEmpty)
         {
             context.WriteLine($"if (!({condition}))");
-            EmitScope(ifNode.FalseNode, fallthrough);
+            context.OpenScope();
+            Schedule(
+                new(ifNode.FalseNode, fallthrough),
+                new(context.CloseScope));
             return;
         }
 
         context.WriteLine($"if ({condition})");
-        EmitScope(ifNode.TrueNode, fallthrough);
-        if (!falseEmpty)
-        {
-            context.WriteLine("else");
-            EmitScope(ifNode.FalseNode, fallthrough);
-        }
-    }
-
-    /// <summary>
-    /// Emits a statement in its own scope.
-    /// </summary>
-    private void EmitScope(Node node, JumpTarget? fallthrough)
-    {
         context.OpenScope();
-        Walk(node, fallthrough);
-        context.CloseScope();
+        if (falseEmpty)
+        {
+            Schedule(
+                new(ifNode.TrueNode, fallthrough),
+                new(context.CloseScope));
+            return;
+        }
+        Schedule(
+            new(ifNode.TrueNode, fallthrough),
+            new(() =>
+            {
+                context.CloseScope();
+                context.WriteLine("else");
+                context.OpenScope();
+            }),
+            new(ifNode.FalseNode, fallthrough),
+            new(context.CloseScope));
     }
 
     /// <summary>
@@ -674,38 +737,49 @@ partial class MethodEmitter
 
         var construct = new Construct(ConstructKind.Switch, fallthrough);
         _constructs.Add(construct);
+        var steps = new List<WalkStep>();
         foreach (var (values, body) in switchNode.Cases)
         {
             if (_printing)
             {
-                foreach (var value in values)
-                    context.WriteLine($"case {value}:");
+                steps.Add(new(() =>
+                {
+                    foreach (var value in values)
+                        context.WriteLine($"case {value}:");
+                }));
             }
-            WalkCase(body, fallthrough);
+            AddCaseSteps(steps, body, fallthrough);
         }
         if (_printing)
-            context.WriteLine("default:");
-        WalkCase(switchNode.DefaultNode, fallthrough);
-        _constructs.RemoveAt(_constructs.Count - 1);
+            steps.Add(new(() => context.WriteLine("default:")));
+        AddCaseSteps(steps, switchNode.DefaultNode, fallthrough);
+        steps.Add(new(() =>
+        {
+            _constructs.RemoveAt(_constructs.Count - 1);
 
-        if (_printing)
-            context.CloseScope();
-        Dispatch(construct, fallthrough);
+            if (_printing)
+                context.CloseScope();
+            Dispatch(construct, fallthrough);
+        }));
+        Schedule(CollectionsMarshal.AsSpan(steps));
     }
 
     /// <summary>
-    /// Walks the body of a switch case.
+    /// Adds the steps walking the body of a switch case.
     /// </summary>
-    private void WalkCase(Node body, JumpTarget? fallthrough)
+    private void AddCaseSteps(List<WalkStep> steps, Node body, JumpTarget? fallthrough)
     {
         if (_printing)
-            context.OpenScope();
-        Walk(body, fallthrough);
+            steps.Add(new(context.OpenScope));
+        steps.Add(new(body, fallthrough));
         if (_printing)
         {
-            if (!NeverFallsThrough(body, fallthrough))
-                context.WriteLine("break;");
-            context.CloseScope();
+            steps.Add(new(() =>
+            {
+                if (!NeverFallsThrough(body, fallthrough))
+                    context.WriteLine("break;");
+                context.CloseScope();
+            }));
         }
     }
 
@@ -753,12 +827,16 @@ partial class MethodEmitter
 
         var construct = new Construct(ConstructKind.Loop, fallthrough, loop.Header);
         _constructs.Add(construct);
-        Walk(loop.Body, new JumpTarget(loop.Header, IsContinue: true));
-        _constructs.RemoveAt(_constructs.Count - 1);
+        Schedule(
+            new(loop.Body, new JumpTarget(loop.Header, IsContinue: true)),
+            new(() =>
+            {
+                _constructs.RemoveAt(_constructs.Count - 1);
 
-        if (_printing)
-            context.CloseScope();
-        Dispatch(construct, fallthrough);
+                if (_printing)
+                    context.CloseScope();
+                Dispatch(construct, fallthrough);
+            }));
     }
 
     /// <summary>
@@ -850,19 +928,23 @@ partial class MethodEmitter
 
         var construct = new Construct(ConstructKind.Loop, after, header);
         _constructs.Add(construct);
-        Walk(test.LoopNode, new JumpTarget(header, IsContinue: true));
-        _constructs.RemoveAt(_constructs.Count - 1);
+        Schedule(
+            new(test.LoopNode, new JumpTarget(header, IsContinue: true)),
+            new(() =>
+            {
+                _constructs.RemoveAt(_constructs.Count - 1);
 
-        if (_printing)
-            context.CloseScope();
-        Dispatch(construct, after);
+                if (_printing)
+                    context.CloseScope();
+                Dispatch(construct, after);
 
-        if (_printing)
-        {
-            foreach (var value in exitValues)
-                context.WriteLine(GetAssignment(value) + ";");
-        }
-        Walk(test.ExitNode, fallthrough);
+                if (_printing)
+                {
+                    foreach (var value in exitValues)
+                        context.WriteLine(GetAssignment(value) + ";");
+                }
+            }),
+            new(test.ExitNode, fallthrough));
     }
 
     /// <summary>
@@ -895,34 +977,47 @@ partial class MethodEmitter
         _constructs.Add(construct);
         var previousTest = _latchTest;
         _latchTest = test.Branch;
-        Walk(loop.Body, null);
-        _latchTest = previousTest;
-        _constructs.RemoveAt(_constructs.Count - 1);
-
-        if (_printing)
-        {
-            var condition = expressionEmitter.EmitExpression(
-                latch.TerminationCondition.AsNotNull());
-            if (test.ExitsOnTrue)
-                condition = $"!({condition})";
-            if (copies.Count > 0)
+        Schedule(
+            new(loop.Body, null),
+            new(() =>
             {
-                var assignments = new List<string>(copies.Count + 1);
-                foreach (var (phi, argument) in copies)
-                {
-                    var incoming = expressionEmitter.EmitExpression(argument);
-                    assignments.Add($"{context.GetValueName(phi)} = {incoming}");
-                }
-                assignments.Add("true");
-                condition = test.ExitsOnTrue
-                    ? $"{condition} && ({string.Join(", ", assignments)})"
-                    : $"({condition}) && ({string.Join(", ", assignments)})";
+                _latchTest = previousTest;
+                _constructs.RemoveAt(_constructs.Count - 1);
+
+                if (_printing)
+                    EmitDoWhileCondition(latch, test, copies);
+                Dispatch(construct, after);
+            }),
+            new(test.ExitNode, fallthrough));
+    }
+
+    /// <summary>
+    /// Emits the end of a <c>do</c>-<c>while</c> loop with its condition.
+    /// </summary>
+    private void EmitDoWhileCondition(
+        BasicBlock latch,
+        LoopTest test,
+        List<(PhiValue Phi, Value Argument)> copies)
+    {
+        var condition = expressionEmitter.EmitExpression(
+            latch.TerminationCondition.AsNotNull());
+        if (test.ExitsOnTrue)
+            condition = $"!({condition})";
+        if (copies.Count > 0)
+        {
+            var assignments = new List<string>(copies.Count + 1);
+            foreach (var (phi, argument) in copies)
+            {
+                var incoming = expressionEmitter.EmitExpression(argument);
+                assignments.Add($"{context.GetValueName(phi)} = {incoming}");
             }
-            context.PopIndent();
-            context.WriteLine($"}} while ({condition});");
+            assignments.Add("true");
+            condition = test.ExitsOnTrue
+                ? $"{condition} && ({string.Join(", ", assignments)})"
+                : $"({condition}) && ({string.Join(", ", assignments)})";
         }
-        Dispatch(construct, after);
-        Walk(test.ExitNode, fallthrough);
+        context.PopIndent();
+        context.WriteLine($"}} while ({condition});");
     }
 
     /// <summary>
@@ -1072,8 +1167,9 @@ partial class MethodEmitter
         _labeledNodes.Add(labeled);
         if (!labeled.IsMaterialized)
         {
-            Walk(labeled.Body, exit);
-            _labeledNodes.RemoveAt(_labeledNodes.Count - 1);
+            Schedule(
+                new(labeled.Body, exit),
+                new(() => _labeledNodes.RemoveAt(_labeledNodes.Count - 1)));
             return;
         }
 
@@ -1086,16 +1182,20 @@ partial class MethodEmitter
 
         var construct = new Construct(ConstructKind.Region, exit);
         _constructs.Add(construct);
-        Walk(labeled.Body, exit);
-        _constructs.RemoveAt(_constructs.Count - 1);
-        _labeledNodes.RemoveAt(_labeledNodes.Count - 1);
+        Schedule(
+            new(labeled.Body, exit),
+            new(() =>
+            {
+                _constructs.RemoveAt(_constructs.Count - 1);
+                _labeledNodes.RemoveAt(_labeledNodes.Count - 1);
 
-        if (_printing)
-        {
-            context.PopIndent();
-            context.WriteLine("} while (false);");
-        }
-        Dispatch(construct, exit);
+                if (_printing)
+                {
+                    context.PopIndent();
+                    context.WriteLine("} while (false);");
+                }
+                Dispatch(construct, exit);
+            }));
     }
 
     /// <summary>
@@ -1313,33 +1413,52 @@ partial class MethodEmitter
     /// </summary>
     private bool IsEmpty(Node node, JumpTarget? fallthrough)
     {
-        switch (node)
+        // Every statement on the stack must be empty: they are checked in order,
+        // the next one on top
+        var pending = new Stack<(Node Node, JumpTarget? Fallthrough)>();
+        pending.Push((node, fallthrough));
+        while (pending.TryPop(out var entry))
         {
-            case SequenceNode sequence:
-                for (int i = 0, e = sequence.Nodes.Count; i < e; ++i)
-                {
-                    if (!IsEmpty(sequence.Nodes[i], i + 1 == e ? fallthrough : null))
-                        return false;
-                }
-                return true;
-            case BlockNode block:
-                return EmitsNoCode(block.Block);
-            case EdgeNode edge:
-                return GetEdgeCopies(edge.Source, edge.Target).Count < 1;
-            case IfNode ifNode when ifNode == _latchTest:
-                return true;
-            case IfNode ifNode:
-                return IsEmpty(ifNode.TrueNode, fallthrough)
-                    && IsEmpty(ifNode.FalseNode, fallthrough);
-            case LabeledNode labeled:
-                return !labeled.IsMaterialized && IsEmpty(
-                    labeled.Body,
-                    new JumpTarget(labeled.Follow, IsContinue: false));
-            case JumpNode jump:
-                return jump.Target == fallthrough;
-            default:
+            bool isEmpty = true;
+            switch (entry.Node)
+            {
+                case SequenceNode sequence:
+                    for (int i = sequence.Nodes.Count - 1, e = i; i >= 0; --i)
+                    {
+                        pending.Push((
+                            sequence.Nodes[i],
+                            i == e ? entry.Fallthrough : null));
+                    }
+                    break;
+                case BlockNode block:
+                    isEmpty = EmitsNoCode(block.Block);
+                    break;
+                case EdgeNode edge:
+                    isEmpty = GetEdgeCopies(edge.Source, edge.Target).Count < 1;
+                    break;
+                case IfNode ifNode when ifNode == _latchTest:
+                    break;
+                case IfNode ifNode:
+                    pending.Push((ifNode.FalseNode, entry.Fallthrough));
+                    pending.Push((ifNode.TrueNode, entry.Fallthrough));
+                    break;
+                case LabeledNode labeled:
+                    isEmpty = !labeled.IsMaterialized;
+                    pending.Push((
+                        labeled.Body,
+                        new JumpTarget(labeled.Follow, IsContinue: false)));
+                    break;
+                case JumpNode jump:
+                    isEmpty = jump.Target == entry.Fallthrough;
+                    break;
+                default:
+                    isEmpty = false;
+                    break;
+            }
+            if (!isEmpty)
                 return false;
         }
+        return true;
     }
 
     /// <summary>
@@ -1376,19 +1495,35 @@ partial class MethodEmitter
     /// the given statement. A jump to the fallthrough target emits nothing
     /// and falls off the end.
     /// </summary>
-    private bool NeverFallsThrough(Node node, JumpTarget? fallthrough) =>
-        node switch
+    private bool NeverFallsThrough(Node node, JumpTarget? fallthrough)
+    {
+        // Control must never fall off the end of any statement on the stack
+        var pending = new Stack<Node>();
+        pending.Push(node);
+        while (pending.TryPop(out var current))
         {
-            IfNode ifNode when ifNode == _latchTest => false,
-            SequenceNode sequence => sequence.Nodes.Count > 0
-                && NeverFallsThrough(sequence.Nodes[^1], fallthrough),
-            BlockNode block =>
-                block.Block.TerminationKind == BlockTerminationKind.Return,
-            IfNode ifNode => NeverFallsThrough(ifNode.TrueNode, fallthrough)
-                && NeverFallsThrough(ifNode.FalseNode, fallthrough),
-            JumpNode jump => jump.Target != fallthrough,
-            _ => false
-        };
+            switch (current)
+            {
+                case IfNode ifNode when ifNode == _latchTest:
+                    return false;
+                case SequenceNode { Nodes.Count: > 0 } sequence:
+                    pending.Push(sequence.Nodes[^1]);
+                    break;
+                case BlockNode block
+                    when block.Block.TerminationKind == BlockTerminationKind.Return:
+                    break;
+                case IfNode ifNode:
+                    pending.Push(ifNode.FalseNode);
+                    pending.Push(ifNode.TrueNode);
+                    break;
+                case JumpNode jump when jump.Target != fallthrough:
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
 
     #endregion
 

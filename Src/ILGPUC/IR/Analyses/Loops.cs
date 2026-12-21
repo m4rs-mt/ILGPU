@@ -482,47 +482,63 @@ sealed class Loops<TOrder, TDirection>
     /// <param name="stack">The current processing stack.</param>
     /// <param name="parent">The parent loop.</param>
     /// <param name="nodeMapping">The current node mapping.</param>
-    /// <param name="v">The current node.</param>
+    /// <param name="root">The node to start with.</param>
     /// <param name="index">The current index value.</param>
+    /// <remarks>
+    /// The depth-first search keeps the nodes being visited on an explicit stack
+    /// instead of the call stack, as its depth grows with the number of blocks.
+    /// Each entry holds a node and the index of the next successor to visit.
+    /// </remarks>
     private void StrongConnect(
         List<NodeData> stack,
         Node? parent,
         ref ValueMap<Method, BasicBlock, NodeData> nodeMapping,
-        NodeData v,
+        NodeData root,
         ref int index)
     {
-        Debug.Assert(!v.HasIndex);
-        v.Push(stack, ref index);
-        foreach (var wNode in v.Node.Successors)
+        Debug.Assert(!root.HasIndex);
+        root.Push(stack, ref index);
+        var visiting = new Stack<(NodeData Node, int Next)>();
+        visiting.Push((root, 0));
+        while (visiting.TryPop(out var entry))
         {
-            var w = nodeMapping[wNode];
-            if (w.IsHeader)
-                continue;
-
-            if (!w.HasIndex)
+            var (v, next) = entry;
+            var successors = v.Node.Block.GetSuccessors<TDirection>();
+            for (; next < successors.Length; ++next)
             {
-                StrongConnect(
+                var w = nodeMapping[successors[next]];
+                if (w.IsHeader)
+                    continue;
+
+                if (!w.HasIndex)
+                    break;
+                if (w.OnStack)
+                    v.LowLink = XMath.Min(v.LowLink, w.Index);
+            }
+
+            // Visit the next unvisited successor before the remaining ones
+            if (next < successors.Length)
+            {
+                var w = nodeMapping[successors[next]];
+                visiting.Push((v, next + 1));
+                w.Push(stack, ref index);
+                visiting.Push((w, 0));
+                continue;
+            }
+
+            // We have found a new SCC root node (Tarjan's SCC algorithm)
+            if (v.LowLink == v.Index)
+            {
+                RegisterLoop(
                     stack,
                     parent,
                     ref nodeMapping,
-                    w,
-                    ref index);
-                v.LowLink = XMath.Min(v.LowLink, w.LowLink);
+                    v);
             }
-            else if (w.OnStack)
-            {
-                v.LowLink = XMath.Min(v.LowLink, w.Index);
-            }
-        }
 
-        // We have found a new SCC root node (Tarjan's SCC algorithm)
-        if (v.LowLink == v.Index)
-        {
-            RegisterLoop(
-                stack,
-                parent,
-                ref nodeMapping,
-                v);
+            // Continue with the node that visited this one
+            if (visiting.TryPeek(out var caller))
+                caller.Node.LowLink = XMath.Min(caller.Node.LowLink, v.LowLink);
         }
     }
 
