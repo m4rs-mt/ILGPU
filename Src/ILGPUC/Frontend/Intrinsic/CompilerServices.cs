@@ -177,7 +177,8 @@ partial class Intrinsics
 
     /// <summary>
     /// Handles <c>System.Runtime.CompilerServices.Unsafe.Add&lt;T&gt;(
-    /// ref T source, int elementOffset)</c>.
+    /// ref T source, int elementOffset)</c> and its overloads with native integer
+    /// offsets and <c>void*</c> sources.
     /// <para>Primary use case: element access on <c>[InlineArray(N)]</c>
     /// structs (e.g. <c>buffer[2]</c> is compiled to
     /// <c>Unsafe.Add&lt;int&gt;(ref _element0, 2)</c>). Without this handler
@@ -185,14 +186,188 @@ partial class Intrinsics
     /// <c>Unsafe.Add</c> which has no loadable body → undefined method
     /// reference in the generated CPU kernel.</para>
     /// </summary>
-    private static Value? Unsafe_Add(ref InvocationContext context)
+    private static Value? Unsafe_Add(ref InvocationContext context) =>
+        CreateElementOffset(ref context, GetElementOffset(ref context, negate: false));
+
+    /// <summary>
+    /// Handles <c>Unsafe.Subtract&lt;T&gt;</c>, which moves a reference or a
+    /// pointer back by a number of elements of type <c>T</c>.
+    /// </summary>
+    /// <remarks>
+    /// Offsets are extended to native integers before they are negated, as in
+    /// .NET, so that <c>int.MinValue</c> moves the reference forward.
+    /// </remarks>
+    private static Value? Unsafe_Subtract(ref InvocationContext context) =>
+        CreateElementOffset(ref context, GetElementOffset(ref context, negate: true));
+
+    /// <summary>
+    /// Returns the offset of an <c>Unsafe.Add</c>, <c>Unsafe.Subtract</c>,
+    /// <c>Unsafe.AddByteOffset</c> or <c>Unsafe.SubtractByteOffset</c> call (in
+    /// elements or bytes) as an integer, negated for the subtractions. Native
+    /// integers are pointers in the IR: casts of integers (such as
+    /// <c>(nint)i</c>) are unwrapped, and other native integers (parameters,
+    /// phis, results of calls and of native integer arithmetic) are converted
+    /// into integers. Integers below native size are sign-extended, as the
+    /// <c>conv.i</c> of a cast to <c>nint</c> or <c>nuint</c> does, while
+    /// <c>conv.u</c> extends them before the cast.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <param name="negate">True to move backward.</param>
+    private static Value GetElementOffset(
+        ref InvocationContext context,
+        bool negate)
     {
         var location = context.Location;
-        var source = context[0];
+        var builder = context.Builder;
+        var intPointerType = context.ModuleBuilder.IntPointerType;
         var offset = context[1];
-        return context.Builder.CreateLoadElementAddress(
-            location, source, offset);
+        if (offset is IntAsPointerCast cast)
+        {
+            offset = cast.Source;
+        }
+        else if (offset.Type is PointerType)
+        {
+            offset = context.CodeGenerator.CreateConversion(
+                offset,
+                intPointerType,
+                ConvertFlags.None);
+        }
+        if (!negate)
+            return offset;
+
+        // Negate constants at compile time, and keep those that fit 32 bits as
+        // 32-bit offsets, as GetMoveIndex does
+        if (offset is PrimitiveValue
+            {
+                BasicValueType: BasicValueType.Int32 or BasicValueType.Int64
+            } constant)
+        {
+            long value = constant.BasicValueType == BasicValueType.Int32
+                ? constant.Int32Value
+                : constant.Int64Value;
+            long negated = unchecked(-value);
+            return negated is >= int.MinValue and <= int.MaxValue
+                ? builder.CreatePrimitiveValue(location, (int)negated)
+                : builder.CreatePrimitiveValue(location, negated);
+        }
+
+        // Negate on native integers, as int.MinValue overflows on 32 bits
+        if (offset.BasicValueType == BasicValueType.Int32)
+        {
+            offset = builder.CreateConvert(
+                location,
+                offset,
+                intPointerType,
+                ConvertFlags.None).AsNotNull();
+        }
+        return builder.CreateArithmetic(
+            location,
+            offset,
+            UnaryArithmeticKind.Neg).AsNotNull();
     }
+
+    /// <summary>
+    /// Handles <c>Unsafe.AddByteOffset&lt;T&gt;</c>, which moves a reference by a
+    /// number of bytes.
+    /// </summary>
+    private static Value? Unsafe_AddByteOffset(ref InvocationContext context) =>
+        CreateByteOffset(ref context, GetElementOffset(ref context, negate: false));
+
+    /// <summary>
+    /// Handles <c>Unsafe.SubtractByteOffset&lt;T&gt;</c>, which moves a reference
+    /// back by a number of bytes.
+    /// </summary>
+    private static Value? Unsafe_SubtractByteOffset(ref InvocationContext context) =>
+        CreateByteOffset(ref context, GetElementOffset(ref context, negate: true));
+
+    /// <summary>
+    /// Computes the address of the source reference of
+    /// <c>Unsafe.AddByteOffset&lt;T&gt;</c> or
+    /// <c>Unsafe.SubtractByteOffset&lt;T&gt;</c> moved by a number of bytes.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <param name="offset">The byte offset.</param>
+    private static Value? CreateByteOffset(
+        ref InvocationContext context,
+        Value? offset)
+    {
+        var location = context.Location;
+        var builder = context.Builder;
+        var source = context[0];
+        var pointerType = source.Type.AsNotNullCast<PointerType>();
+        var bytes = builder.CreatePointerCast(
+            location,
+            source,
+            context.ModuleBuilder.GetPrimitiveType(BasicValueType.Int8));
+        var address = builder.CreateLoadElementAddress(location, bytes, offset);
+        return builder.CreatePointerCast(
+            location,
+            address,
+            pointerType.ElementType);
+    }
+
+    /// <summary>
+    /// Handles <c>Unsafe.AreSame&lt;T&gt;(ref readonly T left, ref readonly T
+    /// right)</c>, which compares the addresses of two references, as
+    /// <c>ceq</c> does. Without generic pointers, the comparison of references
+    /// into different address spaces is reported like other pointer
+    /// comparisons.
+    /// </summary>
+    private static Value? Unsafe_AreSame(ref InvocationContext context) =>
+        context.CodeGenerator.CreateCompare(
+            context[0],
+            context[1],
+            CompareKind.Equal,
+            CompareFlags.None);
+
+    /// <summary>
+    /// Handles <c>Unsafe.SkipInit&lt;T&gt;(out T value)</c>, which leaves the
+    /// value uninitialized and generates no code.
+    /// </summary>
+    private static Value? Unsafe_SkipInit(ref InvocationContext context) => null;
+
+    /// <summary>
+    /// Computes the address of the source of <c>Unsafe.Add&lt;T&gt;</c> or
+    /// <c>Unsafe.Subtract&lt;T&gt;</c> moved by a number of elements of type
+    /// <c>T</c>. Untyped pointers (<c>void*</c>) are moved by elements of
+    /// <c>T</c> as well, not by bytes.
+    /// </summary>
+    /// <param name="context">The current invocation context.</param>
+    /// <param name="offset">The element offset.</param>
+    private static Value? CreateElementOffset(
+        ref InvocationContext context,
+        Value? offset)
+    {
+        var location = context.Location;
+        var builder = context.Builder;
+        var source = context[0];
+        if (!context.Method.GetParameters()[0].ParameterType.IsPointer)
+            return builder.CreateLoadElementAddress(location, source, offset);
+
+        var pointerType = source.Type.AsNotNullCast<PointerType>();
+        var elementType = context.ModuleBuilder.CreateType(
+            context.GetMethodGenericArguments()[0]);
+        var element = builder.CreatePointerCast(location, source, elementType);
+        var address = builder.CreateLoadElementAddress(location, element, offset);
+        return builder.CreatePointerCast(
+            location,
+            address,
+            pointerType.ElementType);
+    }
+
+    /// <summary>
+    /// Handles <c>Unsafe.AsRef&lt;T&gt;(ref readonly T source)</c>, which returns
+    /// the same reference as a writable one, and
+    /// <c>Unsafe.AsRef&lt;T&gt;(void* source)</c>, which converts the pointer
+    /// into a reference.
+    /// </summary>
+    private static Value? Unsafe_AsRef(ref InvocationContext context) =>
+        context.Method.GetParameters()[0].ParameterType.IsPointer
+            ? context.CodeGenerator.CreateConversion(
+                context[0],
+                context.ModuleBuilder.CreateType(context.Method.GetReturnType()),
+                ConvertFlags.None)
+            : context[0];
 
     /// <summary>
     /// Handles <c>Unsafe.AsPointer&lt;T&gt;(ref T value)</c>, which converts the

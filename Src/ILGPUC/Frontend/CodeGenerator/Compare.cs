@@ -70,7 +70,7 @@ partial class CodeGenerator
     /// <param name="right">The right operand.</param>
     /// <param name="compareKind">The comparison kind.</param>
     /// <param name="flags">The comparison flags.</param>
-    private Value CreateCompare(
+    internal Value CreateCompare(
         Value left,
         Value right,
         CompareKind compareKind,
