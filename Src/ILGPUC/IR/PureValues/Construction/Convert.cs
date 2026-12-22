@@ -200,17 +200,25 @@ partial class PureValueBuilder
             ConvertFlags newFlags =
                 convert.Flags.ToSourceUnsignedFlags() |
                 flags & ~ConvertFlags.SourceUnsigned;
-            return canSimplify
-                ? CreateConvert(
+            if (canSimplify)
+            {
+                return CreateConvert(
                     location,
                     convert.Value,
                     targetType,
-                    newFlags)
-                : Append(new ConvertValue(
-                    GetInitializer(location),
-                    node,
-                    targetType,
-                    newFlags));
+                    newFlags);
+            }
+
+            // The new conversion still reads the result of the existing one, so
+            // it keeps its own source signedness: the type of the result is not
+            // tracked by the IR, and a narrowing to 8 or 16 bits, such as the one
+            // that restores the type of a lowered warp reduction of bytes, does
+            // not know whether the value is read as unsigned afterwards.
+            return Append(new ConvertValue(
+                GetInitializer(location),
+                node,
+                targetType,
+                newFlags | flags & ConvertFlags.SourceUnsigned));
         }
 
         // Match X to bool

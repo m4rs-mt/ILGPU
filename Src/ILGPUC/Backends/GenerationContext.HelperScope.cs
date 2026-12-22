@@ -30,6 +30,7 @@ partial class GenerationContext
 {
     private Dictionary<Method, HelperScopeParameter[]>? _helperScopeParameters;
     private Dictionary<Method, Global[]>? _helperScopeGlobals;
+    private Dictionary<Method, HashSet<string>>? _helperScopeBuiltIns;
 
     /// <summary>
     /// Returns the globals declared in the kernel function that a helper method
@@ -52,7 +53,8 @@ partial class GenerationContext
     /// parameters of the kernel (Metal) and the globals the backend declares in
     /// the kernel function (e.g. threadgroup and thread memory on Metal, local
     /// memory on OpenCL), which the helper or one of its callees uses. Every
-    /// caller has these names in scope and passes them on.
+    /// caller has these names in scope and passes them on. Built-ins nobody in
+    /// the call tree reads are not passed.
     /// </summary>
     /// <param name="method">The method.</param>
     /// <returns>The parameters, empty for the entry point.</returns>
@@ -65,25 +67,36 @@ partial class GenerationContext
     }
 
     /// <summary>
-    /// Computes the kernel-scope globals of all helper methods.
+    /// Computes the kernel-scope globals and built-ins of all helper methods.
     /// </summary>
     private Dictionary<Method, Global[]> ComputeHelperScopeGlobals()
     {
         var entryPoint = Module.EntryPoint;
+        var builtInNames = LanguageConfig.GetHelperBuiltInParameters()
+            .Select(builtIn => builtIn.Argument)
+            .ToArray();
 
-        // Collect the function-scoped globals each method uses and its callees
+        // Collect the function-scoped globals and built-ins each method uses and
+        // its callees
         var globals = new Dictionary<Method, HashSet<Global>>();
+        var builtIns = new Dictionary<Method, HashSet<string>>();
         var callees = new Dictionary<Method, HashSet<Method>>();
         foreach (var method in Module.Methods)
         {
             if (method == entryPoint || !method.HasImplementation)
                 continue;
             var used = new HashSet<Global>();
+            var usedBuiltIns = new HashSet<string>();
             var called = new HashSet<Method>();
             method.ForEachValue<Value<Method>>(value =>
             {
                 if (value is MethodCall call && call.Target.HasImplementation)
                     called.Add(call.Target);
+                if (builtInNames.Length > 0 &&
+                    IntrinsicEmitter.TryEmitThreadBuiltIn(value) is { } builtIn)
+                {
+                    usedBuiltIns.Add(GetBuiltInName(builtIn, builtInNames));
+                }
                 foreach (var operand in value.Values)
                 {
                     if (operand is Global global &&
@@ -94,10 +107,11 @@ partial class GenerationContext
                 }
             });
             globals[method] = used;
+            builtIns[method] = usedBuiltIns;
             callees[method] = called;
         }
 
-        // Propagate the globals of callees to their callers
+        // Propagate the globals and built-ins of callees to their callers
         bool changed = true;
         while (changed)
         {
@@ -105,21 +119,65 @@ partial class GenerationContext
             foreach (var (method, called) in callees)
             {
                 var used = globals[method];
-                int count = used.Count;
+                var usedBuiltIns = builtIns[method];
+                int count = used.Count + usedBuiltIns.Count;
                 foreach (var callee in called)
                 {
                     if (globals.TryGetValue(callee, out var calleeGlobals))
                         used.UnionWith(calleeGlobals);
+                    if (builtIns.TryGetValue(callee, out var calleeBuiltIns))
+                        usedBuiltIns.UnionWith(calleeBuiltIns);
                 }
-                changed |= used.Count != count;
+                changed |= used.Count + usedBuiltIns.Count != count;
             }
         }
 
+        _helperScopeBuiltIns = builtIns;
         var result = new Dictionary<Method, Global[]>();
         foreach (var (method, used) in globals)
             result[method] = [.. used.OrderBy(g => g.Id)];
         return result;
     }
+
+    /// <summary>
+    /// Returns the declared built-in that the expression of a thread or group
+    /// device constant reads. The expressions the intrinsic emitter returns must
+    /// start with exactly one declared built-in name, as in <c>name.x</c>, since
+    /// helpers receive the built-ins by that name.
+    /// </summary>
+    /// <param name="expression">The built-in expression.</param>
+    /// <param name="builtInNames">The names of the declared built-ins.</param>
+    /// <exception cref="System.InvalidOperationException">
+    /// The expression starts with no declared built-in or with several.
+    /// </exception>
+    internal static string GetBuiltInName(
+        string expression,
+        IReadOnlyList<string> builtInNames)
+    {
+        string? found = null;
+        foreach (var name in builtInNames)
+        {
+            if (!IsBuiltInUse(expression, name))
+                continue;
+            if (found is not null)
+            {
+                throw new System.InvalidOperationException(
+                    $"The built-in expression '{expression}' reads several " +
+                    "declared built-ins");
+            }
+            found = name;
+        }
+        return found ?? throw new System.InvalidOperationException(
+            $"The built-in expression '{expression}' does not start with a " +
+            "declared built-in");
+    }
+
+    /// <summary>
+    /// Returns true if an expression like <c>name.x</c> reads the built-in name.
+    /// </summary>
+    private static bool IsBuiltInUse(string expression, string name) =>
+        expression.StartsWith(name, System.StringComparison.Ordinal) &&
+        (expression.Length == name.Length || expression[name.Length] == '.');
 
     /// <summary>
     /// Computes the helper scope parameters of all helper methods.
@@ -135,8 +193,13 @@ partial class GenerationContext
         {
             if (method == entryPoint || !method.HasImplementation)
                 continue;
-            var parameters = new List<HelperScopeParameter>(builtIns);
-            foreach (var global in GetHelperScopeGlobals(method))
+            var globals = GetHelperScopeGlobals(method);
+            var usedBuiltIns = _helperScopeBuiltIns!.GetValueOrDefault(method);
+            var parameters = new List<HelperScopeParameter>(
+                usedBuiltIns is null
+                    ? []
+                    : builtIns.Where(b => usedBuiltIns.Contains(b.Argument)));
+            foreach (var global in globals)
             {
                 var keyword = LanguageConfig.GetAddressSpaceKeyword(global.AddressSpace);
                 var typeName = LanguageConfig.GetQualifiedTypeName(

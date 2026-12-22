@@ -14,7 +14,9 @@
 // group and read the warp indices. The kernel calls an outer helper that uses
 // none of them itself but calls the inner helper, which exchanges each
 // thread's value with its neighbour through shared memory. A second helper
-// returns the warp lane and warp index. Runs groups of one warp.
+// returns the warp lane and warp index. Runs groups of two warps where the
+// device allows, so that the helpers see warp indices other than 0 and the
+// exchange crosses the warp boundary; the CPU runs groups of one warp.
 // Expected output: neighbour mismatches 0, warp mismatches 0
 
 using System;
@@ -24,7 +26,7 @@ using ILGPU.Runtime;
 
 static class Kernels
 {
-    const int MaxGroupSize = 64;
+    public const int MaxGroupSize = 256;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static int Exchange(int value)
@@ -61,7 +63,10 @@ static class Program
             .CreateAccelerator(context);
         var stream = accelerator.DefaultStream;
 
-        int groupSize = Math.Min(accelerator.WarpSize, 64);
+        int warpSize = accelerator.WarpSize;
+        int groupSize = Math.Min(
+            Math.Min(accelerator.MaxNumThreadsPerGroup, 2 * warpSize),
+            Kernels.MaxGroupSize);
         const int GridSize = 3;
         using var output = stream.Allocate1D<int>(GridSize * groupSize * 2);
         stream.Launch(new KernelConfig(GridSize, groupSize), index =>
@@ -77,7 +82,7 @@ static class Program
             int next = i - group + (group + 1) % groupSize;
             if (values[i * 2] != next * 2 + 1)
                 ++neighbours;
-            if (values[i * 2 + 1] != group)
+            if (values[i * 2 + 1] != group / warpSize * 1000 + group % warpSize)
                 ++warps;
         }
         Console.WriteLine($"neighbour mismatches {neighbours}");

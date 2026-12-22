@@ -490,6 +490,24 @@ abstract class IntrinsicEmitter
     /// <param name="dimension">0=x, 1=y, 2=z</param>
     public abstract string EmitGridDim(int dimension);
 
+    /// <summary>
+    /// Returns the built-in expression a thread or group device constant is
+    /// emitted as, or null for all other values.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    public string? TryEmitThreadBuiltIn(Value value) =>
+        value switch
+        {
+            SubGroupIndexValue => EmitWarpIdx(0),
+            SubGroupLaneIndexValue => EmitLaneIdx(0),
+            GroupIndexValue => EmitThreadIdx(0),
+            GridIndexValue => EmitBlockIdx(0),
+            SubGroupDimensionValue => EmitWarpDim(0),
+            GroupDimensionValue => EmitBlockDim(0),
+            GridDimensionValue => EmitGridDim(0),
+            _ => null,
+        };
+
     #endregion
 
     #region Constant Emission

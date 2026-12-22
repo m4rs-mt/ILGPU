@@ -14,7 +14,8 @@
 // An irreducible loop written with gotos directly in the kernel body: every
 // third lane enters the loop at its second label, all others at its first,
 // and lanes leave it either from the middle or at the end of an iteration.
-// Twelve lanes span two SIMD groups. Expected output: one result per lane.
+// With the default SIMD width of 8, twelve lanes span two SIMD groups. Expected output:
+// one result per lane.
 
 using System;
 using ILGPU;

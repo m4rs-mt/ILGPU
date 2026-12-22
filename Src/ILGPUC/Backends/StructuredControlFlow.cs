@@ -315,6 +315,16 @@ sealed class StructuredControlFlow
     /// <summary>
     /// Computes the natural loop of every loop header.
     /// </summary>
+    /// <remarks>
+    /// This deliberately does not reuse <see cref="Loops{TOrder, TDirection}"/>:
+    /// that analysis computes strongly-connected components, which merge
+    /// loops that share blocks into one node with several headers and do not
+    /// tell the latches (back edges). The tree builder needs the opposite:
+    /// exactly one natural loop per header, to emit one loop statement per
+    /// header and to turn each back edge into a continue of that loop, plus
+    /// the reducibility check (every retreating edge targets a dominator),
+    /// which has no counterpart in <see cref="Loops{TOrder, TDirection}"/>.
+    /// </remarks>
     /// <returns>True if the control-flow graph is reducible.</returns>
     private bool ComputeLoops()
     {

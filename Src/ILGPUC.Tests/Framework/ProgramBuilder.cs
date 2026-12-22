@@ -83,6 +83,12 @@ sealed class ProgramBuilder : DisposeBase
     }
 
     /// <summary>
+    /// The SIMD width the CPU backend compiles kernels for. Programs that create
+    /// a CPU device with another vector width need a matching value.
+    /// </summary>
+    public int CpuSimdWidth { get; set; } = 8;
+
+    /// <summary>
     /// Builds an executable from test program source files.
     /// </summary>
     /// <param name="programSourceFiles">
@@ -393,7 +399,7 @@ sealed class ProgramBuilder : DisposeBase
         FailedMethodVerifier.Verify(optimizedModule, frontend.FailedMethods);
 
         // Backend codegen (applies backend transforms internally)
-        var backend = CompilationHelper.CreateBackend(_backend);
+        var backend = CompilationHelper.CreateBackend(_backend, CpuSimdWidth);
         var compiled = backend.GenerateCode(
             properties, typeManager, optimizedModule, launch);
 

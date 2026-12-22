@@ -334,9 +334,16 @@ sealed class CompilationHelper : DisposeBase
     /// Instantiates the <see cref="Backend"/> implementation for the given
     /// <paramref name="type"/> with fixed, test-suitable defaults.
     /// </summary>
-    internal static Backend CreateBackend(BackendType type) => type switch
+    /// <remarks>
+    /// <paramref name="cpuSimdWidth"/> is the SIMD width the CPU backend compiles
+    /// for (the <c>--simd-width</c> option); the CPU accelerator that runs the
+    /// kernels must use the same vector width.
+    /// </remarks>
+    internal static Backend CreateBackend(
+        BackendType type,
+        int cpuSimdWidth = 8) => type switch
     {
-        BackendType.CPU => new CPUBackend(vectorWidth: 8),
+        BackendType.CPU => new CPUBackend(vectorWidth: cpuSimdWidth),
         BackendType.Cuda => new CudaBackend(
             CudaArchitecture.SM_80, CudaInstructionSet.ISA_80),
         BackendType.Metal => new MetalBackend(

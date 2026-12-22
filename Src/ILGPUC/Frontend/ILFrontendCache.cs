@@ -64,11 +64,13 @@ internal readonly record struct DisassemblyCacheEntry(
 /// </item>
 /// </list>
 ///
-/// Lifetime is tied to the owning <see cref="ILGPUC.KernelCompiler"/>, which
+/// The compiler creates one cache per <see cref="ILGPUC.KernelCompiler"/>, which
 /// in turn lives for one <c>ilgpuc compile</c> / <c>ilgpuc build</c> invocation
 /// or one ILGPUC.CompilerService request — so memory is naturally bounded
 /// and there is no <see cref="System.Runtime.Loader.AssemblyLoadContext"/>
-/// pinning concern from a process-static cache.
+/// pinning concern from a process-static cache in the compiler. A cache can be
+/// shared by several compiler instances: the test helper of ILGPUC.Tests holds
+/// one in a static field for the lifetime of the test process.
 /// </summary>
 /// <remarks>
 /// We deliberately cache only the genuine output of

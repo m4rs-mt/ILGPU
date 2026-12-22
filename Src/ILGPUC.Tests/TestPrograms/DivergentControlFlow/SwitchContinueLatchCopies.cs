@@ -13,7 +13,8 @@
 // Test program: SwitchContinueLatchCopies
 // A switch case continues a loop whose latch updates two loop-carried
 // values; the other cases fall through to more code before the latch.
-// Each lane starts from x = index % 9; twelve lanes span two SIMD groups.
+// Each lane starts from x = index % 9; with the default SIMD width of 8, twelve lanes
+// span two SIMD groups.
 // Expected output: one result per lane.
 
 using System;

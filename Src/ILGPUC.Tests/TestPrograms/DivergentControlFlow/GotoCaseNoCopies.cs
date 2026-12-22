@@ -13,7 +13,8 @@
 // Test program: GotoCaseNoCopies
 // Switch cases continue in other cases through goto case and goto default;
 // the values live in memory, so the jumps carry no phi copies.
-// Each lane uses x = index % 9; twelve lanes span two SIMD groups.
+// Each lane uses x = index % 9; with the default SIMD width of 8, twelve lanes span two
+// SIMD groups.
 // Expected output: one result per lane.
 
 using System;

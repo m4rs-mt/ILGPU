@@ -12,8 +12,8 @@
 // disable: max_line_length
 // Test program: DoWhileContinue
 // A per-lane continue inside a do-while loop jumps to the loop condition.
-// Each lane computes the function on x = index % 9; twelve lanes span two
-// SIMD groups. Expected output: one result per lane.
+// Each lane computes the function on x = index % 9; with the default SIMD width of 8,
+// twelve lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;

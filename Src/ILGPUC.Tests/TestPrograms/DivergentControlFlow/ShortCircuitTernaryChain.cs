@@ -13,7 +13,8 @@
 // Test program: ShortCircuitTernaryChain
 // A conditional expression on three short-circuit conditions, the second of
 // which divides by a value the first one checks for zero.
-// Each lane uses x = index % 9; twelve lanes span two SIMD groups.
+// Each lane uses x = index % 9; with the default SIMD width of 8, twelve lanes span two
+// SIMD groups.
 // Expected output: one result per lane.
 
 using System;

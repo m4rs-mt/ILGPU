@@ -364,6 +364,17 @@ class ...
 }
 ```
 
+On the CPU accelerator, the threads of a group are the lanes of one SIMD vector, so a group holds at most as many
+threads as the vector width of the CPU device (8 by default; `Accelerator.MaxNumThreadsPerGroup` reports the limit).
+`Grid.Dimension`, `Grid.Index` and `Group.Index` return the launch geometry of the explicit `KernelConfig`. Implicitly
+grouped launches use groups of SIMD-width threads. A launch with larger groups is rejected with an
+`InvalidOperationException` that names the limit, because a group runs in one SIMD call.
+CPU kernels are compiled for a fixed SIMD width (the `--simd-width` compiler option, 8 by default), which has to equal
+the vector width of the CPU device that loads them. The CPU accelerator rejects every kernel that was compiled for
+another width when it loads it, with an error that names the kernel, both widths and the `--simd-width` option, and the
+kernel is not compatible with that device. Compile the kernels with the width of the device (for example
+`--simd-width 16` for `b.CPU(16)` or `CPUDevice.Emulated(16)`), or create the CPU device with the width of the kernels.
+
 ## Loading and Launching Kernels
 
 Kernels have to be loaded by an accelerator first before they can be executed.

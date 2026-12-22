@@ -14,7 +14,8 @@
 // Two pairs of switch cases compute different values through goto case before one
 // store, and a store selects a value behind a condition, an atomic and a load. The
 // small blocks in front of the stores are duplicated, the stores are emitted once.
-// Each lane uses x = index % 9; twelve lanes span two SIMD groups.
+// Each lane uses x = index % 9; with the default SIMD width of 8, twelve lanes span two
+// SIMD groups.
 // Expected output: the switch results, the guarded results and the atomic counter.
 
 using System;

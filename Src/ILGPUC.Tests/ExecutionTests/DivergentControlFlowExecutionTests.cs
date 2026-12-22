@@ -163,6 +163,28 @@ public abstract class DivergentControlFlowExecutionTests : ExecutionTestBase
     }
 
     [SkippableFact]
+    public async Task LoopLongInlineChain_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/DivergentControlFlow/LoopLongInlineChain.cs",
+            ["Kernels.LoopLongInlineChainKernel"],
+            [
+                "1743392200",
+                "935209305",
+                "381079231",
+                "-173050843",
+                "-727180917",
+                "-1281310991",
+                "-1835441065",
+                "1905396157",
+                "1351266083",
+                "1743392200",
+                "935209305",
+                "381079231",
+            ]);
+    }
+
+    [SkippableFact]
     public async Task LoopConditionalAccumulate_ProducesCorrectOutput()
     {
         await VerifyProgramOutputAsync(
@@ -456,6 +478,38 @@ public abstract class DivergentControlFlowExecutionTests : ExecutionTestBase
                 "106",
                 "0", "-1", "4", "-3", "8", "10", "-6", "14", "16", "0", "-1", "4",
                 "8"
+            ]);
+    }
+
+    /// <summary>
+    /// A loop header branching on its own phi: the edge back to the header
+    /// overwrites the phi, which must not change the lanes taking the exit.
+    /// </summary>
+    [SkippableFact]
+    public async Task LoopPhiCondition_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/DivergentControlFlow/LoopPhiCondition.cs",
+            ["Kernels.LoopPhiConditionKernel"],
+            [
+                "140", "361", "252", "243", "264", "355", "146", "367", "258", "140",
+                "361", "252"
+            ]);
+    }
+
+    /// <summary>
+    /// A switch whose cases jump back to the switch with a new selector: the
+    /// overwritten selector must not change the lanes taking the later cases.
+    /// </summary>
+    [SkippableFact]
+    public async Task SwitchPhiSelector_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/DivergentControlFlow/SwitchPhiSelector.cs",
+            ["Kernels.SwitchPhiSelectorKernel"],
+            [
+                "106", "1111", "105", "1101", "106", "1111", "105", "1101", "106",
+                "106", "1111", "105"
             ]);
     }
 }

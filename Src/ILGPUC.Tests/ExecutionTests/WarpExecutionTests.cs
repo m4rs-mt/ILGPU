@@ -104,6 +104,28 @@ public abstract class WarpExecutionTests : ExecutionTestBase
     }
 
     /// <summary>
+    /// Inclusive and exclusive warp scans with Min, Max, And, Or and Xor, with
+    /// identities that are not zero, of integers and bytes.
+    /// </summary>
+    [SkippableFact]
+    public async Task WarpScanKinds_ProducesCorrectOutput()
+    {
+        await VerifyProgramOutputAsync(
+            "TestPrograms/Warp/WarpScanKinds.cs",
+            [
+                "Kernels.WarpScanKindsKernel",
+                "Kernels.ByteScanKernel",
+                "Kernels.WidenedKernel",
+            ],
+            [
+                "inclusive mismatches 0",
+                "exclusive mismatches 0",
+                "byte mismatches 0",
+                "widening mismatches 0",
+            ]);
+    }
+
+    /// <summary>
     /// Warp shuffles of 64-bit integers.
     /// </summary>
     [SkippableFact]

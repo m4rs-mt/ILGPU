@@ -29,11 +29,36 @@ public sealed class HipccCompiler : CompilerBase
     private const string DefaultPath = "/opt/rocm/bin/hipcc";
 
     /// <summary>
+    /// The default time limit of building a precompiled header.
+    /// </summary>
+    private static readonly TimeSpan DefaultPrecompiledHeaderTimeout =
+        TimeSpan.FromMinutes(2);
+
+    private readonly TimeSpan _precompiledHeaderTimeout;
+
+    /// <summary>
+    /// The maximum number of precompiled headers of this process. The oldest one is
+    /// deleted when another one is added, as a long-running compiler service sees
+    /// any number of flag sets.
+    /// </summary>
+    internal const int MaxPrecompiledHeaders = 16;
+
+    /// <summary>
     /// The precompiled headers of this process by compiler, flags and headers. A task
-    /// result of <see langword="null"/> marks headers that could not be precompiled.
+    /// result of <see langword="null"/> marks headers that could not be precompiled,
+    /// except if the build timed out: that entry is removed, so that a later
+    /// compilation tries again.
     /// </summary>
     private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>>
         s_precompiledHeaders = new();
+
+    /// <summary>
+    /// The keys of <see cref="s_precompiledHeaders"/> from the oldest to the newest,
+    /// guarded by <see cref="s_precompiledHeaderLock"/>.
+    /// </summary>
+    private static readonly List<string> s_precompiledHeaderOrder = [];
+
+    private static readonly object s_precompiledHeaderLock = new();
 
     /// <summary>
     /// The directory holding the precompiled headers of this process, deleted when
@@ -46,9 +71,21 @@ public sealed class HipccCompiler : CompilerBase
     /// Initializes a new <see cref="HipccCompiler"/> with a custom executable path.
     /// </summary>
     /// <param name="hipccPath">The absolute path to the <c>hipcc</c> executable.</param>
-    public HipccCompiler(string hipccPath = DefaultPath)
+    /// <param name="precompiledHeaderTimeout">
+    /// The time limit of building a precompiled header, after which compilations
+    /// continue without it, or <see langword="null"/> for the default of two minutes.
+    /// The limit applies to the builds that this instance starts: precompiled headers
+    /// are shared by all instances of the process, and a build that another instance
+    /// started keeps the limit of that instance.
+    /// </param>
+    public HipccCompiler(
+        string hipccPath = DefaultPath,
+        TimeSpan? precompiledHeaderTimeout = null)
         : base(hipccPath)
-    { }
+    {
+        _precompiledHeaderTimeout =
+            precompiledHeaderTimeout ?? DefaultPrecompiledHeaderTimeout;
+    }
 
     /// <inheritdoc/>
     public override CompilationTarget Target => CompilationTarget.Hip;
@@ -87,7 +124,8 @@ public sealed class HipccCompiler : CompilerBase
 
             var precompiledHeader = await GetPrecompiledHeaderAsync(
                 request.SourceCode,
-                flags).ConfigureAwait(false);
+                flags,
+                ct).ConfigureAwait(false);
             var (exitCode, stdout, stderr) = await RunProcessAsync(
                 ExecutablePath,
                 precompiledHeader is null
@@ -147,27 +185,97 @@ public sealed class HipccCompiler : CompilerBase
     /// </summary>
     /// <param name="sourceCode">The HIP source to compile.</param>
     /// <param name="flags">The optimization, target and preprocessor flags.</param>
+    /// <param name="ct">
+    /// A token to stop waiting for the build, which continues for other compilations.
+    /// </param>
     private async Task<string?> GetPrecompiledHeaderAsync(
         string sourceCode,
-        string flags)
+        string flags,
+        CancellationToken ct)
     {
         var headers = GetLeadingIncludes(sourceCode);
         if (headers.Length < 1)
             return null;
 
         var key = $"{ExecutablePath}\n{flags}\n{headers}";
-        var entry = s_precompiledHeaders.GetOrAdd(
-            key,
-            k => new Lazy<Task<string?>>(() => BuildPrecompiledHeaderAsync(
-                k,
-                headers,
-                flags)));
-        return await entry.Value.ConfigureAwait(false);
+        Lazy<Task<string?>> entry;
+        lock (s_precompiledHeaderLock)
+        {
+            if (!s_precompiledHeaders.TryGetValue(key, out entry!))
+            {
+                entry = new Lazy<Task<string?>>(() => BuildPrecompiledHeaderAsync(
+                    key,
+                    headers,
+                    flags));
+                s_precompiledHeaders[key] = entry;
+                s_precompiledHeaderOrder.Add(key);
+                EvictOldestPrecompiledHeaders();
+            }
+        }
+        return await entry.Value.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
+    /// Removes the oldest precompiled headers above <see cref="MaxPrecompiledHeaders"/>
+    /// and deletes their files. A build that is still running leaves its file to the
+    /// deletion of the directory when the process exits.
+    /// </summary>
+    private static void EvictOldestPrecompiledHeaders()
+    {
+        while (s_precompiledHeaderOrder.Count > MaxPrecompiledHeaders)
+        {
+            var oldest = s_precompiledHeaderOrder[0];
+            s_precompiledHeaderOrder.RemoveAt(0);
+            if (!s_precompiledHeaders.TryRemove(oldest, out var entry) ||
+                !entry.IsValueCreated ||
+                !entry.Value.IsCompletedSuccessfully ||
+                entry.Value.Result is not { } file)
+            {
+                continue;
+            }
+            try
+            {
+                File.Delete(file);
+                File.Delete(Path.ChangeExtension(file, ".h"));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort cleanup: the directory is deleted at process exit
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes a precompiled header whose build timed out, so that the next
+    /// compilation builds it again.
+    /// </summary>
+    /// <param name="key">The key of the precompiled header.</param>
+    private static void RemovePrecompiledHeader(string key)
+    {
+        lock (s_precompiledHeaderLock)
+        {
+            s_precompiledHeaders.TryRemove(key, out _);
+            s_precompiledHeaderOrder.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// Reports a precompiled header that could not be built on the error output:
+    /// compilations continue without it, and the reason is otherwise invisible.
+    /// </summary>
+    /// <param name="reason">The reason.</param>
+    private static void ReportPrecompiledHeaderFailure(string reason) =>
+        Console.Error.WriteLine(
+            $"hipcc: the HIP headers were not precompiled, compilations continue " +
+            $"without a precompiled header: {reason}");
+
+    /// <summary>
     /// Precompiles <paramref name="headers"/> with the given flags. The build is not
-    /// cancellable, since every later compilation with the same flags shares it.
+    /// bound to a request, since every later compilation with the same flags shares
+    /// it, but it is limited in time so that a hanging compiler cannot block them: the
+    /// result is then <see langword="null"/> and they compile without the header. A
+    /// failure is reported once on the error output and stays cached, a timeout is
+    /// reported and removed from the cache so that a later compilation tries again.
     /// </summary>
     /// <param name="key">The key identifying the compiler, flags and headers.</param>
     /// <param name="headers">The <c>#include</c> lines to precompile.</param>
@@ -178,6 +286,7 @@ public sealed class HipccCompiler : CompilerBase
         string headers,
         string flags)
     {
+        using var timeout = new CancellationTokenSource(_precompiledHeaderTimeout);
         try
         {
             var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -188,19 +297,48 @@ public sealed class HipccCompiler : CompilerBase
 
             // -S stops hipcc after the device compiler, which then writes the
             // precompiled header instead of handing an object to the linker.
-            var (exitCode, _, _) = await RunProcessAsync(
+            var (exitCode, _, stderr) = await RunProcessAsync(
                 ExecutablePath,
                 $"--genco -x hip -S -Xclang -emit-pch -o \"{outputFile}\" " +
                 $"\"{headerFile}\" {flags}",
                 directory,
-                CancellationToken.None).ConfigureAwait(false);
-            return exitCode == 0 && File.Exists(outputFile) ? outputFile : null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
-            System.ComponentModel.Win32Exception)
-        {
+                timeout.Token).ConfigureAwait(false);
+            if (exitCode == 0 && File.Exists(outputFile))
+                return outputFile;
+
+            ReportPrecompiledHeaderFailure(
+                $"hipcc exited with code {exitCode}: {FirstLine(stderr)}");
             return null;
         }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            ReportPrecompiledHeaderFailure(
+                $"hipcc did not finish within {_precompiledHeaderTimeout}, the " +
+                "next compilation tries again");
+            RemovePrecompiledHeader(key);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            ReportPrecompiledHeaderFailure(e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Returns the first non-empty line of <paramref name="text"/>, or an empty string.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    private static string FirstLine(string text)
+    {
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            var trimmed = line.Trim();
+            if (!trimmed.IsEmpty)
+                return trimmed.ToString();
+        }
+        return string.Empty;
     }
 
     /// <summary>
@@ -209,7 +347,7 @@ public sealed class HipccCompiler : CompilerBase
     /// empty string.
     /// </summary>
     /// <param name="sourceCode">The HIP source to compile.</param>
-    private static string GetLeadingIncludes(string sourceCode)
+    internal static string GetLeadingIncludes(string sourceCode)
     {
         var builder = new StringBuilder();
         foreach (var line in sourceCode.AsSpan().EnumerateLines())

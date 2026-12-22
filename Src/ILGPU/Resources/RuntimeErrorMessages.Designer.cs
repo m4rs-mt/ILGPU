@@ -353,6 +353,17 @@ namespace ILGPU.Resources
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Kernel &apos;{0}&apos; was compiled for a SIMD width of {1} but the CPU accelerator runs warps of {2} lanes. Compile the kernels with the matching ILGPU compiler option --simd-width {2}, or create the CPU device with a vector width of {1}.
+        /// </summary>
+        internal static string CPUSimdWidthMismatch
+        {
+            get
+            {
+                return ResourceManager.GetString("CPUSimdWidthMismatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Kernel &apos;{0}&apos; is not loaded on {1}: the device does not provide the capabilities it requires or failed to build it.
         /// </summary>
         internal static string KernelNotLoaded

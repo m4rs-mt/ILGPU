@@ -11,12 +11,15 @@
 
 // Test program: GroupedWideGroups
 // Explicitly grouped launches on a CPU device that emulates 32 threads per
-// group, which is wider than the SIMD lanes of a vectorized call. A kernel
-// that only reads its grid, group and warp indices runs groups of 32 and 20
-// threads, whose warps must tile the group. A kernel that synchronizes its
-// group with a barrier is rejected for groups wider than the SIMD lanes.
+// group, which is wider than the default vector width of 8 lanes. The kernels
+// are compiled for the same SIMD width of 32 lanes, which the runtime requires
+// when it loads a CPU kernel, so that a group is one call of the 32 lanes. A
+// kernel that only reads its grid, group and warp indices runs groups of 32 and
+// 20 threads, whose warps must tile the group. A kernel that synchronizes its
+// group with a barrier runs a full group of 32 threads, and a group wider than
+// the device limit is rejected.
 // Expected output: group 32 mismatches 0, group 20 mismatches 0,
-// barrier rejected True
+// barrier count 32, oversized group rejected True
 
 using System;
 using ILGPU;
@@ -84,11 +87,20 @@ static class Program
         Run(stream, 32);
         Run(stream, 20);
 
+        using (var output = stream.Allocate1D<int>(32))
+        {
+            stream.Launch(new KernelConfig(1, 32), index =>
+                Kernels.WideBarrierKernel(output.View));
+            stream.Synchronize();
+            var counts = output.GetAsArray1D();
+            Console.WriteLine($"barrier count {counts[0]}");
+        }
+
         bool rejected = false;
         try
         {
-            using var output = stream.Allocate1D<int>(32);
-            stream.Launch(new KernelConfig(1, 32), index =>
+            using var output = stream.Allocate1D<int>(64);
+            stream.Launch(new KernelConfig(1, 64), index =>
                 Kernels.WideBarrierKernel(output.View));
             stream.Synchronize();
         }
@@ -96,6 +108,6 @@ static class Program
         {
             rejected = true;
         }
-        Console.WriteLine($"barrier rejected {rejected}");
+        Console.WriteLine($"oversized group rejected {rejected}");
     }
 }

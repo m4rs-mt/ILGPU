@@ -13,7 +13,8 @@
 // Test program: TripleLoopGotoStore
 // A goto out of three nested loops to a store and return; lanes leave at
 // different depths and iterations, or finish all loops.
-// Each lane uses x = index % 9; twelve lanes span two SIMD groups.
+// Each lane uses x = index % 9; with the default SIMD width of 8, twelve lanes span two
+// SIMD groups.
 // Expected output: one result per lane.
 
 using System;

@@ -507,38 +507,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The published ROCm image is checked before the pull: an image built on
-      # the complete ROCm development image (~26.5 GB on disk) needs
-      # preinstalled software pruned from ubuntu-latest (~14 GB free) to fit,
-      # the HIP toolchain image does not. An unreadable size counts as large.
-      - name: Check the ROCm compiler image size
-        id: rocm-image
-        run: |
-          image=ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
-          raw=$(docker manifest inspect "$image" 2>/dev/null || true)
-          if jq -e '.manifests' >/dev/null 2>&1 <<<"$raw"; then
-            digest=$(jq -r '[.manifests[] | select(.platform.architecture == "amd64")][0].digest // empty' <<<"$raw")
-            raw=$( [ -n "$digest" ] && docker manifest inspect "${image%:*}@${digest}" 2>/dev/null || true)
-          fi
-          size=$(jq '[.layers[]?.size] | add // 0' 2>/dev/null <<<"$raw" || echo 0)
-          echo "Compressed image size: ${size:-0} bytes"
-          if [ "${size:-0}" -gt 0 ] && [ "${size}" -lt 3000000000 ]; then
-            echo "large=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "large=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Free disk space for the ROCm devel image
-        if: steps.rocm-image.outputs.large == 'true'
-        run: |
-          df -h /
-          sudo rm -rf \
-            /opt/hostedtoolcache \
-            /usr/share/dotnet/sdk \
-            /usr/local/lib/android \
-            /opt/ghc \
-            /usr/local/share/boost
-          df -h /
+      # The published ROCm image is checked before the pull and the disk is freed
+      # if it is large, see the action
+      - name: Free disk space for the ROCm compiler image
+        uses: ./.github/actions/free-rocm-disk-space
 
       # Restore the prebuilt ILGPU.dll / ILGPUC.dll under Bin/Debug/net10.0/
       # — see build-samples-cuda for rationale.
@@ -916,38 +888,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The published ROCm image is checked before the pull: an image built on
-      # the complete ROCm development image (~26.5 GB on disk) needs
-      # preinstalled software pruned from ubuntu-latest (~14 GB free) to fit,
-      # the HIP toolchain image does not. An unreadable size counts as large.
-      - name: Check the ROCm compiler image size
-        id: rocm-image
-        run: |
-          image=ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
-          raw=$(docker manifest inspect "$image" 2>/dev/null || true)
-          if jq -e '.manifests' >/dev/null 2>&1 <<<"$raw"; then
-            digest=$(jq -r '[.manifests[] | select(.platform.architecture == "amd64")][0].digest // empty' <<<"$raw")
-            raw=$( [ -n "$digest" ] && docker manifest inspect "${image%:*}@${digest}" 2>/dev/null || true)
-          fi
-          size=$(jq '[.layers[]?.size] | add // 0' 2>/dev/null <<<"$raw" || echo 0)
-          echo "Compressed image size: ${size:-0} bytes"
-          if [ "${size:-0}" -gt 0 ] && [ "${size}" -lt 3000000000 ]; then
-            echo "large=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "large=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Free disk space for the ROCm devel image
-        if: steps.rocm-image.outputs.large == 'true'
-        run: |
-          df -h /
-          sudo rm -rf \
-            /opt/hostedtoolcache \
-            /usr/share/dotnet/sdk \
-            /usr/local/lib/android \
-            /opt/ghc \
-            /usr/local/share/boost
-          df -h /
+      # The published ROCm image is checked before the pull and the disk is freed
+      # if it is large, see the action
+      - name: Free disk space for the ROCm compiler image
+        uses: ./.github/actions/free-rocm-disk-space
 
       - name: Download test binaries
         uses: actions/download-artifact@v4
@@ -1242,38 +1186,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The published ROCm image is checked before the pull: an image built on
-      # the complete ROCm development image (~26.5 GB on disk) needs
-      # preinstalled software pruned from ubuntu-latest (~14 GB free) to fit,
-      # the HIP toolchain image does not. An unreadable size counts as large.
-      - name: Check the ROCm compiler image size
-        id: rocm-image
-        run: |
-          image=ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
-          raw=$(docker manifest inspect "$image" 2>/dev/null || true)
-          if jq -e '.manifests' >/dev/null 2>&1 <<<"$raw"; then
-            digest=$(jq -r '[.manifests[] | select(.platform.architecture == "amd64")][0].digest // empty' <<<"$raw")
-            raw=$( [ -n "$digest" ] && docker manifest inspect "${image%:*}@${digest}" 2>/dev/null || true)
-          fi
-          size=$(jq '[.layers[]?.size] | add // 0' 2>/dev/null <<<"$raw" || echo 0)
-          echo "Compressed image size: ${size:-0} bytes"
-          if [ "${size:-0}" -gt 0 ] && [ "${size}" -lt 3000000000 ]; then
-            echo "large=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "large=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Free disk space for the ROCm devel image
-        if: steps.rocm-image.outputs.large == 'true'
-        run: |
-          df -h /
-          sudo rm -rf \
-            /opt/hostedtoolcache \
-            /usr/share/dotnet/sdk \
-            /usr/local/lib/android \
-            /opt/ghc \
-            /usr/local/share/boost
-          df -h /
+      # The published ROCm image is checked before the pull and the disk is freed
+      # if it is large, see the action
+      - name: Free disk space for the ROCm compiler image
+        uses: ./.github/actions/free-rocm-disk-space
 
       - name: Download test binaries
         uses: actions/download-artifact@v4

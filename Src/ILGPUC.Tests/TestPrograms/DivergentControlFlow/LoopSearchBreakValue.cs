@@ -13,8 +13,8 @@
 // Test program: LoopSearchBreakValue
 // A search loop that leaves with the found position, or with a default
 // after the last iteration; both exits merge into code that uses the value.
-// Each lane searches from a different start; twelve lanes span two SIMD
-// groups. Expected output: one result per lane.
+// Each lane searches from a different start; with the default SIMD width of 8, twelve
+// lanes span two SIMD groups. Expected output: one result per lane.
 
 using System;
 using ILGPU;
