@@ -237,4 +237,150 @@ static class AtomicKernels
     {
         data[index] += 1;
     }
+
+    /// <summary>
+    /// A custom atomic built with <see cref="Atomic.MakeAtomic"/> whose operation
+    /// captures a kernel parameter, a local, a struct and a view.
+    /// </summary>
+    public static void MakeAtomicCaptureKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data,
+        ArrayView1D<int, Stride1D.Dense> weights,
+        int k)
+    {
+        int bias = index + 1;
+        var scale = new CaptureScale { Factor = k, Offset = 2 };
+        Atomic.MakeAtomic(
+            ref data[0],
+            2,
+            (current, value) =>
+                current + value * scale.Factor + weights[1] + bias + scale.Offset,
+            (ref int target, int compare, int value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+    }
+
+    /// <summary>
+    /// A float custom atomic built with <see cref="Atomic.MakeAtomic"/> whose
+    /// capturing operation is created in a helper.
+    /// </summary>
+    public static void MakeAtomicCaptureFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data,
+        float scale) =>
+        AddScaled(ref data[0], 0.5f, scale);
+
+    private static float AddScaled(ref float target, float value, float scale) =>
+        Atomic.MakeAtomic(
+            ref target,
+            value,
+            (current, v) => current + v * scale,
+            (ref float t, float compare, float v) =>
+                Atomic.CompareExchange(ref t, compare, v));
+
+    /// <summary>
+    /// Custom atomics built with <see cref="Atomic.MakeAtomic"/> whose
+    /// compare-exchange operation is <c>Atomic.CompareExchange</c>: a method group,
+    /// a lambda returning it and a local function.
+    /// </summary>
+    public static void MakeAtomicCompareExchangeKernel(
+        Index1D index,
+        ArrayView1D<int, Stride1D.Dense> data)
+    {
+        static int LocalCompareExchange(ref int target, int compare, int value) =>
+            Atomic.CompareExchange(ref target, compare, value);
+
+        Atomic.MakeAtomic(
+            ref data[0],
+            1,
+            (current, value) => current + value,
+            Atomic.CompareExchange);
+        Atomic.MakeAtomic(
+            ref data[1],
+            2,
+            (current, value) => current + value,
+            (ref int target, int compare, int value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+        Atomic.MakeAtomic(
+            ref data[2],
+            3,
+            (current, value) => current + value,
+            LocalCompareExchange);
+    }
+
+    /// <summary>
+    /// Float custom atomics built with <see cref="Atomic.MakeAtomic"/> whose
+    /// compare-exchange operation is a method group of and a lambda returning
+    /// <c>Atomic.CompareExchange</c>.
+    /// </summary>
+    public static void MakeAtomicCompareExchangeFloatKernel(
+        Index1D index,
+        ArrayView1D<float, Stride1D.Dense> data)
+    {
+        Atomic.MakeAtomic(
+            ref data[0],
+            0.5f,
+            (current, value) => current + value,
+            Atomic.CompareExchange);
+        Atomic.MakeAtomic(
+            ref data[1],
+            1.5f,
+            (current, value) => current + value,
+            (ref float target, float compare, float value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+    }
+
+    /// <summary>
+    /// Long custom atomics built with <see cref="Atomic.MakeAtomic"/> whose
+    /// compare-exchange operation is a method group of and a lambda returning
+    /// <c>Atomic.CompareExchange</c>.
+    /// </summary>
+    [RequiresCapability(BackendCapability.Int64Atomics)]
+    public static void MakeAtomicCompareExchangeInt64Kernel(
+        Index1D index,
+        ArrayView1D<long, Stride1D.Dense> data)
+    {
+        Atomic.MakeAtomic(
+            ref data[0],
+            3L,
+            (current, value) => current + value,
+            Atomic.CompareExchange);
+        Atomic.MakeAtomic(
+            ref data[1],
+            4L,
+            (current, value) => current + value,
+            (ref long target, long compare, long value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+    }
+
+    /// <summary>
+    /// Double custom atomics built with <see cref="Atomic.MakeAtomic"/> whose
+    /// compare-exchange operation is a method group of and a lambda returning
+    /// <c>Atomic.CompareExchange</c>.
+    /// </summary>
+    [RequiresCapability(BackendCapability.Float64Atomics)]
+    public static void MakeAtomicCompareExchangeFloat64Kernel(
+        Index1D index,
+        ArrayView1D<double, Stride1D.Dense> data)
+    {
+        Atomic.MakeAtomic(
+            ref data[0],
+            0.25,
+            (current, value) => current + value,
+            Atomic.CompareExchange);
+        Atomic.MakeAtomic(
+            ref data[1],
+            0.75,
+            (current, value) => current + value,
+            (ref double target, double compare, double value) =>
+                Atomic.CompareExchange(ref target, compare, value));
+    }
+}
+
+/// <summary>
+/// A struct captured by the operation of a custom atomic.
+/// </summary>
+struct CaptureScale
+{
+    public int Factor;
+    public int Offset;
 }

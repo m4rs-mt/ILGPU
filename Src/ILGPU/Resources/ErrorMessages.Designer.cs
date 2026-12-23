@@ -1519,6 +1519,15 @@ namespace ILGPU.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The compare-exchange operation of Atomic.MakeAtomic, {0}, is not supported. Atomic.MakeAtomic supports only Atomic.CompareExchange as its compare-exchange delegate: pass Atomic.CompareExchange, or a lambda, local function or method that only returns Atomic.CompareExchange(ref target, compare, value) of its parameters in this order. The compare-and-swap loop of the atomic always uses Atomic.CompareExchange..
+        /// </summary>
+        internal static string KernelDiagnosticUnsupportedCompareExchangeOperation {
+            get {
+                return ResourceManager.GetString("KernelDiagnosticUnsupportedCompareExchangeOperation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Kernel code cannot call &apos;{0}&apos;, which computes with values of type &apos;{1}&apos;. Kernels can store and copy Int128, UInt128 and decimal values, but cannot compute with them or convert them; use long, ulong or double instead..
         /// </summary>
         internal static string KernelDiagnosticUnsupportedNumericOperation {

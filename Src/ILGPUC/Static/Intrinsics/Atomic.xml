@@ -14,13 +14,21 @@
                 <Specialization Type="long*, long" />
                 <Specialization Type="ulong*, ulong" />
             </Remap>
-            <Remap Name="CompareExchange" Target="Atomic.CompareExchange">
+            <Remap Name="CompareExchange"
+                Target="PlatformSupport.Interlocked.CompareExchange">
                 <Specialization Type="int*, int, int" />
                 <Specialization Type="long*, long, long" />
                 <Specialization Type="uint*, uint, uint" />
                 <Specialization Type="ulong*, ulong, ulong" />
                 <Specialization Type="float*, float, float" />
                 <Specialization Type="double*, double, double" />
+            </Remap>
+            <Remap Name="CompareExchange"
+                Target="PlatformSupport.Interlocked.SubwordCompareExchange">
+                <Specialization Type="byte*, byte, byte" />
+                <Specialization Type="sbyte*, sbyte, sbyte" />
+                <Specialization Type="short*, short, short" />
+                <Specialization Type="ushort*, ushort, ushort" />
             </Remap>
             <Remap Name="Decrement" Target="PlatformSupport.Interlocked.Decrement">
                 <Specialization Type="int*" />
@@ -36,6 +44,12 @@
                 <Specialization Type="float*, float" />
                 <Specialization Type="double*, double" />
             </Remap>
+            <Remap Name="Exchange" Target="PlatformSupport.Interlocked.SubwordExchange">
+                <Specialization Type="byte*, byte" />
+                <Specialization Type="sbyte*, sbyte" />
+                <Specialization Type="short*, short" />
+                <Specialization Type="ushort*, ushort" />
+            </Remap>
             <Remap Name="Increment" Target="PlatformSupport.Interlocked.Increment">
                 <Specialization Type="int*" />
                 <Specialization Type="long*" />
@@ -49,6 +63,14 @@
                 <Specialization Type="ulong*, ulong" />
             </Remap>
         </Remapping>
+    </Type>
+    <Type Name="ILGPUC.Util.PlatformSupport.Interlocked">
+        <Generators Target="Frontend.Intrinsic.Intrinsics">
+            <Generator Name="CompareExchange" Target="Interlocked_CompareExchange" />
+            <Generator Name="SubwordCompareExchange"
+                Target="Interlocked_CallImplementation" />
+            <Generator Name="SubwordExchange" Target="Interlocked_CallImplementation" />
+        </Generators>
     </Type>
     <Type Name="Atomic">
         <Generators Target="Frontend.Intrinsic.Intrinsics">

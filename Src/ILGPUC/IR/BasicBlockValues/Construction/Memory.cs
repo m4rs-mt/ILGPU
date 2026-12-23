@@ -208,6 +208,10 @@ partial class BasicBlockBuilder
     /// <param name="operation">
     /// The IR <see cref="Method"/> representing the user's binary operation.
     /// </param>
+    /// <param name="closure">
+    /// The closure passed to the operation as its first argument (null for
+    /// operations that capture nothing).
+    /// </param>
     /// <param name="flags">The operation flags.</param>
     /// <returns>A node that represents the custom atomic operation.</returns>
     public Value? CreateCustomAtomic(
@@ -215,6 +219,7 @@ partial class BasicBlockBuilder
         Value? target,
         Value? value,
         Value? operation,
+        Value? closure,
         AtomicFlags flags)
     {
         if (target is null || value is null || operation is null) return null;
@@ -228,6 +233,7 @@ partial class BasicBlockBuilder
             target,
             value,
             operation,
+            closure,
             flags));
     }
 }

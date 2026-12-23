@@ -194,18 +194,33 @@ sealed partial class CustomAtomic : AtomicValue
     /// <param name="operation">
     /// The IR method for the user's binary operation.
     /// </param>
+    /// <param name="closure">
+    /// The closure passed to the operation as its first argument (null for
+    /// operations that capture nothing).
+    /// </param>
     /// <param name="flags">The operation flags.</param>
     public CustomAtomic(
         in BasicBlockValueInitializer initializer,
         Value target,
         Value value,
         Value operation,
+        Value? closure,
         AtomicFlags flags)
         : base(initializer, value.Type, flags)
     {
         Debug.Assert(value.Type.Equals(target.GetTypeAs<PointerType>().ElementType));
 
-        Seal(target, value, operation);
+        if (closure is null)
+        {
+            Seal(target, value, operation);
+            return;
+        }
+        var values = ValueBuilderList.Create(initializer.Builder.Generation, 4);
+        values.Add(target);
+        values.Add(value);
+        values.Add(operation);
+        values.Add(closure);
+        Seal(ref values);
     }
 
     /// <summary>
@@ -215,6 +230,13 @@ sealed partial class CustomAtomic : AtomicValue
     /// </summary>
     public Value Operation => GetValue<Value>(2);
 
+    /// <summary>
+    /// The closure holding the variables the operation captures, which the
+    /// operation takes as its first parameter (null for operations that capture
+    /// nothing).
+    /// </summary>
+    public Value? Closure => Count > 3 ? GetValue<Value>(3) : null;
+
     /// <inheritdoc/>
     public override Value? Rewrite<TRewriter>(in TRewriter rewriter) =>
         rewriter.Builder.CreateCustomAtomic(
@@ -222,6 +244,7 @@ sealed partial class CustomAtomic : AtomicValue
             rewriter.Rewrite(Target),
             rewriter.Rewrite(Value),
             rewriter.Rewrite(Operation),
+            Closure is { } closure ? rewriter.Rewrite(closure) : null,
             Flags);
 
     /// <inheritdoc cref="Value.ToPrefixString"/>
@@ -229,5 +252,7 @@ sealed partial class CustomAtomic : AtomicValue
 
     /// <inheritdoc cref="Value.ToArgString()"/>
     protected override string ToArgString() =>
-        $"{Target}, {Value}, {Operation} [{Flags}]";
+        Closure is { } closure
+            ? $"{Target}, {Value}, {Operation}, {closure} [{Flags}]"
+            : $"{Target}, {Value}, {Operation} [{Flags}]";
 }
