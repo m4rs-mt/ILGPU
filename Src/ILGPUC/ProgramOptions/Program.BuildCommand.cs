@@ -23,6 +23,7 @@ using System.CommandLine;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -220,7 +221,7 @@ sealed partial class Program
         /// </summary>
         /// <param name="parseResult">The command-line parse result.</param>
         /// <param name="ct">Cancellation token.</param>
-        async Task Execute(ParseResult parseResult, CancellationToken ct)
+        async Task<int> Execute(ParseResult parseResult, CancellationToken ct)
         {
             var compileItems = parseResult.GetValue(_compileItemsOption) ?? [];
             var references = parseResult.GetValue(_referencesOption) ?? [];
@@ -231,7 +232,7 @@ sealed partial class Program
             {
                 await Console.Error.WriteLineAsync(
                     "Error: --compile-items requires at least one source file.");
-                return;
+                return 1;
             }
 
             // Parse source files
@@ -259,17 +260,154 @@ sealed partial class Program
 
             if (syntaxTrees.Count == 0)
             {
+                // Exiting 0 here would let MSBuild report success while no manifest is
+                // written, leaving ILGPUSwapSources gated off and csc compiling the
+                // ORIGINAL sources — a green build that silently skipped the rewrite.
                 await Console.Error.WriteLineAsync(
                     "Error: No valid source files found.");
-                return;
+                return 1;
             }
 
             // Collect references
             var refs = new List<MetadataReference>();
+
+            // Each readable managed reference contributes its identity. Ambiguity is
+            // judged on this list, so nothing process-wide is written.
+            var suppliedIdentities = new List<(string Identity, string FullPath)>();
+            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var refPath in references)
             {
-                if (File.Exists(refPath))
-                    refs.Add(MetadataReference.CreateFromFile(refPath));
+                // Normalize away '..' segments before recording. Two spellings of one
+                // file ('lib/../lib/Lib.dll' and 'lib/Lib.dll') are the same file, and
+                // refusing them would blame the caller for a duplicate they never wrote.
+                // Symlinks and case are deliberately NOT resolved:
+                // telling those apart needs the file system, and guessing wrong would
+                // silently drop a reference, so they stay refused.
+                var normalizedPath = Path.GetFullPath(refPath)
+                                         .TrimEnd(Path.DirectorySeparatorChar);
+
+                // The same normalized path twice is one reference. Skipping the repeat
+                // before anything is read keeps Roslyn and the set on one list, and a
+                // repeated native shim does not warn twice.
+                if (!seenPaths.Add(normalizedPath))
+                    continue;
+
+                // A reference the command line asked for is a commitment. Dropping one
+                // silently would let the build proceed against a different reference
+                // set than the caller named, which surfaces much later as unrelated
+                // compile errors or, worse, as a successful build with the wrong ABI.
+                if (!File.Exists(refPath))
+                {
+                    await Console.Error.WriteLineAsync(
+                        $"Error: Referenced assembly file not found: '{refPath}'");
+                    return 1;
+                }
+
+                string? identity;
+                try
+                {
+                    // GetAssemblyName reads the identity OUT OF THE FILE. Building an
+                    // AssemblyName from the path would key the set by path instead.
+                    identity = AssemblyName.GetAssemblyName(refPath).Name;
+                }
+                catch (BadImageFormatException)
+                {
+                    // The MSBuild integration hands over the WHOLE %(ReferencePath)
+                    // closure unfiltered, so native interop shims ride along, and
+                    // refusing them would break projects that built fine before. Only a
+                    // file whose header positively identifies a native format is skipped.
+                    // Any other file that fails to parse was meant to be managed.
+                    // Dropping it would let the build succeed against a reference set
+                    // the caller did not name, and a truncated or corrupt copy looks
+                    // the same.
+                    if (!NativeBinary.IsPositivelyNative(refPath))
+                    {
+                        await Console.Error.WriteLineAsync(
+                            $"Error: Referenced file is neither a managed assembly nor " +
+                            $"a recognized native binary: '{refPath}'");
+                        return 1;
+                    }
+
+                    await Console.Error.WriteLineAsync(
+                        $"Warning: Skipping native reference '{refPath}'.");
+                    continue;
+                }
+                catch (Exception ex) when (ex is FileLoadException
+                                               or IOException
+                                               or UnauthorizedAccessException
+                                               or SecurityException)
+                {
+                    // Present but unreadable: a permission denial or a truncated copy.
+                    // Unlike a foreign-format file this one WAS meant to be managed, so
+                    // proceeding would silently shrink the reference set.
+                    await Console.Error.WriteLineAsync(
+                        $"Error: Referenced assembly file could not be read: " +
+                        $"'{refPath}' ({ex.Message})");
+                    return 1;
+                }
+
+                if (string.IsNullOrEmpty(identity))
+                {
+                    await Console.Error.WriteLineAsync(
+                        $"Warning: Skipping reference with no assembly name: " +
+                        $"'{refPath}'");
+                    continue;
+                }
+
+                refs.Add(MetadataReference.CreateFromFile(refPath));
+                suppliedIdentities.Add((identity, normalizedPath));
+            }
+
+            // Every reference the caller named was skipped, so none can bind. Falling
+            // through to the platform fallback below would compile against the tool's own
+            // ILGPU and System.* instead of what was named.
+            if (references.Length > 0 && refs.Count == 0)
+            {
+                await Console.Error.WriteLineAsync(
+                    "Error: none of the named references is a managed assembly.");
+                return 1;
+            }
+
+            // Two different files that supply one identity leave the runtime with no
+            // deterministic answer. Refuse the build here, before any compilation runs.
+            var suppliedSet = SuppliedReferenceSet.TryCreate(
+                suppliedIdentities,
+                out var ambiguity);
+            if (suppliedSet is null)
+            {
+                await Console.Error.WriteLineAsync($"Error: {ambiguity}");
+                return 1;
+            }
+
+            // Scope LOOKUPS to this invocation; the scope ends with Execute. Loaded
+            // assemblies still land in the process-wide default context, so a second
+            // build in one process would see the first build's assemblies. The CLI
+            // performs one build per process, and the MSBuild integration runs one
+            // `ilgpuc build` per project.
+            //
+            // A build handed no references clears the active set rather than leaving an
+            // outer one visible, so an ACTIVE set always means this build was handed
+            // references. A future reader can therefore test `Current is not null`.
+            using var suppliedScope = SuppliedReferenceSet.Activate(
+                suppliedIdentities.Count == 0 ? null : suppliedSet);
+
+            // Teach this process to resolve the references it was handed.
+            //
+            // Binding and reflection are separate acts. Roslyn binds the source against
+            // the paths above, but the frontend reflects over the compiled symbols, and
+            // the runtime's default probing knows nothing of a path handed on a command
+            // line. Seeding the resolver puts the two views on the same footing.
+            //
+            // Attached once per process. The handler answers only from the set active on
+            // the requesting flow, so a request raised on a thread that does not carry
+            // that flow gets no answer from the build's references.
+            lock (ReferenceSync)
+            {
+                if (!ReferenceResolverAttached)
+                {
+                    ReferenceResolverAttached = true;
+                    AppDomain.CurrentDomain.AssemblyResolve += ResolveSuppliedReference;
+                }
             }
 
             // If no explicit references, use trusted platform assemblies
@@ -338,7 +476,18 @@ sealed partial class Program
                     cancellationToken: ct);
                 await Console.Out.WriteLineAsync(
                     "ILGPU build: No kernel launch sites found.");
-                return;
+
+                // Ensure the build fails if any supplied assembly was refused due to
+                // version mismatch or unreadability, regardless of where the load throw
+                // lands in the compilation pipeline.
+                if (SuppliedReferenceSet.Current?.HasRefusal == true)
+                {
+                    await Console.Error.WriteLineAsync(
+                        "Error: One or more supplied references were refused.");
+                    return 1;
+                }
+
+                return 0;
             }
 
             Console.WriteLine(
@@ -432,12 +581,124 @@ sealed partial class Program
             Console.WriteLine(
                 $"ILGPU build: {rewrittenCount} file(s) rewritten, " +
                 $"output -> {outputDir}");
+
+            // Ensure the build fails if any supplied assembly was refused due to
+            // version mismatch or unreadability, regardless of where the load throw
+            // lands in the compilation pipeline.
+            if (SuppliedReferenceSet.Current?.HasRefusal == true)
+            {
+                await Console.Error.WriteLineAsync(
+                    "Error: One or more supplied references were refused.");
+                return 1;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Guards the one-time resolver hookup.
+        /// </summary>
+        private static readonly object ReferenceSync = new();
+
+        /// <summary>
+        /// Tracks whether <see cref="ResolveSuppliedReference"/> is already subscribed.
+        /// </summary>
+        private static bool ReferenceResolverAttached;
+
+        /// <summary>
+        /// Answers an <see cref="AppDomain.AssemblyResolve"/> request out of the
+        /// references that the build invocation active on the requesting flow was handed.
+        /// </summary>
+        /// <param name="sender">Unused.</param>
+        /// <param name="args">
+        /// The resolution request the runtime could not satisfy.
+        /// </param>
+        /// <returns>
+        /// The assembly the build supplied, or <see langword="null"/> to let the runtime
+        /// carry on with its own probing.
+        /// </returns>
+        private static Assembly? ResolveSuppliedReference(
+            object? sender, ResolveEventArgs args)
+        {
+            // With no set active on this flow, nothing here was handed to a build.
+            var set = SuppliedReferenceSet.Current;
+            if (set is null)
+                return null;
+
+            var path = set.Find(args.Name, out var refusal);
+            if (refusal is not null)
+            {
+                // An older supplied file would bind silently under the runtime's rules.
+                // Refusing it names both versions, and the load then fails.
+                AnnounceDiagnostic($"Error: {refusal}");
+                return null;
+            }
+
+            if (path is null)
+                return null;
+
+            // LoadFrom, never Load: Load takes a display name, so handing it a path
+            // fails and re-raises this very event, recursing until the stack gives out.
+            try
+            {
+                return Assembly.LoadFrom(path);
+            }
+#pragma warning disable CA1031 // A resolve handler must absorb every load failure
+            catch (Exception ex)
+            {
+                // Deliberately general. LoadFrom can fail for reasons no narrower filter
+                // anticipates — an expired strong-name signature raises
+                // CryptographicException, a locked file raises IOException, a truncated
+                // copy raises BadImageFormatException. Whatever the cause, throwing out
+                // of a resolve handler blames whoever tripped the probe for a file this
+                // build merely offered, so the load degrades to ordinary probing.
+                AnnounceDiagnostic(
+                    $"Warning: Could not load supplied reference '{path}': {ex.Message}");
+                return null;
+            }
+#pragma warning restore CA1031
+        }
+
+        /// <summary>
+        /// Writes a diagnostic from the reference resolver, tolerating a console that
+        /// cannot accept the write.
+        /// </summary>
+        /// <remarks>
+        /// Called from inside an <see cref="AppDomain.AssemblyResolve"/> handler. A
+        /// stderr whose reader went away — routine under MSBuild node reuse — raises
+        /// from the write, and an exception escaping the handler would surface as a
+        /// bogus load failure for an unrelated type. Losing the diagnostic is preferable
+        /// to that.
+        /// </remarks>
+        /// <param name="message">The complete line to write.</param>
+        private static void AnnounceDiagnostic(string message)
+        {
+            try
+            {
+                Console.Error.WriteLine(message);
+            }
+#pragma warning disable CA1031 // Best-effort diagnostics must not propagate
+            catch (Exception)
+            {
+                // Diagnostics are best-effort; the load still degrades to probing.
+            }
+#pragma warning restore CA1031
         }
 
         /// <summary>
         /// Returns <see langword="true"/> if <paramref name="path"/> names a trusted
         /// platform assembly that should be included as a Roslyn metadata reference.
         /// </summary>
+        /// <remarks>
+        /// The ILGPU family stays in this list because the fallback seeds the whole
+        /// reference set from it when the command line named no references, and the
+        /// compiler needs ILGPU to analyse launch sites. Removing it made every
+        /// zero-reference build report no kernel launch sites, so the list stays.
+        /// The fallback is a convenience for exploratory runs, not a way to pin an
+        /// ILGPU build. A caller who cares which ILGPU is compiled against must pass
+        /// it with <c>--references</c>, which is checked for ambiguity. Whether that
+        /// supplied ILGPU then replaces the process copy at runtime is not verified.
+        /// </remarks>
         /// <param name="path">Absolute path to the assembly file.</param>
         private static bool IsTrustedPlatformAssembly(string path)
         {

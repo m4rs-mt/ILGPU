@@ -299,6 +299,18 @@ sealed class ModuleTransform : ModuleBuilder, IModuleRewriter, ITransform, IType
         // it's only being created as a reference target (not through the
         // transformation loop's CreateMethodTransform path).
         builder.Method.AddFlags(MethodFlags.External);
+
+        // Carry the record of how the body was obtained over to the replacement,
+        // mirroring MethodTransform. The state hangs off the method instance and
+        // this path hands it to a fresh one, so dropping it would report a method
+        // whose translation demonstrably failed as one nobody ever looked for.
+        // The external flag already decides the emitter's verdict, so this only
+        // sharpens the cause the call-site diagnostic names.
+        if (method.BodyState != MethodBodyState.Unrequested)
+        {
+            builder.Method.SetBodyState(method.BodyState, method.BodyResolutionError);
+        }
+
         return builder.Method;
     }
 

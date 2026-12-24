@@ -470,7 +470,7 @@ jobs:
 
       - name: Pull Cuda compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest
 
       - name: Build samples with --compile inside the container
         run: |
@@ -480,7 +480,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest \
             bash -c '
               dotnet build Samples/ILGPU.Samples.slnx -c Debug \
                 -p:ILGPUBackend=Cuda \
@@ -531,7 +531,7 @@ jobs:
 
       - name: Pull ROCm compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest
 
       - name: Build samples with --compile inside the container
         run: |
@@ -541,7 +541,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest \
             bash -c '
               dotnet build Samples/ILGPU.Samples.slnx -c Debug \
                 -p:ILGPUBackend=ROCm \
@@ -579,7 +579,7 @@ jobs:
 
       - name: Pull OpenCL compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest
 
       - name: Build samples with --compile inside the container
         env:
@@ -595,7 +595,7 @@ jobs:
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
             -e EXCLUDES \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest \
             bash -c '
               set -e
               fail=0
@@ -840,7 +840,7 @@ jobs:
 
       - name: Pull Cuda compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest
 
       # docker run --user "$(id -u):..." overrides the container's ilgpuc
       # user with the host runner's UID, which has no /etc/passwd entry
@@ -857,7 +857,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
@@ -921,7 +921,7 @@ jobs:
 
       - name: Pull ROCm compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest
 
       # See matching comment on test-cuda-compile — same HOME + bash-c pattern.
       - name: Run BackendTests.ROCm inside the container
@@ -932,7 +932,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
@@ -980,7 +980,7 @@ jobs:
 
       - name: Pull OpenCL compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest
 
       # See matching comment on test-cuda-compile — same HOME + bash-c pattern.
       - name: Run BackendTests.OpenCL inside the container
@@ -991,7 +991,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
@@ -1149,7 +1149,7 @@ jobs:
 
       - name: Pull Cuda compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest
 
       # Same HOME + bash-c restore-then-test pattern as test-cuda-compile.
       # On hosted ubuntu-latest there is no NVIDIA GPU, so
@@ -1166,7 +1166,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-cuda:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-cuda:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
@@ -1227,7 +1227,7 @@ jobs:
 
       - name: Pull ROCm compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest
 
       # See matching comments on test-cuda-execution and test-rocm-compile.
       - name: Run ROCm_*ExecutionTests inside the container
@@ -1238,7 +1238,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-rocm:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-rocm:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
@@ -1286,7 +1286,7 @@ jobs:
 
       - name: Pull OpenCL compiler image
         run: |
-          docker pull ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest
 
       # See matching comments on test-cuda-execution and test-opencl-compile.
       - name: Run OpenCL_*ExecutionTests inside the container
@@ -1297,7 +1297,7 @@ jobs:
             -e HOME=/tmp \
             -e DOTNET_NOLOGO=1 \
             -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-            ghcr.io/${{ github.repository_owner }}/ilgpuc-compiler-service-opencl:latest \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ilgpuc-compiler-service-opencl:latest \
             bash -c '
               dotnet restore Src/ILGPUC.Tests/ILGPUC.Tests.csproj \
               && dotnet test Src/ILGPUC.Tests/ILGPUC.Tests.csproj \

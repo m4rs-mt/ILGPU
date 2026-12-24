@@ -543,8 +543,14 @@ sealed class ControlFlowReconstructor(Method method)
         stepValue = null!;
         isIncrement = false;
 
-        // Check for arithmetic operations like phi + step or phi - step
-        if (updateValue is BinaryArithmeticValue arith)
+        // A loop step can only be lowered to a single binary operator applied to the phi,
+        // and both emitters spell that as "phi += step" or "phi -= step". Recognising any
+        // other operator would therefore discard it and substitute a subtraction, turning
+        // "u &= u - 1" into "u -= u - 1" and "i <<= 1" into "i -= 1". Declining here
+        // instead routes the loop to a WhileLoop or DoWhileLoop, where the update stays
+        // inside the body and keeps the operator it was written with.
+        if (updateValue is BinaryArithmeticValue arith &&
+            arith.Kind is BinaryArithmeticKind.Add or BinaryArithmeticKind.Sub)
         {
             // Check if one operand is the phi itself
             var left = arith.GetValue<Value>(0);

@@ -64,6 +64,7 @@ static class RoslynCompiler
         [
             "System.Runtime.dll",
             "System.Runtime.InteropServices.dll",
+            "System.Runtime.Numerics.dll",
             "System.Console.dll",
             "System.Collections.dll",
             "System.Linq.dll",

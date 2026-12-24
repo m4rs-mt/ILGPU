@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -46,6 +47,15 @@ sealed record BufferPoolMetadata(
 /// </summary>
 sealed class VectorBufferAllocator
 {
+    /// <summary>
+    /// True when <c>ILGPU_DUMP_POOL_STATS=1</c> is set, enabling a per-allocation
+    /// dump of pool statistics to stderr. Like <c>ILGPUC_STATICFIELD_TRACE</c>,
+    /// the variable is resolved once at type initialization, so flipping it
+    /// mid-run has no effect; restarting the process is required.
+    /// </summary>
+    private static readonly bool DumpPoolStats =
+        Environment.GetEnvironmentVariable("ILGPU_DUMP_POOL_STATS") == "1";
+
     private readonly Method _method;
     private readonly CodePlacement _codePlacement;
     private readonly VectorizationAnalysis _analysis;
@@ -109,13 +119,19 @@ sealed class VectorBufferAllocator
 
     /// <summary>
     /// Represents a live interval for a buffer value or broadcast temporary.
+    /// <paramref name="DefPos"/> retains the unadjusted definition position
+    /// and <paramref name="PinInfo"/> names the pinning mechanism that
+    /// stretched the interval towards <c>[0, maxPosition]</c> (<c>-</c> when
+    /// unpinned); both feed only the pool-statistics dump, never allocation.
     /// </summary>
     private readonly record struct LiveInterval(
         string ElementType,
         int Start,
         int End,
         Value? Value,
-        string? BroadcastName);
+        string? BroadcastName,
+        int DefPos,
+        string PinInfo);
 
     /// <summary>
     /// Computes live intervals for all non-scalar vector values that would
@@ -148,6 +164,10 @@ sealed class VectorBufferAllocator
                 int lastUse = ComputeLastUse(
                     value, positionMap, defPos, maxPosition);
 
+                // Provenance bookkeeping for the pool-statistics dump only.
+                // None of these branches alters the recorded bounds below.
+                string pinInfo = lastUse >= maxPosition ? "last-use-ext" : "-";
+
                 // For loop-carried phi values (multi-argument phis): extend
                 // both start and end to cover the entire method. The
                 // linear-scan allocator treats code as a single linear
@@ -160,10 +180,29 @@ sealed class VectorBufferAllocator
                 {
                     effectiveStart = 0;
                     lastUse = maxPosition;
+                    pinInfo = JoinPinInfo(pinInfo, "multi-arg-phi");
+                }
+
+                // Any value whose live range touches a loop keeps its slot for
+                // the whole method.
+                //
+                // The position axis is flat, but execution is not: a loop
+                // re-executes its header and body on every iteration. A slot
+                // handed to a value defined inside the loop is rewritten on the
+                // next iteration, so a loop-invariant value sharing that slot
+                // (wordShift, bitShift, a base index) is destroyed before its
+                // outstanding read inside the body ever happens. Only reserving
+                // the slot outright is sound while the position axis stays flat.
+                if (SpansLoopBoundary(value, block))
+                {
+                    effectiveStart = 0;
+                    lastUse = maxPosition;
+                    pinInfo = JoinPinInfo(pinInfo, "span-loop");
                 }
 
                 intervals.Add(new LiveInterval(
-                    elemType, effectiveStart, lastUse, value, null));
+                    elemType, effectiveStart, lastUse, value, null,
+                    defPos, pinInfo));
 
                 // Check for broadcast temporaries
                 var bcastName = GetBroadcastTempName(value);
@@ -175,7 +214,8 @@ sealed class VectorBufferAllocator
                         // Broadcast temp is only used at the definition point
                         // (filled then immediately consumed by the operation)
                         intervals.Add(new LiveInterval(
-                            bcastElemType, defPos, defPos, null, bcastName));
+                            bcastElemType, defPos, defPos, null, bcastName,
+                            defPos, "-"));
                     }
                 }
             }
@@ -287,12 +327,232 @@ sealed class VectorBufferAllocator
         $"tmp_{value.Id}";
 
     /// <summary>
+    /// Memoized membership test: does this block lie on a control-flow cycle?
+    /// </summary>
+    private readonly Dictionary<BasicBlock, bool> _cycleCache = new();
+
+    /// <summary>
+    /// Memoized existential owner scans, keyed by value. Each scan flattens
+    /// the transitive use chain into the set of owning blocks it reaches and
+    /// folds a boolean over that set, so the answer is independent of
+    /// use-enumeration order and safe to cache across the whole pass.
+    /// </summary>
+    private readonly Dictionary<Value, bool> _mayCrossCycleCache = new();
+
+    /// <summary>
+    /// Memoized loop-header reachability scans, keyed by value. Order-
+    /// independent for the same reason as <see cref="_mayCrossCycleCache"/>.
+    /// </summary>
+    private readonly Dictionary<Value, bool> _mayReachHeaderCache = new();
+
+    /// <summary>
+    /// True when the value is defined or used on the far side of a loop
+    /// boundary, meaning its slot has to survive a loop re-entry.
+    /// </summary>
+    private bool SpansLoopBoundary(Value value, BasicBlock defBlock)
+    {
+        if (BlockInCycle(defBlock))
+            return true;
+
+        foreach (var use in value.Uses)
+        {
+            // A use may sit behind a chain of pure values; walk to every
+            // reachable owner. Pinning when any owner lies on a cycle, or when
+            // no owner can be attributed, keeps the live range honest: assuming
+            // the value dies inside the loop would shorten it on nothing but an
+            // enumeration-order accident.
+            if (MayCrossCycle(use.Target))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A block lies on a cycle exactly when it is reachable from one of its
+    /// own successors, which is also the condition for the block to execute
+    /// more than once.
+    /// </summary>
+    private bool BlockInCycle(BasicBlock block)
+    {
+        if (_cycleCache.TryGetValue(block, out bool cached))
+            return cached;
+
+        bool found = false;
+
+        // Depth-first walk back to the seed block. The visited set doubles as
+        // the terminator: a cyclic CFG would otherwise spin forever.
+        var visited = new HashSet<BasicBlock>();
+        var stack = new List<BasicBlock>();
+        foreach (var succ in block.Successors)
+        {
+            if (ReferenceEquals(succ, block))
+                found = true;
+            visited.Add(succ);
+            stack.Add(succ);
+        }
+
+        bool result = found;
+        while (!result && stack.Count > 0)
+        {
+            int lastIndex = stack.Count - 1;
+            var current = stack[lastIndex];
+            stack.RemoveAt(lastIndex);
+            foreach (var next in current.Successors)
+            {
+                if (ReferenceEquals(next, block))
+                {
+                    result = true;
+                    break;
+                }
+                if (visited.Add(next))
+                    stack.Add(next);
+            }
+        }
+
+        _cycleCache[block] = result;
+        return result;
+    }
+
+    /// <summary>
+    /// Existential owner scan: does this value's slot have to survive a loop
+    /// re-entry? Where the former single-owner lookup answered with whichever
+    /// block came first in use-enumeration order, this folds over EVERY
+    /// transitively-reachable owner. The flattened owner set is independent of
+    /// use-enumeration order, so the result is safe to memoize across the
+    /// whole allocation pass.
+    /// </summary>
+    /// <remarks>
+    /// The walk is unbounded but terminating: a visited set expands every
+    /// value at most once, so diamond-shaped use chains cost linear time
+    /// instead of re-walking each interleaving. A hop limit would be
+    /// arbitrary: a chain of pure values is only as long as the expression it
+    /// belongs to, and cutting it short reports a legitimately-owned value as
+    /// unowned, which shortens its live range and recycles its slot
+    /// underneath the very consumer that still reads it.
+    /// </remarks>
+    private bool MayCrossCycle(Value value)
+    {
+        if (!_mayCrossCycleCache.TryGetValue(value, out bool crosses))
+        {
+            var owners = new List<BasicBlock>();
+            CollectOwningBlocks(value, [], owners);
+
+            crosses = owners.Count == 0;
+            foreach (var block in owners)
+            {
+                if (BlockInCycle(block))
+                {
+                    crosses = true;
+                    break;
+                }
+            }
+            _mayCrossCycleCache[value] = crosses;
+        }
+        return crosses;
+    }
+
+    /// <summary>
+    /// Flattens the transitive use chain rooted at <paramref name="value"/>
+    /// into the blocks that own it. Descends through pure values only — both a
+    /// BasicBlockValue and a bare BasicBlock met through a use chain are owners
+    /// and leaves, so neither is walked into — and marks visited values
+    /// permanently, so cyclic use graphs terminate and diamond-shaped chains
+    /// expand once per node rather than once per interleaving.
+    /// </summary>
+    private static void CollectOwningBlocks(
+        Value value, HashSet<Value> seen, List<BasicBlock> owners)
+    {
+        if (!seen.Add(value))
+            return;
+
+        if (value is BasicBlockValue bbv)
+        {
+            owners.Add(bbv.BasicBlock);
+            return;
+        }
+
+        // BasicBlock is a SIBLING of BasicBlockValue, not a subclass: a use
+        // chain arriving at a block did so through a block-owned slot (typically
+        // a conditional termination). Attribute the block itself as the owner —
+        // the value's liveness spans exactly that block's execution — instead
+        // of descending into the block's own phis, which consume other values
+        // and would misattribute ownership or leave the set empty.
+        if (value is BasicBlock block)
+        {
+            owners.Add(block);
+            return;
+        }
+
+        foreach (var u in value.Uses)
+            CollectOwningBlocks(u.Target, seen, owners);
+    }
+
+    /// <summary>
+    /// Existential loop-header scan: is any transitively-reachable owner of
+    /// this value a loop header? Like <see cref="MayCrossCycle"/> it folds
+    /// over every reachable owner instead of trusting the first one
+    /// encountered, so the answer no longer hinges on use-enumeration order.
+    /// Unlike the cycle-crossing scan, an unattributable use extends no live
+    /// range here rather than forcing a pin.
+    /// </summary>
+    private bool MayReachLoopHeader(Value value)
+    {
+        if (!_mayReachHeaderCache.TryGetValue(value, out bool reaches))
+        {
+            var owners = new List<BasicBlock>();
+            CollectOwningBlocks(value, [], owners);
+
+            reaches = false;
+            foreach (var block in owners)
+            {
+                if (IsLoopHeader(block))
+                {
+                    reaches = true;
+                    break;
+                }
+            }
+            _mayReachHeaderCache[value] = reaches;
+        }
+        return reaches;
+    }
+
+    /// <summary>
+    /// True when a block is a loop header: one of its successors' successors
+    /// points back to it, marking a back-edge that re-emits the header on every
+    /// iteration.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately narrower than <see cref="BlockInCycle"/>: this two-hop
+    /// back-edge test recognizes loop headers for live-range extension, while
+    /// BlockInCycle recognizes membership in any cycle for boundary-spanning
+    /// pinning. A block on a longer cycle is thus pinned by the latter but
+    /// not treated as a header by the former. The asymmetry predates the
+    /// existential-scan consolidation and is deliberately preserved: pinning
+    /// is the safety net, header recognition only widens live ranges.
+    /// </remarks>
+    private static bool IsLoopHeader(BasicBlock block)
+    {
+        foreach (var succ in block.Successors)
+        {
+            foreach (var succSucc in succ.Successors)
+            {
+                if (succSucc == block)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Computes the last use position for a value by scanning its uses.
     /// For phi values (loop-carried variables), also includes the positions
     /// of the phi's source values so the live range covers the full loop body
     /// including back-edge updates.
     /// </summary>
-    private static int ComputeLastUse(
+    private int ComputeLastUse(
         Value value,
         Dictionary<Value, int> positionMap,
         int defPos,
@@ -397,27 +657,18 @@ sealed class VectorBufferAllocator
         // loop to remain valid across re-emissions.
         if (lastUse < maxPosition)
         {
+            // Fold over every reachable owner: if ANY of them is a loop header
+            // the value survives the whole loop. Trusting only the first owner
+            // found would truncate the range whenever a competing owner sorts
+            // ahead of the header in use-enumeration order.
             foreach (var use in value.Uses)
             {
-                // Find the block containing the use by walking
-                // transitive users until we find a BasicBlockValue.
-                BasicBlock? useBlock = FindUseBlock(use.Target, 4);
-                if (useBlock is null) continue;
-
-                // Check if useBlock is a loop header (has back-edge)
-                foreach (var succ in useBlock.Successors)
+                if (MayReachLoopHeader(use.Target))
                 {
-                    foreach (var succSucc in succ.Successors)
-                    {
-                        if (succSucc == useBlock)
-                        {
-                            lastUse = maxPosition;
-                            goto doneLoopCheck;
-                        }
-                    }
+                    lastUse = maxPosition;
+                    break;
                 }
             }
-            doneLoopCheck:;
         }
 
         return lastUse;
@@ -459,36 +710,43 @@ sealed class VectorBufferAllocator
     }
 
     /// <summary>
-    /// Walks transitive users to find the BasicBlock containing a value.
+    /// Joins two pin-info fragments with '+', collapsing '-' markers so the
+    /// dump prints '<c>-</c>' only when no mechanism pinned the interval.
     /// </summary>
-    private static BasicBlock? FindUseBlock(Value value, int depth)
+    private static string JoinPinInfo(string left, string addition)
     {
-        if (depth <= 0) return null;
-        if (value is BasicBlockValue bbv) return bbv.BasicBlock;
-        foreach (var u in value.Uses)
-        {
-            var block = FindUseBlock(u.Target, depth - 1);
-            if (block != null) return block;
-        }
-        return null;
+        if (left == "-" || left.Length == 0)
+            return addition;
+        return left + "+" + addition;
     }
 
     /// <summary>
     /// Runs linear-scan allocation: groups intervals by element type,
-    /// sorts by start position, and greedily assigns to the first
-    /// non-overlapping slot.
+    /// sorts by start position (descending end position breaking ties),
+    /// and assigns each interval to the tightest fitting free slot.
     /// </summary>
-    private static BufferPoolMetadata LinearScanAllocate(
-        List<LiveInterval> intervals)
+    private BufferPoolMetadata LinearScanAllocate(List<LiveInterval> intervals)
     {
         var slotSet = new HashSet<(string, int)>();
         var valueAssignments = new Dictionary<Value, string>();
         var broadcastAssignments = new Dictionary<string, string>();
 
-        // Group by element type
+        // Statistics collected purely for the optional pool-stats dump. Left
+        // unallocated until the first entry proves the dump is on, so the
+        // default path pays neither the collections nor their growth.
+        List<(LiveInterval Interval, int Slot)>? dumpEntries = null;
+        Dictionary<(string, int), int>? slotOccupancy = null;
+
+        // Group by element type. Within a group, intervals are processed in
+        // increasing START order; END DESCENDING is only a tie-break among
+        // intervals that start at the same position, letting the longer of two
+        // co-starters claim the roomier slot.
         var groups = intervals
             .GroupBy(i => i.ElementType)
-            .ToDictionary(g => g.Key, g => g.OrderBy(i => i.Start).ToList());
+            .ToDictionary(g => g.Key,
+                g => g.OrderBy(i => i.Start)
+                      .ThenByDescending(i => i.End)
+                      .ToList());
 
         foreach (var (elemType, sortedIntervals) in groups)
         {
@@ -497,22 +755,26 @@ sealed class VectorBufferAllocator
 
             foreach (var interval in sortedIntervals)
             {
-                // Find first slot whose last interval ended strictly before
-                // this one starts. Strict inequality is required because
-                // broadcast temps (which write to the slot) are emitted at
-                // the same position as the operation that uses the previous
-                // slot value. Equality would allow the broadcast to
-                // overwrite data that hasn't been consumed yet.
+                // Among slots whose last interval ended strictly before this
+                // one starts, pick the one that ended latest (best fit: the
+                // smallest gap, leaving looser slots for longer intervals).
+                // Strict inequality is required because broadcast temps
+                // (which write to the slot) are emitted at the same position
+                // as the operation that uses the previous slot value.
+                // Equality would allow the broadcast to overwrite data that
+                // hasn't been consumed yet.
                 int assignedSlot = -1;
                 for (int s = 0; s < slotEnds.Count; s++)
                 {
-                    if (slotEnds[s] < interval.Start)
+                    if (slotEnds[s] < interval.Start &&
+                        (assignedSlot < 0 || slotEnds[s] > slotEnds[assignedSlot]))
                     {
                         assignedSlot = s;
-                        slotEnds[s] = interval.End;
-                        break;
                     }
                 }
+
+                if (assignedSlot >= 0)
+                    slotEnds[assignedSlot] = interval.End;
 
                 if (assignedSlot < 0)
                 {
@@ -527,6 +789,16 @@ sealed class VectorBufferAllocator
                     valueAssignments[interval.Value] = poolName;
                 if (interval.BroadcastName != null)
                     broadcastAssignments[interval.BroadcastName] = poolName;
+
+                // Only pay for bookkeeping nobody reads unless the dump is on.
+                if (DumpPoolStats)
+                {
+                    dumpEntries ??= [];
+                    slotOccupancy ??= [];
+                    dumpEntries.Add((interval, assignedSlot));
+                    slotOccupancy[(elemType, assignedSlot)] =
+                        slotOccupancy.GetValueOrDefault((elemType, assignedSlot)) + 1;
+                }
             }
         }
 
@@ -535,7 +807,58 @@ sealed class VectorBufferAllocator
             .ThenBy(s => s.Item2)
             .ToList();
 
+        if (DumpPoolStats)
+            // The collections stay null when no assignment ever ran; substitute
+            // empties so the dump cannot NRE on a method with zero intervals.
+            DumpPoolStatistics(dumpEntries ?? [], slotOccupancy ?? [], slots.Count);
+
         return new BufferPoolMetadata(slots, valueAssignments, broadcastAssignments);
+    }
+
+    /// <summary>
+    /// Writes a per-value and per-method summary of the pool allocation to
+    /// stderr. Diagnostics only: runs after every slot assignment has been
+    /// decided, so it cannot perturb the allocation outcome.
+    /// </summary>
+    private void DumpPoolStatistics(
+        List<(LiveInterval Interval, int Slot)> dumpEntries,
+        Dictionary<(string, int), int> slotOccupancy,
+        int slotCount)
+    {
+        foreach (var (interval, slot) in dumpEntries)
+        {
+            var ident = interval.Value != null
+                ? interval.Value.GetType().Name + ":" +
+                  interval.Value.ToReferenceString()
+                : "broadcast:" + interval.BroadcastName;
+            // Null-propagate the block too: a synthetic value can legitimately
+            // arrive without one, and the outer `as` guard only protects the
+            // cast, not the member access behind it.
+            var defBlock = (interval.Value as BasicBlockValue)
+                ?.BasicBlock?.Name ?? "?";
+
+            Console.Error.WriteLine(
+                $"[pool-stats] {_method.Name}: {ident} " +
+                $"elem={interval.ElementType} block={defBlock} " +
+                $"def-pos={interval.DefPos} last-use={interval.End} " +
+                $"start={interval.Start} pinned={interval.PinInfo} " +
+                $"slot={slot}");
+        }
+
+        // BufferPool.Clear emits one Array.Clear per distinct slot, so the
+        // clear count is the slot count and is unaffected by sharing; a slot
+        // hosting several intervals saves an allocation, not a clear.
+        int reusedSlots = slotOccupancy.Values.Sum(n => Math.Max(0, n - 1));
+
+        // Count only real values. Broadcast temporaries occupy slots too, but
+        // they are not program values and the per-entry lines above label them
+        // separately, so folding them in here would inflate the total.
+        int valueCount = dumpEntries.Count(e => e.Interval.Value is not null);
+
+        Console.Error.WriteLine(
+            $"[pool-stats] {_method.Name}: SUMMARY values={valueCount} " +
+            $"slots={slotCount} reused={reusedSlots} " +
+            $"array-clears={slotCount}");
     }
 
     /// <summary>

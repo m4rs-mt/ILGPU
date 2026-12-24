@@ -15,6 +15,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Runtime.CompilerServices;
 
 namespace ILGPUC.Backends;
@@ -40,10 +41,25 @@ sealed class MethodEmitter(
     /// </summary>
     public void EmitMethodDeclarations()
     {
+        var entryPoint = context.Module.EntryPoint;
+
         foreach (var method in context.Module.MethodsInReversePostOrder)
         {
-            if (method == context.Module.EntryPoint)
+            if (method == entryPoint)
+            {
+                // The entry point is emitted elsewhere as the kernel signature.
+                // A bodiless entry would silently delete the kernel from the
+                // generated source, so refuse loudly instead.
+                RejectBodilessEntryPoint(entryPoint, method);
                 continue; // Entry point declaration is different
+            }
+
+            // Mirror the implementation roster exactly: a declaration-only stub
+            // invites link errors from any reference path that bypasses the
+            // call-site guard, and no retained method can reference a withheld
+            // one because the guard trips first.
+            if (!method.HasEmittableBody)
+                continue;
 
             // Prepend the device-function attribute (CUDA/HIP __device__)
             // so the forward declaration matches the definition. nvcc
@@ -63,11 +79,55 @@ sealed class MethodEmitter(
     /// </summary>
     public void EmitMethodImplementations()
     {
+        var entryPoint = context.Module.EntryPoint;
+
         foreach (var method in context.Module.MethodsInReversePostOrder)
         {
+            // The entry point rides this roster as well. Not every backend emits
+            // declarations — the CPU generator implements only — so a guard
+            // confined to EmitMethodDeclarations would leave this path free to
+            // withhold the kernel and emit an empty module.
+            RejectBodilessEntryPoint(entryPoint, method);
+
+            // Withhold the definition for methods with no emittable body —
+            // the same predicate ExpressionEmitter.EmitMethodCall uses to
+            // reject call sites — so a bodiless definition never reaches the
+            // generated source. EmitMethodDeclarations mirrors this roster, so
+            // no declaration-only stub reaches a linker either.
+            if (!method.HasEmittableBody)
+                continue;
+
             EmitMethod(method);
             context.WriteLine();
         }
+    }
+
+    /// <summary>
+    /// Refuses an entry point that has no emittable body.
+    /// </summary>
+    /// <remarks>
+    /// Such a method is filtered out of the generated source by the roster
+    /// predicates, which would delete the kernel without a diagnostic. Every
+    /// emission roster calls this — both of the ones above AND
+    /// <c>CPUMethodEmitter.EmitMethodImplementations</c>, which is a THIRD
+    /// roster the CPU backend reaches instead of either of these — so guarding
+    /// a subset leaves the unguarded roster free to emit an empty module.
+    /// Resolution of <paramref name="entryPoint"/> belongs to the caller: it
+    /// is constant across a whole emission pass, so hoisting it out of the
+    /// loop saves a module lookup per method.
+    /// </remarks>
+    /// <param name="entryPoint">The module's entry point, resolved once by
+    /// the caller.</param>
+    /// <param name="method">The method currently being considered.</param>
+    internal static void RejectBodilessEntryPoint(
+        Method entryPoint, Method method)
+    {
+        if (method != entryPoint || method.HasEmittableBody)
+            return;
+
+        throw new NotSupportedException(
+            $"Entry point '{method.Name}' has no emittable body; " +
+            "the generated module would contain no kernel.");
     }
 
     /// <summary>
@@ -93,11 +153,11 @@ sealed class MethodEmitter(
         context.WriteLine();
         context.OpenScope();
 
-        // Emit method body
-        if (method.HasImplementation)
-        {
-            EmitMethodBody(method);
-        }
+        // Emit the method body unconditionally: admission is governed solely
+        // by the HasEmittableBody roster filter in
+        // EmitMethodImplementations, which already skipped every method that
+        // fails the predicate before reaching here.
+        EmitMethodBody(method);
 
         context.CloseScope();
     }
