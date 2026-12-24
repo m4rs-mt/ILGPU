@@ -69,10 +69,69 @@ public sealed class BuildReferenceCliTests
             var bytes = File.ReadAllBytes(ManagedReference);
             File.WriteAllBytes(truncated, bytes[..1024]);
 
-            var result = await RunBuildAsync(root, [truncated, ManagedReference]);
+            // The peer carries a different identity, so only the classifier's refusal can
+            // fail the build. A same-identity peer would trip the ambiguity guard instead
+            // and pass for the wrong reason.
+            var peer = typeof(BuildReferenceCliTests).Assembly.Location;
+            var result = await RunBuildAsync(root, [truncated, peer]);
 
             Assert.Equal(1, result.ExitCode);
             Assert.Contains(truncated, result.StdErr);
+            Assert.Contains(
+                "neither a managed assembly nor a recognized native binary",
+                result.StdErr);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TwoFilesWithOneIdentityFailTheBuildNamingBoth()
+    {
+        var root = NewWorkDirectory();
+        try
+        {
+            var first = Path.Combine(root, "a", "ILGPU.dll");
+            var second = Path.Combine(root, "b", "ILGPU.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(first)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(second)!);
+            File.Copy(ManagedReference, first);
+            File.Copy(ManagedReference, second);
+
+            var result = await RunBuildAsync(root, [first, second]);
+
+            Assert.Equal(1, result.ExitCode);
+            Assert.Contains("Ambiguous reference", result.StdErr);
+            Assert.Contains(first, result.StdErr);
+            Assert.Contains(second, result.StdErr);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TwoSpellingsOfOneFileAreAcceptedAsOneReference()
+    {
+        var root = NewWorkDirectory();
+        try
+        {
+            // A '..' detour reaches the same file, and normalization makes both spellings
+            // one full path, so the build must accept them without an ambiguity error.
+            var directory = Path.GetDirectoryName(ManagedReference)!;
+            var detour = Path.Combine(
+                directory,
+                "..",
+                Path.GetFileName(directory),
+                Path.GetFileName(ManagedReference));
+
+            var result = await RunBuildAsync(root, [ManagedReference, detour]);
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.DoesNotContain("Ambiguous reference", result.StdErr);
         }
         finally
         {
@@ -149,7 +208,17 @@ public sealed class BuildReferenceCliTests
         var stderr = process.StandardError.ReadToEndAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        await process.WaitForExitAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Giving up on the wait does not stop the child, which would keep running
+            // after the test has failed.
+            process.Kill(entireProcessTree: true);
+            throw;
+        }
 
         return new BuildResult(
             process.ExitCode,

@@ -274,8 +274,24 @@ sealed partial class Program
             // Each readable managed reference contributes its identity. Ambiguity is
             // judged on this list, so nothing process-wide is written.
             var suppliedIdentities = new List<(string Identity, string FullPath)>();
+            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var refPath in references)
             {
+                // Normalize away '..' segments before recording. Two spellings of one
+                // file ('lib/../lib/Lib.dll' and 'lib/Lib.dll') are the same file, and
+                // refusing them would blame the caller for a duplicate they never wrote.
+                // Symlinks and case are deliberately NOT resolved:
+                // telling those apart needs the file system, and guessing wrong would
+                // silently drop a reference, so they stay refused.
+                var normalizedPath = Path.GetFullPath(refPath)
+                                         .TrimEnd(Path.DirectorySeparatorChar);
+
+                // The same normalized path twice is one reference. Skipping the repeat
+                // before anything is read keeps Roslyn and the set on one list, and a
+                // repeated native shim does not warn twice.
+                if (!seenPaths.Add(normalizedPath))
+                    continue;
+
                 // A reference the command line asked for is a commitment. Dropping one
                 // silently would let the build proceed against a different reference
                 // set than the caller named, which surfaces much later as unrelated
@@ -339,16 +355,7 @@ sealed partial class Program
                 }
 
                 refs.Add(MetadataReference.CreateFromFile(refPath));
-
-                // Normalize away '..' segments before recording. Two spellings of one
-                // file ('../shared/../lib/Lib.dll' and '~/pkg/lib/Lib.dll') are the
-                // same file, and refusing them would blame the caller for a duplicate
-                // they never wrote. Symlinks and case are deliberately NOT resolved:
-                // telling those apart needs the file system, and guessing wrong would
-                // silently drop a reference, so they stay refused.
-                suppliedIdentities.Add(
-                    (identity, Path.GetFullPath(refPath)
-                                 .TrimEnd(Path.DirectorySeparatorChar)));
+                suppliedIdentities.Add((identity, normalizedPath));
             }
 
             // Every reference the caller named was skipped, so none can bind. Falling
@@ -368,7 +375,7 @@ sealed partial class Program
                 out var ambiguity);
             if (suppliedSet is null)
             {
-                await Console.Error.WriteLineAsync(ambiguity);
+                await Console.Error.WriteLineAsync($"Error: {ambiguity}");
                 return 1;
             }
 
@@ -378,12 +385,11 @@ sealed partial class Program
             // performs one build per process, and the MSBuild integration runs one
             // `ilgpuc build` per project.
             //
-            // Nothing is activated when no reference survived, so an ACTIVE set always
-            // means the build was handed references. A future reader can therefore test
-            // `Current is not null` without meeting an empty set on exploratory runs.
-            using var suppliedScope = suppliedIdentities.Count == 0
-                ? null
-                : SuppliedReferenceSet.Activate(suppliedSet);
+            // A build handed no references clears the active set rather than leaving an
+            // outer one visible, so an ACTIVE set always means this build was handed
+            // references. A future reader can therefore test `Current is not null`.
+            using var suppliedScope = SuppliedReferenceSet.Activate(
+                suppliedIdentities.Count == 0 ? null : suppliedSet);
 
             // Teach this process to resolve the references it was handed.
             //
@@ -470,6 +476,17 @@ sealed partial class Program
                     cancellationToken: ct);
                 await Console.Out.WriteLineAsync(
                     "ILGPU build: No kernel launch sites found.");
+
+                // Ensure the build fails if any supplied assembly was refused due to
+                // version mismatch or unreadability, regardless of where the load throw
+                // lands in the compilation pipeline.
+                if (SuppliedReferenceSet.Current?.HasRefusal == true)
+                {
+                    await Console.Error.WriteLineAsync(
+                        "Error: One or more supplied references were refused.");
+                    return 1;
+                }
+
                 return 0;
             }
 
@@ -565,6 +582,16 @@ sealed partial class Program
                 $"ILGPU build: {rewrittenCount} file(s) rewritten, " +
                 $"output -> {outputDir}");
 
+            // Ensure the build fails if any supplied assembly was refused due to
+            // version mismatch or unreadability, regardless of where the load throw
+            // lands in the compilation pipeline.
+            if (SuppliedReferenceSet.Current?.HasRefusal == true)
+            {
+                await Console.Error.WriteLineAsync(
+                    "Error: One or more supplied references were refused.");
+                return 1;
+            }
+
             return 0;
         }
 
@@ -594,7 +621,19 @@ sealed partial class Program
             object? sender, ResolveEventArgs args)
         {
             // With no set active on this flow, nothing here was handed to a build.
-            var path = SuppliedReferenceSet.Current?.Find(args.Name);
+            var set = SuppliedReferenceSet.Current;
+            if (set is null)
+                return null;
+
+            var path = set.Find(args.Name, out var refusal);
+            if (refusal is not null)
+            {
+                // An older supplied file would bind silently under the runtime's rules.
+                // Refusing it names both versions, and the load then fails.
+                AnnounceDiagnostic($"Error: {refusal}");
+                return null;
+            }
+
             if (path is null)
                 return null;
 
@@ -613,32 +652,30 @@ sealed partial class Program
                 // copy raises BadImageFormatException. Whatever the cause, throwing out
                 // of a resolve handler blames whoever tripped the probe for a file this
                 // build merely offered, so the load degrades to ordinary probing.
-                AnnounceLoadFailure(path, ex);
+                AnnounceDiagnostic(
+                    $"Warning: Could not load supplied reference '{path}': {ex.Message}");
                 return null;
             }
 #pragma warning restore CA1031
         }
 
         /// <summary>
-        /// Reports a supplied reference that failed to load, tolerating a console that
+        /// Writes a diagnostic from the reference resolver, tolerating a console that
         /// cannot accept the write.
         /// </summary>
         /// <remarks>
         /// Called from inside an <see cref="AppDomain.AssemblyResolve"/> handler. A
         /// stderr whose reader went away — routine under MSBuild node reuse — raises
         /// from the write, and an exception escaping the handler would surface as a
-        /// bogus load failure for an unrelated type. Losing the warning is preferable
+        /// bogus load failure for an unrelated type. Losing the diagnostic is preferable
         /// to that.
         /// </remarks>
-        /// <param name="path">The supplied file that failed to load.</param>
-        /// <param name="cause">The failure that prevented the load.</param>
-        private static void AnnounceLoadFailure(string path, Exception cause)
+        /// <param name="message">The complete line to write.</param>
+        private static void AnnounceDiagnostic(string message)
         {
             try
             {
-                Console.Error.WriteLine(
-                    $"Warning: Could not load supplied reference '{path}': " +
-                    $"{cause.Message}");
+                Console.Error.WriteLine(message);
             }
 #pragma warning disable CA1031 // Best-effort diagnostics must not propagate
             catch (Exception)

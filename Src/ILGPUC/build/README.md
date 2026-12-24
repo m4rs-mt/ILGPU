@@ -134,10 +134,11 @@ Use `ilgpuc build --help` for all available options.
 `--references` is resolved per invocation. The rules below apply to every entry:
 
 - **Missing or unreadable entry:** the build stops with exit code 1 and names the file.
-- **Native entry** (a Mach-O, ELF, or PE image with no CLR header, such as an interop shim): a warning names the file and the entry is skipped. Any other entry that does not parse as a managed assembly, including a truncated or corrupt copy, stops the build with exit code 1 and names the file, so a copy cannot drop out of the set silently.
+- **Native entry** (a Mach-O, ELF, or PE image with no CLR header, such as an interop shim): a warning names the file and the entry is skipped. Any other entry whose headers do not parse as a managed assembly, such as a copy cut short within its headers, stops the build with exit code 1 and names the file, so a copy cannot drop out of the set silently.
 - **Every entry skipped:** when no entry survives as a managed assembly, the build stops with exit code 1. It does not fall back to the platform assemblies.
 - **Two different files with one assembly identity:** the build stops with exit code 1 and names both files. Identity matching ignores case, as the CLR does for simple names. Two spellings of one file are accepted only when their normalized full paths match exactly.
-- **Two versions of one strong-named assembly:** refused by the same rule. Supply one version.
+- **Two versions of one assembly:** refused by the same rule, strong-named or not. Supply one version.
+- **Older supplied file for a newer request:** when an assembly asks the build for a version newer than the supplied file, the request is refused with a message that names both versions, and the load fails. A supplied file at or above the requested version is used. Public key tokens and cultures are not compared.
 - **No references:** the compiler seeds Roslyn from the trusted platform assemblies, which include the compiler's own ILGPU and `System.*` files. A supplied ILGPU or `System.*` copy that differs from the compiler's own is not refused. Its types may then diverge from the ones the frontend reflects over.
 
 **Limitation: load scope.** Resolution is scoped to the invocation, but loaded assemblies enter the process-wide default load context. That context keeps one assembly per simple name for the life of the process. A second build in the same process sees the first build's assemblies. The CLI runs one build per process, and the MSBuild integration runs one `ilgpuc build` per project, so neither hits this. Any future in-process host must run builds serially or in separate processes.

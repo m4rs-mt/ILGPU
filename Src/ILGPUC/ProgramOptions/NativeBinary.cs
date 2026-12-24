@@ -37,9 +37,10 @@ internal static class NativeBinary
     /// <summary>
     /// The largest slice count a universal Mach-O file plausibly carries. A Java class
     /// file shares the 0xCAFEBABE magic but stores its major version in this position,
-    /// which is 45 or more, so the bound keeps the two apart.
+    /// which is 45 or more, so the bound must stay below 45. Universal binaries with well
+    /// over twenty slices exist, so the bound sits just below that floor.
     /// </summary>
-    private const uint MaxFatSlices = 20;
+    private const uint MaxFatSlices = 44;
 
     /// <summary>
     /// Determines whether the file at <paramref name="path"/> is a native binary.
@@ -141,18 +142,24 @@ internal static class NativeBinary
         header[0] == 0x4D && header[1] == 0x5A;
 
     /// <summary>
-    /// Parses the PE headers and reports whether the image lacks a CLR header.
+    /// Parses the PE headers and reports whether the image has an empty CLI directory.
     /// </summary>
     /// <param name="path">The PE image to examine.</param>
     /// <returns>
-    /// <see langword="true"/> if the image has no CLR header, which means it cannot be a
-    /// managed assembly. A corrupt image makes the parser throw, which the caller treats
-    /// as not native.
+    /// <see langword="true"/> if the image has no CLI directory, which means it cannot
+    /// be a managed assembly. A corrupt image makes the parser throw, which the caller
+    /// treats as not native.
     /// </returns>
+    /// <remarks>
+    /// The directory entry decides, not the parsed header. A CLI directory that points
+    /// outside every section leaves <c>CorHeader</c> null without throwing, so testing
+    /// the header would call a damaged managed image native.
+    /// </remarks>
     private static bool HasNoClrHeader(string path)
     {
         using var stream = File.OpenRead(path);
         using var image = new PEReader(stream, PEStreamOptions.LeaveOpen);
-        return image.PEHeaders.CorHeader is null;
+        var cli = image.PEHeaders.PEHeader?.CorHeaderTableDirectory ?? default;
+        return cli.RelativeVirtualAddress == 0 && cli.Size == 0;
     }
 }

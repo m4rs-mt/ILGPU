@@ -22,6 +22,23 @@ namespace ILGPUC.Tests.NonKernelTests;
 /// </summary>
 public sealed class NativeBinaryTests
 {
+    /// <summary>
+    /// The offset of the PE signature in the synthetic image.
+    /// </summary>
+    private const int PeOffset = 0x40;
+
+    /// <summary>
+    /// The offset of the PE32+ optional header in the synthetic image.
+    /// </summary>
+    private const int OptionalHeaderOffset = PeOffset + 4 + 20;
+
+    /// <summary>
+    /// The offset of the CLI (CLR) data directory entry, the fifteenth of sixteen. The
+    /// PE32+ data directories begin 112 bytes into the optional header, and each entry
+    /// occupies eight bytes.
+    /// </summary>
+    private const int ClrDirectoryOffset = OptionalHeaderOffset + 112 + 14 * 8;
+
     [Fact]
     public void ThinMachO64LittleEndianIsNative() =>
         Assert.True(Classify([0xCF, 0xFA, 0xED, 0xFE, 0, 0, 0, 0]));
@@ -35,12 +52,35 @@ public sealed class NativeBinaryTests
         Assert.True(Classify([0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 2]));
 
     [Fact]
+    public void UniversalMachOWithManySlicesIsNative() =>
+        // Real universal binaries carry well over a handful of slices. The bound only has
+        // to stay below the lowest Java class-file major version (45).
+        Assert.True(Classify([0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 30]));
+
+    [Fact]
     public void ElfIsNative() =>
         Assert.True(Classify([0x7F, 0x45, 0x4C, 0x46, 2, 1, 1, 0]));
 
     [Fact]
     public void PeImageWithoutClrHeaderIsNative() =>
         Assert.True(Classify(NoClrHeaderPe()));
+
+    [Fact]
+    public void PeImageWithUnmappableClrDirectoryIsNotNative()
+    {
+        // The CLI directory points outside every section, so PEHeaders reports no CLR
+        // header even though the image claims one. Calling it native would drop a damaged
+        // reference from the build with only a warning.
+        var image = NoClrHeaderPe();
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            image.AsSpan(ClrDirectoryOffset),
+            0x7FFF0000);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            image.AsSpan(ClrDirectoryOffset + 4),
+            72);
+
+        Assert.False(Classify(image));
+    }
 
     [Fact]
     public void JavaClassFileIsNotMistakenForUniversalMachO() =>
@@ -108,18 +148,16 @@ public sealed class NativeBinaryTests
     /// </summary>
     private static byte[] NoClrHeaderPe()
     {
-        const int peOffset = 0x40;
         const int optionalHeaderSize = 240;
-        const int optionalHeader = peOffset + 4 + 20;
 
         var image = new byte[0x200];
         image[0] = (byte)'M';
         image[1] = (byte)'Z';
-        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(0x3C), peOffset);
-        image[peOffset] = (byte)'P';
-        image[peOffset + 1] = (byte)'E';
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(0x3C), PeOffset);
+        image[PeOffset] = (byte)'P';
+        image[PeOffset + 1] = (byte)'E';
 
-        var coff = peOffset + 4;
+        var coff = PeOffset + 4;
         BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(coff), 0x8664);
         BinaryPrimitives.WriteUInt16LittleEndian(
             image.AsSpan(coff + 16),
@@ -127,22 +165,22 @@ public sealed class NativeBinaryTests
         BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(coff + 18), 0x0022);
 
         BinaryPrimitives.WriteUInt16LittleEndian(
-            image.AsSpan(optionalHeader),
+            image.AsSpan(OptionalHeaderOffset),
             0x20B);
         BinaryPrimitives.WriteUInt32LittleEndian(
-            image.AsSpan(optionalHeader + 32),
+            image.AsSpan(OptionalHeaderOffset + 32),
             0x1000);
         BinaryPrimitives.WriteUInt32LittleEndian(
-            image.AsSpan(optionalHeader + 36),
+            image.AsSpan(OptionalHeaderOffset + 36),
             0x200);
         BinaryPrimitives.WriteUInt32LittleEndian(
-            image.AsSpan(optionalHeader + 56),
+            image.AsSpan(OptionalHeaderOffset + 56),
             0x1000);
         BinaryPrimitives.WriteUInt32LittleEndian(
-            image.AsSpan(optionalHeader + 60),
+            image.AsSpan(OptionalHeaderOffset + 60),
             0x200);
         BinaryPrimitives.WriteUInt32LittleEndian(
-            image.AsSpan(optionalHeader + 108),
+            image.AsSpan(OptionalHeaderOffset + 108),
             16);
         return image;
     }

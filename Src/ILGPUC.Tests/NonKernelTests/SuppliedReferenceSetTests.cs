@@ -28,6 +28,8 @@ public sealed class SuppliedReferenceSetTests
     private static readonly string FirstFile =
         typeof(SuppliedReferenceSetTests).Assembly.Location;
     private static readonly string SecondFile = typeof(string).Assembly.Location;
+    private static readonly Version FirstVersion =
+        typeof(SuppliedReferenceSetTests).Assembly.GetName().Version!;
 
     private static SuppliedReferenceSet Single(string identity, string path) =>
         SuppliedReferenceSet.TryCreate(new[] { (identity, path) }, out _)!;
@@ -107,7 +109,9 @@ public sealed class SuppliedReferenceSetTests
 
         Assert.Equal(
             FirstFile,
-            set.Find(@"My\,Lib, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"));
+            set.Find(
+                @"My\,Lib, Version=" + FirstVersion +
+                ", Culture=neutral, PublicKeyToken=null"));
     }
 
     [Fact]
@@ -128,13 +132,48 @@ public sealed class SuppliedReferenceSetTests
     }
 
     [Fact]
-    public void DisplayNameResolvesThroughItsSimpleName()
+    public void RequestAtOrBelowTheSuppliedVersionResolves()
     {
+        // A supplied file at or above the requested version binds under the runtime's own
+        // rules, so it is served without a message.
         var set = Single("First", FirstFile);
 
         Assert.Equal(
             FirstFile,
-            set.Find("First, Version=9.9.9.9, Culture=neutral, PublicKeyToken=null"));
+            set.Find(
+                "First, Version=" + FirstVersion +
+                ", Culture=neutral, PublicKeyToken=null",
+                out var refusal));
+        Assert.Null(refusal);
+
+        Assert.Equal(FirstFile, set.Find("First, Version=0.0.0.0", out refusal));
+        Assert.Null(refusal);
+    }
+
+    [Fact]
+    public void RequestAboveTheSuppliedVersionIsRefusedNamingBothVersions()
+    {
+        // An older file served for a newer request is the silent-wrong-version case.
+        // The refusal must name both versions so the caller can act on it.
+        var set = Single("First", FirstFile);
+        var requested = new Version(FirstVersion.Major + 1, 0, 0, 0);
+
+        Assert.Null(set.Find(
+            "First, Version=" + requested + ", Culture=neutral, PublicKeyToken=null",
+            out var refusal));
+
+        Assert.NotNull(refusal);
+        Assert.Contains(FirstVersion.ToString(), refusal);
+        Assert.Contains(requested.ToString(), refusal);
+    }
+
+    [Fact]
+    public void RefusalIsNotReportedForAnUnversionedRequest()
+    {
+        var set = Single("First", FirstFile);
+
+        Assert.Equal(FirstFile, set.Find("First", out var refusal));
+        Assert.Null(refusal);
     }
 
     [Fact]
@@ -165,8 +204,10 @@ public sealed class SuppliedReferenceSetTests
         // the removed fallback.
         var set = Single("First", FirstFile);
 
+        // SecondFile exists on disk, so a path lookup that matched by string would
+        // resolve. It must not.
         Assert.Equal(FirstFile, set.Find("first"));
-        Assert.Null(set.Find("/some/other/spelling.dll"));
+        Assert.Null(set.Find(SecondFile));
     }
 
     [Fact]
@@ -211,8 +252,11 @@ public sealed class SuppliedReferenceSetTests
             Assert.NotNull(set);
             Assert.Null(error);
 
+            // The injected file exists, so an aliased collection would make Find answer.
+            var evil = Path.Combine(tempRoot, "Evil.dll");
+            File.WriteAllText(evil, "placeholder");
             supplied.Clear();
-            supplied.Add(("Injected", Path.Combine(tempRoot, "Evil.dll")));
+            supplied.Add(("Injected", evil));
 
             Assert.Equal(real, set.Find("Kept"));
             Assert.Null(set.Find("Injected"));
@@ -260,6 +304,23 @@ public sealed class SuppliedReferenceSetTests
 
             using (SuppliedReferenceSet.Activate(inner))
                 Assert.Same(inner, SuppliedReferenceSet.Current);
+
+            Assert.Same(outer, SuppliedReferenceSet.Current);
+        }
+
+        Assert.Null(SuppliedReferenceSet.Current);
+    }
+
+    [Fact]
+    public void ActivatingNullHidesAnOuterSetForItsScope()
+    {
+        // A build handed no references must not inherit an outer build's set.
+        var outer = Single("First", FirstFile);
+
+        using (SuppliedReferenceSet.Activate(outer))
+        {
+            using (SuppliedReferenceSet.Activate(null))
+                Assert.Null(SuppliedReferenceSet.Current);
 
             Assert.Same(outer, SuppliedReferenceSet.Current);
         }
