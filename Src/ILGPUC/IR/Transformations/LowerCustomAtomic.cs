@@ -14,6 +14,7 @@ using ILGPUC.IR.BasicBlockValues;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
+using System;
 using System.Collections.Generic;
 
 namespace ILGPUC.IR.Transformations;
@@ -50,6 +51,11 @@ namespace ILGPUC.IR.Transformations;
 /// <param name="args">The transformation args.</param>
 sealed class LowerCustomAtomic(TransformationArgs args) : Transformation(args)
 {
+    /// <summary>
+    /// Labels the diagnostics this transformation raises.
+    /// </summary>
+    private const string OperationLabel = "LowerCustomAtomic";
+
     /// <inheritdoc/>
     protected override void OnTransform(MethodTransform transform)
     {
@@ -63,7 +69,23 @@ sealed class LowerCustomAtomic(TransformationArgs args) : Transformation(args)
         if (sites.Count == 0) return;
 
         foreach (var site in sites)
+            EnsureResultIsUnused(site);
+
+        foreach (var site in sites)
             LowerOne(transform, site);
+    }
+
+    /// <summary>
+    /// Rejects the sites whose result is consumed.
+    /// </summary>
+    /// <param name="site">The site to check.</param>
+    private static void EnsureResultIsUnused(CustomAtomic site)
+    {
+        if (!site.HasUses) return;
+
+        throw new NotSupportedException(
+            $"{OperationLabel}: the result of Atomic.MakeAtomic is used, which is " +
+            "not supported yet. Call it as a statement and discard the result.");
     }
 
     /// <summary>

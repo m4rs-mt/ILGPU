@@ -108,9 +108,9 @@ readonly struct BasicBlockCollection<TOrder, TDirection> :
     public Generation Generation => EntryBlock.Generation;
 
     /// <summary>
-    /// Returns the number of blocks.
+    /// Returns the number of blocks, which is zero for a method without a body.
     /// </summary>
-    public int Count => _blocks.Length;
+    public int Count => _blocks.IsDefault ? 0 : _blocks.Length;
 
     /// <summary>
     /// Returns the i-th basic block in this collection.

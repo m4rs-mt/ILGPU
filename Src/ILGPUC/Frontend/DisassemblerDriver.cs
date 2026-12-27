@@ -683,15 +683,15 @@ namespace ILGPUC.Frontend
 
                 // Token
                 case ILOpCode.Ldtoken:
-                    AppendInstruction(ILInstructionType.LdToken, AssociatedModule.ResolveMember(ReadIntArg(), TypeGenericArguments, MethodGenericArguments));
+                    AppendInstruction(ILInstructionType.LdToken, ResolveMember(ReadIntArg()));
                     return true;
 
                 // Function
                 case ILOpCode.Ldftn:
-                    AppendInstruction(ILInstructionType.LdFunction, AssociatedModule.ResolveMember(ReadIntArg(), TypeGenericArguments, MethodGenericArguments));
+                    AppendInstruction(ILInstructionType.LdFunction, ResolveMember(ReadIntArg()));
                     return true;
                 case ILOpCode.Ldvirtftn:
-                    AppendInstruction(ILInstructionType.LdVirtualFunction, AssociatedModule.ResolveMember(ReadIntArg(), TypeGenericArguments, MethodGenericArguments));
+                    AppendInstruction(ILInstructionType.LdVirtualFunction, ResolveMember(ReadIntArg()));
                     return true;
 
                 // Exceptions

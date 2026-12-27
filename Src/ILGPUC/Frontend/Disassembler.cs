@@ -46,7 +46,17 @@ sealed partial class Disassembler
         MethodBase methodBase,
         CompilationStackLocation? compilationStackLocation = null)
     {
-        var body = methodBase.GetMethodBody();
+        MethodBody? body;
+        try
+        {
+            // Reading a body resolves the types of its locals.
+            body = methodBase.GetMethodBody();
+        }
+        catch (Exception)
+        {
+            SuppliedReferenceSet.Current?.RecordSuspects(methodBase.Module.Assembly);
+            throw;
+        }
         if (body is null) return null;
 
         var disassembler = new Disassembler(methodBase, body, compilationStackLocation);
@@ -329,10 +339,7 @@ sealed partial class Disassembler
     /// <param name="token">The token of the type to resolve.</param>
     /// <returns>The resolved type.</returns>
     private Type ResolveType(int token) =>
-        AssociatedModule.ResolveType(
-            token,
-            TypeGenericArguments,
-            MethodGenericArguments);
+        Resolve(token, AssociatedModule.ResolveType).AsNotNull();
 
     /// <summary>
     /// Resolves the method for the given token using
@@ -341,10 +348,7 @@ sealed partial class Disassembler
     /// <param name="token">The token of the method to resolve.</param>
     /// <returns>The resolved method.</returns>
     private MethodBase? ResolveMethod(int token) =>
-        AssociatedModule.ResolveMethod(
-            token,
-            TypeGenericArguments,
-            MethodGenericArguments);
+        Resolve(token, AssociatedModule.ResolveMethod);
 
     /// <summary>
     /// Resolves the field for the given token using
@@ -353,10 +357,41 @@ sealed partial class Disassembler
     /// <param name="token">The token of the field to resolve.</param>
     /// <returns>The resolved field.</returns>
     private FieldInfo? ResolveField(int token) =>
-        AssociatedModule.ResolveField(
-            token,
-            TypeGenericArguments,
-            MethodGenericArguments);
+        Resolve(token, AssociatedModule.ResolveField);
+
+    /// <summary>
+    /// Resolves the member for the given token using
+    /// the current generic information.
+    /// </summary>
+    /// <param name="token">The token of the member to resolve.</param>
+    /// <returns>The resolved member.</returns>
+    private MemberInfo? ResolveMember(int token) =>
+        Resolve(token, AssociatedModule.ResolveMember);
+
+    /// <summary>
+    /// Resolves a token and checks that it bound to the reference the build was given.
+    /// </summary>
+    /// <param name="token">The token to resolve.</param>
+    /// <param name="resolver">The module's resolver for this kind of token.</param>
+    /// <returns>The resolved member.</returns>
+    private T? Resolve<T>(int token, Func<int, Type[]?, Type[]?, T?> resolver)
+        where T : MemberInfo
+    {
+        var supplied = SuppliedReferenceSet.Current;
+        T? member;
+        try
+        {
+            member = resolver(token, TypeGenericArguments, MethodGenericArguments);
+        }
+        catch (Exception) when (supplied is not null)
+        {
+            supplied.RecordSuspects(AssociatedModule.Assembly);
+            throw;
+        }
+
+        supplied?.VerifyBinding(member);
+        return member;
+    }
 
     #endregion
 
