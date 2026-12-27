@@ -9,12 +9,16 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using ILGPUC.IR.MethodValues;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
+using DominanceOrder = ILGPUC.IR.Analyses.ReversePostOrder<
+    ILGPUC.IR.MethodValues.BasicBlock>;
 
 namespace ILGPUC.Tests.NonKernelTests;
 
@@ -30,6 +34,9 @@ public sealed class SuppliedReferenceSetTests
     private static readonly string SecondFile = typeof(string).Assembly.Location;
     private static readonly Version FirstVersion =
         typeof(SuppliedReferenceSetTests).Assembly.GetName().Version!;
+
+    private static readonly string TestAssemblyName =
+        typeof(SuppliedReferenceSetTests).Assembly.GetName().Name!;
 
     private static SuppliedReferenceSet Single(string identity, string path) =>
         SuppliedReferenceSet.TryCreate(new[] { (identity, path) }, out _)!;
@@ -111,7 +118,8 @@ public sealed class SuppliedReferenceSetTests
             FirstFile,
             set.Find(
                 @"My\,Lib, Version=" + FirstVersion +
-                ", Culture=neutral, PublicKeyToken=null"));
+                ", Culture=neutral, PublicKeyToken=null",
+                out _));
     }
 
     [Fact]
@@ -127,8 +135,8 @@ public sealed class SuppliedReferenceSetTests
 
         Assert.NotNull(set);
         Assert.Null(error);
-        Assert.Equal(FirstFile, set.Find("First"));
-        Assert.Equal(SecondFile, set.Find("Second"));
+        Assert.Equal(FirstFile, set.Find("First", out _));
+        Assert.Equal(SecondFile, set.Find("Second", out _));
     }
 
     [Fact]
@@ -181,7 +189,7 @@ public sealed class SuppliedReferenceSetTests
     {
         var set = Single("First", FirstFile);
 
-        Assert.Null(set.Find("Unknown, Version=1.0.0.0"));
+        Assert.Null(set.Find("Unknown, Version=1.0.0.0", out _));
     }
 
     [Fact]
@@ -192,7 +200,7 @@ public sealed class SuppliedReferenceSetTests
         // never bind a request to a record keyed by a different identity.
         var set = Single("First", FirstFile);
 
-        Assert.Null(set.Find(FirstFile));
+        Assert.Null(set.Find(FirstFile, out _));
     }
 
     [Fact]
@@ -206,8 +214,8 @@ public sealed class SuppliedReferenceSetTests
 
         // SecondFile exists on disk, so a path lookup that matched by string would
         // resolve. It must not.
-        Assert.Equal(FirstFile, set.Find("first"));
-        Assert.Null(set.Find(SecondFile));
+        Assert.Equal(FirstFile, set.Find("first", out _));
+        Assert.Null(set.Find(SecondFile, out _));
     }
 
     [Fact]
@@ -258,8 +266,8 @@ public sealed class SuppliedReferenceSetTests
             supplied.Clear();
             supplied.Add(("Injected", evil));
 
-            Assert.Equal(real, set.Find("Kept"));
-            Assert.Null(set.Find("Injected"));
+            Assert.Equal(real, set.Find("Kept", out _));
+            Assert.Null(set.Find("Injected", out _));
         }
         finally
         {
@@ -268,10 +276,11 @@ public sealed class SuppliedReferenceSetTests
     }
 
     [Fact]
-    public void DeletedFileResolvesToNothing()
+    public void DeletedFileIsRefusedRatherThanLeftToOrdinaryProbing()
     {
-        // A file removed after the set was built degrades to ordinary probing instead
-        // of raising a load failure attributed to whoever tripped the probe.
+        // A file removed after the set was built is a FAILURE, not a licence to probe.
+        // Probing could bind a different build of the same identity and report success
+        // against a reference the caller never got, so the refusal names the path.
         var tempRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempRoot);
         try
@@ -280,15 +289,173 @@ public sealed class SuppliedReferenceSetTests
             File.WriteAllText(doomed, "not a real assembly");
             var set = Single("Vanishing", doomed);
 
-            Assert.Equal(doomed, set.Find("Vanishing"));
+            Assert.Equal(doomed, set.Find("Vanishing", out _));
 
             File.Delete(doomed);
-            Assert.Null(set.Find("Vanishing"));
+            Assert.Null(set.Find("Vanishing", out var refusal));
+            Assert.Contains(doomed, refusal);
+            Assert.True(set.HasRefusal);
         }
         finally
         {
             Directory.Delete(tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void UnspecifiedIdentityStillAnswersToOrdinaryProbing()
+    {
+        // The stricter handling covers identities THIS SET supplied. A request naming
+        // something absent from the set is not this set's business, so it must keep
+        // returning null with no refusal and leave probing free to answer it.
+        var tempRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var kept = Path.Combine(tempRoot, "Kept.dll");
+            File.WriteAllText(kept, "not a real assembly");
+            var set = Single("Kept", kept);
+
+            // Named nowhere in the set, and equally nonexistent on disk.
+            Assert.Null(set.Find("Absent", out var refusal));
+            Assert.Null(refusal);
+            Assert.False(set.HasRefusal);
+
+            // Deleting the supplied file must not bleed into the unsupplied request.
+            File.Delete(kept);
+            Assert.Null(set.Find("Absent", out refusal));
+            Assert.Null(refusal);
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecordedLoadFailureCountsTowardTheGate()
+    {
+        // A file that exists and answers the lookup can still fail Assembly.LoadFrom.
+        // Find cannot see that, so the caller records it; the tally is what makes the
+        // build gate fail instead of letting probing stand in for the reference.
+        var set = Single("First", FirstFile);
+
+        Assert.False(set.HasRefusal);
+        set.RecordFailedResolution();
+        Assert.True(set.HasRefusal);
+    }
+
+    [Fact]
+    public void MemberOfTheSuppliedAssemblyIsNoConflict()
+    {
+        var set = Single(TestAssemblyName, FirstFile);
+
+        set.VerifyBinding(typeof(SuppliedReferenceSetTests));
+
+        Assert.False(set.HasRefusal);
+        Assert.Empty(set.Conflicts);
+    }
+
+    /// <summary>
+    /// Members whose only link to the test assembly is the one being checked.
+    /// </summary>
+    public static TheoryData<string, MemberInfo> MembersFromTestAssembly => new()
+    {
+        { "type", typeof(SuppliedReferenceSetTests) },
+        { "array", typeof(SuppliedReferenceSetTests[]) },
+        { "nested argument", typeof(List<List<SuppliedReferenceSetTests>>) },
+        { "method", typeof(SuppliedReferenceSetTests).GetMethod(
+            nameof(MemberOfTheSuppliedAssemblyIsNoConflict))! },
+        { "field", typeof(SuppliedReferenceSetTests).GetField(
+            nameof(FirstFile), BindingFlags.NonPublic | BindingFlags.Static)! },
+        { "method of instantiation",
+            typeof(List<SuppliedReferenceSetTests>).GetMethod("Clear")! },
+        { "method argument", typeof(Array).GetMethod(nameof(Array.Empty))!
+            .MakeGenericMethod(typeof(SuppliedReferenceSetTests)) },
+    };
+
+    [Theory]
+    [MemberData(nameof(MembersFromTestAssembly))]
+    public void MemberFromAnotherBuildIsRefusedOnce(string shape, MemberInfo member)
+    {
+        // The file under this name is a different module than the one that is running.
+        var set = Single(TestAssemblyName, typeof(ILGPU.Index1D).Assembly.Location);
+
+        set.VerifyBinding(member);
+        set.VerifyBinding(member);
+
+        Assert.True(set.HasRefusal, shape);
+        var conflict = Assert.Single(set.Conflicts);
+        Assert.Contains(typeof(ILGPU.Index1D).Assembly.Location, conflict);
+        Assert.Contains(FirstFile, conflict);
+    }
+
+    [Fact]
+    public void FrameworkAndUnsuppliedMembersAreNotCompared()
+    {
+        // Projects supply reference assemblies for the framework, which never match
+        // the implementation that runs.
+        var core = typeof(string).Assembly;
+        var set = Single(core.GetName().Name!, FirstFile);
+
+        set.VerifyBinding(typeof(string));
+        set.VerifyBinding(typeof(List<>).GetGenericArguments()[0]);
+        set.VerifyBinding(typeof(SuppliedReferenceSetTests));
+        set.VerifyBinding(null);
+
+        Assert.False(set.HasRefusal);
+    }
+
+    [Fact]
+    public void UnreadableSuppliedFileIsAConflict()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "not a managed image");
+            var set = Single(TestAssemblyName, path);
+
+            set.VerifyBinding(typeof(SuppliedReferenceSetTests));
+
+            Assert.True(set.HasRefusal);
+            Assert.Contains("Could not compare", Assert.Single(set.Conflicts));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task SuspectExplainsAnAbortedBuildButDoesNotFailASuccessfulOne()
+    {
+        // This assembly references ILGPU, supplied here from a different module.
+        var set = Single("ILGPU", FirstFile);
+        set.RecordSuspects(typeof(SuppliedReferenceSetTests).Assembly);
+
+        Assert.Single(set.Suspects);
+        Assert.False(set.HasRefusal);
+
+        using var succeeded = new StringWriter();
+        Assert.Equal(0, await Program.ExecuteGatedAsync(
+            () => Task.FromResult(0), () => set, succeeded));
+        Assert.Equal("", succeeded.ToString());
+
+        using var aborted = new StringWriter();
+        Assert.Equal(1, await Program.ExecuteGatedAsync(
+            () => throw new NotSupportedException("missing body"),
+            () => set,
+            aborted));
+        Assert.Contains("was not used", aborted.ToString());
+        Assert.Contains("Error: missing body", aborted.ToString());
+    }
+
+    [Fact]
+    public void BlockCollectionOfABodilessMethodIsEmpty()
+    {
+        // The error for a call to such a method reports this count.
+        Assert.Equal(
+            0, default(BasicBlockCollection<DominanceOrder, Forwards>).Count);
     }
 
     [Fact]
@@ -344,7 +511,7 @@ public sealed class SuppliedReferenceSetTests
             if (Interlocked.Increment(ref activeCount) == 2)
                 bothActive.SetResult();
             await bothActive.Task;
-            return SuppliedReferenceSet.Current?.Find("Shared");
+            return SuppliedReferenceSet.Current?.Find("Shared", out _);
         }
 
         var resolvedFirst = Task.Run(() => ResolveUnder(first));
@@ -354,5 +521,24 @@ public sealed class SuppliedReferenceSetTests
         Assert.Equal(FirstFile, results[0]);
         Assert.Equal(SecondFile, results[1]);
         Assert.Null(SuppliedReferenceSet.Current);
+    }
+
+    /// <summary>
+    /// Only failures that can heal are read again.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(IOException), true)]
+    [InlineData(typeof(FileLoadException), false)]
+    [InlineData(typeof(BadImageFormatException), false)]
+    public void ReadWithRetry_RepeatsOnlyTransientFailures(Type failure, bool repeats)
+    {
+        int attempts = 0;
+        Assert.Throws(failure, () => SuppliedReferenceSet.ReadWithRetry<int>(
+            "unused", _ =>
+            {
+                attempts++;
+                throw (Exception)Activator.CreateInstance(failure)!;
+            }));
+        Assert.Equal(repeats, attempts > 1);
     }
 }
