@@ -302,6 +302,20 @@ abstract class IntrinsicEmitter
     /// </summary>
     public abstract string EmitMemoryFence();
 
+    /// <summary>
+    /// Emits a complete memory fence statement (terminator included) narrowed to the
+    /// scope the frontend recorded on the barrier value. Returning the statement
+    /// rather than an expression lets backends emit multi-line constructs such as
+    /// preprocessor-guarded alternatives.
+    /// </summary>
+    /// <param name="kind">The scope of the originating memory barrier.</param>
+    /// <remarks>
+    /// The default collapses every scope onto <see cref="EmitMemoryFence"/>, so a
+    /// backend that ignores the override keeps its historical behavior.
+    /// </remarks>
+    public virtual string EmitMemoryFenceStatement(MemoryBarrierKind kind) =>
+        EmitMemoryFence() + ";";
+
     #endregion
 
     #region Warp/Wave Primitives

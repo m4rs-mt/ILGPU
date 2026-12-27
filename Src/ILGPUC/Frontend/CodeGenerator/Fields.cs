@@ -22,6 +22,16 @@ namespace ILGPUC.Frontend;
 partial class CodeGenerator
 {
     /// <summary>
+    /// True when static-field tracing was requested via
+    /// <c>ILGPUC_STATICFIELD_TRACE=1</c>. Resolved once at type initialisation:
+    /// the consuming routine lowers every <c>ldsfld</c>/<c>lstfld</c> in the
+    /// program, and walking the process environment block on each visit costs
+    /// more than the field load it annotates.
+    /// </summary>
+    private static readonly bool s_traceStaticFields =
+        Environment.GetEnvironmentVariable("ILGPUC_STATICFIELD_TRACE") == "1";
+
+    /// <summary>
     /// Helper function to compute field reference for the specified field of a type.
     /// </summary>
     /// <param name="type">The type node.</param>
@@ -153,6 +163,14 @@ partial class CodeGenerator
         }
 
         var fieldValue = field.GetValue(null);
+        if (s_traceStaticFields)
+        {
+            Console.Error.WriteLine(
+                $"[staticfield] {field.DeclaringType?.FullName}.{field.Name} " +
+                $"declared={field.FieldType.FullName} " +
+                $"runtime=" +
+                $"{(fieldValue is null ? "<null>" : fieldValue.GetType().FullName)}");
+        }
         return fieldValue == null ?
             Builder.CreateObjectValue(Location, field.FieldType) :
             Builder.CreateObjectValue(Location, fieldValue);

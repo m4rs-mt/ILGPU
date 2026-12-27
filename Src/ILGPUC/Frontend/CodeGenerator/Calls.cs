@@ -293,15 +293,24 @@ partial class CodeGenerator
         {
             disassembled = Disassembler.TryDisassemble(method);
         }
-        catch
+        catch (Exception ex)
         {
             // Disassembly failed (e.g. missing method body) — leave the
             // method bodiless and fall through to the direct-call path.
+            irMethod.SetBodyState(
+                MethodBodyState.Unavailable,
+                $"Disassembly raised {ex.GetType().Name}: {ex.Message}");
             return;
         }
 
         if (disassembled is null)
+        {
+            irMethod.SetBodyState(
+                MethodBodyState.Unavailable,
+                $"Disassembly returned no body for " +
+                $"'{method.DeclaringType?.Name}.{method.Name}'.");
             return;
+        }
 
         try
         {
@@ -310,12 +319,16 @@ partial class CodeGenerator
             methodBuilder.Seal();
             irMethod.AddFlags(MethodFlags.BodySynthesized);
             irMethod.RemoveFlags(MethodFlags.Intrinsic);
+            irMethod.SetBodyState(MethodBodyState.Resolved);
         }
-        catch
+        catch (Exception ex)
         {
             // Generator uses state unavailable during synthesis (e.g.
             // delegate pulling). The method stays bodiless — direct
             // calls still work via the inline generator path.
+            irMethod.SetBodyState(
+                MethodBodyState.Unavailable,
+                $"Body synthesis raised {ex.GetType().Name}: {ex.Message}");
         }
     }
 

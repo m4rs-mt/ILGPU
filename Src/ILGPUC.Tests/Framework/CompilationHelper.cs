@@ -91,7 +91,7 @@ sealed class CompilationHelper : DisposeBase
             new Generation(),
             Location.Unknown,
             _typeManager);
-        frontend.GenerateCode(moduleBuilder, [method]);
+        frontend.GenerateCode(moduleBuilder, [method], isEntryPoint: true);
 
         var entryPointHandle = moduleBuilder.GetMethod(method).Declaration.Handle;
         return moduleBuilder.Seal(entryPointHandle);

@@ -196,18 +196,24 @@ sealed class TypeInformationManager
     {
         AddTypeInfo(typeof(bool), false);
 
+        // NB: UInt128 and Int128 are deliberately absent from this list. Each is a
+        // 16-byte struct with two 64-bit fields (_lower, _upper), exactly like
+        // decimal, and is described by the reflective path below. Minting a
+        // registration here instead would claim zero fields and a single flattened
+        // slot, contradicting the two-word structure the module builder creates for
+        // the same type, and sending GetAbsoluteIndex to return -1 for a field the
+        // reflective path would have located.
+
         AddTypeInfo(typeof(byte), true);
         AddTypeInfo(typeof(ushort), true);
         AddTypeInfo(typeof(uint), true);
         AddTypeInfo(typeof(ulong), true);
-        AddTypeInfo(typeof(UInt128), true);
         AddTypeInfo(typeof(UIntPtr), true);
 
         AddTypeInfo(typeof(sbyte), true);
         AddTypeInfo(typeof(short), true);
         AddTypeInfo(typeof(int), true);
         AddTypeInfo(typeof(long), true);
-        AddTypeInfo(typeof(Int128), true);
         AddTypeInfo(typeof(IntPtr), true);
 
         AddTypeInfo(typeof(float), true);

@@ -132,6 +132,30 @@ sealed class CPULanguageConfiguration(int vectorWidth) : LanguageConfiguration
         $"default({typeName})";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// C# spells the high-bit-set bit pattern differently from the C-family
+    /// default: the UL suffix denotes ulong in C#, and the constant conversion
+    /// of a value that does not fit long raises CS0221 unless wrapped in an
+    /// unchecked context, which lets it wrap and preserve the bit pattern.
+    /// </remarks>
+    public override string FormatInt64Constant(long value)
+    {
+        if (value >= 0)
+            return value.ToString() + "L";
+
+        return "unchecked((long)0x" + ((ulong)value).ToString("X16") + "UL)";
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// C# rejects a constant conversion whose value does not fit the target type
+    /// (CS0221) unless it sits in an unchecked context, so the emitters wrap
+    /// overflowing casts accordingly. The C-family targets truncate silently and
+    /// have no such keyword, hence the base <c>false</c>.
+    /// </remarks>
+    public override bool SuppressesConstantOverflowChecking => true;
+
+    /// <inheritdoc/>
     public override IntrinsicEmitter CreateIntrinsicEmitter() =>
         new CPUIntrinsicEmitter(vectorWidth);
 

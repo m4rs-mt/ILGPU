@@ -75,6 +75,37 @@ enum MethodFlags : int
 }
 
 /// <summary>
+/// Describes how a method acquired the body represented in the IR.
+/// </summary>
+/// <remarks>
+/// <see cref="MethodFlags"/> records what a method promises to be, whereas this
+/// records what the translator actually achieved. Keeping the two apart lets a
+/// method that is bodiless by design — a declaration whose implementation lives
+/// outside the compiled unit, or an intrinsic realized by a generator — be
+/// distinguished from one that lost its body to a failed translation.
+/// </remarks>
+enum MethodBodyState
+{
+    /// <summary>
+    /// No body was sought. The method is a declaration whose implementation
+    /// lives outside the compiled unit, or an intrinsic awaiting realization
+    /// by a backend-specific generator.
+    /// </summary>
+    Unrequested,
+
+    /// <summary>
+    /// A body was obtained, either by disassembling IL or by synthesizing one
+    /// for an intrinsic.
+    /// </summary>
+    Resolved,
+
+    /// <summary>
+    /// A body was sought but could not be obtained.
+    /// </summary>
+    Unavailable,
+}
+
+/// <summary>
 /// Represents a method node within the IR.
 /// </summary>
 sealed partial class Method : ModuleValue,
@@ -308,10 +339,61 @@ sealed partial class Method : ModuleValue,
     public bool IsNoInline => HasFlags(MethodFlags.NoInline);
 
     /// <summary>
+    /// Returns how this method acquired the body represented in the IR.
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="MethodFlags"/>, which records what a method promises to
+    /// be, this records what the translator achieved. A method that is bodiless
+    /// because its implementation lives outside the compiled unit is therefore
+    /// distinguishable from one that lost its body to a failed translation.
+    /// </remarks>
+    public MethodBodyState BodyState { get; private set; } = MethodBodyState.Unrequested;
+
+    /// <summary>
+    /// Returns why a body could not be obtained, when none was.
+    /// </summary>
+    /// <remarks>
+    /// Held alongside the state so that a failed translation can name its own
+    /// cause at the point of use, instead of sending the reader back to a
+    /// stack trace printed long before the failure surfaced.
+    /// </remarks>
+    public string? BodyResolutionError { get; private set; }
+
+    /// <summary>
+    /// Sets the outcome of resolving this method's body.
+    /// </summary>
+    /// <param name="state">The state to record.</param>
+    /// <param name="cause">
+    /// Why no body could be obtained, when the state is
+    /// <see cref="MethodBodyState.Unavailable"/>.
+    /// </param>
+    internal void SetBodyState(MethodBodyState state, string? cause = null)
+    {
+        BodyState = state;
+        BodyResolutionError = state == MethodBodyState.Unavailable ? cause : null;
+    }
+
+    /// <summary>
     /// Returns true if this method has an implementation
     /// (no intrinsic or external method).
     /// </summary>
     public bool HasImplementation => !IsExternal && !IsIntrinsic;
+
+    /// <summary>
+    /// Returns true if this method has a body that a backend can emit:
+    /// implemented (<see cref="HasImplementation"/>), not recorded as
+    /// unavailable, and carrying at least one block.
+    /// </summary>
+    /// <remarks>
+    /// The backend method emitters consult this to admit definitions, and
+    /// the call-site guard in ExpressionEmitter.EmitMethodCall rejects
+    /// exactly its complement, so a definition is emitted if and only if
+    /// calls to the method are emittable.
+    /// </remarks>
+    public bool HasEmittableBody =>
+        HasImplementation
+        && BodyState != MethodBodyState.Unavailable
+        && Blocks.Count > 0;
 
     /// <summary>
     /// Returns the number of attached parameters.

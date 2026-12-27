@@ -711,33 +711,134 @@ sealed class ILFrontend
     }
 
     /// <summary>
+    /// Renders an exception together with its causal chain, outermost first, so a
+    /// fault hidden beneath a generic wrapper is reported in its own words rather
+    /// than in the wrapper's.
+    /// </summary>
+    /// <param name="ex">The exception to describe.</param>
+    /// <returns>
+    /// Each link rendered as <c>Type: message</c> and chained by arrow markers,
+    /// truncated past a fixed depth so that a cyclic or unusually deep chain
+    /// cannot flood the diagnostic.
+    /// </returns>
+    private static string DescribeCause(Exception ex)
+    {
+        if (ex is null) return "(no exception)";
+
+        const int maxDepth = 5;
+        var rendered = string.Empty;
+        var depth = 0;
+        Exception? cur = ex;
+        while (cur is not null && depth < maxDepth)
+        {
+            rendered += depth == 0
+                ? $"{cur.GetType().Name}: {cur.Message}"
+                : $" ---> {cur.GetType().Name}: {cur.Message}";
+
+            cur = cur.InnerException;
+            depth++;
+        }
+
+        return rendered;
+    }
+
+    /// <summary>
+    /// Renders each link in an exception's causal chain together with its stack
+    /// trace. The message of a wrapper is often a generic placeholder, so the
+    /// frame that actually faulted is named only by the stack.
+    /// </summary>
+    /// <param name="ex">The exception to render.</param>
+    /// <returns>
+    /// Each link's type, message and stack trace, truncated past a fixed depth so
+    /// that a cyclic or unusually deep chain cannot flood the diagnostic.
+    /// </returns>
+    private static string DescribeChains(Exception ex)
+    {
+        if (ex is null) return "(no exception)";
+
+        const int maxDepth = 5;
+        var rendered = string.Empty;
+        var depth = 0;
+        Exception? cur = ex;
+        while (cur is not null && depth < maxDepth)
+        {
+            rendered +=
+                $"{Environment.NewLine} --- {cur.GetType().Name}: {cur.Message}" +
+                $"{Environment.NewLine}{cur.StackTrace}";
+
+            cur = cur.InnerException;
+            depth++;
+        }
+
+        return rendered;
+    }
+
+    /// <summary>
     /// Generates code for all methods given.
     /// </summary>
     /// <param name="moduleBuilder">The target context.</param>
     /// <param name="methods">Methods to generate code for.</param>
+    /// <param name="isEntryPoint">Whether <paramref name="methods"/> were
+    /// designated by the caller as kernel entry points. Designated entry points
+    /// earn hard diagnostics when they cannot be compiled; methods merely
+    /// discovered by traversal are demoted to external declarations instead.</param>
     /// <returns>True if code was generated.</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool GenerateCode(
         ModuleBuilder moduleBuilder,
-        IReadOnlyCollection<MethodBase> methods)
+        IReadOnlyCollection<MethodBase> methods,
+        bool isEntryPoint)
     {
         if (methods.Count < 1) return false;
 
         var queue = new Queue<MethodBase>(capacity: 32);
         var processed = new HashSet<MethodBase>();
 
+        // Diagnostic trace, inert unless ILGPUC_DIAG=1. Reports every method the
+        // frontend actually visits and every reason it declines one, so a bodiless
+        // callee can be traced back to the decision that abandoned it.
+        bool diag = Environment.GetEnvironmentVariable("ILGPUC_DIAG") == "1";
+
+        // Deferred diagnostic writer for producers that are expensive enough to
+        // hurt when tracing is off. Rendering an exception chain walks every
+        // inner exception and formats its stack, which outweighs the rest of
+        // the frontend's per-method work; handing over a closure defers that
+        // until diag proves somebody will read it.
+        void TraceLazy(Func<string> producer)
+        {
+            if (diag) Console.Error.WriteLine($"[frontend] {producer()}");
+        }
+
         // Generates code for the given method
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         void GenerateCodeFor(MethodBase method, bool isEntryPoint = false)
         {
             if (!processed.Add(method))
+            {
+                TraceLazy(() => $"{method.DeclaringType?.Name}.{method.Name}: " +
+                                $"already processed, skipping");
                 return;
+            }
 
             // Get IR method and check for external declaration flags
             var declaration = moduleBuilder.CreateMethodDeclaration(method);
             var methodBuilder = moduleBuilder.GetOrCreateMethod(declaration);
+            TraceLazy(() => $"{method.DeclaringType?.Name}.{method.Name}: visiting " +
+                            $"(entryPoint={isEntryPoint}, " +
+                            $"external={methodBuilder.Method.IsExternal})");
             if (methodBuilder.Method.IsExternal)
+            {
+                // An entry point that is already external can never contribute a
+                // compilable method. Refuse here, while the cause is still in
+                // sight, rather than letting the module seal with an empty method
+                // list and blame the reader for an unexplained failure.
+                if (isEntryPoint)
+                    throw new InvalidOperationException(
+                        $"'{method.DeclaringType?.Name}.{method.Name}' is already " +
+                        $"marked external and therefore cannot serve as a kernel " +
+                        $"entry point.");
                 return;
+            }
 
             // Retrieve disassembled method. If not available, try on-the-fly
             // disassembly — this handles methods discovered through
@@ -756,13 +857,17 @@ sealed class ILFrontend
             }
             if (disassembled is null)
             {
+                Exception? disassemblyFailure = null;
                 try
                 {
                     disassembled = Disassembler.TryDisassemble(method);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // Fall through to External marking below
+                    // Fall through to External marking below, remembering the
+                    // cause so that an entry point can report it instead of
+                    // letting it vanish.
+                    disassemblyFailure = ex;
                 }
 
                 if (disassembled is not null)
@@ -788,6 +893,27 @@ sealed class ILFrontend
                 }
                 else
                 {
+                    TraceLazy(() => $"{method.DeclaringType?.Name}.{method.Name}: " +
+                                    $"disassembly yielded no body");
+
+                    // A kernel entry point that cannot be disassembled has no hope
+                    // of being compiled. Say so, with the cause attached, instead
+                    // of demoting it to an external declaration that would later
+                    // empty the module and blame the reader.
+                    if (isEntryPoint)
+                        throw new InvalidOperationException(
+                            $"'{method.DeclaringType?.Name}.{method.Name}' could not " +
+                            $"be disassembled, so it cannot serve as a kernel entry " +
+                            $"point.",
+                            disassemblyFailure);
+
+                    methodBuilder.Method.SetBodyState(
+                        MethodBodyState.Unavailable,
+                        disassemblyFailure is null
+                            ? "Disassembly returned no body."
+                            : $"Disassembly raised " +
+                              $"{disassemblyFailure.GetType().Name}: " +
+                              $"{disassemblyFailure.Message}");
                     methodBuilder.Method.AddFlags(MethodFlags.External);
                     return;
                 }
@@ -801,23 +927,53 @@ sealed class ILFrontend
 
                 codeGenerator.GenerateCode();
                 methodBuilder.Seal();
+                methodBuilder.Method.SetBodyState(MethodBodyState.Resolved);
             }
-            catch (Exception) when (!isEntryPoint)
+            catch (Exception ex) when (!isEntryPoint)
             {
+                // Described once and quoted twice: the trace line and the recorded
+                // body state carry the same cause, and recomputing it walked the
+                // exception's reflection surface a second time for a string that
+                // is discarded whenever tracing is off.
+                string cause = DescribeCause(ex);
+
+                // Render the whole causal chain, not just the outermost message.
+                // A wrapper that says only "an internal compiler error has been
+                // detected" buries the fault that caused it, and the wrapper is
+                // rarely the interesting party.
+                TraceLazy(() =>
+                    $"{method.DeclaringType?.Name}.{method.Name}: " +
+                    $"codegen raised {cause}");
+
+                // A message alone rarely localises a fault, and the message here is
+                // frequently a generic wrapper whose own stack is useless. Print the
+                // chains in full, stacks included, since the frame that actually
+                // faulted is named only there.
+                TraceLazy(() => DescribeChains(ex));
+
                 // Transitively called methods may use types unsupported in GPU IR
                 // or hit other compilation issues. Mark them as external and
-                // continue.
+                // continue, carrying the cause along so that whoever later fails
+                // to emit a call site can name it, instead of pointing at nowhere.
+                methodBuilder.Method.SetBodyState(
+                    MethodBodyState.Unavailable,
+                    $"Code generation raised {cause}");
                 methodBuilder.Method.AddFlags(MethodFlags.External);
             }
         }
 
         // Generate code for all entry point methods
         foreach (var method in methods)
-            GenerateCodeFor(method, isEntryPoint: true);
+            GenerateCodeFor(method, isEntryPoint: isEntryPoint);
 
         // Process all remaining methods
+        TraceLazy(() => $"entry pass covered {processed.Count} method(s); " +
+                        $"draining queue of {queue.Count}");
         while (queue.TryDequeue(out var method))
+        {
+            TraceLazy(() => $"dequeuing {method.DeclaringType?.Name}.{method.Name}");
             GenerateCodeFor(method);
+        }
 
         return processed.Count > 0;
     }
@@ -831,7 +987,13 @@ sealed class ILFrontend
     {
         // Declare all methods and register them
         var methods = PopScope();
-        return GenerateCode(builder, methods);
+
+        // Scope-collected methods were DISCOVERED by traversal, not designated
+        // by the caller, so none of them may claim entry-point status. Routing
+        // them through the entry-point path would let a transitively-found
+        // external or bodiless method abort the whole compilation — a method
+        // nobody asked to compile, blamed for a failure in somebody else.
+        return GenerateCode(builder, methods, isEntryPoint: false);
     }
 
     #endregion

@@ -9,6 +9,8 @@
 // Source License. See LICENSE.txt for details.
 // ---------------------------------------------------------------------------------------
 
+using System.Collections.Generic;
+using ILGPUC.IR;
 using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
@@ -51,10 +53,7 @@ partial class CodeGenerator
         var successors = Block.GetPendingSuccessors(2);
 
         var condition = CreateCompare(compareKind, instructionFlags);
-        Builder.CreateConditionalTermination(
-            condition,
-            successors[0],
-            successors[1]);
+        RealizeConditionalTermination(condition, successors[0], successors[1]);
     }
 
     /// <summary>
@@ -76,16 +75,9 @@ partial class CodeGenerator
             // brtrue (NotEqual): null != 0 -> false -> take false branch
             // brfalse (Equal): null == 0 -> true -> take true branch
             bool isTrue = kind != CompareKind.NotEqual;
-            var liveTarget = isTrue ? successors[0] : successors[1];
-            var deadTarget = isTrue ? successors[1] : successors[0];
-
-            Builder.CreateUnconditionalTermination(liveTarget);
-
-            // The CFGBuilder's SetupPredecessors wired edges based on the
-            // pending termination which included both targets. Now that the
-            // branch is folded, remove the dead edge and propagate to any
-            // blocks that become unreachable.
-            CleanupDeadPredecessorEdge(Block.BasicBlock, deadTarget);
+            FoldBranch(
+                isTrue ? successors[0] : successors[1],
+                isTrue ? successors[1] : successors[0]);
             return;
         }
 
@@ -103,10 +95,105 @@ partial class CodeGenerator
             rightValue,
             kind,
             CompareFlags.None);
-        Builder.CreateConditionalTermination(
-            condition,
-            successors[0],
-            successors[1]);
+        RealizeConditionalTermination(condition, successors[0], successors[1]);
+    }
+
+    /// <summary>
+    /// Realizes a conditional branch over the given targets, folding a
+    /// compile-time constant condition down to an unconditional branch.
+    /// </summary>
+    /// <param name="condition">The condition to branch on.</param>
+    /// <param name="trueTarget">
+    /// The target taken when the condition holds.
+    /// </param>
+    /// <param name="falseTarget">
+    /// The target taken when the condition fails.
+    /// </param>
+    /// <remarks>
+    /// A constant condition selects one target statically, which strands the
+    /// other. The stranded target is retired here rather than left standing:
+    /// the block collection is rebuilt from successor links when the method is
+    /// sealed, so a block that keeps a predecessor edge it no longer earns
+    /// would drop out of the collection while the phi values of the blocks
+    /// still pointing at it carried on citing it.
+    /// </remarks>
+    private void RealizeConditionalTermination(
+        Value condition,
+        BasicBlock trueTarget,
+        BasicBlock falseTarget)
+    {
+        // Carry the same tolerances the builder applies to this pair, so a
+        // partly resolved successor degrades identically whichever path
+        // realizes the terminator. Without them a null target reaches
+        // FoldBranch and CleanupDeadPredecessorEdge dereferences it.
+        if (trueTarget is null)
+            return;
+
+        if (falseTarget is null)
+        {
+            Builder.CreateUnconditionalTermination(trueTarget);
+            return;
+        }
+
+        if (trueTarget == falseTarget)
+        {
+            // Both targets alike, so neither is stranded and there is no incoming
+            // edge to withdraw. Mirrors the simplification the builder applies.
+            Builder.CreateUnconditionalTermination(trueTarget);
+            return;
+        }
+
+        if (condition is not PrimitiveValue constant)
+        {
+            Builder.CreateConditionalTermination(
+                condition,
+                trueTarget,
+                falseTarget);
+            return;
+        }
+
+        // The condition is a compile-time constant, so exactly one target is
+        // reachable and the other has no incoming edges left.
+        bool isTrue = constant.Int1Value;
+        FoldBranch(
+            isTrue ? trueTarget : falseTarget,
+            isTrue ? falseTarget : trueTarget);
+    }
+
+    /// <summary>
+    /// Realizes an unconditional branch to the given target and retires the
+    /// target that the folded branch no longer transfers control to.
+    /// </summary>
+    /// <param name="liveTarget">The block control transfers to.</param>
+    /// <param name="deadTarget">
+    /// The block control no longer reaches, and whose incoming edges must
+    /// therefore be withdrawn.
+    /// </param>
+    private void FoldBranch(BasicBlock liveTarget, BasicBlock deadTarget)
+    {
+        Builder.CreateUnconditionalTermination(liveTarget);
+
+        // Reached directly from the null-comparison delegation, which pairs the
+        // two pending successors without routing through the conditional path's
+        // guards. A branch that named only one target has no stranded edge to
+        // withdraw, and the cleanup below would dereference the absence.
+        if (deadTarget is null)
+            return;
+
+        // Degenerate fold: both pending successors named the same block, so the
+        // edge just created IS the live edge. Treating it as stranded would tear
+        // down the terminator moments after wiring it and retire the block if it
+        // held its last incoming edge. RealizeConditionalTermination guards the
+        // same coincidence before branching; this path is reached directly from
+        // the null-comparison delegation, which does not route through it.
+        if (liveTarget == deadTarget)
+            return;
+
+        // The CFGBuilder's SetupPredecessors wired edges from the pending
+        // termination, which named both targets. Withdraw the edge to the
+        // stranded target and propagate, so that blocks which lose their last
+        // incoming edge are retired with it.
+        CleanupDeadPredecessorEdge(Block.BasicBlock, deadTarget);
     }
 
     /// <summary>
@@ -121,18 +208,48 @@ partial class CodeGenerator
     private static void CleanupDeadPredecessorEdge(
         BasicBlock source,
         BasicBlock deadTarget)
+        => CleanupDeadPredecessorEdge(
+            source, deadTarget, new HashSet<BasicBlock>());
+
+    /// <summary>
+    /// Recursive worker behind
+    /// <see cref="CleanupDeadPredecessorEdge(BasicBlock,BasicBlock)"/>,
+    /// threading the unwind chain so a cyclic dead subgraph terminates.
+    /// </summary>
+    /// <param name="source">The block whose branch was folded.</param>
+    /// <param name="deadTarget">The target that is no longer branched to.</param>
+    /// <param name="onPath">
+    /// The chain of blocks the current cascade is unwinding through. Folding a
+    /// branch can strand a block INSIDE a loop, whose back edge points straight
+    /// back at it; without this record the propagation alternates between the
+    /// two forever and the compiler dies on the stack. Tracking the path rather
+    /// than every block ever visited keeps a diamond-shaped retirement working:
+    /// a block reached by two dying predecessors is still stripped of both.
+    /// </param>
+    private static void CleanupDeadPredecessorEdge(
+        BasicBlock source,
+        BasicBlock deadTarget,
+        HashSet<BasicBlock> onPath)
     {
+        if (!onPath.Add(deadTarget))
+            return;
+
         deadTarget.RemovePredecessor(source);
 
         // If the dead target still has other predecessors it's reachable
         // through another path — nothing more to do.
         if (deadTarget.Predecessors.Length > 0)
+        {
+            onPath.Remove(deadTarget);
             return;
+        }
 
         // The block is now unreachable. Remove it as a predecessor from
         // all of its successors (propagate transitively).
         foreach (var successor in deadTarget.Successors)
-            CleanupDeadPredecessorEdge(deadTarget, successor);
+            CleanupDeadPredecessorEdge(deadTarget, successor, onPath);
+
+        onPath.Remove(deadTarget);
     }
 
     /// <summary>

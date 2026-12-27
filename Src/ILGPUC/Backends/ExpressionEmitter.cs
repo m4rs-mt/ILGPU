@@ -134,7 +134,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
         {
             Store store => EmitStore(store),
             Barrier => $"{IntrinsicEmitter.EmitBarrier()};",
-            MemoryBarrier => $"{IntrinsicEmitter.EmitMemoryFence()};",
+            MemoryBarrier barrier =>
+                IntrinsicEmitter.EmitMemoryFenceStatement(barrier.Kind),
             MethodCall call when call.Type is VoidType =>
                 $"{EmitMethodCall(call).Text};",
             // Atomic operations have side effects and must be emitted even
@@ -490,7 +491,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
             BasicValueType.Int8 => primitive.Int8Value.ToString(),
             BasicValueType.Int16 => primitive.Int16Value.ToString(),
             BasicValueType.Int32 => primitive.Int32Value.ToString(),
-            BasicValueType.Int64 => primitive.Int64Value.ToString() + "L",
+            BasicValueType.Int64 =>
+                context.LanguageConfig.FormatInt64Constant(primitive.Int64Value),
             BasicValueType.Float16 =>
                 IntrinsicEmitter.EmitHalfConstant(primitive.Float16Value.RawValue),
             BasicValueType.Float32 => FormatFloat(primitive.Float32Value) + "f",
@@ -630,11 +632,28 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
 
     /// <summary>
     /// Wraps an expression with a cast to the unsigned type.
+    /// Where the target language can suppress constant overflow checking
+    /// (C#, via <c>unchecked</c>), the cast is emitted inside that context: a
+    /// constant operand whose value is not representable in the target
+    /// unsigned type (e.g., a negative long constant cast to ulong) would
+    /// otherwise be rejected with CS0221, and the suppressed-checked context
+    /// makes the constant conversion wrap instead, preserving the bit
+    /// pattern. For non-constant operands the wrapper is not purely a no-op:
+    /// besides making runtime conversions truncate, <c>unchecked</c> also
+    /// suppresses runtime arithmetic overflow checking for the entire wrapped
+    /// sub-expression. Behavior is nonetheless unchanged today, because no
+    /// <c>checked</c> context exists anywhere in the generated source.
+    /// Languages without such a keyword report <c>false</c> from the
+    /// configuration and get the bare cast, which truncates anyway.
     /// </summary>
     private Emitted EmitUnsignedCast(Emitted operand, ArithmeticBasicValueType type)
     {
         var typeName = typeEmitter.GetTypeName(type);
         var inner = Parenthesize(operand, Prec.Unary);
+
+        if (context.LanguageConfig.SuppressesConstantOverflowChecking)
+            return new Emitted($"unchecked(({typeName}){inner})", Prec.Unary);
+
         return new Emitted($"({typeName}){inner}", Prec.Unary);
     }
 
@@ -702,8 +721,8 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     {
         var operand = Emit(unary.Value);
 
-        // Simple operators (-, ~)
-        var simpleOp = GetUnaryOperator(unary.Kind);
+        // Simple operators (-, ~, !)
+        var simpleOp = GetUnaryOperator(unary.Kind, unary.ArithmeticBasicValueType);
         if (simpleOp is not null)
         {
             var inner = Parenthesize(operand, Prec.Unary);
@@ -723,11 +742,25 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// <summary>
     /// Returns the prefix operator string for a unary arithmetic kind, or null if not
     /// a simple operator.
+    ///
+    /// <para>
+    /// <see cref="UnaryArithmeticKind.Not"/> is ambiguous: one kind covers both bitwise
+    /// complement and logical negation, and the two demand different glyphs. The
+    /// operand's
+    /// type is what settles it. Choosing <c>~</c> for a boolean operand is not a cosmetic
+    /// slip but a silent corruption — <c>~</c> promotes the bool to int, where
+    /// both 0 and 1
+    /// promote to a nonzero result, so the guarded branch is taken
+    /// unconditionally and its
+    /// counterpart becomes dead code.
+    /// </para>
     /// </summary>
-    private static string? GetUnaryOperator(UnaryArithmeticKind kind) => kind switch
+    private static string? GetUnaryOperator(
+        UnaryArithmeticKind kind, ArithmeticBasicValueType basicType) => kind switch
     {
         UnaryArithmeticKind.Neg => "-",
-        UnaryArithmeticKind.Not => "~",
+        UnaryArithmeticKind.Not =>
+            basicType == ArithmeticBasicValueType.UInt1 ? "!" : "~",
         _ => null
     };
 
@@ -1207,8 +1240,42 @@ sealed class ExpressionEmitter(GenerationContext context, TypeEmitter typeEmitte
     /// <summary>
     /// Emits a method call expression with all arguments.
     /// </summary>
+    /// <exception cref="NotSupportedException">
+    /// Thrown when the call's target has no body, and therefore no definition
+    /// exists to embed alongside the call site.
+    /// </exception>
     private Emitted EmitMethodCall(MethodCall call)
     {
+        // Fail loudly on calls whose callee has no emittable body. The
+        // predicate is Method.HasEmittableBody — the same one
+        // MethodEmitter.EmitMethodImplementations and
+        // CPUMethodEmitter.EmitMethodImplementations use to admit
+        // definitions — so the callable set and the emitted set coincide
+        // exactly: a bodiless definition never reaches the generated source,
+        // and every withheld definition corresponds to a call site that fails
+        // here. Methods that carry blocks without an affirmative body-state
+        // record (created by transformations that populate blocks directly)
+        // ARE emitted and must not be rejected — demanding BodyState ==
+        // Resolved here would abort compilations whose callees are perfectly
+        // emittable. Reporting the untranslated method at the call site,
+        // rather than silently emitting a call to a symbol that was never
+        // defined, keeps a translation failure from surfacing much later as
+        // an inexplicable link error — or, worse, as a silently wrong result.
+        if (!call.Target.HasEmittableBody)
+        {
+            var cause = call.Target.BodyResolutionError;
+            throw new NotSupportedException(
+                $"Cannot emit a call to '{call.Target.Name}' because the method " +
+                "has no emittable implementation (implements: " +
+                $"{call.Target.HasImplementation}, " +
+                $"body state: {call.Target.BodyState}, " +
+                $"blocks: {call.Target.Blocks.Count}). " +
+                "Its translation failed, was never attempted, or " +
+                "produced no blocks — either way no definition " +
+                "exists to embed at this call site." +
+                (cause is null ? "." : $" Underlying cause: {cause}."));
+        }
+
         var funcName = context.GetValueName(call.Target);
         var sb = new StringBuilder();
         sb.Append(funcName);

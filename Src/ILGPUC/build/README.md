@@ -129,6 +129,22 @@ ilgpuc build \
 
 Use `ilgpuc build --help` for all available options.
 
+## Assembly References
+
+`--references` is resolved per invocation. The rules below apply to every entry:
+
+- **Missing or unreadable entry:** the build stops with exit code 1 and names the file.
+- **Entry that parses but fails to load:** a supplied file that clears the header checks and then fails to load also stops the build with exit code 1 and names the file. Falling back to ordinary probing would silently substitute a different build of the same identity, so a refused load is counted as a refusal rather than downgrading it to a warning.
+- **Native entry** (a Mach-O, ELF, or PE image with no CLR header, such as an interop shim): a warning names the file and the entry is skipped. Any other entry whose headers do not parse as a managed assembly, such as a copy cut short within its headers, stops the build with exit code 1 and names the file, so a copy cannot drop out of the set silently.
+- **Every entry skipped:** when no entry survives as a managed assembly, the build stops with exit code 1. It does not fall back to the platform assemblies.
+- **Two different files with one assembly identity:** the build stops with exit code 1 and names both files. Identity matching ignores case, as the CLR does for simple names. Two spellings of one file are accepted only when their normalized full paths match exactly.
+- **Two versions of one assembly:** refused by the same rule, strong-named or not. Supply one version.
+- **Older supplied file for a newer request:** when an assembly asks the build for a version newer than the supplied file, the request is refused with a message that names both versions, and the load fails. A supplied file at or above the requested version is used. Public key tokens and cultures are not compared.
+- **Different build of an assembly the compiler already uses:** the compiler keeps its own copy, because a process holds one assembly per name. If a kernel uses the supplied one, the build stops with exit code 1 and names both files. A conflicting reference that only host code uses is accepted. ILGPU is compared by assembly version, since the packaged compiler contains its own build of it. Assemblies of the .NET shared framework are not compared.
+- **No references:** the compiler seeds Roslyn from the trusted platform assemblies, which include the compiler's own ILGPU and `System.*` files. Pass `--references` to choose what the build compiles against.
+
+**Limitation: load scope.** Resolution is scoped to the invocation, but loaded assemblies enter the process-wide default load context. That context keeps one assembly per simple name for the life of the process. A second build in the same process sees the first build's assemblies. The CLI runs one build per process, and the MSBuild integration runs one `ilgpuc build` per project, so neither hits this. Any future in-process host must run builds serially or in separate processes.
+
 ## Troubleshooting
 
 - **No kernels found**: If your source files have no `stream.Launch()` calls marked with `[ReplaceWithLauncher]`, the tool writes an empty manifest and exits cleanly. No files are swapped.

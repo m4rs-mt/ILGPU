@@ -128,6 +128,16 @@ sealed class MethodTransform :
 
         OldMethod = oldMethod;
 
+        // Carry the record of how the body was obtained over to the replacement.
+        // The state hangs off the method instance, and a transformation hands the
+        // body to a fresh instance, so leaving the record behind would downgrade a
+        // successfully translated method to "no body was sought" — and bury the
+        // cause of a failed translation, which the call site is supposed to name.
+        if (oldMethod.BodyState != MethodBodyState.Unrequested)
+        {
+            Method.SetBodyState(oldMethod.BodyState, oldMethod.BodyResolutionError);
+        }
+
         // Replace method
         Replace(OldMethod, Method);
 

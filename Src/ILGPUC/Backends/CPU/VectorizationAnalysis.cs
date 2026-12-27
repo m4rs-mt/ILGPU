@@ -11,6 +11,7 @@
 
 using ILGPUC.IR;
 using ILGPUC.IR.BasicBlockValues;
+using ILGPUC.IR.MethodValues;
 using ILGPUC.IR.ModuleValues;
 using ILGPUC.IR.PureValues;
 using System.Collections.Generic;
@@ -33,6 +34,16 @@ sealed class VectorizationAnalysis
     private readonly bool _vectorizeFirstParam;
     private readonly HashSet<Value> _scalarValues = [];
     private readonly HashSet<Value> _phiVisiting = [];
+    private readonly HashSet<BasicBlock> _incomingScanned = [];
+    private readonly Dictionary<BasicBlock, bool> _divergenceResults = [];
+
+    /// <summary>
+    /// Set when the cycle guard fired during the current nested IsScalar
+    /// consultation. IsScalar collapses the guard's answer to a bool, so the
+    /// walk needs this side channel to tell a genuine divergence apart from a
+    /// cycle artefact reached through a branch condition.
+    /// </summary>
+    private bool _consultHitCycleGuard;
 
     /// <summary>
     /// Creates a new vectorization analysis for a method.
@@ -76,7 +87,7 @@ sealed class VectorizationAnalysis
                 && IsScalar(pred.FalseValue),
             // A phi is scalar when all its incoming values are scalar
             // (guard against infinite recursion for loop-carried phis)
-            PhiValue phi => AreAllPhiArgsScalar(phi),
+            PhiValue phi => AreAllPhiArgsScalar(phi) && !SelectsPerLane(phi),
             // A view load is scalar when its LEA offset is scalar
             Load load when load.Source is LoadElementAddress lea
                 && lea.IsViewAccess => IsScalar(lea.Offset),
@@ -86,6 +97,133 @@ sealed class VectorizationAnalysis
             ViewPropertyValue => true,
             _ => false
         };
+    }
+
+    /// <summary>
+    /// True when a phi picks between several incoming values and the pick itself
+    /// is per-lane, so the merged value cannot live in a single scalar local.
+    /// </summary>
+    /// <remarks>
+    /// Uniformity of the incoming values says nothing about uniformity of the
+    /// choice between them. What decides the choice is the branch condition that
+    /// guards the merge: a condition that evaluates the same in every lane sends
+    /// every lane down the same arm, so the merged value is lane-independent and
+    /// a scalar local holds it. A condition that varies per lane sends different
+    /// lanes down different arms, and the arms execute unconditionally in the
+    /// emitted code, so the last arm to run would win for every lane and flatten
+    /// the selection. Only such a phi has to be carried in a vector and blended
+    /// with Select.
+    /// <para>
+    /// Known gap: the primitive gate admits a composite-typed phi (struct, tuple)
+    /// as scalar even when its condition diverges, so that merge is never blended
+    /// per lane. Widening the predicate alone would not settle it — the blending
+    /// path addresses elements by primitive type — so composite phis under a
+    /// divergent condition need their own representation before they can be
+    /// selected safely.
+    /// </para>
+    /// </remarks>
+    private bool SelectsPerLane(PhiValue phi) =>
+        phi.NumArguments > 1 &&
+        phi.Type is PrimitiveType &&
+        ArmConditionsDiverge(phi.BasicBlock);
+
+    /// <summary>
+    /// True when some branch condition on the path from the method entry into
+    /// <paramref name="block"/> varies per lane, making the arms of that branch —
+    /// and with them the incoming values the block's phis select between —
+    /// lane-dependent.
+    /// </summary>
+    /// <remarks>
+    /// Mirrors the emitter's own gate on <see cref="IsScalar"/> for an
+    /// if-statement's condition, so the analysis and the emitter can never
+    /// disagree about which arm a lane took.
+    /// </remarks>
+    private bool ArmConditionsDiverge(BasicBlock block) =>
+        ArmConditionsDiverge(block, out _);
+
+    /// <summary>
+    /// Walks the incoming edges of <paramref name="block"/> looking for a lane-varying
+    /// branch condition, reporting alongside the answer whether that answer rests on an
+    /// incomplete walk.
+    /// </summary>
+    /// <param name="block">The block whose predecessors are inspected.</param>
+    /// <param name="indeterminate">
+    /// Set when the result came from — or inherited from — a cycle-guard hit rather
+    /// than from a walk that reached the entry point. Such a result must not enter
+    /// <see cref="_divergenceResults"/>: the guard firing is an artefact of the order
+    /// blocks happen to be visited in, and a cached "yes" would outlive the cycle that
+    /// provoked it and stick to blocks whose own walks terminated cleanly.
+    /// </param>
+    /// <remarks>
+    /// Withholding indeterminate results matters because <see cref="IsScalar"/> is not
+    /// memoised and is consulted again throughout emission — once when a variable is
+    /// declared, again when the merge phi is assigned, and again on the masked-if fast
+    /// path. A phi classified differently at those sites than at its declaration is
+    /// precisely the scalar-declared/vector-consumed split that fails to compile.
+    /// </remarks>
+    private bool ArmConditionsDiverge(BasicBlock block, out bool indeterminate)
+    {
+        // Divergence is a property of the control-flow graph, not of the query,
+        // so completed results are reusable across phi visits. Without the cache
+        // a diamond-heavy CFG re-walks shared prefixes once per path (exponential
+        // in nesting depth).
+        if (_divergenceResults.TryGetValue(block, out var cached))
+        {
+            indeterminate = false;
+            return cached;
+        }
+
+        // An irreducible cycle means the walk cannot terminate. Assume divergence
+        // so the phi stays in a vector rather than risking a flattened selection.
+        if (!_incomingScanned.Add(block))
+        {
+            _consultHitCycleGuard = true;
+            indeterminate = true;
+            return true;
+        }
+
+        bool diverges = false;
+        bool inheritedGuess = false;
+        try
+        {
+            foreach (var pred in block.Predecessors)
+            {
+                var condition = pred.TerminationCondition;
+                if (condition is not null)
+                {
+                    // Sample the guard flag around the nested consultation: a phi
+                    // inside the condition can re-enter this walk and hit the cycle
+                    // guard, and that hit must count as a guess here too.
+                    _consultHitCycleGuard = false;
+                    if (!IsScalar(condition))
+                    {
+                        diverges = true;
+                        inheritedGuess |= _consultHitCycleGuard;
+                        break;
+                    }
+                }
+
+                if (ArmConditionsDiverge(pred, out var predGuessed))
+                {
+                    diverges = true;
+                    inheritedGuess |= predGuessed;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _incomingScanned.Remove(block);
+        }
+
+        // Cache only conclusions drawn from a complete walk. Anything downstream of
+        // a cycle guard is a guess, and guessing must stay provisional all the way
+        // up the chain rather than crystallising into a permanent answer.
+        if (!inheritedGuess)
+            _divergenceResults[block] = diverges;
+
+        indeterminate = inheritedGuess;
+        return diverges;
     }
 
     /// <summary>

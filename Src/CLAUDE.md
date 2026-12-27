@@ -45,6 +45,35 @@ ILGPU_RUN_BENCH=1 dotnet test --filter CompileBench --blame-hang-timeout 360s
 
 Target framework is **net10.0** (C# 13). `AllowUnsafeBlocks` is enabled.
 
+### Frontend diagnostic environment variables
+
+Neither is covered by a test, so a typo fails silently. `ILGPUC_STATICFIELD_TRACE`
+is read once and cached in a `static readonly` field, so flipping it mid-run in a
+single `dotnet test` process has no effect — restart the process. `ILGPUC_DIAG` is
+re-read on every `GenerateCode` call, so it does take effect mid-run.
+
+| Variable | Effect |
+|----------|--------|
+| `ILGPUC_DIAG` | `1` dumps per-call frontend diagnostics to stderr (`Frontend/ILFrontend.cs`). |
+| `ILGPUC_STATICFIELD_TRACE` | `1` traces static-field lowering (`Frontend/CodeGenerator/Fields.cs`); cached in a `static readonly` field. |
+
+### Backend diagnostic environment variables
+
+Like the frontend variables above, these are uncovered by a test, so a typo fails
+silently.
+
+| Variable | Effect |
+|----------|--------|
+| `ILGPU_DUMP_POOL_STATS` | `1` dumps per-value and per-method linear-scan buffer-pool statistics to stderr (`Backends/CPU/VectorBufferAllocator.cs`, CPU backend only); cached in a `static readonly` field, so flip it before starting the process. Diagnostic only — it runs after every slot assignment is decided and cannot alter the allocation. |
+
+### Test-framework diagnostic environment variables
+
+Not backend knobs — these live in `ILGPUC.Tests` and affect no shipped compiler.
+
+| Variable | Effect |
+|----------|--------|
+| `ILGPU_DEBUG_ARTIFACTS` | `1` writes the generated GPU source and the generated C# wrapper to `/tmp/ilgpuc_debug/` (`ILGPUC.Tests/Framework/ProgramBuilder.cs`). Filenames carry the PID and a GUID so concurrent tests cannot collide — which means every run adds new files and the directory grows without bound; clean it manually. The GPU-source dump is stamped `.metal` for EVERY backend, so a CUDA or CPU run leaves CUDA/C# source in a file named `*.metal`. The path is POSIX-hardcoded: on Windows the leading `/` binds to the current drive, so artifacts land in `<drive>:\tmp\ilgpuc_debug\` instead of `/tmp`. |
+
 ## Project Structure
 
 | Project | Type | Purpose |

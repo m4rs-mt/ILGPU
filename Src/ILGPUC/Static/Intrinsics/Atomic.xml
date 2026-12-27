@@ -2,19 +2,19 @@
 <Intrinsics>
     <Type Name="System.Threading.Interlocked">
         <Remapping>
-            <Remap Name="Add" Target="Atomic.Add">
+            <Remap Name="Add" Target="PlatformSupport.Interlocked.Add">
                 <Specialization Type="int*, int" />
                 <Specialization Type="uint*, uint" />
                 <Specialization Type="long*, long" />
                 <Specialization Type="ulong*, ulong" />
             </Remap>
-            <Remap Name="And" Target="Atomic.And">
+            <Remap Name="And" Target="PlatformSupport.Interlocked.And">
                 <Specialization Type="int*, int" />
                 <Specialization Type="uint*, uint" />
                 <Specialization Type="long*, long" />
                 <Specialization Type="ulong*, ulong" />
             </Remap>
-            <Remap Name="CompareExchange" Target="Atomic.CompareExchange">
+            <Remap Name="CompareExchange" Target="PlatformSupport.Interlocked.CompareExchange">
                 <Specialization Type="int*, int, int" />
                 <Specialization Type="long*, long, long" />
                 <Specialization Type="uint*, uint, uint" />
@@ -42,7 +42,7 @@
                 <Specialization Type="uint*" />
                 <Specialization Type="ulong*" />
             </Remap>
-            <Remap Name="Or" Target="Atomic.Or">
+            <Remap Name="Or" Target="PlatformSupport.Interlocked.Or">
                 <Specialization Type="int*, int" />
                 <Specialization Type="uint*, uint" />
                 <Specialization Type="long*, long" />
@@ -63,6 +63,16 @@
 
             <Generator Name="CompareExchange" Target="Atomic_CompareExchange" />
             <Generator Name="MakeAtomic" Target="Atomic_MakeAtomic" />
+        </Generators>
+    </Type>
+    <Type Name="ILGPUC.Util.PlatformSupport.Interlocked">
+        <Generators Target="Frontend.Intrinsic.Intrinsics">
+            <Generator Name="Add" Target="Interlocked_Add" />
+            <Generator Name="And" Target="Interlocked_And" />
+            <Generator Name="CompareExchange" Target="Interlocked_CompareExchange" />
+            <Generator Name="Decrement" Target="Interlocked_Decrement" />
+            <Generator Name="Increment" Target="Interlocked_Increment" />
+            <Generator Name="Or" Target="Interlocked_Or" />
         </Generators>
     </Type>
 </Intrinsics>

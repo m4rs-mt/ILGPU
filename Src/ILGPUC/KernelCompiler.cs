@@ -266,7 +266,7 @@ sealed class KernelCompiler
             new Generation(),
             IR.Location.Unknown,
             _typeManager);
-        frontend.GenerateCode(moduleBuilder, [method]);
+        frontend.GenerateCode(moduleBuilder, [method], isEntryPoint: true);
 
         var entryPointHandle = moduleBuilder.GetMethod(method).Declaration.Handle;
         var module = moduleBuilder.Seal(entryPointHandle);
